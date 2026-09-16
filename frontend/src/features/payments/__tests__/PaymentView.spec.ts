@@ -1526,6 +1526,91 @@ describe("a payment disputed", () => {
     expect(card("Refunds").findAll(".list-group-item")).toHaveLength(1);
     expect(card("Refunds").find("p").exists()).toBe(false);
   });
+
+  // The provider's word of how the dispute ended, as services/payments writes it down.
+  const ended = (action: string, details: Record<string, unknown>): TrailEntry => ({
+    occurred_at: at(10, 0),
+    actor_kind: "system",
+    actor_name: "Stripe",
+    action,
+    details: { number: "PAY-2026-0398", amount: 97850, currency: "USD", ...details },
+  });
+
+  it("says in the trail, in green, that a dispute was won, the payment no longer disputed", async () => {
+    await opened({
+      status: "succeeded",
+      refundable: 97850,
+      refundable_fee: 2850,
+      trail: [ended("payments.dispute_won", { dispute: "du_1", now: "succeeded" }), paidOnlineEntry()],
+    });
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(trail()).toEqual([
+      "Stripe said the dispute was won | Today, 10:00 AM",
+      "Dana Whitlock paid INV-2026-0407 with Visa ••4242 in the portal | Dec 1, 6:01 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["ok"], ["accent"]]);
+    expect(wrapper!.get(".bc-tl li b").text()).toBe("Stripe");
+  });
+
+  it("says a dispute lost as the money that went back for it, over the page, in Refunds and in the trail", async () => {
+    await opened({
+      status: "refunded",
+      refunds: [gaveBack(97850, 8, { fee: 2850, reason: "dispute_lost", refunded_by: "Stripe" })],
+      trail: [
+        ended("payments.refunded", {
+          fee: 2850,
+          reason: "dispute_lost",
+          note: "",
+          provider: "stripe",
+          provider_refund: "du_1",
+        }),
+        paidOnlineEntry(),
+      ],
+    });
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(wrapper!.get(".alert-secondary").text()).toBe("$978.50 refunded on December 8, 2026: Dispute lost.");
+    expect(
+      card("Refunds")
+        .findAll("li")
+        .map((li) => li.get(".bc-refund-line").text()),
+    ).toEqual(["$978.50Dec 8, 2026 · to Visa ••4242 · by Stripe · Dispute lost"]);
+    expect(trail()[0]).toBe("Stripe refunded $978.50: Dispute lost | Today, 10:00 AM");
+  });
+
+  it("says in the trail how else a dispute ended, each in its colour", async () => {
+    await opened({
+      status: "succeeded",
+      refundable: 97850,
+      refundable_fee: 2850,
+      trail: [
+        ended("payments.dispute_currency", { amount: 91500, currency: "EUR", paid_in: "USD", dispute: "du_4" }),
+        ended("payments.dispute_over", { amount: 99850, left: 97850, over: 2000, dispute: "du_3" }),
+        ended("payments.dispute_reversed", { amount: 97850, fee: 2850, dispute: "du_2", settled: false }),
+        ended("payments.dispute_reversed", { amount: 97850, fee: 2850, dispute: "du_1", settled: true }),
+        ended("payments.inquiry_closed", { dispute: "du_0", now: "succeeded" }),
+        paidOnlineEntry(),
+      ],
+    });
+    expect(trail()).toEqual([
+      "Stripe said the dispute was lost for €915.00, in another currency than the payment's, so nothing was taken " +
+        "off it | Today, 10:00 AM",
+      "Stripe said the dispute was lost for $998.50, more than was left of the payment, and $978.50 was recorded " +
+        "lost. Stripe usually gives back what was refunded before: check the dispute there | Today, 10:00 AM",
+      "Stripe said the lost dispute was reversed, and $978.50 came back: its invoices changed since, so record it " +
+        "by hand | Today, 10:00 AM",
+      "Stripe said the lost dispute was reversed, and $978.50 came back | Today, 10:00 AM",
+      "Stripe said the inquiry closed with no dispute | Today, 10:00 AM",
+      "Dana Whitlock paid INV-2026-0407 with Visa ••4242 in the portal | Dec 1, 6:01 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([
+      ["danger"],
+      ["danger"],
+      ["warn"],
+      ["ok"],
+      ["ok"],
+      ["accent"],
+    ]);
+  });
 });
 
 describe("a bank payment", () => {

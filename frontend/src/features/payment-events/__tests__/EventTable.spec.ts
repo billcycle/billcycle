@@ -105,6 +105,19 @@ describe("A list of payment events", () => {
     expect(cells[3]!.text()).toBe("Kestrel Law · Visa ••4242");
   });
 
+  it("says a dispute Stripe decided, and the money a dispute took coming back, in plain words, about the customer and the money", async () => {
+    const w = await open([
+      event("evt_decided", { type: "charge.dispute.closed", kind: "dispute_closed", status: "processed" }),
+      event("evt_back", { type: "charge.dispute.funds_reinstated", kind: "dispute_closed", status: "processed" }),
+    ]);
+    const rows = w.findAll("tbody tr").map((tr) => tr.findAll("td"));
+    expect(rows.map((cells) => cells[2]!.get(".bc-cell-sub").text())).toEqual([
+      "A dispute was decided · Stripe · Today, 9:11 AM",
+      "Money a dispute took came back · Stripe · Today, 9:11 AM",
+    ]);
+    expect(rows.map((cells) => cells[3]!.text())).toEqual(["Kestrel Law · $220.00", "Kestrel Law · $220.00"]);
+  });
+
   it("says PayPal's events of a PayPal account saved or removed, about the customer and the account's address", async () => {
     const vault = {
       card_brand: "",

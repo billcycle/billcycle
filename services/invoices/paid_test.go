@@ -193,6 +193,20 @@ func TestASentInvoiceOncePaid(t *testing.T) {
 	if len(s.History) == 0 || s.History[0].Action != payments.ActionRecorded {
 		t.Errorf("history = %+v, want the payment first", s.History)
 	}
+	// A lost dispute of the payment reversed, which paid the invoice again, is among what happened to it; what
+	// another dispute's end left for staff to look into is not.
+	for _, action := range []string{payments.ActionDisputeOver, payments.ActionDisputeReversed} {
+		if err := w.db.Create(&models.Activity{
+			OccurredAt: time.Now(), ActorKind: models.ActorSystem, ActorName: "Stripe", Action: action, Details: "{}",
+			SubjectKind: models.SubjectPayment, SubjectID: &first.Payment.ID,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s, err = w.svc.Sent(t.Context(), number); err != nil || len(s.History) < 2 ||
+		s.History[0].Action != payments.ActionDisputeReversed || s.History[1].Action != payments.ActionRecorded {
+		t.Errorf("history = %+v, %v; want the dispute reversed, then the payment", s.History, err)
+	}
 
 	_, err = w.svc.Void(t.Context(), sam, number, "Billed twice.", number)
 	if e, _ := refusal(t, err); e.Code != apierr.CodeConflict ||

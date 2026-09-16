@@ -17,6 +17,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -60,13 +62,13 @@ var eventWaits = [EventTries - 1]time.Duration{5 * time.Minute, 25 * time.Minute
 var errLost = errors.New("another instance is trying the event")
 
 // usedKinds are the kinds of event BillCycle acts on: a payment that changed,
-// money given back, a dispute, a charge the provider changed, for its fee, a
-// saved card its network updated, a saved card, bank account or PayPal
-// account taken off its customer, and a PayPal account saved.
+// money given back, a dispute and its end, a charge the provider changed, for
+// its fee, a saved card its network updated, a saved card, bank account or
+// PayPal account taken off its customer, and a PayPal account saved.
 var usedKinds = map[provider.EventKind]bool{
 	provider.EventPayment: true, provider.EventRefunded: true, provider.EventDisputed: true,
-	provider.EventChargeChanged: true, provider.EventCardChanged: true, provider.EventMethodRemoved: true,
-	provider.EventMethodSaved: true,
+	provider.EventDisputeClosed: true, provider.EventChargeChanged: true, provider.EventCardChanged: true,
+	provider.EventMethodRemoved: true, provider.EventMethodSaved: true,
 }
 
 // Runs keeps how the payments' workers fared at each run, for Settings ›
@@ -396,7 +398,7 @@ func (s *Service) applyEvent(ctx context.Context, tx *gorm.DB, e *models.Payment
 		return s.applyPayment(ctx, tx, e, *f.payment, f.try)
 	case provider.EventRefunded:
 		return s.applyRefunds(ctx, tx, e, f)
-	case provider.EventDisputed:
+	case provider.EventDisputed, provider.EventDisputeClosed:
 		return s.applyDispute(ctx, tx, e, f)
 	case provider.EventChargeChanged:
 		if f.payment != nil {
@@ -533,7 +535,7 @@ func (s *Service) applyRefunds(ctx context.Context, tx *gorm.DB, e *models.Payme
 		if err := tx.WithContext(ctx).Take(&now, p.ID).Error; err != nil {
 			return "", fmt.Errorf("read %s again: %w", p.Number, err)
 		}
-		if err := s.recordGiven(ctx, tx, now, given); err != nil {
+		if err := s.recordGiven(ctx, tx, now, given, models.RefundAtProvider); err != nil {
 			return "", err
 		}
 		newly += given.Amount
@@ -547,35 +549,95 @@ func (s *Service) applyRefunds(ctx context.Context, tx *gorm.DB, e *models.Payme
 
 // ActionDisputed is a payment the card holder's bank, or its PayPal payer,
 // disputed, which the provider told BillCycle of: about the payment and
-// concerning its customer.
-const ActionDisputed = "payments.disputed"
+// concerning its customer. ActionDisputeWon is a dispute of one decided for
+// the business, which keeps the money, and ActionInquiryClosed an inquiry
+// the bank closed without its becoming a chargeback, which took nothing. A
+// dispute lost is the refund it made (ActionRefunded), for the reason
+// models.RefundDisputeLost, and ActionDisputeReversed is one lost and then
+// decided for the business after all, by a late win or a dispute withdrawn
+// late, its money back. ActionDisputeOver is a dispute lost for more than
+// was left of the payment, and ActionDisputeCurrency one lost in a currency
+// other than the payment's: what BillCycle could not take off the payment,
+// for staff to look into at the provider.
+const (
+	ActionDisputed        = "payments.disputed"
+	ActionDisputeWon      = "payments.dispute_won"
+	ActionInquiryClosed   = "payments.inquiry_closed"
+	ActionDisputeReversed = "payments.dispute_reversed"
+	ActionDisputeOver     = "payments.dispute_over"
+	ActionDisputeCurrency = "payments.dispute_currency"
+)
 
-// applyDispute marks the charge's payment disputed, with the trail's entry,
-// which Home lists for staff to answer at the provider. A payment still
-// clearing cannot be disputed yet, and the event fails until it has cleared,
-// as the drawing's does; one disputed already is left as it is. A payment
-// BillCycle never took is ignored.
+// applyDispute brings the charge's payment to where its dispute stands now,
+// as the provider says (f.charge.Dispute), whichever of the dispute's events
+// told of it: one that arrives late, as the catch-up can bring one, or that
+// staff replay, never takes the payment back to where the dispute stood
+// before. Open, the payment is disputed (disputed); won, closed as an
+// inquiry, or ended without being decided, it no longer is (undisputed),
+// and a loss recorded before is undone; lost, its money went back to the
+// payer (disputeLost). A provider that says only that a charge was disputed
+// tells of a dispute that came, which is open.
+//
+// A payment still clearing cannot be disputed yet, and the event fails until
+// it has cleared, as the drawing's does. A payment BillCycle never took is
+// ignored.
 func (s *Service) applyDispute(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent, f fetched) (string, error) {
 	p, err := s.paymentOf(ctx, tx, e, f)
 	if err != nil || p == nil {
 		return models.EventIgnored, err
 	}
 	e.Amount, e.Currency = p.Gross(), p.Currency
-	switch p.Status {
-	case models.PaymentDisputed:
-		return models.EventProcessed, nil
-	case models.PaymentPending:
+	d, closing := f.charge.Dispute, provider.EventKind(e.Kind) == provider.EventDisputeClosed
+	switch {
+	case closing && d == nil:
+		return "", fmt.Errorf("the provider tells of a dispute of charge %s ending, and lists none", f.charge.ID)
+	case p.Status == models.PaymentPending && closing:
+		return "", apierr.Conflict("%s was still clearing when its dispute ended, so the end could not be "+
+			"recorded. Once the payment has cleared, a replay records it.", p.Number)
+	case p.Status == models.PaymentPending:
 		return "", apierr.Conflict("%s was still clearing when the dispute arrived, so it could not be attached. "+
 			"Once the payment has cleared, a replay attaches it.", p.Number)
+	case d == nil || d.Status == provider.DisputeOpen:
+		return models.EventProcessed, s.disputed(ctx, tx, *p, d)
+	case d.Status == provider.DisputeLost:
+		return models.EventProcessed, s.disputeLost(ctx, tx, e, *p, *d)
+	}
+	return models.EventProcessed, s.undisputed(ctx, tx, *p, *d)
+}
+
+// disputed marks p disputed, with the trail's entry, which Home lists for
+// staff to answer at the provider; one disputed already is left as it is.
+//
+// So is one whose dispute d was lost, should it read as open again, which
+// no provider says a dispute decided does: an appeal comes before the
+// decision, and a loss undone, by a late win or a dispute withdrawn late,
+// reads as won. The money went back, and stays gone until the dispute is
+// decided again, which its next event tells of, won or lost (undisputed,
+// disputeLost). A payment taken back into dispute would be held there,
+// refunds refused, by the word of an event that might never come.
+func (s *Service) disputed(ctx context.Context, tx *gorm.DB, p models.Payment, d *provider.Dispute) error {
+	if p.Status == models.PaymentDisputed {
+		return nil
+	}
+	if d != nil {
+		lost, err := lostBefore(ctx, tx, p, d.ID)
+		if err != nil {
+			return err
+		}
+		if lost {
+			s.log.Info("payment dispute lost open again, the payment left as the loss left it", "payment", p.ID,
+				"number", p.Number, "dispute", d.ID)
+			return nil
+		}
 	}
 	now := s.now()
 	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
 		Updates(map[string]any{"status": models.PaymentDisputed, "updated_at": now}).Error; err != nil {
-		return "", fmt.Errorf("mark %s disputed: %w", p.Number, err)
+		return fmt.Errorf("mark %s disputed: %w", p.Number, err)
 	}
 	var c models.Customer
 	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
-		return "", fmt.Errorf("find the payment's customer: %w", err)
+		return fmt.Errorf("find the payment's customer: %w", err)
 	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: audit.Actor{Kind: models.ActorSystem, Name: providerName(p.Provider)}, Action: ActionDisputed,
@@ -585,10 +647,181 @@ func (s *Service) applyDispute(ctx context.Context, tx *gorm.DB, e *models.Payme
 			"reference": p.Reference, "card": p.CardBrand, "last4": p.Last4, "provider": p.Provider, "was": p.Status,
 		},
 	}); err != nil {
-		return "", err
+		return err
 	}
 	s.log.Warn("payment disputed", "payment", p.ID, "number", p.Number)
-	return models.EventProcessed, nil
+	return nil
+}
+
+// undisputed takes p, whose dispute d was won, closed as an inquiry or
+// ended without being decided, out of dispute, back to where its refunds
+// leave it (standing): none of its money went back for the dispute. A
+// dispute won, or an inquiry closed, says so in the trail; one that ended
+// undecided, as one prevented does, ended with a refund that its own event
+// records.
+//
+// A payment not disputed is left where it stands, and its trail still
+// says, once (lastWord), that the dispute was won or the inquiry closed: a
+// dispute whose end arrived before its start, so that BillCycle never
+// marked the payment disputed, and a loss that took nothing, as nothing
+// was left of the payment or it was in another currency, won late. A
+// dispute won that was lost before, by a late win or a dispute withdrawn
+// late, gave the money back to the business: what the loss recorded is
+// undone (lossReversed).
+func (s *Service) undisputed(ctx context.Context, tx *gorm.DB, p models.Payment, d provider.Dispute) error {
+	var refunds []models.Refund
+	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Find(&refunds).Error; err != nil {
+		return fmt.Errorf("read the refunds of %s: %w", p.Number, err)
+	}
+	if at := slices.IndexFunc(refunds, lostTo(d.ID)); at >= 0 && d.Status == provider.DisputeWon {
+		return s.lossReversed(ctx, tx, p, d, refunds, refunds[at])
+	}
+	action := ""
+	switch d.Status {
+	case provider.DisputeWon:
+		action = ActionDisputeWon
+	case provider.DisputeInquiryClosed:
+		action = ActionInquiryClosed
+	}
+	now, status := s.now(), standing(p, refunds)
+	switch {
+	case p.Status == models.PaymentDisputed:
+		if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
+			Updates(map[string]any{"status": status, "updated_at": now}).Error; err != nil {
+			return fmt.Errorf("take %s out of dispute: %w", p.Number, err)
+		}
+	case action == "":
+		return nil
+	default:
+		said, err := lastWord(ctx, tx, p, d.ID)
+		if err != nil || said.action == action || said.action == ActionDisputeReversed {
+			return err
+		}
+	}
+	s.log.Info("payment dispute ended", "payment", p.ID, "number", p.Number, "dispute", d.ID, "outcome", d.Status)
+	if action == "" {
+		return nil
+	}
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
+		return fmt.Errorf("find the payment's customer: %w", err)
+	}
+	return audit.Record(ctx, tx, now, audit.Event{
+		Actor: audit.Actor{Kind: models.ActorSystem, Name: providerName(p.Provider)}, Action: action,
+		About: audit.Payment(p.ID, c.ID),
+		Details: map[string]any{
+			"number": p.Number, "customer": c.Name, "amount": p.Gross(), "currency": p.Currency, "method": p.Method,
+			"reference": p.Reference, "card": p.CardBrand, "last4": p.Last4, "provider": p.Provider,
+			"dispute": d.ID, "now": status,
+		},
+	})
+}
+
+// disputeLost records the money of p that its lost dispute d took back as a
+// refund the provider made, for the reason models.RefundDisputeLost, as one
+// made in its own dashboard is recorded (recordGiven): the invoices it paid
+// are owed that much again, and the payment is refunded, or part refunded,
+// as the trail says why. The dispute is recorded once, by the provider's ID
+// for it, however many of its events arrive, and a payment taken back into
+// dispute since is taken out again.
+//
+// A dispute takes back no more than is left of the payment in BillCycle, and
+// changes no invoice beyond it. One lost for more, after a refund given
+// before it came, or for more than the charge, as a currency's movement can
+// make it, says so in the trail after the refund, with what was recorded
+// lost, all that was left, and Home lists it for staff to check at the
+// provider. Stripe usually gives back the part refunded before, and its
+// dashboard then calls the dispute partially won, while the dispute BillCycle
+// reads stays lost: what came back is not BillCycle's to see. One that
+// finds nothing left takes the payment out of dispute. A dispute in a
+// currency other than the payment's takes nothing, as its amount cannot be
+// set against the payment's; the trail and Home say so.
+func (s *Service) disputeLost(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent, p models.Payment,
+	d provider.Dispute,
+) error {
+	var before []models.Refund
+	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Find(&before).Error; err != nil {
+		return fmt.Errorf("read the refunds of %s: %w", p.Number, err)
+	}
+	e.Amount = d.Amount
+	if slices.ContainsFunc(before, lostTo(d.ID)) {
+		return s.outOfDispute(ctx, tx, p, before)
+	}
+	if d.Currency != "" && !strings.EqualFold(d.Currency, p.Currency) {
+		e.Currency = strings.ToUpper(d.Currency)
+		s.log.Error("dispute lost in another currency than the payment's", "payment", p.ID, "number", p.Number,
+			"dispute", d.ID, "amount", d.Amount, "currency", e.Currency)
+		if err := s.noteLoss(ctx, tx, p, ActionDisputeCurrency, d, map[string]any{
+			"amount": d.Amount, "currency": e.Currency, "paid_in": p.Currency,
+		}); err != nil {
+			return err
+		}
+		return s.outOfDispute(ctx, tx, p, before)
+	}
+	p.Status = standing(p, before)
+	amount, fee := left(p, before)
+	taken := max(min(d.Amount, amount+fee), 0)
+	if taken > 0 {
+		if err := s.recordGiven(ctx, tx, p, provider.Refund{ID: d.ID, Amount: taken},
+			models.RefundDisputeLost); err != nil {
+			return err
+		}
+		s.log.Warn("payment dispute lost", "payment", p.ID, "number", p.Number, "dispute", d.ID, "amount", taken)
+	} else if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
+		Updates(map[string]any{"status": p.Status, "updated_at": s.now()}).Error; err != nil {
+		return fmt.Errorf("take %s out of dispute: %w", p.Number, err)
+	}
+	if taken >= d.Amount {
+		return nil
+	}
+	// Said after the refund, so that the refund, which is the loss's own
+	// word, does not take the note's place (lastWord).
+	s.log.Error("dispute lost for more than is left of the payment", "payment", p.ID, "number", p.Number,
+		"dispute", d.ID, "amount", d.Amount, "left", taken)
+	return s.noteLoss(ctx, tx, p, ActionDisputeOver, d, map[string]any{
+		"amount": d.Amount, "currency": p.Currency, "left": taken, "over": d.Amount - taken,
+	})
+}
+
+// outOfDispute takes p out of dispute, to where its refunds rs leave it
+// (standing), when it is disputed; it leaves any other as it is.
+func (s *Service) outOfDispute(ctx context.Context, tx *gorm.DB, p models.Payment, rs []models.Refund) error {
+	if p.Status != models.PaymentDisputed {
+		return nil
+	}
+	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
+		Updates(map[string]any{"status": standing(p, rs), "updated_at": s.now()}).Error; err != nil {
+		return fmt.Errorf("take %s out of dispute: %w", p.Number, err)
+	}
+	return nil
+}
+
+// lostTo matches the refund that dispute id made as it was lost.
+func lostTo(id string) func(models.Refund) bool {
+	return func(r models.Refund) bool { return r.Reason == models.RefundDisputeLost && r.ProviderRefund == id }
+}
+
+// standing is where p stands as its refunds rs leave it, out of dispute
+// (refundedBy); a payment that is not disputed stands where it is.
+func standing(p models.Payment, rs []models.Refund) string {
+	if p.Status != models.PaymentDisputed {
+		return p.Status
+	}
+	return refundedBy(p, rs)
+}
+
+// refundedBy is where p stands as its refunds rs leave it, whatever it
+// stands at now: as it came in when none of it went back, refunded once all
+// of it has, and part refunded in between.
+func refundedBy(p models.Payment, rs []models.Refund) string {
+	amount, fee := left(p, rs)
+	switch {
+	case len(rs) == 0:
+		return models.PaymentSucceeded
+	case amount+fee <= 0:
+		return models.PaymentRefunded
+	}
+	return models.PaymentPartRefunded
 }
 
 // failed keeps that e's try failed, and why: it is tried again after the

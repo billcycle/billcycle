@@ -639,19 +639,48 @@ func TestCharge(t *testing.T) {
 		map[string]any{"id": "re_x", "object": "refund", "amount": 999, "currency": "usd", "status": "failed", "created": 150},
 		map[string]any{"id": "re_1", "object": "refund", "amount": 200, "currency": "usd", "status": "succeeded", "created": 100},
 	)))
+	// Its latest dispute is the one that counts, as it stands now.
+	f.on(http.MethodGet, "/v1/disputes", answer(list(
+		map[string]any{"id": "du_1", "object": "dispute", "amount": 1499, "currency": "usd", "status": "won", "created": 100},
+		map[string]any{"id": "du_2", "object": "dispute", "amount": 799, "currency": "usd", "status": "lost", "created": 300},
+		map[string]any{"id": "du_0", "object": "dispute", "amount": 1499, "currency": "usd", "status": "won", "created": 50},
+	)))
 	got, err := p.Charge(context.Background(), "ch_1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := provider.Charge{ID: "ch_1", PaymentID: "pi_1", Amount: 1499, AmountRefunded: 700, Currency: "usd", Disputed: true,
-		Refunds: []provider.Refund{{ID: "re_1", Amount: 200, Currency: "usd"}, {ID: "re_2", Amount: 500, Currency: "usd"}}}
+		Refunds: []provider.Refund{{ID: "re_1", Amount: 200, Currency: "usd"}, {ID: "re_2", Amount: 500, Currency: "usd"}},
+		Dispute: &provider.Dispute{ID: "du_2", Amount: 799, Currency: "usd", Status: provider.DisputeLost}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Charge = %+v\nwant     %+v", got, want)
 	}
 	wantForm(t, f.last(http.MethodGet, "/v1/refunds").form, map[string]string{"charge": "ch_1"}, nil)
+	wantForm(t, f.last(http.MethodGet, "/v1/disputes").form, map[string]string{"charge": "ch_1"}, nil)
+
+	// A charge never disputed is read without asking for its disputes, and
+	// one Stripe says was disputed and lists none of has none.
+	f.on(http.MethodGet, "/v1/charges/ch_2", answer(map[string]any{
+		"id": "ch_2", "object": "charge", "amount": 1499, "currency": "usd", "payment_intent": "pi_2",
+	}))
+	asked := len(f.called(http.MethodGet, "/v1/disputes"))
+	if got, err := p.Charge(context.Background(), "ch_2"); err != nil || got.Dispute != nil ||
+		len(f.called(http.MethodGet, "/v1/disputes")) != asked {
+		t.Fatalf("Charge of one never disputed = %+v, %v", got, err)
+	}
+	f.on(http.MethodGet, "/v1/disputes", answer(list()))
+	if got, err := p.Charge(context.Background(), "ch_1"); err != nil || got.Dispute != nil || !got.Disputed {
+		t.Fatalf("Charge of one with no dispute listed = %+v, %v", got, err)
+	}
 
 	_, err = p.Charge(context.Background(), "ch_9")
 	wantErr(t, err, provider.ErrNotFound)
+
+	// A charge read without its dispute would say nothing of how it ended,
+	// so a list that fails fails the read.
+	f.on(http.MethodGet, "/v1/disputes", stripeError(http.StatusInternalServerError, "api_error", "", "down", nil))
+	_, err = p.Charge(context.Background(), "ch_1")
+	wantErr(t, err, provider.ErrUnavailable)
 
 	// A charge read without its refunds would say less was given back than
 	// was, so a list that fails fails the read.
@@ -664,6 +693,43 @@ func TestCharge(t *testing.T) {
 	wantErr(t, err, provider.ErrNotFound)
 	if f.requests() != before {
 		t.Fatal("an ID that isn't one was sent")
+	}
+}
+
+// Where a dispute at Stripe stands, in BillCycle's words: won; an inquiry
+// closed without becoming a chargeback, which took nothing; lost; prevented,
+// which ended with a refund of its own; and still being decided, an appeal
+// included.
+func TestDisputeStatus(t *testing.T) {
+	for _, tt := range []struct {
+		status string
+		want   provider.DisputeStatus
+	}{
+		{"won", provider.DisputeWon},
+		{"warning_closed", provider.DisputeInquiryClosed},
+		{"lost", provider.DisputeLost},
+		{"prevented", provider.DisputeClosed},
+		{"needs_response", provider.DisputeOpen},
+		{"under_review", provider.DisputeOpen},
+		{"warning_needs_response", provider.DisputeOpen},
+		{"warning_under_review", provider.DisputeOpen},
+		{"appeal_needs_response", provider.DisputeOpen},
+		{"appeal_under_review", provider.DisputeOpen},
+	} {
+		t.Run(tt.status, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodGet, "/v1/charges/ch_1", answer(map[string]any{
+				"id": "ch_1", "object": "charge", "amount": 1499, "currency": "usd", "disputed": true,
+			}))
+			f.on(http.MethodGet, "/v1/refunds", answer(list()))
+			f.on(http.MethodGet, "/v1/disputes", answer(list(
+				map[string]any{"id": "du_1", "object": "dispute", "amount": 1499, "currency": "usd", "status": tt.status},
+			)))
+			got, err := p.Charge(t.Context(), "ch_1")
+			if err != nil || got.Dispute == nil || got.Dispute.Status != tt.want {
+				t.Errorf("Charge = %+v, %v; want the dispute %s", got, err, tt.want)
+			}
+		})
 	}
 }
 

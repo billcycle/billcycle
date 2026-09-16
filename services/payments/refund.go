@@ -262,7 +262,7 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 	if p.Provider != "" {
 		details["card"], details["last4"] = p.CardBrand, p.Last4
 	}
-	if r.Reason == models.RefundAtProvider {
+	if r.Reason == models.RefundAtProvider || r.Reason == models.RefundDisputeLost {
 		details["provider"], details["provider_refund"] = p.Provider, r.ProviderRefund
 	}
 	return audit.Record(ctx, tx, now, audit.Event{
@@ -271,11 +271,12 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 }
 
 // recordGiven records refund given, which the payment provider made of p
-// outside BillCycle, in its own dashboard, through tx, with p locked: as a
-// refund staff gave in BillCycle would be, but for the reason, which nobody
-// gave in BillCycle, and the card fee, which goes back in the same share of
-// what is left of it as of all that is left, as no one said to keep it. The
-// trail says the provider gave it.
+// outside BillCycle, in its own dashboard (models.RefundAtProvider), or as
+// the payment's dispute was lost (models.RefundDisputeLost), for reason,
+// through tx, with p locked: as a refund staff gave in BillCycle would be,
+// but for the reason, which nobody gave in BillCycle, and the card fee, which
+// goes back in the same share of what is left of it as of all that is left,
+// as no one said to keep it. The trail says the provider gave it.
 //
 // The provider's refund must fit what is left of p: one that does not, or of
 // a payment none of which can go back, is refused in words that say why, as
@@ -283,7 +284,9 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 // disputed since is no such payment: the refund was given before the dispute
 // came, whatever order the provider's events arrived in, and the payment
 // stays disputed (keepRefund), as the card's bank still decides.
-func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment, given provider.Refund) error {
+func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment, given provider.Refund,
+	reason string,
+) error {
 	if p.Status != models.PaymentDisputed {
 		if err := canGoBack(p); err != nil {
 			return err
@@ -296,7 +299,7 @@ func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment
 	amountLeft, feeLeft := left(p, before)
 	name := providerName(p.Provider)
 	r := models.Refund{
-		Amount: given.Amount, Reason: models.RefundAtProvider, ProviderRefund: utils.Truncate(given.ID, 255),
+		Amount: given.Amount, Reason: reason, ProviderRefund: utils.Truncate(given.ID, 255),
 		RefundedBy: name,
 	}
 	if err := split(&r, true, amountLeft, feeLeft, p); err != nil {
@@ -315,7 +318,7 @@ func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment
 		return err
 	}
 	s.log.Info("payment refunded at the provider", "payment", p.ID, "number", p.Number, "amount", r.Amount,
-		"refund", r.ProviderRefund)
+		"refund", r.ProviderRefund, "reason", r.Reason)
 	return nil
 }
 

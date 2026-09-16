@@ -498,6 +498,18 @@ describe("Payment events", () => {
         "processed, the payment may not show the fee the provider kept.",
     );
 
+    // A dispute decided waits to show how it ended.
+    wrapper!.unmount();
+    serve(page([succeeded], { counts: { all: 6, failed: 1, ignored: 0 } }), records, {
+      count: 1,
+      latest: event("evt_10", { type: "charge.dispute.closed", kind: "dispute_closed", status: "failed" }),
+    });
+    const decided = await open();
+    expect(warned(decided)).toBe(
+      "An event failed to process. charge.dispute.closed from Stripe for Kestrel Law · $220.00. Until it is " +
+        "processed, the payment does not show how its dispute ended.",
+    );
+
     // Not on Failed, which lists them.
     wrapper!.unmount();
     serve(page([disputed]));

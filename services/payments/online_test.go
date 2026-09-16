@@ -171,6 +171,9 @@ type online struct {
 	// meanwhile.
 	cardErr            error
 	cardRead, removing func()
+	// chargeAs is what a charge read back answers, from what the stand-in
+	// says of it, where a test says: a dispute the stand-in never makes.
+	chargeAs func(provider.Charge) provider.Charge
 }
 
 func (o online) Name() string           { return o.name }
@@ -303,6 +306,14 @@ func (o online) Card(ctx context.Context, id string) (provider.Card, error) {
 		return provider.Card{}, o.cardErr
 	}
 	return o.Provider.Card(ctx, id)
+}
+
+func (o online) Charge(ctx context.Context, id string) (provider.Charge, error) {
+	ch, err := o.Provider.Charge(ctx, id)
+	if err != nil || o.chargeAs == nil {
+		return ch, err
+	}
+	return o.chargeAs(ch), nil
 }
 
 // stand is the development stand-in, ready, on the tests' clock.

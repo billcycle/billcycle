@@ -57,6 +57,8 @@ func (a *api) intake() {
 // by the time the answer comes. With the stand-in out of reach, a dispute's
 // event fails, and hurried until its tries run out, waits for staff; once
 // the stand-in is back, a replay applies it, and the payment is disputed.
+// The bank decides the dispute for the card holder, and what was left of the
+// payment goes back to them, recorded as the dispute lost.
 func TestTheStandInsDashboard(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -115,6 +117,19 @@ func TestTheStandInsDashboard(t *testing.T) {
 	if got := page(); got.Status != models.PaymentDisputed {
 		t.Fatalf("the dispute applied, the payment is %+v", got)
 	}
+
+	expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
+		body: map[string]any{"kind": devpay.SimulateDisputeLost}}), http.StatusNoContent, "")
+	got := page()
+	if got.Status != models.PaymentRefunded || len(got.Refunds) != 2 || got.Refunds[1].Reason != models.RefundDisputeLost ||
+		got.Refunds[0].Amount+got.Refunds[1].Amount != got.Amount+got.Fee || got.Refundable != 0 {
+		t.Fatalf("the dispute lost, the payment is %+v", got)
+	}
+	if e := a.standInEvent("charge.dispute.closed"); e.Status != models.EventProcessed {
+		t.Fatalf("the dispute's end is %+v", e)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
+		body: map[string]any{"kind": devpay.SimulateDisputeWon}}), http.StatusConflict, "")
 }
 
 // A bank payment still clearing clears from the dashboard, as its bank would

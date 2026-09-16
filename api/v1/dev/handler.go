@@ -121,8 +121,10 @@ type authenticationRequest struct {
 // simulationRequest is what is done to a payment at its stand-in: Kind
 // "refund" gives back Amount, or all that is left when it is 0; Kind
 // "dispute" has the card holder's bank, or the PayPal payer, dispute all of
-// it; and Kinds "clear" and "return" have the bank of a bank payment still
-// clearing confirm it, or send it back, which ignore Amount.
+// it; Kinds "dispute_won" and "dispute_lost" have the card holder's bank
+// decide its dispute, for the business or for them; and Kinds "clear" and
+// "return" have the bank of a bank payment still clearing confirm it, or send
+// it back. All but "refund" ignore Amount.
 type simulationRequest struct {
 	Kind   string `json:"kind"`
 	Amount int64  `json:"amount"`

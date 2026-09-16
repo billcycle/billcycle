@@ -494,7 +494,8 @@ const autopayNotice = computed(() => {
 // The notice over an owed invoice whose money went back while autopay was still to charge it: autopay no longer
 // charges it, as charging it again would take what was just given back, and the invoice stays due for the customer to
 // pay from its link, or for staff to charge. A refund marks in its entry each invoice it stopped autopay at, and the
-// notice says what the latest of them gave back, of which payment, in the payment's currency.
+// notice says what the latest of them gave back, of which payment, in the payment's currency, and whether it was the
+// payment's lost dispute that took it back.
 const wentBack = computed(() => {
   const x = inv.value;
   if (!x || !open.value || x.autopay !== "stopped") {
@@ -520,7 +521,10 @@ const wentBack = computed(() => {
       return {
         lead: t("invoices.wentBack.lead"),
         rest: [
-          t("invoices.wentBack.refund", { amount: payWords.amount(mine.amount, currency), payment }),
+          t(e.details.reason === "dispute_lost" ? "invoices.wentBack.disputeLost" : "invoices.wentBack.refund", {
+            amount: payWords.amount(mine.amount, currency),
+            payment,
+          }),
           t("invoices.wentBack.rest", { customer: x.customer.name }),
         ].join(" "),
       };

@@ -168,6 +168,13 @@ var actions = map[string]string{
 	payments.ActionCleared:     AreaPayments,
 	payments.ActionReturned:    AreaPayments,
 	payments.ActionDisputed:    AreaPayments,
+	payments.ActionDisputeWon:  AreaPayments,
+	// How else a dispute ended: an inquiry closed, a loss reversed, and a
+	// loss BillCycle could not take off the payment.
+	payments.ActionInquiryClosed:   AreaPayments,
+	payments.ActionDisputeReversed: AreaPayments,
+	payments.ActionDisputeOver:     AreaPayments,
+	payments.ActionDisputeCurrency: AreaPayments,
 	// Account credit applied is an entry about the invoice it paid, but it
 	// is money that came in, so it is among the payments.
 	payments.ActionCreditApplied: AreaPayments,

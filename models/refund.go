@@ -35,6 +35,13 @@ var RefundReasons = []string{RefundBilledByMistake, RefundNotDelivered, RefundCu
 // where it was made instead.
 const RefundAtProvider = "at_provider"
 
+// RefundDisputeLost is the money of a payment whose dispute was lost: the
+// card holder's bank decided for them, and the payment provider took the
+// money back for them, which BillCycle learns of from the provider's event.
+// It is recorded as a refund, as the money went back to the payer, and never
+// offered: the refund's ProviderRefund is the provider's ID for the dispute.
+const RefundDisputeLost = "dispute_lost"
+
 // RefundCreditNote is the credit left on a credit note given back to the
 // customer through one of their payments (Refund.CreditNoteID): the credit
 // note says why, and the refund keeps its reason as its note.

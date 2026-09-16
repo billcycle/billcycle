@@ -481,7 +481,7 @@ type Refund struct {
 	ID          string             `json:"id" import:"id,required"`
 	Payment     string             `json:"payment" import:"ref(payments),required"`
 	Amount      Money              `json:"amount" import:"money,required"`
-	Reason      string             `json:"reason" import:"one of,required" words:"billed_by_mistake not_delivered customer_asked other credit_note at_provider"`
+	Reason      string             `json:"reason" import:"one of,required" words:"billed_by_mistake not_delivered customer_asked other dispute_lost credit_note at_provider"`
 	Note        string             `json:"note,omitempty" import:"text 1000"`
 	RefundedOn  string             `json:"refunded_on" import:"day,required"`
 	RefundedBy  string             `json:"refunded_by,omitempty" import:"user"`

@@ -17,6 +17,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/billcycle/billcycle/apierr"
@@ -70,7 +72,8 @@ func (in *intent) view() provider.Result {
 	return out
 }
 
-// charge is money that moved: a payment that went through.
+// charge is money that moved: a payment that went through. A disputed one
+// has its dispute, as it stands.
 type charge struct {
 	id       string
 	payment  string
@@ -79,19 +82,30 @@ type charge struct {
 	refunded int64
 	currency string
 	refunds  []provider.Refund
-	disputed bool
+	dispute  *provider.Dispute
+}
+
+// disputed reports whether its dispute is open, or was lost: either way the
+// money is the bank's, and none of it can be refunded, as Stripe refuses.
+func (ch *charge) disputed() bool {
+	return ch.dispute != nil && ch.dispute.Status != provider.DisputeWon
 }
 
 func (ch *charge) view() provider.Charge {
-	return provider.Charge{
+	out := provider.Charge{
 		ID:             ch.id,
 		PaymentID:      ch.payment,
 		Amount:         ch.amount,
 		AmountRefunded: ch.refunded,
 		Currency:       ch.currency,
 		Refunds:        append([]provider.Refund(nil), ch.refunds...),
-		Disputed:       ch.disputed,
+		Disputed:       ch.dispute != nil,
 	}
+	if ch.dispute != nil {
+		d := *ch.dispute
+		out.Dispute = &d
+	}
+	return out
 }
 
 // Pay takes a payment with a card BillCycle's card form gave, or a saved
@@ -398,7 +412,7 @@ func (p *Provider) recorded(paymentID string) *charge {
 func (p *Provider) refund(ctx context.Context, ch *charge, amount int64) (provider.Refund, error) {
 	left := ch.amount - ch.refunded
 	switch {
-	case ch.disputed:
+	case ch.disputed():
 		// The bank has taken the money back already: there is nothing of it
 		// to give, and Stripe refuses as well.
 		return provider.Refund{}, fmt.Errorf("charge %s is disputed: %w", ch.id, provider.ErrNothingToRefund)
@@ -434,13 +448,22 @@ func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error)
 // a card holder's bank, and what a bank does with a payment from an account
 // days after it was made: SimulateClear has it go through or come back, as
 // its account does (bankBehaviour), and SimulateReturn has it come back
-// whatever the account, for want of money.
+// whatever the account, for want of money. SimulateDisputeWon and
+// SimulateDisputeLost have the bank decide a dispute, for the business or for
+// the card holder, as Stripe's test mode does with the evidence it is given.
 const (
-	SimulateRefund  = "refund"
-	SimulateDispute = "dispute"
-	SimulateClear   = "clear"
-	SimulateReturn  = "return"
+	SimulateRefund      = "refund"
+	SimulateDispute     = "dispute"
+	SimulateDisputeWon  = "dispute_won"
+	SimulateDisputeLost = "dispute_lost"
+	SimulateClear       = "clear"
+	SimulateReturn      = "return"
 )
+
+// simulations are the kinds of simulation, as a refusal lists them.
+var simulations = []string{
+	SimulateRefund, SimulateDispute, SimulateDisputeWon, SimulateDisputeLost, SimulateClear, SimulateReturn,
+}
 
 // Simulation is a refund or a chargeback made at the provider rather than
 // through BillCycle, or a bank payment's bank answering.
@@ -450,8 +473,7 @@ const (
 // its charge, its customer and its currency. A charge it does not remember is
 // recorded from them, as of Amount.
 type Simulation struct {
-	// Kind is SimulateRefund, SimulateDispute, SimulateClear or
-	// SimulateReturn.
+	// Kind is one of the simulations.
 	Kind string
 	// PaymentID and ChargeID are the provider's; either finds a charge it
 	// remembers.
@@ -466,6 +488,16 @@ type Simulation struct {
 	Amount int64
 }
 
+// kinds is the kinds of simulation, as a refusal lists them: "refund",
+// "dispute", … or "return".
+func kinds() string {
+	quoted := make([]string, len(simulations))
+	for i, k := range simulations {
+		quoted[i] = strconv.Quote(k)
+	}
+	return strings.Join(quoted[:len(quoted)-1], ", ") + " or " + quoted[len(quoted)-1]
+}
+
 // Simulate makes a refund or a chargeback as if from Stripe's dashboard, and
 // tells BillCycle with the event Stripe would send.
 //
@@ -474,58 +506,95 @@ type Simulation struct {
 // inside a transaction, where that wait could be for the transaction itself.
 func (p *Provider) Simulate(ctx context.Context, s Simulation) error {
 	switch {
-	case s.Kind != SimulateRefund && s.Kind != SimulateDispute && s.Kind != SimulateClear && s.Kind != SimulateReturn:
-		return apierr.Validation("kind must be %q, %q, %q or %q.", SimulateRefund, SimulateDispute, SimulateClear,
-			SimulateReturn)
+	case !slices.Contains(simulations, s.Kind):
+		return apierr.Validation("kind must be %s.", kinds())
 	case s.Amount < 0:
 		return apierr.Validation("amount must not be below zero.")
 	case s.Kind == SimulateClear || s.Kind == SimulateReturn:
 		return p.settleBank(ctx, s)
 	}
 	p.mu.Lock()
+	remembered := p.rememberedCharge(s) != nil
 	ch := p.simulatedCharge(s)
 	if ch == nil {
 		p.mu.Unlock()
 		return apierr.NotFound("The provider doesn't remember that payment. Say how much it was for.")
 	}
-	if s.Kind == SimulateRefund {
-		if _, err := p.refund(ctx, ch, s.Amount); err != nil {
-			p.mu.Unlock()
-			if errors.Is(err, provider.ErrNothingToRefund) {
-				return apierr.Conflict("Nothing is left of that payment to refund.").Wrap(err)
-			}
-			return apierr.Validation("That's more than is left of the payment.").Wrap(err)
+	var err error
+	switch s.Kind {
+	case SimulateRefund:
+		if _, err = p.refund(ctx, ch, s.Amount); errors.Is(err, provider.ErrNothingToRefund) {
+			err = apierr.Conflict("Nothing is left of that payment to refund.").Wrap(err)
+		} else if err != nil {
+			err = apierr.Validation("That's more than is left of the payment.").Wrap(err)
 		}
-	} else {
-		if ch.disputed {
-			p.mu.Unlock()
-			return apierr.Conflict("That payment is disputed already.")
+	case SimulateDispute:
+		if ch.dispute != nil {
+			err = apierr.Conflict("That payment is disputed already.")
+		} else {
+			p.dispute(ctx, ch)
 		}
-		p.dispute(ctx, ch)
+	default:
+		err = p.decide(ctx, ch, s.Kind == SimulateDisputeWon, remembered)
 	}
 	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	return p.Flush(ctx)
 }
 
-// dispute has the card holder's bank dispute a charge, with p.mu held, and
-// tells BillCycle as Stripe does, with charge.dispute.created. Stripe's
-// dispute names the charge and its payment, not the customer: BillCycle finds
-// them from the payment.
+// dispute has the card holder's bank dispute a charge, all that is left of
+// it, with p.mu held, and tells BillCycle as Stripe does, with
+// charge.dispute.created. Stripe's dispute names the charge and its payment,
+// not the customer: BillCycle finds them from the payment.
 func (p *Provider) dispute(ctx context.Context, ch *charge) {
-	ch.disputed = true
+	ch.dispute = &provider.Dispute{
+		ID: newID(prefixDispute), Amount: ch.amount - ch.refunded, Currency: ch.currency, Status: provider.DisputeOpen,
+	}
 	p.queueEvent(ctx, "charge.dispute.created", p.now(), event{Charge: ch.id, Payment: ch.payment})
 }
 
-// simulatedCharge finds the charge a simulation is about, with p.mu held, or
-// records it from what the caller passed; nil when there is too little to.
-func (p *Provider) simulatedCharge(s Simulation) *charge {
+// decide has the card holder's bank decide the charge's dispute, for the
+// business (won) or for them, with p.mu held, and tells BillCycle as Stripe
+// does, with charge.dispute.closed. A charge the provider did not remember
+// (remembered), as it forgets them when the server stops, is taken to be
+// disputed, as the caller asks for its dispute to be decided.
+func (p *Provider) decide(ctx context.Context, ch *charge, won, remembered bool) error {
+	switch {
+	case ch.dispute == nil && remembered:
+		return apierr.Conflict("That payment isn't disputed.")
+	case ch.dispute == nil:
+		ch.dispute = &provider.Dispute{
+			ID: newID(prefixDispute), Amount: ch.amount, Currency: ch.currency, Status: provider.DisputeOpen,
+		}
+	case ch.dispute.Status != provider.DisputeOpen:
+		return apierr.Conflict("That payment's dispute has been decided already.")
+	}
+	ch.dispute.Status = provider.DisputeLost
+	if won {
+		ch.dispute.Status = provider.DisputeWon
+	}
+	p.queueEvent(ctx, "charge.dispute.closed", p.now(), event{Charge: ch.id, Payment: ch.payment})
+	return nil
+}
+
+// rememberedCharge finds the charge a simulation is about, with p.mu held:
+// nil when the provider does not remember it.
+func (p *Provider) rememberedCharge(s Simulation) *charge {
 	if ch, ok := p.charges[s.ChargeID]; ok {
 		return ch
 	}
 	if in, ok := p.payments[s.PaymentID]; ok && in.charge != "" {
 		return p.charges[in.charge]
 	}
-	if ch := p.recorded(s.PaymentID); ch != nil {
+	return p.recorded(s.PaymentID)
+}
+
+// simulatedCharge finds the charge a simulation is about, with p.mu held, or
+// records it from what the caller passed; nil when there is too little to.
+func (p *Provider) simulatedCharge(s Simulation) *charge {
+	if ch := p.rememberedCharge(s); ch != nil {
 		return ch
 	}
 	if s.Amount == 0 || (s.PaymentID == "" && s.ChargeID == "") {

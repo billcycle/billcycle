@@ -1284,6 +1284,37 @@ describe("money given back from an invoice", () => {
       wrapper = null;
     }
   });
+
+  it("says over an owed invoice whose money a lost dispute took that it went back as the dispute was lost", async () => {
+    const lost: HistoryEntry = {
+      occurred_at: new Date(2026, 11, 8, 12, 5).toISOString(),
+      actor_kind: "system",
+      actor_name: "Stripe",
+      action: "payments.refunded",
+      details: {
+        number: "PAY-2026-0001",
+        currency: "USD",
+        amount: 103869,
+        reason: "dispute_lost",
+        invoices: [{ number: "INV-2026-0004", amount: 103869, autopay: "stopped" }],
+      },
+    };
+    const tries = { "GET /admin/payments/tries/INV-2026-0004": retryingAutopay({ state: "stopped", tries: [] }) };
+    const owed = sentInvoice({
+      amount_paid: 0,
+      balance: 103869,
+      autopay: "stopped",
+      payments: [paidBy({ status: "refunded" })],
+      history: [lost, ...paidInFull.history],
+    });
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: owed, ...tries }, refunder);
+    expect(wrapper!.get('[data-test="went-back-notice"] .flex-grow-1').text()).toBe(
+      "Autopay no longer charges this invoice: $1,038.69 of PAY-2026-0001 went back as its dispute was lost. It stays due for Harbor & Pine Dental to pay from its link, or for staff to charge.",
+    );
+    expect(history()[0]).toBe(
+      "Dispute lost: $1,038.69 of PAY-2026-0001 went back, so autopay no longer charges the invoice | Today, 12:05 PM",
+    );
+  });
 });
 
 describe("late fees on an invoice", () => {

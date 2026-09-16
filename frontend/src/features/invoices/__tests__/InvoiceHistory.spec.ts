@@ -360,6 +360,38 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  it("says what a lost dispute took back, autopay stopped at it, and what its reversal paid again, in green", () => {
+    // The money a payment's lost dispute took off this invoice, with autopay still to charge it and not; the loss
+    // reversed, the money paying it again; and one reversed after the invoice changed, which paid it nothing.
+    const stripe = { actor_kind: "system" as const, actor_name: "Stripe" };
+    const lost = (invoices: unknown, day: number) =>
+      entry(
+        "payments.refunded",
+        { number: "PAY-2026-0001", currency: "USD", amount: 50000, reason: "dispute_lost", note: "", invoices },
+        day,
+        stripe,
+      );
+    const reversed = (invoices: unknown, day: number) =>
+      entry(
+        "payments.dispute_reversed",
+        { number: "PAY-2026-0001", currency: "USD", amount: 50000, settled: invoices !== null, invoices },
+        day,
+        stripe,
+      );
+    expect(
+      said([
+        reversed(null, 9),
+        reversed([{ number: "INV-2026-0004", amount: 50000, paid: true }], 8),
+        lost([{ number: "INV-2026-0004", amount: 50000, autopay: "stopped" }], 7),
+        lost([{ number: "INV-2026-0004", amount: 20000 }], 6),
+      ]).map(([words, , tone]) => [words, tone]),
+    ).toEqual([
+      ["PAY-2026-0001's lost dispute was reversed, and $500.00 paid it again", "ok"],
+      ["Dispute lost: $500.00 of PAY-2026-0001 went back, so autopay no longer charges the invoice", "warn"],
+      ["Dispute lost: $200.00 of PAY-2026-0001 went back", "warn"],
+    ]);
+  });
+
   it("says (autopay) of a payment autopay made, as drawn, and who tried it now when staff did", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     const visa = { method: "card", card: "visa", last4: "4242" };

@@ -8,7 +8,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import { useLoad } from "@/composables/useLoad";
 import { getEmails } from "@/features/emails/api";
 import { useEmailWords } from "@/features/emails/composables/useEmailWords";
-import type { Attention } from "@/features/home/api";
+import type { Attention, DisputeNote } from "@/features/home/api";
 import { getEvents } from "@/features/payment-events/api";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -24,7 +24,14 @@ import { money } from "@/utils/money";
 // button that deals with it, under a red badge with how many there are. As far as BillCycle goes yet, that is first, as
 // the drawing has it, an invoice autopay could not charge, retrying or given up on after its last try, whose rest lead
 // to Payments' Failed tab; then a payment the card holder's bank disputed in the last three weeks, the latest first,
-// for a role that may give money back: the Admins and Billing whom the drawing says a dispute's event tells; an invoice
+// for a role that may give money back: the Admins and Billing whom the drawing says a dispute's event tells, and after
+// them, for the same roles, a payment whose dispute was lost over the same weeks, its money gone back to the card
+// holder and its invoices owed again, the latest first, by the day the loss was recorded on, and what the end of a
+// dispute told them to look into over the same weeks, the latest first: a lost dispute reversed, its money back, in
+// green when BillCycle put it back and in amber when it is to record by hand, and one lost for more than was left of
+// the payment, which took no more off it than was left and which they check at the provider, as it usually gives
+// back what was refunded before, or lost in another currency than the payment's, which took nothing off it, in red;
+// an invoice
 // more than 30 days overdue, the longest overdue first, with the reminders it has had; a late fee added in the last two
 // weeks that stands on an invoice still owed, the newest first, as the drawing words it, so that somebody sees what the
 // morning added before the customer asks; a scheduled send that could not be made, which the drawing does not show, as the nearest of its failures; a subscription its customer cancelled that
@@ -35,8 +42,9 @@ import { money } from "@/utils/money";
 // opens it beside Payment events (Open, for a role that may only read it), and an email that failed which nobody has
 // dealt with. Each kind lists five, then a row for the rest, leading to their list. The drawing lists no dispute: its
 // row opens the payment, whose trail leads to the dispute's event and on to the provider, where a dispute is answered,
-// and the rest of them lead to Payment events, searched for disputes, there being no list of disputed payments; the rest
-// of the late fees lead to the overdue invoices, which hold them all.
+// and the rest of them lead to Payment events, searched for disputes, there being no list of disputed payments, as do
+// the rest of the disputes lost and of what disputes told; the rest of the late fees lead to the overdue invoices, which
+// hold them all.
 //
 // The events and the emails are asked for here, as the home page's own answer carries only what every role may see;
 // what they count is the rail's count too. With nothing to show, the card says what was looked at.
@@ -83,6 +91,8 @@ onMounted(async () => {
 // The icon and colour of each kind of row, and of the row for the rest of it.
 const AUTOPAY = { tone: "text-danger", icon: "credit-card" };
 const DISPUTED = { tone: "text-danger", icon: "shield-exclamation" };
+const REVERSED = { tone: "text-success", icon: "shield-check" };
+const BY_HAND = { tone: "text-warning", icon: "shield-exclamation" };
 const OVERDUE = { tone: "text-danger", icon: "exclamation-octagon" };
 const LATE_FEE = { tone: "text-warning", icon: "hourglass-split" };
 const NOT_SENT = { tone: "text-danger", icon: "send-exclamation" };
@@ -144,6 +154,43 @@ const rows = computed<Row[]>(() => {
     if (a.more_disputed > 0) {
       out.push(
         rest("disputed", DISPUTED, t("home.moreDisputed", a.more_disputed), {
+          name: "admin-payment-events",
+          query: { q: "dispute" },
+        }),
+      );
+    }
+    for (const d of a.lost_disputes) {
+      out.push({
+        key: `lost-${d.number}`,
+        ...DISPUTED,
+        what: t("home.disputeLost", { customer: d.customer.name }),
+        detail: t("home.disputeLostDetail", {
+          number: d.number,
+          amount: money(d.amount, d.currency, locale.value),
+          when: calendarDay(d.lost_on),
+        }),
+        label: t("home.open"),
+        to: { name: "admin-payment", params: { number: d.number } },
+      });
+    }
+    if (a.more_lost_disputes > 0) {
+      out.push(
+        rest("lost", DISPUTED, t("home.moreDisputesLost", a.more_lost_disputes), {
+          name: "admin-payment-events",
+          query: { q: "dispute" },
+        }),
+      );
+    }
+    for (const n of a.dispute_notes) {
+      out.push({
+        ...disputeNote(n),
+        label: t("home.open"),
+        to: { name: "admin-payment", params: { number: n.number } },
+      });
+    }
+    if (a.more_dispute_notes > 0) {
+      out.push(
+        rest("notes", DISPUTED, t("home.moreDisputeNotes", a.more_dispute_notes), {
           name: "admin-payment-events",
           query: { q: "dispute" },
         }),
@@ -301,6 +348,47 @@ const rows = computed<Row[]>(() => {
 });
 
 // rest is the row for the rest of a kind, leading to the list that holds them all.
+// disputeNote is the row for what the end of a payment's dispute told staff to look into, but for its button: its look,
+// what it is and the line on it, by its kind.
+function disputeNote(n: DisputeNote): Omit<Row, "label" | "to"> {
+  const said = {
+    number: n.number,
+    amount: money(n.amount, n.currency, locale.value),
+    when: relativeDay(n.at),
+  };
+  const key = `note-${n.kind}-${n.number}-${n.at}`;
+  switch (n.kind) {
+    case "reversed":
+      return {
+        key,
+        ...REVERSED,
+        what: t("home.disputeReversed", { customer: n.customer.name }),
+        detail: t("home.disputeReversedDetail", said),
+      };
+    case "reversed_by_hand":
+      return {
+        key,
+        ...BY_HAND,
+        what: t("home.disputeReversed", { customer: n.customer.name }),
+        detail: t("home.disputeReversedByHandDetail", said),
+      };
+    case "over":
+      return {
+        key,
+        ...DISPUTED,
+        what: t("home.disputeOver", { customer: n.customer.name }),
+        detail: t("home.disputeOverDetail", { ...said, provider: eventWords.provider(n.provider) }),
+      };
+    default:
+      return {
+        key,
+        ...DISPUTED,
+        what: t("home.disputeCurrency", { customer: n.customer.name }),
+        detail: t("home.disputeCurrencyDetail", said),
+      };
+  }
+}
+
 function rest(kind: string, look: { tone: string; icon: string }, what: string, to: RouteLocationRaw): Row {
   return { key: `rest-${kind}`, ...look, what, detail: "", label: t("home.seeAll"), to };
 }
@@ -311,7 +399,14 @@ const count = computed(() => {
   return (
     a.autopay.length +
     a.more_autopay +
-    (mayAnswerDisputes.value ? a.disputed.length + a.more_disputed : 0) +
+    (mayAnswerDisputes.value
+      ? a.disputed.length +
+        a.more_disputed +
+        a.lost_disputes.length +
+        a.more_lost_disputes +
+        a.dispute_notes.length +
+        a.more_dispute_notes
+      : 0) +
     a.overdue.length +
     a.more_overdue +
     a.late_fees.length +

@@ -2514,6 +2514,27 @@ export const en = {
     disputed: "{customer} disputed a payment",
     disputedDetail: "{number} · {amount} · disputed {when}",
     moreDisputed: "{n} more payments disputed | {n} more payment disputed | {n} more payments disputed",
+    // A payment whose dispute was lost in the last three weeks, what the dispute took gone back to the card holder, by
+    // the day the loss was recorded on: "PAY-2026-0397 · $226.60 · lost Dec 9".
+    disputeLost: "A disputed payment went back to {customer}",
+    disputeLostDetail: "{number} · {amount} · lost {when}",
+    moreDisputesLost: "{n} more disputes lost | {n} more dispute lost | {n} more disputes lost",
+    // What a dispute's end told staff to look into over the same weeks: a lost dispute decided for the business after
+    // all, its money back on the payment and its invoices, or left to record by hand as they changed since,
+    // "PAY-2026-0397 · $226.60 back · today"; a dispute lost for more than was left of the payment, after a refund,
+    // with what was recorded lost, which staff check at the provider, as it usually gives back what was refunded
+    // before: "PAY-2026-0380 · $1,407.72 recorded lost, all that was left · Stripe usually gives back what was refunded
+    // before: check the dispute there · Dec 5"; and one lost in another currency than the payment's, which took nothing
+    // off it.
+    disputeReversed: "A dispute lost to {customer} was reversed",
+    disputeReversedDetail: "{number} · {amount} back · {when}",
+    disputeReversedByHandDetail: "{number} · {amount} back, to record by hand · {when}",
+    disputeOver: "A dispute lost to {customer} was for more than was left",
+    disputeOverDetail:
+      "{number} · {amount} recorded lost, all that was left · {provider} usually gives back what was refunded before: check the dispute there · {when}",
+    disputeCurrency: "A dispute lost to {customer} was in another currency",
+    disputeCurrencyDetail: "{number} · {amount}, nothing taken off it · {when}",
+    moreDisputeNotes: "{n} more disputes to look into | {n} more dispute to look into | {n} more disputes to look into",
     cancelled: "{customer} cancelled their subscription",
     cancelledEnds: "it ends {day}",
     cancelledOwed: "{month}'s invoice still to pay",
@@ -3063,6 +3084,20 @@ export const en = {
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
         disputedPayPal: "{who} said the payer disputed payment {number}, {amount} by {how}",
+        // A dispute the card holder's bank decided for the business: "Stripe said the dispute of payment PAY-2026-0415,
+        // $950.00 by Visa ••4242, was won"; and the money one decided for the card holder took back: "Stripe said the
+        // dispute of payment PAY-2026-0415 was lost, and $950.00 of it went back".
+        dispute_won: "{who} said the dispute of payment {number}, {amount} by {how}, was won",
+        refundedDisputeLost: "{who} said the dispute of payment {number} was lost, and {amount} of it went back",
+        // An inquiry the card holder's bank closed without a chargeback; a lost dispute decided for the business after
+        // all, its money back; one lost for more than was left of the payment, with what was recorded lost, which staff
+        // check at the provider; and one lost in another currency than the payment's, which took nothing off it:
+        // "Stripe said the lost dispute of payment PAY-2026-0415 was reversed, and $950.00 came back".
+        inquiry_closed: "{who} said the inquiry into payment {number}, {amount} by {how}, closed with no dispute",
+        dispute_reversed: "{who} said the lost dispute of payment {number} was reversed, and {amount} came back",
+        dispute_over:
+          "{who} said the dispute of payment {number} was lost for {amount}, more than was left of it, and {left} was recorded lost: check the dispute at {provider}, which usually gives back what was refunded before",
+        dispute_currency: "{who} said the dispute of payment {number} was lost for {amount}, in another currency",
         // A card or a bank account saved to pay with, and one taken off: "Maya Brooks saved Visa ••4242 to pay with".
         method_saved: "{who} saved {how} to pay with",
         method_removed: "{who} removed the saved {how}",
@@ -4906,6 +4941,13 @@ export const en = {
       // invoice autopay was still to charge, which it then no longer does.
       refund: "Refunded {amount} of {payment}",
       refundStopsAutopay: "Refunded {amount} of {payment}, so autopay no longer charges the invoice",
+      // The money a payment's lost dispute took back off it, which the card holder's bank decided: "Dispute lost:
+      // $950.00 of PAY-2026-0415 went back"; and such a dispute decided for the business after all, the money back
+      // on the invoice: "PAY-2026-0415's lost dispute was reversed, and $950.00 paid it again".
+      refundDisputeLost: "Dispute lost: {amount} of {payment} went back",
+      refundDisputeLostStopsAutopay:
+        "Dispute lost: {amount} of {payment} went back, so autopay no longer charges the invoice",
+      disputeReversed: "{payment}'s lost dispute was reversed, and {amount} paid it again",
       // The customer's account credit applied to it, by what it paid: "Paid $120.00 from account credit, applied by
       // Sam Ortiz", or, as the invoice was sent, "Paid $120.00 from account credit as it was sent".
       creditApplied: "Paid {amount} from account credit, applied by {who}",
@@ -4954,6 +4996,7 @@ export const en = {
     wentBack: {
       lead: "Autopay no longer charges this invoice",
       refund: "{amount} of {payment} went back in a refund.",
+      disputeLost: "{amount} of {payment} went back as its dispute was lost.",
       rest: "It stays due for {customer} to pay from its link, or for staff to charge.",
     },
     // A late fee on an invoice's page. Over an overdue one with a fee standing: "22 days overdue. A late fee of $25.00
@@ -6103,6 +6146,24 @@ export const en = {
       returnedEntryNoWhy: "The bank returned it",
       // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
       refundedEntry: "{who} refunded {amount}: {why}",
+      // A dispute the card holder's bank decided for the business: "Stripe said the dispute was won".
+      disputeWonEntry: "{who} said the dispute was won",
+      // An inquiry the card holder's bank closed without a chargeback: "Stripe said the inquiry closed with no
+      // dispute". A lost dispute decided for the business after all, by a late win or a dispute withdrawn late:
+      // "Stripe said the lost dispute was reversed, and $950.00 came back", put back on the payment and its invoices,
+      // or left to record by hand as they changed since. A dispute lost for more than was left of the payment, after a
+      // refund, which took no more off it or its invoices, and which staff check at the provider, as it usually gives
+      // back what was refunded before: "Stripe said the dispute was lost for $2,407.72, more than was left of the
+      // payment, and $1,407.72 was recorded lost. Stripe usually gives back what was refunded before: check the
+      // dispute there"; and one lost in another currency, which took nothing off it.
+      inquiryClosedEntry: "{who} said the inquiry closed with no dispute",
+      disputeReversedEntry: "{who} said the lost dispute was reversed, and {amount} came back",
+      disputeReversedByHandEntry:
+        "{who} said the lost dispute was reversed, and {amount} came back: its invoices changed since, so record it by hand",
+      disputeOverEntry:
+        "{who} said the dispute was lost for {amount}, more than was left of the payment, and {left} was recorded lost. {provider} usually gives back what was refunded before: check the dispute there",
+      disputeCurrencyEntry:
+        "{who} said the dispute was lost for {amount}, in another currency than the payment's, so nothing was taken off it",
       // Money marked to give back kept as account credit after all: "Sam Ortiz kept $75.00 as account credit".
       keptEntry: "{who} kept {amount} as account credit",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and
@@ -6270,9 +6331,10 @@ export const en = {
         dev_paypal: "The PayPal stand-in keeps its own fee on a refund either way.",
       },
       why: "Why",
-      // Why money goes back, by the reason the API gives: the four the refund window offers, then two it never does,
-      // which the Refunds tab still says: money given back at the payment provider, in its own dashboard, and a credit
-      // note's credit given back, for one whose credit note gave no reason.
+      // Why money goes back, by the reason the API gives: the four the refund window offers, then three it never
+      // does, which the Refunds tab still says: money given back at the payment provider, in its own dashboard, a
+      // credit note's credit given back, for one whose credit note gave no reason, and money a payment's lost
+      // dispute took back, which the provider took back for the card holder.
       reasons: {
         billed_by_mistake: "Billed by mistake",
         not_delivered: "Service not delivered",
@@ -6280,6 +6342,7 @@ export const en = {
         other: "Other",
         at_provider: "Given back at the payment provider",
         credit_note: "A credit note's credit given back",
+        dispute_lost: "Dispute lost",
       },
       note: "Note",
       optional: "(optional)",
@@ -8749,6 +8812,7 @@ export const en = {
       charge_changed: "Until it is processed, the payment may not show the fee the provider kept.",
       refunded: "Until it is processed, the refund does not show on the payment.",
       disputed: "Until it is processed, the dispute does not show on the payment.",
+      dispute_closed: "Until it is processed, the payment does not show how its dispute ended.",
       card_changed: "Until it is processed, the saved card is not brought up to date.",
       method_removed: "Until it is processed, the removed method is still listed as saved.",
     },
@@ -8791,6 +8855,8 @@ export const en = {
       charge_refunded: "A refund went through",
       charge_updated: "A charge was updated, as with the fee {provider} kept",
       charge_dispute_created: "A customer disputed a payment",
+      charge_dispute_closed: "A dispute was decided",
+      charge_dispute_funds_reinstated: "Money a dispute took came back",
       customer_updated: "Customer details changed at {provider}",
       // PayPal's, by its own names for them.
       PAYMENT_CAPTURE_COMPLETED: "A PayPal payment went through",
@@ -9074,6 +9140,15 @@ export const en = {
         cleared: "said bank payment {number} from {customer} cleared",
         returned: "said bank payment {number} from {customer} was returned",
         disputed: "said payment {number} from {customer} was disputed",
+        // A dispute the card holder's bank decided for the business, which the provider told of.
+        dispute_won: "said the dispute of payment {number} from {customer} was won",
+        // How else a dispute ended: an inquiry closed with no chargeback, a lost dispute reversed and its money back,
+        // and a dispute lost for more than was left of the payment, with what was recorded lost, or in another
+        // currency, which the quiet line says.
+        inquiry_closed: "said the inquiry into payment {number} from {customer} closed with no dispute",
+        dispute_reversed: "said the lost dispute of payment {number} from {customer} was reversed",
+        dispute_over: "said the dispute of payment {number} from {customer} was lost for more than was left of it",
+        dispute_currency: "said the dispute of payment {number} from {customer} was lost in another currency",
         // A card or a bank account the customer saved to pay with, and one taken off: by them, by staff, or by the
         // provider for one removed in its own dashboard. The quiet line says which it is.
         method_saved: "saved a payment method for {customer}",
@@ -9293,6 +9368,16 @@ export const en = {
       // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
       // asked".
       from: "From {invoices}",
+      // What a dispute's end left: the money a lost dispute reversed brought back, and that it is to record by hand
+      // when the invoices changed since, "$950.00 came back · To record by hand"; what was recorded lost of one lost
+      // for more than was left of the payment, which staff check at the provider, "$1,407.72 recorded lost, all that
+      // was left · Stripe usually gives back what was refunded before: check the dispute there"; and what one lost in
+      // another currency took, "€2,150.00, nothing taken off it".
+      cameBack: "{amount} came back",
+      byHand: "To record by hand",
+      recordedLost: "{amount} recorded lost, all that was left",
+      checkDispute: "{provider} usually gives back what was refunded before: check the dispute there",
+      inCurrency: "{amount}, nothing taken off it",
       // A saved card or bank account, and the one it took the place of, or that took its place: "Visa ••4242 · In
       // place of Mastercard ••4444".
       inPlaceOf: "In place of {how}",

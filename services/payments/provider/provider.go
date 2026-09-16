@@ -410,6 +410,40 @@ type Charge struct {
 	// Refunds are the refunds made of it, oldest first.
 	Refunds  []Refund
 	Disputed bool
+	// Dispute is its latest dispute, as it stands now, for a provider that
+	// says how its disputes end, as Stripe does; nil for a charge never
+	// disputed, or a provider that says only that it was.
+	Dispute *Dispute
+}
+
+// DisputeStatus is where a dispute stands, in BillCycle's words.
+type DisputeStatus string
+
+// The statuses. Open is a dispute the bank, or the provider, is still
+// deciding, answered or not, an appeal of the bank's first answer included,
+// which comes before the decision. Won is one decided for the business,
+// which keeps the money, or gets it back when the dispute was lost before,
+// by a late win or a dispute withdrawn late. InquiryClosed is an inquiry
+// the bank closed without its becoming a chargeback: it never took
+// anything. Lost is one decided for the payer, to whom the money went back.
+// Closed is one that ended without being decided, as one prevented ends:
+// the money that ended it went back by a refund, which its own event tells
+// of.
+const (
+	DisputeOpen          DisputeStatus = "open"
+	DisputeWon           DisputeStatus = "won"
+	DisputeInquiryClosed DisputeStatus = "inquiry_closed"
+	DisputeLost          DisputeStatus = "lost"
+	DisputeClosed        DisputeStatus = "closed"
+)
+
+// Dispute is a dispute of a charge: the provider's ID for it, how much of the
+// charge it is about, in minor units of Currency, and where it stands.
+type Dispute struct {
+	ID       string
+	Amount   int64
+	Currency string
+	Status   DisputeStatus
 }
 
 // EventKind is what an event is about, in BillCycle's words.
@@ -434,6 +468,9 @@ const (
 	// EventDisputed is a chargeback: the card holder's bank taking the money
 	// back, or a PayPal payer asking PayPal for it.
 	EventDisputed EventKind = "disputed"
+	// EventDisputeClosed is a dispute decided, won or lost, or otherwise
+	// ended, which the charge's dispute, read back, says.
+	EventDisputeClosed EventKind = "dispute_closed"
 	// EventMethodRemoved is a saved card, bank account or PayPal account
 	// taken off its customer at the provider: by BillCycle, by somebody in
 	// the provider's dashboard, or by a PayPal payer who took the business

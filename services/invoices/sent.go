@@ -103,12 +103,13 @@ func (p PaidBy) Number() string {
 // paymentActions are what an invoice's page lists of the entries about the
 // payments that paid it: each recorded by staff or made online by the
 // customer, a bank payment's start and the bank's answer, clearing it or
-// returning it, and each refund of one, which may have come off another
-// invoice the payment paid, as the entry says. Account credit applied to it
-// is an entry about the invoice itself, as autopay's are.
+// returning it, each refund of one, which may have come off another invoice
+// the payment paid, as the entry says, a lost dispute's among them, and such
+// a dispute reversed, which paid the invoices again. Account credit applied
+// to it is an entry about the invoice itself, as autopay's are.
 var paymentActions = []string{
 	"payments.recorded", "payments.paid_online", "payments.bank_started", "payments.cleared", "payments.returned",
-	"payments.refunded",
+	"payments.refunded", "payments.dispute_reversed",
 }
 
 // historyActions are what an invoice's page lists of the entries about it:

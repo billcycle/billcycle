@@ -1273,6 +1273,155 @@ describe("an entry in words", () => {
       "$220.00 by Mastercard ••5100",
     ],
     [
+      "a dispute the card holder's bank decided for the business, by what the payment came to and its card",
+      entry(1, "payments.dispute_won", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 22_000,
+          currency: "USD",
+          method: "card",
+          reference: "",
+          card: "mastercard",
+          last4: "5100",
+          provider: "stripe",
+          dispute: "du_1QdL2c",
+          now: "succeeded",
+        },
+      }),
+      "said the dispute of payment PAY-2026-0397 from Harbor & Pine Dental was won",
+      "$220.00 by Mastercard ••5100",
+    ],
+    [
+      "an inquiry the card holder's bank closed with no dispute, by what the payment came to and its card",
+      entry(1, "payments.inquiry_closed", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 22_000,
+          currency: "USD",
+          method: "card",
+          reference: "",
+          card: "mastercard",
+          last4: "5100",
+          provider: "stripe",
+          dispute: "du_1QdL2c",
+          now: "succeeded",
+        },
+      }),
+      "said the inquiry into payment PAY-2026-0397 from Harbor & Pine Dental closed with no dispute",
+      "$220.00 by Mastercard ••5100",
+    ],
+    [
+      "a lost dispute reversed, by the money that came back, the invoices it paid again and the credit it left",
+      entry(1, "payments.dispute_reversed", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 22_000,
+          fee: 0,
+          currency: "USD",
+          card: "mastercard",
+          last4: "5100",
+          provider: "stripe",
+          dispute: "du_1QdL2c",
+          settled: true,
+          invoices: [{ number: "INV-2026-0006", amount: 20_000, paid: true }],
+          now: "succeeded",
+          unapplied: 2_000,
+        },
+      }),
+      "said the lost dispute of payment PAY-2026-0397 from Harbor & Pine Dental was reversed",
+      "$220.00 came back · To INV-2026-0006 · $20.00 kept as account credit",
+    ],
+    [
+      "a lost dispute reversed after its invoices changed, its money to record by hand",
+      entry(1, "payments.dispute_reversed", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 22_000,
+          fee: 0,
+          currency: "USD",
+          provider: "stripe",
+          dispute: "du_1QdL2c",
+          settled: false,
+        },
+      }),
+      "said the lost dispute of payment PAY-2026-0397 from Harbor & Pine Dental was reversed",
+      "$220.00 came back · To record by hand",
+    ],
+    [
+      "a lost dispute reversed whose currency is not one, with nothing said of it",
+      entry(1, "payments.dispute_reversed", {
+        customer: harbor,
+        details: { number: "PAY-2026-0397", amount: 22_000, currency: "usd", settled: false },
+      }),
+      "said the lost dispute of payment PAY-2026-0397 from Harbor & Pine Dental was reversed",
+      "",
+    ],
+    [
+      "a dispute lost for more than was left of the payment, by what was recorded lost, to check at the provider",
+      entry(1, "payments.dispute_over", {
+        actor_kind: "system",
+        actor_name: "Stripe",
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 23_500,
+          currency: "USD",
+          left: 22_000,
+          over: 1_500,
+          provider: "stripe",
+          dispute: "du_1QdL2c",
+        },
+      }),
+      "said the dispute of payment PAY-2026-0397 from Harbor & Pine Dental was lost for more than was left of it",
+      "$220.00 recorded lost, all that was left · Stripe usually gives back what was refunded before: check the " +
+        "dispute there",
+    ],
+    [
+      "a dispute lost in another currency than the payment's, by what it was lost for in its own",
+      entry(1, "payments.dispute_currency", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 21_500,
+          currency: "EUR",
+          paid_in: "USD",
+          provider: "stripe",
+          dispute: "du_1QdL2c",
+        },
+      }),
+      "said the dispute of payment PAY-2026-0397 from Harbor & Pine Dental was lost in another currency",
+      "€215.00, nothing taken off it",
+    ],
+    [
+      "money a dispute lost took back, why said as the reason's words",
+      entry(1, "payments.refunded", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 22_000,
+          currency: "USD",
+          reason: "dispute_lost",
+          note: "",
+          invoices: [{ number: "INV-2026-0006", amount: 22_000, due: true }],
+          provider: "stripe",
+          provider_refund: "du_1QdL2c",
+        },
+      }),
+      "refunded payment PAY-2026-0397 to Harbor & Pine Dental",
+      "$220.00 · From INV-2026-0006 · Why: Dispute lost",
+    ],
+    [
       "money given back from a payment, by how much, the invoices it came off and why",
       entry(1, "payments.refunded", {
         customer: harbor,
@@ -2544,6 +2693,12 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.returned"))).toBe("danger");
     expect(entryTone(entry(1, "payments.refunded"))).toBe("warn");
     expect(entryTone(entry(1, "payments.disputed"))).toBe("danger");
+    expect(entryTone(entry(1, "payments.dispute_won"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.inquiry_closed"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.dispute_reversed", { details: { settled: true } }))).toBe("ok");
+    expect(entryTone(entry(1, "payments.dispute_reversed", { details: { settled: false } }))).toBe("warn");
+    expect(entryTone(entry(1, "payments.dispute_over"))).toBe("danger");
+    expect(entryTone(entry(1, "payments.dispute_currency"))).toBe("danger");
     expect(entryTone(entry(1, "payments.method_saved"))).toBe("ok");
     expect(entryTone(entry(1, "payments.method_removed"))).toBe("warn");
     expect(entryTone(entry(1, "payments.autopay_on"))).toBe("ok");

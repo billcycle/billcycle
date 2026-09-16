@@ -94,12 +94,15 @@ type Invoices interface {
 	FeesAdded(ctx context.Context, since string) ([]invoices.FeeAdded, error)
 }
 
-// Payments are the money that came in, the payments disputed since a moment,
-// the bank payments clearing, and the invoices autopay could not charge
-// (payments.Service).
+// Payments are the money that came in, the payments disputed since a moment
+// and those whose disputes were lost since a day, what disputes' ends told
+// staff to look into since a moment, the bank payments clearing, and the
+// invoices autopay could not charge (payments.Service).
 type Payments interface {
 	Received(ctx context.Context, from, to string) ([]payments.Received, error)
 	Disputed(ctx context.Context, since time.Time) ([]payments.Disputed, error)
+	LostDisputes(ctx context.Context, since string) ([]payments.LostDispute, error)
+	DisputeNotes(ctx context.Context, since time.Time) ([]payments.DisputeNote, error)
 	Clearing(ctx context.Context) ([]payments.Clearing, error)
 	FailingInvoices(ctx context.Context) ([]payments.FailingInvoice, error)
 }
@@ -273,28 +276,38 @@ type Other struct {
 // their due dates, the longest overdue first, Listed of them and how many
 // more; the scheduled sends that could not be made; the payments disputed
 // over the last DisputedDays days, the latest dispute first, Listed of them
-// and how many more; the subscriptions their customers cancelled that are
-// yet to end, the soonest to end first, Listed of them and how many more;
-// and the bank payments clearing, the earliest started first, Listed of them
-// and how many more. Nothing is to be done about a payment clearing but wait
-// for its bank, which may return it: it is listed, as the drawing lists it,
-// so that nobody asks the customer for money already on its way. First of
-// all, as the drawing lists them, are the invoices autopay could not charge
-// (payments.Service.FailingInvoices), Listed of them and how many more.
+// and how many more, and those whose disputes were lost over the same days,
+// which took money back from the invoices they paid, the latest first,
+// Listed of them and how many more, and what disputes' ends told staff to
+// look into over the same days, a lost dispute reversed, or one that took
+// what BillCycle could not take off the payment, the latest first, Listed of
+// them and how many more; the subscriptions their customers
+// cancelled that are yet to end, the soonest to end first, Listed of them and
+// how many more; and the bank payments clearing, the earliest started first,
+// Listed of them and how many more. Nothing is to be done about a payment
+// clearing but wait for its bank, which may return it: it is listed, as the
+// drawing lists it, so that nobody asks the customer for money already on its
+// way. First of all, as the drawing lists them, are the invoices autopay
+// could not charge (payments.Service.FailingInvoices), Listed of them and how
+// many more.
 type Attention struct {
-	Overdue       []FarOverdue
-	MoreOverdue   int
-	LateFees      []LateFee
-	MoreLateFees  int
-	NotSent       []invoices.NotSent
-	Disputed      []payments.Disputed
-	MoreDisputed  int
-	Cancelled     []subscriptions.Ending
-	MoreCancelled int
-	Clearing      []payments.Clearing
-	MoreClearing  int
-	Autopay       []payments.FailingInvoice
-	MoreAutopay   int
+	Overdue          []FarOverdue
+	MoreOverdue      int
+	LateFees         []LateFee
+	MoreLateFees     int
+	NotSent          []invoices.NotSent
+	Disputed         []payments.Disputed
+	MoreDisputed     int
+	LostDisputes     []payments.LostDispute
+	MoreLostDisputes int
+	DisputeNotes     []payments.DisputeNote
+	MoreDisputeNotes int
+	Cancelled        []subscriptions.Ending
+	MoreCancelled    int
+	Clearing         []payments.Clearing
+	MoreClearing     int
+	Autopay          []payments.FailingInvoice
+	MoreAutopay      int
 }
 
 // FarOverdue is an invoice far overdue: how many days past its due date it
@@ -349,8 +362,10 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		Runs:    []subscriptions.Day{},
 		Attention: Attention{
 			Overdue: []FarOverdue{}, LateFees: []LateFee{}, NotSent: []invoices.NotSent{},
-			Disputed: []payments.Disputed{}, Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
-			Autopay: []payments.FailingInvoice{},
+			Disputed: []payments.Disputed{}, LostDisputes: []payments.LostDispute{},
+			DisputeNotes: []payments.DisputeNote{}, Cancelled: []subscriptions.Ending{},
+			Clearing: []payments.Clearing{},
+			Autopay:  []payments.FailingInvoice{},
 		},
 	}
 	billed, err := s.invoices.AnySent(ctx)
@@ -393,13 +408,25 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		return Home{}, err
 	}
 	// The disputes that arrived on the day DisputedDays ago or since, by the
-	// business's days.
-	disputed, err := s.payments.Disputed(ctx,
-		time.Date(today.Year(), today.Month(), today.Day()-DisputedDays, 0, 0, 0, 0, zone(h.TimeZone)))
+	// business's days, those lost over the same days, by the day each loss
+	// was recorded on, and what disputes' ends told staff to look into over
+	// them.
+	since := time.Date(today.Year(), today.Month(), today.Day()-DisputedDays, 0, 0, 0, 0, zone(h.TimeZone))
+	disputed, err := s.payments.Disputed(ctx, since)
 	if err != nil {
 		return Home{}, err
 	}
 	h.Attention.Disputed, h.Attention.MoreDisputed = listed(disputed)
+	lost, err := s.payments.LostDisputes(ctx, since.Format(time.DateOnly))
+	if err != nil {
+		return Home{}, err
+	}
+	h.Attention.LostDisputes, h.Attention.MoreLostDisputes = listed(lost)
+	notes, err := s.payments.DisputeNotes(ctx, since)
+	if err != nil {
+		return Home{}, err
+	}
+	h.Attention.DisputeNotes, h.Attention.MoreDisputeNotes = listed(notes)
 	clearing, err := s.payments.Clearing(ctx)
 	if err != nil {
 		return Home{}, err

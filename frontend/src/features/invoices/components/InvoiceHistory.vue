@@ -42,6 +42,7 @@ const TONES: Record<string, string> = {
   "payments.cleared": "ok",
   "payments.returned": "danger",
   "payments.refunded": "warn",
+  "payments.dispute_reversed": "ok",
   "payments.credit_applied": "ok",
   "payments.autopay_declined": "danger",
   "payments.autopay_gave_up": "danger",
@@ -66,6 +67,10 @@ const NOT_ACTIONS = new Set([
   "bankStartedCharged",
   "bankReturned",
   "refund",
+  "refundStopsAutopay",
+  "refundDisputeLost",
+  "refundDisputeLostStopsAutopay",
+  "disputeReversed",
   "creditApplied",
   "creditAtSend",
   "autopay",
@@ -123,8 +128,9 @@ function paid(e: HistoryEntry, key: string): string {
   const amount = share(e);
   return amount ? t(key, { amount, how: how(e), who: e.actor_name }) : "";
 }
-// refunded is what a refund gave back of a payment towards the invoice, and that autopay no longer charges the
-// invoice when the refund left it owed while autopay was still to charge it, which the entry marks against it.
+// refunded is what a refund gave back of a payment towards the invoice, or what the payment's lost dispute took back,
+// and that autopay no longer charges the invoice when that left it owed while autopay was still to charge it, which
+// the entry marks against it.
 function refunded(e: HistoryEntry): string {
   const amount = share(e);
   if (!amount) {
@@ -133,10 +139,22 @@ function refunded(e: HistoryEntry): string {
   const stops = (Array.isArray(e.details.invoices) ? e.details.invoices : []).some(
     (x) => typeof x === "object" && x !== null && x.number === props.number && x.autopay === "stopped",
   );
-  return t(stops ? "invoices.history.refundStopsAutopay" : "invoices.history.refund", {
-    amount,
-    payment: text(e.details.number),
-  });
+  const lost = e.details.reason === "dispute_lost";
+  const key = lost
+    ? stops
+      ? "invoices.history.refundDisputeLostStopsAutopay"
+      : "invoices.history.refundDisputeLost"
+    : stops
+      ? "invoices.history.refundStopsAutopay"
+      : "invoices.history.refund";
+  return t(key, { amount, payment: text(e.details.number) });
+}
+
+// reversed is what a payment's lost dispute, decided for the business after all, paid the invoice again; nothing for
+// one whose money was left to record by hand, which paid no invoice.
+function reversed(e: HistoryEntry): string {
+  const amount = share(e);
+  return amount ? t("invoices.history.disputeReversed", { amount, payment: text(e.details.number) }) : "";
 }
 
 // credited is what account credit applied to the invoice says: how much it paid, and who applied it, or that it came
@@ -233,6 +251,9 @@ function said(e: HistoryEntry): string {
   }
   if (e.action === "payments.refunded") {
     return refunded(e);
+  }
+  if (e.action === "payments.dispute_reversed") {
+    return reversed(e);
   }
   if (e.action === "payments.credit_applied") {
     return credited(e);
