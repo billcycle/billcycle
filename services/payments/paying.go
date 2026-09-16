@@ -518,10 +518,18 @@ func (s *Service) settled(ctx context.Context, tx *gorm.DB, try models.PaymentTr
 
 // declined is the refusal of a try the provider failed or called off, in the
 // bank's words as the provider gave them, with the provider's code for the
-// page to say it plainly, and the try's reference. Nothing was charged.
+// page to say it plainly, and the try's reference. Nothing was charged. A
+// payment the bank, or PayPal, wants the customer to approve, which only a
+// payment made with nobody there is refused for, is said in BillCycle's own
+// words, to staff: the provider words that one for its developers ("ask
+// them to return to your application").
 func declined(try models.PaymentTry) error {
 	said := try.FailureMessage
 	switch {
+	case try.FailureCode == provider.CodeAuthenticationRequired && try.Method == models.MethodPayPal:
+		said = "PayPal wants the customer to approve this payment themselves."
+	case try.FailureCode == provider.CodeAuthenticationRequired:
+		said = "The bank wants the customer to approve this payment themselves."
 	case said == "" && try.Status == models.TryCanceled:
 		said = "The payment was called off."
 	case said == "" && try.Method == models.MethodBankAccount:

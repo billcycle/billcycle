@@ -455,20 +455,28 @@ func TestAutopayAndAPayPalAccountItNoLongerCharges(t *testing.T) {
 // A PayPal account whose funding PayPal declines is tried again on the days
 // Settings › Autopay sets, as a card is, and the customer is emailed, with
 // PayPal's fee; one PayPal would have its payer approve fails at once, as
-// nobody is there to, as a card whose bank wants the customer does.
+// nobody is there to, and, as a card whose bank wants the customer, is tried
+// no more: the invoice is kept due for the customer to pay, and their
+// autopay stays on.
 func TestAutopayDeclinedByPayPal(t *testing.T) {
 	for _, tt := range []struct {
 		payer, code string
+		// approve is whether PayPal wants the payer to approve the payment.
+		approve bool
 	}{
-		{"declined@harborpine.example", "instrument_declined"},
-		{"action@harborpine.example", provider.CodeAuthenticationRequired},
+		{"declined@harborpine.example", "instrument_declined", false},
+		{"action@harborpine.example", provider.CodeAuthenticationRequired, true},
 	} {
 		t.Run(tt.code, func(t *testing.T) {
 			p := savingPal(t)
 			_, inv := p.autopaidByPayPal(t, tt.payer)
 			pass(t, p.svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+			state := models.AutopayRetrying
+			if tt.approve {
+				state = models.AutopayKeptDue
+			}
 			got := p.reread(t, inv)
-			if got.Status != models.InvoiceDue || got.AutopayState != models.AutopayRetrying || got.AutopayTries != 1 {
+			if got.Status != models.InvoiceDue || got.AutopayState != state || got.AutopayTries != 1 {
 				t.Errorf("the invoice is %s, autopay %s, %d tries", got.Status, got.AutopayState, got.AutopayTries)
 			}
 			tries := p.autopayTries(t)
@@ -484,15 +492,31 @@ func TestAutopayDeclinedByPayPal(t *testing.T) {
 			failed := p.mailsOf(t, mail.TemplateAutopayFailed)
 			if len(failed) != 1 || failed[0].Params["fee"] != "$43.75" || failed[0].Params["fee_terms"] != "3.5%" ||
 				failed[0].Params["paypal"] != true || failed[0].Params["bank"] != false ||
-				failed[0].Params["method"] != "PayPal ("+tt.payer+")" {
+				failed[0].Params["method"] != "PayPal ("+tt.payer+")" || failed[0].Params["approve"] != tt.approve ||
+				failed[0].Params["last"] != false {
 				t.Errorf("emailed %+v", failed)
 			}
 			if err := p.svc.AskForCard(t.Context(), sam, "INV-2026-0434"); err != nil {
 				t.Fatal(err)
 			}
 			if asked := p.mailsOf(t, mail.TemplateAutopayNewCard); len(asked) != 1 || asked[0].Params["paypal"] != true ||
-				asked[0].Params["method"] != "PayPal ("+tt.payer+")" {
+				asked[0].Params["method"] != "PayPal ("+tt.payer+")" || asked[0].Params["approve"] != tt.approve {
 				t.Errorf("asked %+v", asked)
+			}
+			if tt.approve {
+				// Nothing tries it again, nobody's autopay is paused, and staff
+				// are not emailed: autopay stopped at this invoice alone.
+				p.staffed(t)
+				for _, day := range []string{"2026-12-11", "2026-12-15", "2026-12-22"} {
+					pass(t, p.svc, day, payments.AutopayPass{})
+				}
+				if harbor := p.customerNow(t, p.harbor); harbor.Autopay != models.AutopayOn {
+					t.Errorf("autopay is %s for Harbor", harbor.Autopay)
+				}
+				if stopped := p.mailsOf(t, mail.TemplateAutopayStopped); len(stopped) != 0 {
+					t.Errorf("staff were told %+v", stopped)
+				}
+				return
 			}
 			pass(t, p.svc, "2026-12-10", payments.AutopayPass{})
 			pass(t, p.svc, "2026-12-11", payments.AutopayPass{Tried: 1, Declined: 1})

@@ -15,7 +15,7 @@ import { getDeclinedTry, type ProviderEvent } from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
-import { useTriesWords } from "@/features/payments/composables/useTriesWords";
+import { APPROVE, useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { expiry } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndTime, dayYearAndTime, localDay, longDay } from "@/utils/dates";
@@ -25,9 +25,11 @@ import { startSentence } from "@/utils/words";
 // One of autopay's tries the bank declined, at /payments/tries/{invoice}/{attempt}, as the drawing's failed try:
 // "Autopay try 2 «Failed»", whose it is, the day it was made and the invoice it was at, under Payments › Try 2, which
 // leads back to the Failed tab. Over the page, in red, that no money moved, what the bank said and its code (PayPal for
-// a PayPal account, as the email that told the customer says it declined), and, for the latest try at an invoice still
-// due, what comes next: the next try and its place among them ("the third of 4"), that none is left, or what became of
-// the invoice after the last, as Settings › Autopay & retries had it; an invoice paid or voided since says so instead.
+// a PayPal account, as the email that told the customer says it declined), in BillCycle's words for a payment the bank
+// wanted the customer to approve, and, for the latest try at an invoice still due, what comes next: the next try and
+// its place among them ("the third of 4"), that none is left, or what became of the invoice after the last, as
+// Settings › Autopay & retries had it, or after one the bank wanted approved; an invoice paid or voided since says so
+// instead.
 // On the left what it tried to charge, to which card, with the card fee on top, and that it moved nothing; and the
 // invoice it was for, which opens it. On the right its details, with the card's expiry while the card is still saved,
 // how it was made (by autopay itself, or tried now by staff), and the bank's code by the payment provider's name; then
@@ -109,10 +111,18 @@ const how = computed(() =>
 const providerName = computed(() => eventWords.provider(tr.value?.provider ?? ""));
 
 // What the bank said, its sentence's stop left off for the code after it; PayPal's words for a PayPal account's try, as
-// the email that told the customer says PayPal declined it.
+// the email that told the customer says PayPal declined it. A payment the bank, or PayPal, wanted the customer to
+// approve is said in BillCycle's words, with the code.
+const approve = computed(() => tr.value?.code === APPROVE);
 const reason = computed(() => (tr.value?.reason ?? "").trim().replace(/[.!]+$/, ""));
 const said = computed(() => {
   const payPal = tr.value?.method === "paypal";
+  if (tr.value && approve.value) {
+    return t("payments.tryView.saidOwn", {
+      reason: triesWords.reason(tr.value).replace(/[.!]+$/, ""),
+      code: tr.value.code,
+    });
+  }
   if (!tr.value || !reason.value) {
     return payPal ? t("payments.tryView.noWhyPayPal") : t("payments.view.returnedNoWhy");
   }
@@ -151,7 +161,9 @@ const comes = computed(() => {
         : t("autopayTries.noneLeft");
     case "kept_due":
     case "uncollectible":
-      return triesWords.gaveUp(d.state, d.paused, d.customer.name, d);
+      return d.state === "kept_due" && approve.value
+        ? triesWords.approveLeft(d.contact || d.customer.name, false)
+        : triesWords.gaveUp(d.state, d.paused, d.customer.name, d);
     case "stopped":
       return t("autopayTries.stoppedNote");
     default:
@@ -178,8 +190,9 @@ const busy = computed(() => trying.busy.value || asking.busy.value);
 const actionError = computed(() => trying.error.value || asking.error.value);
 
 // The trail, the latest first: each email that told the customer the try failed, once it has gone, with the day it
-// said autopay would try again, or that the try was the last; and each event the provider sent of it, in red one that
-// says it was declined or that BillCycle could not apply. The next try, while this is the latest, heads it.
+// said autopay would try again, that the try was the last, or that they were to approve the payment; and each event
+// the provider sent of it, in red one that says it was declined or that BillCycle could not apply. The next try, while
+// this is the latest, heads it.
 const DECLINING = ["payment_intent.payment_failed"];
 function eventLine(e: ProviderEvent): { keypath: string; tone: string } {
   if (e.status === "failed" && !e.handled) {
@@ -200,7 +213,9 @@ const items = computed<TrailItem[]>(() => {
 const emailed = (who: string): string =>
   tr.value?.said
     ? t("payments.tryView.emailed", { who, day: calendarDay(tr.value.said) })
-    : t("payments.tryView.emailedLast", { who });
+    : approve.value
+      ? t("payments.tryView.emailedApprove", { who })
+      : t("payments.tryView.emailedLast", { who });
 </script>
 
 <template>

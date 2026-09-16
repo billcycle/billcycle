@@ -196,7 +196,8 @@ export interface Cancelled {
 
 // Failing is an invoice autopay could not charge (failingResponse): what is still owed of it, how many tries the bank
 // declined, and where autopay is with it: "retrying", with the day of its next try, "" when none is left, or "kept_due"
-// or "uncollectible" after the last try; paused is whether autopay is paused for the customer now.
+// or "uncollectible" after the last try, or "kept_due" after one whose bank wanted the customer to approve it; paused is
+// whether autopay is paused for the customer now.
 export interface Failing {
   number: string;
   customer: Customer;

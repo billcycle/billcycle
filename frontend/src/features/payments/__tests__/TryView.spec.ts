@@ -261,6 +261,47 @@ describe("a try autopay made that the bank declined", () => {
     expect(trail()).toEqual(["Emailed dana@harborpine.example: autopay failed on its last try | Yesterday, 7:02 AM"]);
   });
 
+  // Stripe words a payment the bank wants the customer to approve for its developers: the page says it in BillCycle's
+  // words, with the code, and that autopay tries the invoice no more; the email said as much. Staff are offered to ask
+  // the customer to pay it.
+  it.each([
+    ["the bank", { method: "card" as const }, "The bank wants the customer to approve this payment themselves"],
+    [
+      "PayPal",
+      { method: "paypal" as const, card: "", last4: "", provider: "paypal", charged: null },
+      "PayPal wants the customer to approve this payment themselves",
+    ],
+  ])("says %s wanted the customer to approve it, and that the invoice is left to them", async (_, more, wants) => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
+      [TRY]: declinedTryPage({
+        ...more,
+        code: "authentication_required",
+        reason:
+          "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment.",
+        state: "kept_due",
+        next: "",
+        said: "",
+        events: [],
+        emails: [
+          {
+            name: "Dana Whitlock",
+            to: "dana@harborpine.example",
+            status: "sent",
+            sent_at: new Date(2026, 11, 7, 7, 2).toISOString(),
+          },
+        ],
+      }),
+    });
+    expect(notice().text()).toBe(
+      `No money moved. ${wants} (authentication_required). Autopay can't, so it doesn't try again: the invoice stays due for Dana Whitlock to pay.`,
+    );
+    expect(trail()).toEqual([
+      "Emailed Dana Whitlock: autopay failed, for them to approve the payment | Yesterday, 7:02 AM",
+    ]);
+    // The card is fine, so staff ask the customer to pay the invoice, from its link, not for another.
+    expect(buttons()).toEqual(["Ask to pay this invoice"]);
+  });
+
   it("has no trail with nothing in it, and says an event it could not apply failed", async () => {
     await open("/payments/tries/INV-2026-0004/2", viewer, {
       [TRY]: declinedTryPage({ latest: false, emails: [], events: [] }),

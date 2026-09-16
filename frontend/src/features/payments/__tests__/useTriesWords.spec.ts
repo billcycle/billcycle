@@ -37,6 +37,53 @@ describe("autopay's tries in words", () => {
   });
 });
 
+// A payment the bank, or PayPal, wanted the customer to approve is said in BillCycle's words, as Stripe words it for the
+// developer, and what it leaves is the invoice kept due for them to pay, with no try after it.
+describe("a try the bank wanted the customer to approve", () => {
+  const offSession =
+    "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment.";
+
+  it("says why in BillCycle's words, and any other in the bank's", () => {
+    const w = words();
+    expect([
+      w.reason({ code: "authentication_required", reason: offSession, method: "card" }),
+      w.reason({ code: "authentication_required", reason: "", method: "paypal" }),
+      w.reason({ code: "insufficient_funds", reason: "Your card has insufficient funds.", method: "card" }),
+    ]).toEqual([
+      "The bank wants the customer to approve this payment themselves.",
+      "PayPal wants the customer to approve this payment themselves.",
+      "Your card has insufficient funds.",
+    ]);
+    expect(w.result(declinedTry(1, 2, { code: "authentication_required", reason: offSession }))).toBe(
+      "declined. The bank wants the customer to approve this payment themselves.",
+    );
+  });
+
+  it("says autopay tries no more, and whether the contact was emailed the invoice", () => {
+    const w = words();
+    expect([w.approveLeft("Dana Whitlock", true), w.approveLeft("Dana Whitlock", false)]).toEqual([
+      "Autopay can't, so it doesn't try again: the invoice stays due, and Dana Whitlock was emailed its link to pay it.",
+      "Autopay can't, so it doesn't try again: the invoice stays due for Dana Whitlock to pay.",
+    ]);
+  });
+
+  it("asks the customer to pay the invoice, not for another card, by a card or by PayPal alike", () => {
+    const w = words();
+    const approving = (more = {}) =>
+      retryingAutopay({
+        state: "kept_due",
+        next: "",
+        tries: [declinedTry(1, 2, { code: "authentication_required", ...more })],
+      });
+    const asked = [approving(), approving(declinedPal)].map((a) => w.failed(a));
+    expect(asked.map((m) => w.askFor(m))).toEqual(["Ask to pay this invoice", "Ask to pay this invoice"]);
+    expect(asked.map((m) => w.asked("Dana", m))).toEqual([
+      "Dana was emailed the invoice's link to pay it.",
+      "Dana was emailed the invoice's link to pay it.",
+    ]);
+  });
+});
+
 // A PayPal account autopay could not charge, as its tries name it, and the same with the address PayPal did not say.
 const declinedPal = { method: "paypal" as const, card: "", last4: "", payer_email: "stay@blueheroninn.example" };
 

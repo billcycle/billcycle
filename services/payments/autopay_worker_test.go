@@ -193,6 +193,14 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 		"ask": {cardInsufficient, declined, func(_ *world, svc *payments.Service) error {
 			return svc.AskForCard(t.Context(), sam, "INV-2026-0434")
 		}},
+		// A try whose bank wants the customer to approve the payment.
+		"approve": {cardPays, nil, func(w *world, _ *payments.Service) error {
+			prov := stand()
+			prov.answer = &provider.Result{ID: "pi_dev_approve", Status: provider.Failed,
+				FailureCode: provider.CodeAuthenticationRequired, FailureMessage: offSession}
+			_, err := w.through(prov).ChargeAutopay(t.Context(), "2026-12-08", false)
+			return err
+		}},
 		"try now": {cardInsufficient, declined, func(_ *world, svc *payments.Service) error {
 			_, err := svc.TryNow(t.Context(), sam, "INV-2026-0434")
 			return err
@@ -256,6 +264,12 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 			"find the customer of invoice"},
 		{"keeping it declined", fault(testsupport.Update, "invoices", 1), "decline", "keep where autopay is with invoice"},
 		{"the trail of the decline", fault(testsupport.Create, "activity", 0), "decline", "record payments.autopay_declined"},
+		{"keeping it to approve", fault(testsupport.Update, "invoices", 1), "approve",
+			"keep where autopay is with invoice"},
+		{"the customer to approve it", fault(testsupport.Query, "customers", 1), "approve",
+			"find the customer of invoice"},
+		{"the trail of one to approve", fault(testsupport.Create, "activity", 0), "approve",
+			"record payments.autopay_declined"},
 		{"the days tried", fault(testsupport.Query, "payment_tries", 2), "decline", "find autopay's tries at invoice"},
 		{"its link", fault(testsupport.Create, "document_links", 0), "decline", "link"},
 		{"its email", fault(testsupport.Create, "emails", 0), "decline", "email"},

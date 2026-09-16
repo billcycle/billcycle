@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -83,9 +84,11 @@ func (s *Service) ChargeWith(c Charging) { s.charging = c }
 // hand, and nothing tries it again), marks its invoice charged. One declined
 // is a try made, counted on the invoice with its day: the invoice is tried
 // again on the next day Settings › Autopay sets, and the customer told
-// (autopayDeclined), or, after the last, it is given up on (gaveUp). A card
-// the provider is still working on is neither yet. Either way the invoice is
-// no longer held, for its next try to be made when it falls due.
+// (autopayDeclined), or, after the last, it is given up on (gaveUp); one
+// whose bank, or PayPal, wants the customer to approve the payment is tried
+// no more, as no try could be approved (wantsApproval). A card the provider
+// is still working on is neither yet. Either way the invoice is no longer
+// held, for its next try to be made when it falls due.
 func (s *Service) autopayLanded(ctx context.Context, tx *gorm.DB, try models.PaymentTry) error {
 	if !try.Autopay || (try.Status == models.TryProcessing && try.PaymentID == nil) {
 		return nil
@@ -108,8 +111,48 @@ func (s *Service) autopayLanded(ctx context.Context, tx *gorm.DB, try models.Pay
 		return saveAutopay(ctx, tx, inv)
 	}
 	count(&inv, try, s.Today())
+	if try.FailureCode == provider.CodeAuthenticationRequired {
+		return s.wantsApproval(ctx, tx, inv, try)
+	}
 	inv.AutopayState = models.AutopayRetrying
 	return s.autopayDeclined(ctx, tx, inv, try)
+}
+
+// wantsApproval keeps, through tx, that try at inv, which is locked and has
+// it counted, was declined by a bank, or PayPal, that wants the customer to
+// approve the payment themselves. Nobody is there to approve a payment
+// autopay makes, and every try it made would be declined the same way, so
+// it tries the invoice no more: the invoice is kept due, for the customer
+// to pay from its link, approving the payment as they do, and reminders go
+// to them as for any other invoice. The trail says so, about the invoice,
+// and the customer is emailed, when Settings › Autopay says to email them
+// after a declined try. Their autopay stays on, and their subscription runs
+// on: it was this payment the bank wanted approved, not the card, and the
+// next may go through as it is.
+func (s *Service) wantsApproval(ctx context.Context, tx *gorm.DB, inv models.Invoice, try models.PaymentTry) error {
+	ap := s.settings.Current().Autopay
+	inv.AutopayState = models.AutopayKeptDue
+	if err := saveAutopay(ctx, tx, inv); err != nil {
+		return err
+	}
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
+		return fmt.Errorf("find the customer of invoice %d: %w", inv.ID, err)
+	}
+	retries := ap.Retries()
+	details := triedDetails(inv, c, try)
+	details["of"], details["next"] = len(retries)+1, ""
+	if err := audit.Record(ctx, tx, s.now(), audit.Event{
+		Actor: triedBy(try), Action: ActionAutopayDeclined, About: audit.Invoice(inv.ID, c.ID), Details: details,
+	}); err != nil {
+		return err
+	}
+	s.log.Info("autopay try declined, the customer to approve it; the invoice is left to them", "invoice",
+		numberOf(inv), "attempt", try.Attempt, "code", try.FailureCode)
+	if !ap.EmailFailed {
+		return nil
+	}
+	return s.mailFailed(ctx, tx, inv, c, try, "", retries)
 }
 
 // count counts try, made today, among inv's tries: the first's day is kept,
@@ -357,8 +400,11 @@ func (s *Service) triedDays(ctx context.Context, tx *gorm.DB, id uint64) ([]stri
 // mailFailed queues, through tx, the email that tells c's account owner try,
 // autopay's at inv, was declined: when, why in the bank's words, the
 // days tried, and the next try, on next, with how many there are in all by
-// retries; or, with next "", that it was the last, and autopay is paused. It
-// opens the invoice by a link of its own, to pay it now.
+// retries; or, with next "", that it was the last, and autopay is paused; or
+// that the bank, or PayPal, wants them to approve the payment, which the
+// email says in BillCycle's words (approve), as the provider words that one
+// for its developers, and that autopay tries it no more. It opens the
+// invoice by a link of its own, to pay it now.
 func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoice, c models.Customer,
 	try models.PaymentTry, next string, retries []int,
 ) error {
@@ -370,13 +416,15 @@ func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoic
 		return err
 	}
 	format := s.settings.Current().General.DateFormat
+	approve := try.FailureCode == provider.CodeAuthenticationRequired
 	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodWords(c.Language, try),
 		"bank": try.Method == models.MethodBankAccount, "paypal": try.Method == models.MethodPayPal,
 		"number": numberOf(inv), "tried_on": utils.FullDay(s.Today()), "reason": strings.TrimSpace(try.FailureMessage),
 		"amount": utils.Money(try.Gross(), try.Currency), "invoice_amount": utils.Money(try.Amount, try.Currency),
 		"fee": "", "fee_terms": "", "tried": tried, "due": utils.WriteDay(format, inv.DueOn), "of": len(retries) + 1,
-		"last": next == "", "methods": s.methodsPage, "next": "", "next_short": "", "last_of": false, "last_on": "",
+		"last": next == "" && !approve, "approve": approve, "methods": s.methodsPage, "next": "", "next_short": "",
+		"last_of": false, "last_on": "",
 	}
 	if try.Fee > 0 {
 		params["fee"], params["fee_terms"] = utils.Money(try.Fee, try.Currency), feeTerms(try.FeeRate, try.FeeFixed,
@@ -448,11 +496,17 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, inv models.Invoice
 
 // AskForCard emails the account owner of the customer whose invoice is
 // numbered number, as by, a member of staff, asked, for another card or bank
-// account for autopay: what autopay could not charge, why in the
-// bank's words, and when it tries again, with their payment methods to choose
+// account for autopay: what autopay could not charge, why in the bank's
+// words, and when it tries again, with their payment methods to choose
 // another at. The trail says so, about the invoice. Only an invoice autopay
 // was declined at is asked about: one it is retrying, or gave up on; and
 // only while Settings › Customer portal lets customers save a method.
+//
+// When the bank, or PayPal, wanted the customer to approve the payment
+// (approve), the card is as good as it was, and autopay tries the invoice no
+// more, so another would not pay it: the email asks them instead to pay the
+// invoice now, by a link of its own, approving the payment as they do, and
+// says why in BillCycle's words. That needs no method saved.
 func (s *Service) AskForCard(ctx context.Context, by audit.Actor, number string) error {
 	inv, err := s.openInvoice(ctx, number)
 	if err != nil {
@@ -476,28 +530,36 @@ func (s *Service) AskForCard(ctx context.Context, by audit.Actor, number string)
 		if err := tx.WithContext(ctx).Take(&c, locked.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the customer of %s: %w", number, err)
 		}
-		if !s.settings.Current().Portal.Allows(settings.SwitchSaveMethods) {
-			return savingOff(c)
-		}
 		last, err := lastTry(ctx, tx, locked.ID)
 		if err != nil {
 			return err
+		}
+		approve := last.FailureCode == provider.CodeAuthenticationRequired
+		if !approve && !s.settings.Current().Portal.Allows(settings.SwitchSaveMethods) {
+			return savingOff(c)
 		}
 		next := ""
 		if day, ok := locked.NextAutopayTry(s.settings.Current().Autopay.Retries()); ok {
 			next = utils.LongDay(day)
 		}
+		params := map[string]any{
+			"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodWords(c.Language, last),
+			"bank": last.Method == models.MethodBankAccount, "paypal": last.Method == models.MethodPayPal,
+			"number": number,
+			"amount": utils.Money(locked.Payable(), locked.Currency), "reason": strings.TrimSpace(last.FailureMessage),
+			"approve": approve, "next": next, "by": by.Name, "methods": s.methodsPage,
+		}
+		if approve {
+			l, err := s.receipts.Links.Make(ctx, tx, models.LinkInvoice, locked.ID, c.Email, c.Contact)
+			if err != nil {
+				return err
+			}
+			params["link"] = s.receipts.Links.URL(l)
+		}
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateAutopayNewCard, Language: c.Language,
 			To: mail.Address{Name: c.Contact, Address: c.Email}, CustomerID: &c.ID,
-			Document: &mailer.Document{Kind: models.LinkInvoice, ID: locked.ID},
-			Params: map[string]any{
-				"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodWords(c.Language, last),
-				"bank": last.Method == models.MethodBankAccount, "paypal": last.Method == models.MethodPayPal,
-				"number": number,
-				"amount": utils.Money(locked.Payable(), locked.Currency), "reason": strings.TrimSpace(last.FailureMessage),
-				"next": next, "by": by.Name, "methods": s.methodsPage,
-			},
+			Document: &mailer.Document{Kind: models.LinkInvoice, ID: locked.ID}, Params: params,
 		}); err != nil {
 			return err
 		}

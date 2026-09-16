@@ -421,6 +421,7 @@ const failingNotice = computed(() => {
     return null;
   }
   const a = tried.value;
+  const last = a ? triesWords.lastDeclined(a) : undefined;
   const contact = a ? a.contact || a.customer.name : "";
   const comes = !r.next
     ? t("autopayTries.noneLeft")
@@ -429,7 +430,7 @@ const failingNotice = computed(() => {
       : t("autopayTries.nextIs", { next: longDay(r.next) });
   return {
     lead: t("autopayTries.the", { issued: calendarDay(r.issued_on), times: triesWords.times(r.tries) }),
-    rest: [a ? (triesWords.lastDeclined(a)?.reason ?? "") : "", comes].filter(Boolean).join(" "),
+    rest: [last ? triesWords.reason(last) : "", comes].filter(Boolean).join(" "),
   };
 });
 

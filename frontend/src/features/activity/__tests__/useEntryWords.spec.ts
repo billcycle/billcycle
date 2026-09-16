@@ -1512,6 +1512,15 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "staff asking the customer to pay an invoice the bank wanted them to approve the payment of",
+      entry(1, "payments.autopay_asked", {
+        customer: harbor,
+        details: { number: "INV-2026-0434", method: "card", code: "authentication_required" },
+      }),
+      "asked Harbor & Pine Dental to pay invoice INV-2026-0434 from its link",
+      "",
+    ],
+    [
       "autopay paused after its last try at an invoice, naming the invoice",
       entry(1, "payments.autopay_paused", {
         ...bySystem,

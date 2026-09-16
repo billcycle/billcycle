@@ -24,8 +24,9 @@ import { startSentence } from "@/utils/words";
 //
 // Try now makes the next try at once, for a role that may charge, while autopay is retrying the invoice; Ask for a new
 // card emails the customer for another, for a role that may turn autopay on, while the invoice is one autopay was
-// declined at. The page owns both (useAutopayActions), as its notice offers Try now too: the card says which is busy,
-// and the last one's error.
+// declined at, or, after a try the bank wanted them to approve, asks them to pay the invoice from its link. The page
+// owns both (useAutopayActions), as its notice offers Try now too: the card says which is busy, and the last one's
+// error.
 const props = withDefaults(
   defineProps<{
     autopay: InvoiceAutopay;

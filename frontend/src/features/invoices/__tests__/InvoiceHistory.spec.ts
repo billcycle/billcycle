@@ -461,6 +461,47 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  // Stripe words a payment the bank wants the customer to approve for its developers, and PayPal gives no words: the
+  // card says it in BillCycle's.
+  it("says in BillCycle's words a try the bank, or PayPal, wanted the customer to approve", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const approve = (method: string, reason: string) => ({
+      number: "INV-2026-0004",
+      attempt: 1,
+      method,
+      card: method === "card" ? "mastercard" : "",
+      last4: method === "card" ? "5100" : "",
+      code: "authentication_required",
+      reason,
+      next: "",
+    });
+    expect(
+      said([
+        entry(
+          "payments.autopay_declined",
+          approve(
+            "card",
+            "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment.",
+          ),
+          8,
+          system,
+        ),
+        entry("payments.autopay_declined", approve("paypal", ""), 7, system),
+      ]),
+    ).toEqual([
+      [
+        "Autopay tried Mastercard ••5100: declined. The bank wants the customer to approve this payment themselves.",
+        "Today, 9:30 AM",
+        "danger",
+      ],
+      [
+        "Autopay tried PayPal: declined. PayPal wants the customer to approve this payment themselves.",
+        "Yesterday, 9:30 AM",
+        "danger",
+      ],
+    ]);
+  });
+
   it("says autopay stopped after its last try, by what became of the invoice, and who asked for another method", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     expect(
@@ -470,6 +511,11 @@ describe("what happened to an invoice", () => {
         entry("payments.autopay_asked", { method: "bank_account", to: "dana@harborpine.example" }, 7),
         entry("payments.autopay_asked", { method: "card", to: "dana@harborpine.example" }, 6),
         entry("payments.autopay_asked", { method: "paypal", to: "dana@harborpine.example" }, 5),
+        entry(
+          "payments.autopay_asked",
+          { method: "card", code: "authentication_required", to: "dana@harborpine.example" },
+          4,
+        ),
       ]),
     ).toEqual([
       [
@@ -481,6 +527,7 @@ describe("what happened to an invoice", () => {
       ["Sam Ortiz asked dana@harborpine.example for another bank account", "Yesterday, 9:30 AM", "accent"],
       ["Sam Ortiz asked dana@harborpine.example for a new card", "Dec 6, 9:30 AM", "accent"],
       ["Sam Ortiz asked dana@harborpine.example to update PayPal", "Dec 5, 9:30 AM", "accent"],
+      ["Sam Ortiz asked dana@harborpine.example to pay it from its link", "Dec 4, 9:30 AM", "accent"],
     ]);
   });
 

@@ -190,7 +190,8 @@ var (
 	autopayFee    = v("autopay.fee", "The card's or PayPal's fee, or nothing when there is none: $37.80.")
 	autopayTerms  = v("autopay.fee_terms", "The fee's terms, or nothing: 3% + $0.30.")
 	autopayPayPal = v("autopay.paypal", "Yes when it charges a PayPal account.")
-	autopayReason = v("autopay.reason", "Why it was declined, in the bank's words, or nothing.")
+	autopayReason = v("autopay.reason", "Why it was declined, in the bank's words, or BillCycle's when the bank "+
+		"wants the customer to approve the payment; or nothing.")
 	autopayWhat   = v("autopay.what", "What it charges, in a word: card, bank account or PayPal account.")
 	autopayNext   = v("autopay.next", "The day of the next try: Tuesday, December 15.")
 	autopayTried  = v("autopay.tried", "The days it tried: Dec 8 and Dec 11.")
@@ -330,6 +331,8 @@ var Kinds = []Kind{
 			v("autopay.next_short", "The day of the next try, as a subject writes it: Dec 15."),
 			v("autopay.tries", "How many tries it makes in all: 4."),
 			v("autopay.last", "Yes when that was the last try, and autopay is paused."),
+			v("autopay.approve", "Yes when the bank, or PayPal, wants the customer to approve the payment, which "+
+				"autopay can't: it tries no more, and they pay the invoice themselves."),
 			v("autopay.last_of", "Yes when the next try is the last."),
 			v("autopay.last_on", "The day of the last try: Tuesday, December 22."),
 			invoiceNumber, invoiceAmount,
@@ -341,9 +344,13 @@ var Kinds = []Kind{
 	{
 		Name: TemplateAutopayNewCard, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
-			autopayMethod, autopayReason, autopayWhat,
+			autopayMethod, autopayReason, autopayWhat, autopayPayPal,
 			v("autopay.next", "The day of the next try, or nothing: Tuesday, December 15."),
-			invoiceNumber, v("invoice.amount", "What autopay was to charge: $1,250.00."), methodsURL, staffName,
+			v("autopay.approve", "Yes when the bank, or PayPal, wanted the customer to approve the payment: the "+
+				"card is fine, autopay tries the invoice no more, and they are asked to pay it themselves."),
+			invoiceNumber, v("invoice.amount", "What autopay was to charge: $1,250.00."),
+			v("invoice.pay_url", "The link that opens the invoice, to pay it, when they are asked to; or nothing."),
+			methodsURL, staffName,
 		},
 	},
 	{

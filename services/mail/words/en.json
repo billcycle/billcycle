@@ -70,6 +70,10 @@
     "applied": "It has been applied to {applied}{after}.",
     "kept": "It stays on your account and comes off your next invoice on its own{next}."
   },
+  "autopay": {
+    "approve": "Your bank wants you to approve this payment yourself.",
+    "approve_paypal": "PayPal wants you to approve this payment yourself."
+  },
   "autopay_removed": {
     "wait": "Until then, these invoices wait for you to pay them:",
     "waits": "Until then, this invoice waits for you to pay it:"

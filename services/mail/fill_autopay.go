@@ -91,7 +91,8 @@ func fillAutopayFailed(f *fill) {
 	f.copyText("invoice.number", "number", "autopay.tried_on", "tried_on", "autopay.reason", "reason",
 		"autopay.next", "next", "autopay.next_short", "next_short", "invoice.due_date", "due",
 		"autopay.tries", "of", "autopay.last_on", "last_on")
-	f.copyIs("autopay.last", "last", "autopay.last_of", "last_of")
+	f.copyIs("autopay.last", "last", "autopay.last_of", "last_of", "autopay.approve", "approve")
+	f.approval()
 	f.set("autopay.tried", strings.Join(f.list("tried"), f.c.t("list.and")))
 	f.set("autopay.what", f.charged())
 	f.why("why.autopay")
@@ -99,9 +100,27 @@ func fillAutopayFailed(f *fill) {
 
 func fillAutopayNewCard(f *fill) {
 	f.copyText("autopay.method", "method", "invoice.number", "number", "invoice.amount", "amount",
-		"autopay.reason", "reason", "autopay.next", "next", "customer.methods_url", "methods", "staff.name", "by")
+		"autopay.reason", "reason", "autopay.next", "next", "customer.methods_url", "methods", "staff.name", "by",
+		"invoice.pay_url", "link")
+	f.copyIs("autopay.approve", "approve", "autopay.paypal", "paypal")
+	f.approval()
 	f.set("autopay.what", f.charged())
 	f.why("why.autopay")
+}
+
+// approval says why a try was declined in BillCycle's own words, rather than
+// the provider's, when the bank, or PayPal, wanted the customer to approve
+// the payment: Stripe words that one for its developers, telling them to
+// bring the customer back, and PayPal gives none.
+func (f *fill) approval() {
+	if !f.is("approve") {
+		return
+	}
+	if f.is("paypal") {
+		f.set("autopay.reason", f.c.t("autopay.approve_paypal"))
+		return
+	}
+	f.set("autopay.reason", f.c.t("autopay.approve"))
 }
 
 // charged is what autopay charges, in a word: a bank account, a PayPal

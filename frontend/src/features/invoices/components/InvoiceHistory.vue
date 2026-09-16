@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 
 import type { HistoryEntry } from "@/features/invoices/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { APPROVE, useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { dayAndTime } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
@@ -21,14 +22,16 @@ import { startSentence } from "@/utils/words";
 // not drawn.
 //
 // Autopay's work at it is there too: a payment it made says "(autopay)", as drawn; each try the bank declined is in red,
-// in the bank's words; and autopay giving up after the last try (in red) and a new card asked for (in blue), which are
-// not drawn, say what became of the invoice and whom staff asked.
+// in the bank's words, or BillCycle's for a payment the bank wanted the customer to approve; and autopay giving up
+// after the last try (in red) and a new card asked for (in blue), which are not drawn, say what became of the invoice
+// and whom staff asked.
 //
 // So are its late fees: each added (in amber), with the rule it was worked out by, as drawn, and each staff removed,
 // with who did, which is not drawn.
 const props = defineProps<{ entries: HistoryEntry[]; number: string; currency: string }>();
 const { t, te } = useI18n();
 const payWords = usePaymentWords();
+const triesWords = useTriesWords();
 const taxWords = useTaxWords();
 
 const TONES: Record<string, string> = {
@@ -192,10 +195,15 @@ function fee(e: HistoryEntry): string {
   return t("invoices.history.lateFeeAdded", { amount, rule });
 }
 
-// tried is what autopay's try at the invoice came to, in the bank's words, and who tried it now when staff did, which
-// follows the bank's sentence, or the word alone when the bank gave no reason.
+// tried is what autopay's try at the invoice came to, in the bank's words, or BillCycle's when the bank wanted the
+// customer to approve the payment, and who tried it now when staff did, which follows the bank's sentence, or the word
+// alone when the bank gave no reason.
 function tried(e: HistoryEntry): string {
-  const reason = text(e.details.reason);
+  const reason = triesWords.reason({
+    code: text(e.details.code),
+    reason: text(e.details.reason),
+    method: text(e.details.method),
+  });
   const result = reason
     ? t("invoices.history.autopay.declined", { how: how(e), reason })
     : t("invoices.history.autopay.declinedBare", { how: how(e) });
@@ -206,9 +214,13 @@ function tried(e: HistoryEntry): string {
 }
 
 // asked is staff asking the customer for another, by what autopay could not charge: a new card, another bank account,
-// or that the PayPal account be updated.
+// or that the PayPal account be updated; or, after a try the bank wanted them to approve, to pay the invoice from its
+// link.
 function asked(e: HistoryEntry): string {
   const said = { who: e.actor_name, to: text(e.details.to) };
+  if (e.details.code === APPROVE) {
+    return t("invoices.history.autopay.askedToPay", said);
+  }
   if (e.details.method === "paypal") {
     return t("invoices.history.autopay.askedPayPal", said);
   }

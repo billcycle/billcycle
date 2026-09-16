@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // What staff do about an invoice autopay could not charge, wherever its tries are shown: Try now, which makes the next
 // try at once rather than on its day, and Ask for a new card, which emails the customer for another, or to update the
-// bank account or PayPal account autopay could not charge. The page that shows them owns the two, so that the button
-// in its notice and the one on its card are one action, busy together.
+// bank account or PayPal account autopay could not charge, or, after a try the bank wanted them to approve, to pay the
+// invoice from its link. The page that shows them owns the two, so that the button in its notice and the one on its
+// card are one action, busy together.
 
 import { useI18n } from "vue-i18n";
 

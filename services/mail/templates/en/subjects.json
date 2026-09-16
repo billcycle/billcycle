@@ -1,8 +1,8 @@
 {
   "autopay_before": "Autopay charges {{autopay.amount}} on {{autopay.on_short}}",
-  "autopay_failed": "{{#autopay.last}}Autopay failed: please pay invoice {{invoice.number}}{{/autopay.last}}{{^autopay.last}}Autopay failed: we'll try again {{autopay.next_short}}{{/autopay.last}}",
+  "autopay_failed": "{{#autopay.approve}}Autopay failed: please pay invoice {{invoice.number}}{{/autopay.approve}}{{^autopay.approve}}{{#autopay.last}}Autopay failed: please pay invoice {{invoice.number}}{{/autopay.last}}{{^autopay.last}}Autopay failed: we'll try again {{autopay.next_short}}{{/autopay.last}}{{/autopay.approve}}",
   "autopay_link": "Turn on autopay for {{subscription.name}}",
-  "autopay_new_card": "Please update the {{autopay.what}} autopay charges",
+  "autopay_new_card": "{{#autopay.approve}}Please pay invoice {{invoice.number}}{{/autopay.approve}}{{^autopay.approve}}Please update the {{autopay.what}} autopay charges{{/autopay.approve}}",
   "autopay_on": "{{#autopay.moved}}Autopay now charges {{autopay.method}}{{/autopay.moved}}{{#autopay.day_changed}}Autopay now charges {{#autopay.on_due}}on each invoice's due date{{/autopay.on_due}}{{^autopay.on_due}}on the day each invoice is issued{{/autopay.on_due}}{{/autopay.day_changed}}{{#autopay.turned_on}}Autopay is on for your subscription{{/autopay.turned_on}}",
   "autopay_removed": "Autopay is paused: your PayPal account was removed",
   "autopay_stopped": "Autopay stopped for {{customer.name}}",

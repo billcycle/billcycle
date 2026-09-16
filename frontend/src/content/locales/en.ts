@@ -364,6 +364,10 @@ export const en = {
     askBankSub: "Emails a link to update the bank account in the portal",
     askPayPal: "Ask {contact} to update {what}",
     askPayPalSub: "Emails a link to choose another method in the portal",
+    // After the bank, or PayPal, wanted the customer to approve the payment, which autopay can't, the invoice is theirs
+    // to pay: "Ask Dana to pay this invoice".
+    askToPay: "Ask {contact} to pay this invoice",
+    askToPaySub: "Emails its link, to pay it and approve the payment there",
     newInvoiceFor: "New invoice for {name}",
     paymentFrom: "Record a payment from {name}",
     viewAs: "View the portal as {name}",
@@ -3137,6 +3141,9 @@ export const en = {
         autopay_declinedPayPal: "{who} charged {number} by autopay, and PayPal declined it",
         autopay_askedBank: "{who} asked the customer for another bank account for {number}",
         autopay_askedPayPal: "{who} asked the customer to update PayPal for {number}",
+        // Asking the customer to pay an invoice the bank, or PayPal, wanted them to approve the payment of, from its
+        // link, as autopay tries it no more.
+        autopay_askedToPay: "{who} asked the customer to pay {number} from its link",
       },
       // A subscription of theirs, named as the entry recorded it: "Sam Ortiz made the subscription Managed IT". A day
       // is the one the action names: the day a pause lasts until, the run skipped, the last day it runs on, or the run
@@ -4975,6 +4982,9 @@ export const en = {
         asked: "{who} asked {to} for a new card",
         askedBank: "{who} asked {to} for another bank account",
         askedPayPal: "{who} asked {to} to update PayPal",
+        // After the bank wanted the customer to approve the payment: "Sam Ortiz asked dana@harborpine.example to pay it
+        // from its link".
+        askedToPay: "{who} asked {to} to pay it from its link",
       },
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
@@ -5114,6 +5124,16 @@ export const en = {
     // The invoice's page.
     againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update {what}.",
     noneLeft: "There is no try left to make.",
+    // A try the bank, or PayPal, declined as it wants the customer to approve the payment, which nobody is there to do
+    // when autopay charges: said in BillCycle's words, as the payment provider words that one for its developers, and
+    // autopay tries the invoice no more. "Autopay was declined once: The bank wants the customer to approve this payment
+    // themselves. Autopay can't, so it doesn't try again: the invoice stays due, and Dana Whitlock was emailed its link
+    // to pay it."
+    approve: "The bank wants the customer to approve this payment themselves.",
+    approvePayPal: "PayPal wants the customer to approve this payment themselves.",
+    approveKept: "Autopay can't, so it doesn't try again: the invoice stays due for {contact} to pay.",
+    approveKeptEmailed:
+      "Autopay can't, so it doesn't try again: the invoice stays due, and {contact} was emailed its link to pay it.",
     // Once the last try was declined, as the invoice's page says it: "Autopay was declined 4 times: Your card has
     // insufficient funds. That was the last try, so the invoice stays due, and autopay is paused for Atlas Fabrication
     // until they update the card."
@@ -5188,6 +5208,10 @@ export const en = {
     askedToast: "{contact} was emailed for a new card.",
     askedToastBank: "{contact} was emailed for another bank account.",
     askedToastPayPal: "{contact} was emailed to update {what}.",
+    // After the bank, or PayPal, wanted the customer to approve the payment, the card is fine, and autopay tries the
+    // invoice no more: they are asked to pay it from its link, approving the payment there.
+    askToPay: "Ask to pay this invoice",
+    askedToastToPay: "{contact} was emailed the invoice's link to pay it.",
     // Try now, with the payment provider still at it.
     workingToast: "Autopay's try is still going through. The invoice shows the payment once it does.",
     open: "Open",
@@ -6203,6 +6227,9 @@ export const en = {
       saidPayPal: "PayPal said: {reason} ({code}).",
       saidPayPalNoCode: "PayPal said: {reason}.",
       noWhyPayPal: "PayPal gave no reason.",
+      // BillCycle's own words for what the bank or PayPal wanted, as for a payment it wants the customer to approve:
+      // "The bank wants the customer to approve this payment themselves (authentication_required)."
+      saidOwn: "{reason} ({code}).",
       nextTry: "The next try is {next}, the {nth} of {of}.",
       // An invoice paid or voided since the try.
       paidSince: "{invoice} has been paid since.",
@@ -6215,6 +6242,7 @@ export const en = {
       // In its trail: "Emailed Dana Whitlock: autopay failed, we'll try again Dec 9", or that it was the last try.
       emailed: "Emailed {who}: autopay failed, we'll try again {day}",
       emailedLast: "Emailed {who}: autopay failed on its last try",
+      emailedApprove: "Emailed {who}: autopay failed, for them to approve the payment",
     },
     // Recording a payment, on its page.
     new: {
@@ -7575,7 +7603,7 @@ export const en = {
     off: "off",
     fails: "When a charge fails",
     failsSub:
-      "A card can be declined for a day or two: low funds, a fraud check, a bank that is down. BillCycle tries again on its own.",
+      "A card can be declined for a day or two: low funds, a fraud check, a bank that is down. BillCycle tries again on its own, unless the bank wants the customer to approve the payment: then they pay the invoice themselves.",
     retry: "Try again after",
     retryHelp: "Days after the first try: {n} try in all. | Days after the first try: {n} tries in all.",
     retryLabel: "Retry {n}",
@@ -9130,6 +9158,8 @@ export const en = {
         autopay_declinedPayPal: "charged invoice {number} for {customer} by autopay, and PayPal declined it",
         autopay_askedBank: "asked {customer} for another bank account for invoice {number}",
         autopay_askedPayPal: "asked {customer} to update PayPal for invoice {number}",
+        // Asking them to pay an invoice whose payment the bank, or PayPal, wanted them to approve, from its link.
+        autopay_askedToPay: "asked {customer} to pay invoice {number} from its link",
         autopay_paused_declined: "paused autopay for {customer} after the last try at invoice {number} was declined",
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",

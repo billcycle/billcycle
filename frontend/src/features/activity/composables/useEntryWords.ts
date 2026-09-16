@@ -5,6 +5,7 @@ import { useRouter, type RouteLocationRaw } from "vue-router";
 import type { Entry } from "@/features/activity/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { APPROVE } from "@/features/payments/composables/useTriesWords";
 import { units, type Unit } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
@@ -265,9 +266,13 @@ export function useEntryWords() {
       return "activity.entries.subscriptions.pausedByAutopay";
     }
     // Autopay's try at a PayPal account PayPal declined, not a bank, and asking for that account to be updated, or for
-    // another bank account, are named as the emails name them.
+    // another bank account, are named as the emails name them; and asking the customer to pay an invoice whose payment
+    // the bank, or PayPal, wanted them to approve, as the email asks it.
     if (e.action === "payments.autopay_declined" && e.details.method === "paypal") {
       return "activity.entries.payments.autopay_declinedPayPal";
+    }
+    if (e.action === "payments.autopay_asked" && e.details.code === APPROVE) {
+      return "activity.entries.payments.autopay_askedToPay";
     }
     if (e.action === "payments.autopay_asked" && e.details.method === "paypal") {
       return "activity.entries.payments.autopay_askedPayPal";

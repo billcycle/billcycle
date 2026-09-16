@@ -2285,6 +2285,37 @@ describe("an invoice autopay could not charge", () => {
     ).toEqual(["Ask for a new card"]);
   });
 
+  // A payment the bank wanted the customer to approve is said in BillCycle's words, not Stripe's for its developers,
+  // and autopay tries the invoice no more: it stays due for the customer to pay.
+  it.each([
+    [
+      true,
+      "Autopay was declined once: The bank wants the customer to approve this payment themselves. Autopay can't, so it doesn't try again: the invoice stays due, and Dana Whitlock was emailed its link to pay it.",
+    ],
+    [
+      false,
+      "Autopay was declined once: The bank wants the customer to approve this payment themselves. Autopay can't, so it doesn't try again: the invoice stays due for Dana Whitlock to pay.",
+    ],
+  ])("says a payment the bank wants approved is left to the customer (emailed %s)", async (emailed, said) => {
+    const approve = declinedTry(1, 2, {
+      code: "authentication_required",
+      reason:
+        "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment.",
+    });
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({
+        [`GET ${INVOICE}`]: sentInvoice({ autopay: "kept_due" }),
+        [TRIES]: retryingAutopay({ state: "kept_due", next: "", tries: [approve], asked: emailed }),
+      }),
+      billing,
+    );
+    expect(notice().get(".flex-grow-1").text()).toBe(said);
+    expect(notice().find("button").exists()).toBe(false);
+    expect(autopayCard().text()).toContain("Try 1 of 4: declined. The bank wants the customer to approve this payment");
+    expect(autopayCard().text()).not.toContain("off session");
+  });
+
   it("offers Try now in the notice only to a role that may charge, and reads no tries of an invoice autopay did not try", async () => {
     await open("/invoices/INV-2026-0004", answers(), recorder);
     expect(notice().find("button").exists()).toBe(false);

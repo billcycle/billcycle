@@ -271,7 +271,8 @@ func TestChargesOfPayPalRefused(t *testing.T) {
 			http.StatusPaymentRequired, apierr.CodePaymentFailed, "PayPal declined the payment. Nothing was charged.",
 			"instrument_declined"},
 		{"the payer wanted", "action@harborpine.example", nil,
-			http.StatusPaymentRequired, apierr.CodePaymentFailed, "PayPal declined the payment. Nothing was charged.",
+			http.StatusPaymentRequired, apierr.CodePaymentFailed,
+			"PayPal wants the customer to approve this payment themselves. Nothing was charged.",
 			provider.CodeAuthenticationRequired},
 		{"taken off at PayPal", stay,
 			func(t *testing.T, p *palWorld, m models.PaymentMethod) {
@@ -431,8 +432,8 @@ func TestWhatIsNotCharged(t *testing.T) {
 
 // A card the bank declines is refused in the bank's words, with the
 // provider's code, and so is one whose bank wants the customer to approve
-// the payment, which nobody is there to do. Nothing is charged, the try keeps
-// why, and the invoice still owes it all. Declines are not counted against
+// the payment, which nobody is there to do, in BillCycle's. Nothing is
+// charged, the try keeps why, and the invoice still owes it all. Declines are not counted against
 // the customer, who can still pay with another card in the portal.
 func TestChargesTheBankDeclines(t *testing.T) {
 	w := newWorld(t)
@@ -468,7 +469,7 @@ func TestChargesTheBankDeclines(t *testing.T) {
 
 	_, err = svc.Charge(t.Context(), sam, "INV-2026-0406", agreed(asks.ID))
 	e = refusedAs(t, err, http.StatusPaymentRequired, apierr.CodePaymentFailed,
-		"Your card was declined. This transaction requires authentication. Nothing was charged.")
+		"The bank wants the customer to approve this payment themselves. Nothing was charged.")
 	if e.Details["code"] != provider.CodeAuthenticationRequired {
 		t.Errorf("the refusal carries %v", e.Details)
 	}

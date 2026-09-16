@@ -54,7 +54,7 @@ import RecordPaymentModal from "@/features/payments/components/RecordPaymentModa
 import RefundModal from "@/features/payments/components/RefundModal.vue";
 import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { useTriesWords } from "@/features/payments/composables/useTriesWords";
+import { APPROVE, useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { expired, kindsOf, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
@@ -462,16 +462,20 @@ const askForCard = (): Promise<boolean> =>
 // The notice over an invoice autopay was declined at, while it is owed: how often the bank declined, and why, by the
 // latest it declined; then when autopay tries again, and whether the customer was emailed to update the card, the bank
 // account or the PayPal account it declined, as Settings › Autopay & retries says now; or what the last try left: the
-// invoice kept due or marked uncollectible, and the customer's autopay paused, while it still is.
+// invoice kept due or marked uncollectible, and the customer's autopay paused, while it still is; or, after a try the
+// bank wanted the customer to approve, that autopay tries no more, and the invoice stays due for them to pay.
 const autopayNotice = computed(() => {
   const a = tried.value;
   const declined = a?.tries.filter((tr) => tr.status === "failed") ?? [];
-  if (!a || !open.value || declined.length === 0) {
+  const last = declined.at(-1);
+  if (!a || !open.value || !last) {
     return null;
   }
   let comes: string;
   const failed = triesWords.failed(a);
-  if (a.state === "retrying") {
+  if (a.state === "kept_due" && last.code === APPROVE) {
+    comes = triesWords.approveLeft(a.contact || a.customer.name, a.asked);
+  } else if (a.state === "retrying") {
     const next = a.next ? longDay(a.next) : "";
     comes = !next
       ? t("autopayTries.noneLeft")
@@ -485,7 +489,7 @@ const autopayNotice = computed(() => {
   }
   return {
     lead: t("autopayTries.invoice", { times: triesWords.times(declined.length) }),
-    rest: [declined.at(-1)!.reason, comes].filter(Boolean).join(" "),
+    rest: [triesWords.reason(last), comes].filter(Boolean).join(" "),
     retrying: a.state === "retrying",
   };
 });

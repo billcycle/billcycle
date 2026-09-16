@@ -109,8 +109,11 @@ func cardError(err error) (*sdk.Error, bool) {
 
 // failure is why Stripe refused a card, as BillCycle stores it: the decline's
 // own code when the bank gave one (insufficient_funds), else Stripe's
-// (card_declined, authentication_required), and the message, which Stripe
-// writes for customers to read.
+// (card_declined, authentication_required), and the message as Stripe gave
+// it. Stripe writes most for customers to read, but not
+// authentication_required's, which tells the developer to bring the customer
+// back to approve the payment: BillCycle's pages and emails say that one in
+// their own words, by its code.
 func failure(e *sdk.Error) (code, message string) {
 	if e == nil {
 		return "", ""

@@ -1383,6 +1383,9 @@ describe("what happened with a customer", () => {
             details: { method: "card", card: "visa", last4: "4242", declined: true, invoice: "INV-2026-0388" },
           }),
           entry(1, "payments.autopay_asked", { details: { ...tried, to: "dana@harborpine.example" } }),
+          entry(0, "payments.autopay_asked", {
+            details: { ...tried, code: "authentication_required", to: "dana@harborpine.example" },
+          }),
         ],
       },
     });
@@ -1396,8 +1399,17 @@ describe("what happened with a customer", () => {
       "BillCycle stopped trying INV-2026-0388 by autopay after the last try was declined",
       "BillCycle paused autopay after the last try at INV-2026-0388 was declined",
       "Sam Ortiz asked the customer for another card for INV-2026-0388",
+      "Sam Ortiz asked the customer to pay INV-2026-0388 from its link",
     ]);
-    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "danger", "danger", "warn", "accent"]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual([
+      "warn",
+      "",
+      "danger",
+      "danger",
+      "warn",
+      "accent",
+      "accent",
+    ]);
   });
 
   it("names PayPal for autopay's try PayPal declined, and asks for what autopay could not charge, as the emails do", () => {

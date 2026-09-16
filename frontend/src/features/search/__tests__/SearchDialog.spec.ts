@@ -1123,6 +1123,29 @@ describe("searching", () => {
       expect(doing().map((d) => d[0])).toEqual(["Ask Dana Whitlock for a new card"]);
     });
 
+    it("asks the contact to pay the invoice once the bank wanted them to approve the payment", async () => {
+      const kept = invoice({ status: "overdue", autopay: "kept_due" });
+      const approving = {
+        ...tried,
+        state: "kept_due" as const,
+        next: "",
+        tries: [declinedTry(1, 2, { code: "authentication_required" })],
+      };
+      await open(charger, at(kept, { [TRIES]: approving, [ASK]: () => new Response(null, { status: 204 }) }));
+      await type("0434");
+      expect(doing()).toEqual([
+        [
+          "Ask Dana Whitlock to pay this invoice",
+          "Emails its link, to pay it and approve the payment there",
+          "bi-envelope",
+        ],
+      ]);
+      await rows().at(-1)!.trigger("click");
+      await flushPromises();
+      expect(asked(fetchMock)).toContain(ASK);
+      expect(toasts()).toEqual(["Dana Whitlock was emailed the invoice's link to pay it."]);
+    });
+
     it("offers nothing for one autopay is not failing at, one paid, two found, a role that may do neither, or on its page", async () => {
       const cases: [string, Staff, Answers][] = [
         ["one waiting", charger, at(invoice({ autopay: "waiting" }))],

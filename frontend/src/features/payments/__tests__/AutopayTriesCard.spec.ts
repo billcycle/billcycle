@@ -183,6 +183,13 @@ describe("autopay's tries at a PayPal account", () => {
     expect(buttons()).toEqual(["Try now", "Ask for another bank account"]);
     expect(wrapper!.get("p.small").text()).toContain("autopay is paused until the bank account is updated.");
   });
+
+  it("asks the customer to pay the invoice once the bank wanted them to approve the payment", async () => {
+    await open(
+      retryingAutopay({ state: "kept_due", next: "", tries: [declinedTry(1, 2, { code: "authentication_required" })] }),
+    );
+    expect(buttons()).toEqual(["Ask to pay this invoice"]);
+  });
 });
 
 describe("autopay's tries on a subscription's page", () => {

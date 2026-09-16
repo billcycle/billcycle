@@ -113,8 +113,9 @@ type ChargeChoice struct {
 // longer offers for the invoice. A card the bank declined is refused in its
 // words (apierr.PaymentFailed), as is a PayPal account PayPal declined, and
 // so is one whose bank or PayPal wants the customer to approve the payment,
-// which nobody here can (provider.CodeAuthenticationRequired): they pay the
-// invoice themselves. Nothing is charged either way, and the try keeps why.
+// in BillCycle's words, as nobody here can
+// (provider.CodeAuthenticationRequired): they pay the invoice themselves.
+// Nothing is charged either way, and the try keeps why.
 // Declines are not counted against the customer, as a customer's own are
 // (tooManyDeclined): staff try one card, once, not card numbers.
 func (s *Service) Charge(ctx context.Context, by audit.Actor, number string, in ChargeChoice) (*Outcome, error) {
