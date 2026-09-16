@@ -110,7 +110,8 @@ func (s *Service) Try(ctx context.Context, keys settings.Stripe) (stripe.Connect
 	s.log.Warn("Stripe refused what its keys were tried with", "error", err)
 	return stripe.Connection{}, apierr.Validation(
 		"Stripe would not let the secret key do what BillCycle needs. A restricted key needs PaymentIntents, " +
-			"SetupIntents, Customers and PaymentMethods, each Write, and Webhook Endpoints and Events, each Read.").
+			"SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and " +
+			"Webhook Endpoints, each Read.").
 		WithDetails(map[string]any{"setting": "stripe_secret_key"})
 }
 

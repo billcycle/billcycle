@@ -36,8 +36,9 @@ WorkingDirectory=/var/lib/billcycle
 Restart=on-failure
 RestartSec=5s
 
-# Long enough for first-run migrations against an empty database, which is the
-# slowest a legitimate start ever is.
+# Type=exec counts the start done once the binary has been executed, so this
+# bounds only that, and never the migrations BillCycle runs as it starts: those
+# take as long as they need, and the log shows them.
 TimeoutStartSec=120
 
 # Matches SERVER_SHUTDOWN_TIMEOUT with room to spare, so systemd does not kill

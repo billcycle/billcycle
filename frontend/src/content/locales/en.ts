@@ -2296,7 +2296,7 @@ export const en = {
     answered: "{name}, {mode} mode",
     answeredRestricted: "A restricted key, {mode} mode",
     secretHelp:
-      "A restricted key is safer. It needs PaymentIntents, SetupIntents, Customers and PaymentMethods. It is sealed when saved, and never shown again.",
+      "The secret key, or a restricted key with permissions you have tried in test mode: PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read. It is sealed when saved, and never shown again.",
     secretSaved: "Saved and sealed. Type another to replace it.",
     fee: "Card processing fee",
     feeHelp: "Added to each card payment. A bank account has no fee. 0 for none.",
@@ -7298,7 +7298,8 @@ export const en = {
     publishableHelp: "Used in the customer’s browser, to open Stripe’s card and bank fields.",
     secret: "Secret key",
     secretPlaceholder: "sk_live_… or rk_live_…",
-    secretHelp: "A restricted key is better: it needs only PaymentIntents, SetupIntents, Customers and PaymentMethods.",
+    secretHelp:
+      "The secret key, or a restricted key with permissions you have tried in test mode: PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
     secretRowHelp: "Never shown again once saved. Replacing it asks you to sign in again.",
     checkWith: "Check with Stripe",
     testKeys: "Use test keys first",
@@ -7334,7 +7335,8 @@ export const en = {
     replaceSigningText: "The new secret is sealed. Events signed with the old one are refused from then on.",
     recentNote: "Changing a key needs a sign-in in the last 15 minutes, so you may be asked for your password first.",
     newSecret: "New secret key",
-    newSecretHelp: "A restricted key needs PaymentIntents, SetupIntents, Customers and PaymentMethods, each Write.",
+    newSecretHelp:
+      "A restricted key needs PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
     newSigning: "New signing secret",
     saveKey: "Save key",
     saveSecret: "Save secret",

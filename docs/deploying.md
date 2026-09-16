@@ -30,7 +30,8 @@ running: the proxy in front, backups, upgrades and monitoring.
   server. PostgreSQL is the choice for more than one BillCycle sharing the
   records. MySQL and MariaDB work as well, as does a MariaDB Galera
   cluster.
-- **`SECRET_KEY`**, made once, and kept as carefully as the backups:
+- **`SECRET_KEY`**, made once, and kept as carefully as the backups, but
+  apart from them ([Backups](#backups) says why):
 
   ```bash
   openssl rand -base64 32
@@ -136,7 +137,10 @@ Until the first release, neither exists.
 
 A value BillCycle cannot read stops it at start, with a message naming
 the variable: `DB_MAX_OPEN_CONNS=ten`, say, or `SERVER_WRITE_TIMEOUT=60`
-with no unit.
+with no unit. `LOG_LEVEL` is the one let through: a level it does not
+know is read as info. The database's host, port and `DB_SSLMODE` are
+tried only as BillCycle connects, so a wrong one shows as a database
+that cannot be reached.
 
 `LOG_FORMAT=json` writes each line of the log as one JSON object, for
 anything that collects logs; `text` is easier on the eye. Either way the
@@ -169,8 +173,8 @@ DB_NAME=/var/lib/billcycle/billcycle.db
   and the host, with no path. The links BillCycle emails, the portal's
   address printed on invoices, the setup page's address in the log, and
   the addresses Stripe and PayPal send their events to are all made from
-  it. Being https, it also makes the sign-in cookies `Secure` and
-  `__Host-` prefixed.
+  it, so it stays the same when another server takes over. Being https,
+  it also makes the sign-in cookies `Secure` and `__Host-` prefixed.
 - **`TRUSTED_PROXIES`** lists the proxies in front of BillCycle, as
   addresses or CIDR ranges. Only on a request from one of them does
   BillCycle believe its `X-Forwarded-For`, reading it from the right to
@@ -193,6 +197,12 @@ path. BillCycle makes the file, and its directory, on its first start.
 
 For PostgreSQL, MySQL or MariaDB, make an empty database and a user that
 owns it, then name them. BillCycle makes every table as it first starts.
+Make the user's password of letters and digits alone, which every reader
+of the settings takes as written:
+
+```bash
+openssl rand -hex 24
+```
 
 ```bash
 # PostgreSQL
@@ -201,23 +211,29 @@ sudo -u postgres createdb --owner=billcycle billcycle
 ```
 
 ```sql
--- MySQL and MariaDB
+-- MySQL and MariaDB, on the machine BillCycle runs on
 CREATE DATABASE billcycle CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'billcycle'@'127.0.0.1' IDENTIFIED BY '…';
 GRANT ALL PRIVILEGES ON billcycle.* TO 'billcycle'@'127.0.0.1';
 ```
+
+In the settings, these take the place of the SQLite lines, `DB_DRIVER`
+and `DB_NAME`:
 
 ```bash
 DB_DRIVER=postgres
 DB_HOST=127.0.0.1
 DB_NAME=billcycle
 DB_USER=billcycle
-DB_PASSWORD=…
+DB_PASSWORD=<what openssl rand -hex 24 printed>
 ```
 
 `DB_DRIVER` is `postgres`, `mysql` or `mariadb`, and `DB_PORT` is the
 engine's own (5432, or 3306) unless set. Write no comment after a value:
-systemd and Docker read it as part of the value.
+systemd and Docker read it as part of the value. Nor quotes nor
+backslashes: systemd reads a backslash, and a quote at the start of a
+value, as a shell would, while Docker reads both as they are, so the same
+line can give the two different passwords.
 
 - **`DB_SSLMODE`** is PostgreSQL's `sslmode`: `disable` unless set. For a
   database on another machine, `require` encrypts the connection, and
@@ -226,8 +242,11 @@ systemd and Docker read it as part of the value.
   network of your own.
 - **`DB_MAX_OPEN_CONNS`** must be at least 2 on these three: as BillCycle
   starts, the lock that keeps two servers from changing the schema at once
-  holds a connection of its own while the schema is brought up to date. A
-  server that finds the lock taken waits for it, for up to two minutes.
+  holds a connection of its own while the schema is brought up to date.
+  Each of BillCycle's commands takes the same lock as it starts. One that
+  finds the lock taken waits for it: for up to two minutes on PostgreSQL,
+  and for 30 seconds on MySQL and MariaDB, where BillCycle gives up on any
+  answer from the database that takes longer than that.
 - A database that is not up yet is tried again `DB_CONNECT_RETRIES` times,
   `DB_CONNECT_BACKOFF` apart (5 times, 2 seconds apart): a database
   starting with the machine is waited for.
@@ -237,24 +256,34 @@ and makes its MySQL and MariaDB tables InnoDB, in utf8mb4.
 
 ### MariaDB Galera clusters
 
-BillCycle runs on a MariaDB Galera cluster as it is.
+BillCycle runs on a MariaDB Galera cluster of MariaDB 10.5 or later as it
+is, with every connection sent to one node at a time. The way below is
+for three nodes, at 10.0.0.11, 10.0.0.12 and 10.0.0.13, with HAProxy on
+the machine BillCycle runs on, at 10.0.0.5, listening for BillCycle on
+`127.0.0.1:3307`.
 
 - **Start one BillCycle at a time.** As it starts, BillCycle takes a lock
   (`GET_LOCK`) while it brings the schema up to date. MariaDB 11.8 grants
-  it on a Galera node, but it holds on that node alone, so two servers
-  starting at once on two nodes would both change the schema. (MariaDB
+  it on a Galera node, but MariaDB lists it among the locks Galera does
+  not support, and nothing makes another node respect it: two servers
+  starting at once on two nodes could both change the schema. (MariaDB
   10.6.13 and 10.11.3 refused `GET_LOCK` on a Galera node altogether.)
-- **Send BillCycle's writes to one node.** Galera checks a transaction
-  against the other nodes only as it commits: two nodes taking writes for
-  the same rows at once make one of them fail there. BillCycle tries a
-  transaction that fails that way again, a few times, but one node taking
-  the writes never has to.
+- **Send every connection to one node, reads as well as writes.** Galera
+  checks a transaction against the other nodes only as it commits: two
+  nodes taking writes for the same rows at once make one of them fail
+  there. And the other nodes apply a commit a moment after it is made,
+  while BillCycle reads on one connection what it has just written on
+  another, as the page after a sign-in reads the sign-in. BillCycle tries
+  again, a few times, a transaction that fails as it commits, but one
+  node taking every connection never has to, and always reads what was
+  just written.
 - **The cluster needs** InnoDB, `binlog_format=ROW` and
   `innodb_autoinc_lock_mode=2`, as Galera itself does. Every BillCycle
   table has a primary key, which Galera needs to copy a row.
 - **IDs step by the cluster's size**, as Galera sets
   `auto_increment_increment` to the number of nodes: with three, a node's
-  IDs go up in threes, such as 2, 5 and 8. BillCycle does not mind: it
+  IDs go up in threes, such as 2, 5 and 8. BillCycle does not mind on
+  MariaDB 10.5 or later, which tells it the ID of each row it adds: it
   never counts on IDs following one another, and numbers invoices, quotes
   and payments itself.
 - **Leave `innodb_snapshot_isolation` on.** MariaDB 11.6.2 and later turn
@@ -264,9 +293,106 @@ BillCycle runs on a MariaDB Galera cluster as it is.
   `billcycle import`, and undoes one, at READ COMMITTED, where that
   cannot happen, and tries any other transaction that meets it again, as
   it does a deadlock.
+- **An import is one transaction.** BillCycle writes an import, and undoes
+  one, in a single transaction, which Galera certifies and copies to the
+  other nodes as it commits. Galera takes up to 2 GB in one, of any
+  number of rows, unless `wsrep_max_ws_size` or `wsrep_max_ws_rows` says
+  less: far more than a small business's records. But BillCycle gives any
+  one statement, the commit among them, 30 seconds. Rehearse with the
+  real file on the cluster before the switch: import it, read how long it
+  took (the command ends `Imported in …`), and undo it.
 
-One node active and the others as backups, with HAProxy on the machine
-BillCycle runs on (HAProxy 3.2):
+**The database and its user** are made on any one node, and Galera makes
+them on the others. HAProxy connects to the nodes from its machine's own
+address, so that is the address BillCycle's user signs in from:
+
+```sql
+CREATE DATABASE billcycle CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'billcycle'@'10.0.0.5' IDENTIFIED BY '…';
+GRANT ALL PRIVILEGES ON billcycle.* TO 'billcycle'@'10.0.0.5';
+```
+
+A server that takes over from this one needs the same user for its own
+address.
+
+**Each node says whether it is in step.** A node cut off from the others,
+or still catching up with them, takes connections and refuses queries,
+and one giving a copy of itself to a node that is joining may hold writes
+until it is done. HAProxy's own MySQL check signs in and asks nothing,
+and BillCycle's `/health` asks only that the database answers, so both
+would keep such a node in while every page failed. Instead, each node
+answers HAProxy on port 9200, from a small check that asks it whether it
+is synced with the others and taking queries.
+
+The check signs in as a user that may sign in from the node itself alone,
+with no password, and do nothing but ask how the node is. It is made once,
+on any node:
+
+```sql
+CREATE USER 'galeracheck'@'localhost';
+```
+
+Then on each node, the check:
+
+```bash
+sudo tee /usr/local/bin/galera-check > /dev/null <<'EOF'
+#!/bin/sh
+# Answers HAProxy's check of this node: 200 while it is synced with the
+# cluster and taking queries, 503 otherwise. It reads HAProxy's request
+# first, so that closing the connection leaves nothing unread.
+cr=$(printf '\r')
+while IFS= read -r line && [ "${line%"$cr"}" != "" ]; do :; done
+synced=$(mariadb --user=galeracheck --batch --skip-column-names \
+  --execute="SHOW GLOBAL STATUS WHERE Variable_name IN ('wsrep_local_state', 'wsrep_ready')" 2>/dev/null |
+  awk '$1 == "wsrep_local_state" && $2 == "4" { s = 1 } $1 == "wsrep_ready" && $2 == "ON" { r = 1 } END { print (s && r) }')
+if [ "$synced" = 1 ]; then
+  printf 'HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nsynced\n'
+else
+  printf 'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 11\r\nConnection: close\r\n\r\nnot synced\n'
+fi
+EOF
+sudo chmod 0755 /usr/local/bin/galera-check
+```
+
+and the socket systemd answers on, to HAProxy's address alone, starting
+the check for each connection as a user of its own:
+
+```bash
+sudo tee /etc/systemd/system/galera-check.socket > /dev/null <<'EOF'
+[Unit]
+Description=HAProxy's check of this Galera node
+
+[Socket]
+ListenStream=9200
+Accept=yes
+IPAddressAllow=10.0.0.5
+IPAddressDeny=any
+
+[Install]
+WantedBy=sockets.target
+EOF
+sudo tee /etc/systemd/system/galera-check@.service > /dev/null <<'EOF'
+[Unit]
+Description=HAProxy's check of this Galera node
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/bin/galera-check
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+User=galeracheck
+RuntimeMaxSec=10
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now galera-check.socket
+```
+
+From BillCycle's machine, `curl -s http://10.0.0.11:9200/` then says
+`synced`.
+
+**The listener**, in HAProxy 3.2 on BillCycle's machine:
 
 ```haproxy
 listen galera
@@ -275,25 +401,52 @@ listen galera
     timeout connect 5s
     timeout client 15m
     timeout server 15m
-    option mysql-check user haproxy
-    server db1 10.0.0.11:3306 check
-    server db2 10.0.0.12:3306 check backup
-    server db3 10.0.0.13:3306 check backup
+    option httpchk
+    server db1 10.0.0.11:3306 check port 9200 on-marked-down shutdown-sessions on-marked-up shutdown-backup-sessions
+    server db2 10.0.0.12:3306 check port 9200 on-marked-down shutdown-sessions backup
+    server db3 10.0.0.13:3306 check port 9200 on-marked-down shutdown-sessions backup
 ```
+
+- db1 takes every connection while it is in step; while it is not, db2
+  takes them all, and while neither is, db3.
+- `on-marked-down shutdown-sessions` closes a node's connections as it is
+  taken out, so that BillCycle opens new ones at once, to the next node,
+  rather than waiting on the old ones.
+- `on-marked-up shutdown-backup-sessions` closes db2's and db3's
+  connections when db1 is back, so that BillCycle's are never on two
+  nodes at once; a request under way on one of them then fails. Should
+  db1 and db2 both go, db2 back takes new connections while db3 still
+  has the old ones, until db1 is back too: restart BillCycle then, to
+  bring every connection to db2.
+- The two 15-minute timeouts are longer than BillCycle keeps a connection
+  unused (`DB_CONN_MAX_IDLE_TIME`, 10 minutes), so that HAProxy never
+  closes one under it.
+
+**The settings**, in place of the SQLite lines, `DB_DRIVER` and
+`DB_NAME`:
 
 ```bash
 DB_DRIVER=mariadb
 DB_HOST=127.0.0.1
 DB_PORT=3307
+DB_NAME=billcycle
+DB_USER=billcycle
+DB_PASSWORD=<what openssl rand -hex 24 printed>
 ```
 
-`mysql-check` needs a user that can sign in with no password, from
-HAProxy's address alone, and able to do nothing:
-`CREATE USER 'haproxy'@'10.0.0.5';`, with HAProxy's address in place of
-`10.0.0.5`. It sees that a node answers, not that it is in step with the
-others. The two timeouts are longer than BillCycle keeps a connection
-unused (`DB_CONN_MAX_IDLE_TIME`, 10 minutes), so that HAProxy never closes
-one under it.
+**HAProxy before BillCycle.** At boot, BillCycle may start before HAProxy
+listens, and then fails to reach the database and is started again every
+5 seconds until it can. Under systemd, a drop-in starts it after HAProxy:
+
+```bash
+sudo install -d /etc/systemd/system/billcycle.service.d
+sudo tee /etc/systemd/system/billcycle.service.d/haproxy.conf > /dev/null <<'EOF'
+[Unit]
+After=haproxy.service
+Wants=haproxy.service
+EOF
+sudo systemctl daemon-reload
+```
 
 ## Under systemd
 
@@ -374,10 +527,12 @@ sudo systemctl enable --now billcycle
 ```
 
 - **The settings** are in `/etc/billcycle/billcycle.env`, one `NAME=value`
-  to a line. systemd reads the file as root and hands its values to
-  BillCycle, so it can be root's alone: `SECRET_KEY` and the database's
-  password are in it. Start from the settings above, rather than from a
-  copy of `.env.example`, whose `APP_ENV` is `development`.
+  to a line, with no quotes and no comment after a value
+  ([The database](#the-database) says why). systemd reads the file as
+  root and hands its values to BillCycle, so it can be root's alone:
+  `SECRET_KEY` and the database's password are in it. Start from the
+  settings above, rather than from a copy of `.env.example`, whose
+  `APP_ENV` is `development`.
 - **The working directory**, `/var/lib/billcycle`, is made by systemd
   (`StateDirectory`), owned by `billcycle`, and the one place the
   hardening lets BillCycle write: the SQLite database goes there. A `.env`
@@ -562,20 +717,30 @@ only to let an upload take that long, which each set up below does: its
 timeouts count a pause in an upload, not the whole of it.
 
 **Downloads.** BillCycle writes any other answer within
-`SERVER_WRITE_TIMEOUT` of the request's start, a zip of many invoices'
-PDFs included. The
-proxy's own timeouts, below, are longer, so that BillCycle's is the one
-that applies, and the one to raise.
+`SERVER_WRITE_TIMEOUT` of the end of the request's headers, a zip of many
+invoices' PDFs included. The proxy's own timeouts, below, are longer, so
+that BillCycle's is the one that applies, and the one to raise.
+
+**Paths are matched as BillCycle reads them.** BillCycle decodes a path
+before it routes it: `/%6Detrics` is `/metrics` to it, and `/%61dmin/` is
+`/admin/`. A rule at the proxy that refuses a path must match it decoded
+too, or anybody gets past it by writing a letter as `%` and its code.
+nginx and Caddy match the path decoded; HAProxy's rules below decode it
+themselves.
 
 **`/metrics`** is refused at the proxy: whatever reads it reaches
-BillCycle directly. **The webhooks**, `/api/v1/webhooks/stripe` and
+BillCycle directly, on the machine, or through the proxy from an address
+the rule lets in, as each section below shows for a Prometheus at
+10.0.0.7. **The webhooks**, `/api/v1/webhooks/stripe` and
 `/api/v1/webhooks/paypal`, must be reachable from the internet.
 
 **Admin** is at `/admin/`, and its API at `/api/v1/admin/`, at the same
 address as the portal: BillCycle has no address of its own for admin. To
 keep admin to your own network, refuse those two paths at the proxy to
-everybody else; staff then reach admin, and the links in staff's own
-emails, from there alone.
+everybody else, as each section below shows for a network of
+10.0.0.0/24; staff then reach admin, and the links in staff's own emails,
+from there alone. That also keeps the setup page, open for 30 minutes
+while BillCycle has no account, from everybody else.
 
 ### nginx
 
@@ -602,22 +767,44 @@ server {
     # takes the whole of it before passing it on.
     client_max_body_size 65m;
 
+    # Here rather than in each location, which takes them from here only
+    # while it sets none of its own.
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    # Longer than SERVER_WRITE_TIMEOUT, so that BillCycle's applies.
+    proxy_read_timeout 90s;
+    proxy_send_timeout 90s;
+
     location / {
         proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        # Longer than SERVER_WRITE_TIMEOUT, so that BillCycle's applies.
-        proxy_read_timeout 90s;
-        proxy_send_timeout 90s;
     }
 
     location = /metrics {
         deny all;
     }
+
+    # Admin from your own network alone. Leave these two out to let staff
+    # in from anywhere.
+    location /admin {
+        allow 10.0.0.0/24;
+        deny all;
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location /api/v1/admin {
+        allow 10.0.0.0/24;
+        deny all;
+        proxy_pass http://127.0.0.1:8080;
+    }
 }
 ```
 
+- nginx matches a `location` against the path decoded, with `.` and `..`
+  resolved and repeated slashes made one, so `/%6Detrics` meets
+  `location = /metrics` and `/%61dmin/` meets `location /admin`. It passes
+  the path on as the browser wrote it, and BillCycle decodes it the same
+  way.
 - `proxy_set_header Host $host` passes the host the browser asked for;
   nginx sends `127.0.0.1:8080` otherwise.
 - `$proxy_add_x_forwarded_for` adds the client's address to the end of
@@ -625,6 +812,16 @@ server {
   reads it.
 - `client_max_body_size` is 1 MiB unless set, too small for an import
   file. (`m` is MiB to nginx.)
+- For a Prometheus at 10.0.0.7, this takes the place of
+  `location = /metrics` above, and lets it in alone:
+
+  ```nginx
+  location = /metrics {
+      allow 10.0.0.7;
+      deny all;
+      proxy_pass http://127.0.0.1:8080;
+  }
+  ```
 
 `nginx -t` checks the file before `nginx -s reload` loads it.
 
@@ -636,64 +833,125 @@ http on to https itself.
 ```caddy
 billing.example.com {
 	respond /metrics 403
+
+	# Admin from your own network alone. Leave these out to let staff in
+	# from anywhere.
+	@outsiders {
+		path /admin /admin/* /api/v1/admin /api/v1/admin/*
+		not remote_ip 10.0.0.0/24
+	}
+	respond @outsiders 403
+
 	reverse_proxy 127.0.0.1:8080 {
 		health_uri /health
 	}
 }
 ```
 
+- Caddy matches `path` against the path decoded, so `/%6Detrics` meets
+  `/metrics`, and without regard to case.
 - `reverse_proxy` passes the host unchanged, and sets `X-Forwarded-For`
   and `X-Forwarded-Proto` itself, ignoring any the client sent.
 - It sets no limit on a request's size, and no timeout on BillCycle's
   answer: BillCycle's own apply.
 - `health_uri` asks `/health` every 30 seconds, and stops sending requests
   while it does not answer 200.
+- For a Prometheus at 10.0.0.7, these take the place of
+  `respond /metrics 403`, and refuse `/metrics` to everybody else:
+
+  ```caddy
+  @metrics {
+  	path /metrics
+  	not remote_ip 10.0.0.7
+  }
+  respond @metrics 403
+  ```
 
 `caddy validate --config /etc/caddy/Caddyfile` checks the file.
 
 ### HAProxy
 
-Written for HAProxy 3.2, a long-term support release. The certificate
-file holds the certificate, its chain and its private key, in PEM.
+Written for HAProxy 3.2, a long-term support release.
+
+An HAProxy that already serves other sites keeps its frontends, its
+certificates and its defaults. BillCycle adds three things: its
+certificate, beside the others; a line in each frontend that takes the
+other sites' requests, sending BillCycle's host to it; and a backend of
+its own, which holds everything that is BillCycle's, so that none of it
+touches the other sites.
+
+The certificate file holds the certificate, its chain and its private key,
+in PEM. It goes where the frontend's `:443` line finds the others: in the
+directory it names with `crt`, or as a line in its `crt-list`.
+
+The line goes in the frontend on `:443`, and in the one on `:80` too
+where that is another:
 
 ```haproxy
-defaults
+    use_backend billcycle if { req.hdr(host),host_only -i billing.example.com }
+```
+
+`host_only` drops a port from the host before it is compared, and `-i`
+compares it without regard to case.
+
+The backend:
+
+```haproxy
+backend billcycle
     mode http
     timeout connect 5s
-    timeout client 1m
     timeout server 90s
-    timeout http-request 10s
-    timeout http-keep-alive 10s
-
-frontend billing
-    bind :80
-    bind :443 ssl crt /etc/haproxy/certs/billing.example.com.pem alpn h2,http/1.1
     http-request redirect scheme https code 301 unless { ssl_fc }
-    http-request deny if { path /metrics }
+    http-request deny if { path,url_dec -m beg /metrics }
+    # Admin from your own network alone: leave this out to let staff in
+    # from anywhere.
+    http-request deny if { path,url_dec -m beg /admin /api/v1/admin } !{ src 10.0.0.0/24 }
     http-request set-header X-Forwarded-For %[src]
     http-request set-header X-Forwarded-Proto https
-    default_backend billcycle
-
-backend billcycle
     option httpchk
     http-check send meth GET uri /health ver HTTP/1.1 hdr Host billing.example.com
     http-check expect status 200
     server billcycle1 127.0.0.1:8080 check
 ```
 
+Every site's requests reach HAProxy on the same ports, so it is the
+frontend already listening there that tells BillCycle's apart, by their
+host: BillCycle needs no frontend of its own on those ports, and no
+`defaults` section of its own, which would change every proxy after it.
+
+- `path,url_dec` is the path decoded, as BillCycle reads it. `path`
+  alone is the path as the browser wrote it, and `/%6Detrics` gets past
+  a rule on it.
 - HAProxy passes the host unchanged.
 - `set-header X-Forwarded-For %[src]` puts the client's address in place
-  of whatever the client sent. BillCycle reads the first `X-Forwarded-For`
-  line of a request, and `option forwardfor` would add HAProxy's after any
-  the client wrote.
-- `timeout client` and `timeout server` count time with nothing sent, so a
-  slow upload or download that keeps moving is never cut. `timeout server`
-  is longer than `SERVER_WRITE_TIMEOUT`, so that BillCycle's applies.
-  `timeout http-request` bounds the request's headers, not its body.
-- The health check asks `/health` every 2 seconds. After three answers
-  that are not 200, HAProxy takes BillCycle out, and sends it nothing until
-  it answers 200 twice.
+  of whatever the client sent. `option forwardfor`, which adds it after
+  what the client sent, would serve as well, since BillCycle reads the
+  header from the right.
+- `timeout server` counts time with nothing sent, so a slow download that
+  keeps moving is never cut, and is longer than `SERVER_WRITE_TIMEOUT`, so
+  that BillCycle's applies. The frontend's `timeout client` counts a pause
+  in an upload in the same way.
+- The health check asks `GET /health` every 2 seconds. After three
+  answers that are not 200, HAProxy takes BillCycle out, and sends it
+  nothing until it answers 200 twice.
+- For a Prometheus at 10.0.0.7, the `/metrics` rule spares it:
+  `http-request deny if { path,url_dec -m beg /metrics } !{ src 10.0.0.7 }`.
 
+On a server whose HAProxy serves nothing else, BillCycle can have the
+frontend to itself, with the backend above:
+
+```haproxy
+frontend billing
+    mode http
+    bind :80
+    bind :443 ssl crt /etc/haproxy/certs/billing.example.com.pem alpn h2,http/1.1
+    timeout client 1m
+    timeout http-request 10s
+    timeout http-keep-alive 10s
+    default_backend billcycle
+```
+
+`timeout http-request` bounds the request's headers, not its body.
 `haproxy -c -f /etc/haproxy/haproxy.cfg` checks the file.
 
 ## The first start
@@ -704,13 +962,15 @@ backend billcycle
    - a warning for each thing worth knowing about the settings, such as
      SQLite in production;
    - `starting billcycle`, with the mode, the address and the database's
-     engine;
+     driver: `mysql` for MySQL and MariaDB alike, which speak the same
+     protocol;
    - `connecting to database` and `database ready`;
    - `applying migrations`, as it makes every table;
    - `BillCycle has no account yet`, with the setup page's address and
      when the page closes, 30 minutes on;
    - `payments online`, `"ready": false` until Settings › Payments has
-     keys;
+     Stripe's keys and its signing secret, and `"paypal_ready": false`
+     until PayPal is connected there;
    - `listening`.
 3. **Check it answers**, from the server:
 
@@ -726,22 +986,34 @@ backend billcycle
    done. Then sign in at `https://billing.example.com/admin/sign-in`.
 
    Whoever opens the setup page first makes the first Admin, so open it
-   as soon as BillCycle starts. Starting BillCycle again, with no account
-   yet, opens the page for another 30 minutes.
+   as soon as BillCycle starts, or keep it from everybody else: refuse
+   admin at the proxy to all but your own network
+   ([Behind a proxy](#behind-a-proxy) says how), or make the first Admin
+   on the server, as below, before the proxy sends BillCycle anything.
+   Starting BillCycle again, with no account yet, opens the page for
+   another 30 minutes.
 
-   Without a browser, or once the page has closed, `billcycle setup` asks
-   the same questions on the server (`billcycle-run setup` under systemd,
-   `docker exec -it billcycle /billcycle setup` in Docker). It prints a
+   Without a browser, or once the page has closed, `billcycle setup` makes
+   the first Admin on the server: `billcycle-run setup` under systemd,
+   `docker exec -it billcycle /billcycle setup` in Docker. It asks for
+   your account, and for the business's name, billing email, time zone
+   and currency, and leaves payments and mail to Settings. It prints a
    temporary password, which signs in once, within 24 hours, at
-   `/admin/sign-in`, where you choose your own.
+   `/admin/sign-in`, where you choose your own. Once there is an Admin,
+   the setup page makes no other.
 5. **You are signed in**, on Home, which lists what is left to set up.
 
-`billcycle admins add USERNAME --name NAME --email EMAIL` adds another
-Admin with a temporary password, and is the way back in when no Admin can
-sign in. `billcycle admins` lists the Admins, and whether each can sign
-in, and `billcycle admins password USERNAME` gives one a temporary
-password in place of a lost one. Everybody else is added under Settings ›
-Team.
+More Admins can be added on the server too, which is the way back in
+when no Admin can sign in:
+
+```bash
+billcycle-run admins add USERNAME --name NAME --email EMAIL   # another Admin, with a temporary password
+billcycle-run admins                                          # the Admins, and whether each can sign in
+billcycle-run admins password USERNAME                        # a temporary password in place of a lost one
+```
+
+In Docker, each is `docker exec -it billcycle /billcycle admins …`.
+Everybody else is added under Settings › Team.
 
 ## What to set first
 
@@ -768,14 +1040,23 @@ Before the first invoice goes out:
    DKIM and DMARC). Send a test tries what is typed before it is saved.
    Until a server is set, every email waits in the outbox.
 5. **Settings › Payments.** Each provider is a few steps on its card:
-   - **Stripe:** paste the publishable key and the secret key (a
-     restricted key needs PaymentIntents, SetupIntents, Customers and
-     PaymentMethods, each Write, and Webhook Endpoints and Events, each
-     Read), and Check with Stripe. Then add the address the card shows,
+   - **Stripe:** paste the publishable key and the secret key, and Check
+     with Stripe. Then add the address the card shows,
      `https://billing.example.com/api/v1/webhooks/stripe`, in Stripe as
      an endpoint, with the events the card lists, and paste the
      endpoint's signing secret (`whsec_…`). Stripe takes no payments until
      the signing secret is saved.
+
+     Use the standard secret key (`sk_live_…`), unless a restricted key
+     with the same permissions has been tried end to end in test mode: a
+     payment by card and one by bank account, a card saved and removed, a
+     refund, and a dispute, which one of Stripe's test cards makes.
+     Stripe's documentation leaves some of what a restricted key needs
+     open. Going by it, the key needs PaymentIntents, SetupIntents,
+     PaymentMethods, Customers and Charges, each Write (refunds come under
+     Charges), and Events, Disputes, Balance and Webhook Endpoints, each
+     Read. Stripe refuses a request the key may not make, saying which
+     permission it lacks, and BillCycle's log keeps what Stripe said.
    - **PayPal:** paste the client ID and secret of a REST app from
      PayPal's developer dashboard, and Check with PayPal. Then add
      `https://billing.example.com/api/v1/webhooks/paypal` to the app, with
@@ -808,10 +1089,21 @@ under Settings › Import & export.
 2. **Do a dry run.** Under Settings › Import & export, upload the file,
    see what was found, and do a dry run: it works the whole import out
    and writes nothing. It lists what the file holds, what stops the
-   import and what is worth knowing. On the server:
+   import and what is worth knowing. On the server, the file goes where
+   BillCycle's user can read it, and the command runs as the service
+   does:
 
    ```bash
-   billcycle import --dry-run billcycle-import.zip
+   sudo install -o billcycle -g billcycle -m 0600 billcycle-import.zip /var/lib/billcycle/
+   billcycle-run import --dry-run /var/lib/billcycle/billcycle-import.zip
+   ```
+
+   In Docker, the file goes in the data directory, and the command runs
+   in the container:
+
+   ```bash
+   sudo install -o 65532 -g 65532 -m 0600 billcycle-import.zip /srv/billcycle/
+   docker exec -it billcycle /billcycle import --dry-run /data/billcycle-import.zip
    ```
 
 3. **Check the totals against the other system's own.** The import adds
@@ -825,23 +1117,37 @@ under Settings › Import & export.
    recorded as:
 
    ```bash
-   billcycle import --as alex billcycle-import.zip
+   billcycle-run import --as alex /var/lib/billcycle/billcycle-import.zip
    ```
 
    On SQLite, stop BillCycle first, and start it again after: the import
-   holds the database for as long as it writes. Under systemd, the file
-   must be one the `billcycle` user can read:
+   holds the database for as long as it writes.
 
    ```bash
-   sudo install -o billcycle -g billcycle -m 0600 billcycle-import.zip /var/lib/billcycle/
    sudo systemctl stop billcycle
    billcycle-run import --as alex /var/lib/billcycle/billcycle-import.zip
    sudo systemctl start billcycle
    ```
 
-   The page takes a file of up to 64 MB; the command takes any import
+   In Docker, the command runs in the container, or on SQLite in a
+   container of its own while BillCycle's is stopped:
+
+   ```bash
+   docker exec -it billcycle /billcycle import --as alex /data/billcycle-import.zip
+
+   # on SQLite
+   docker stop billcycle
+   docker run --rm -it -v /srv/billcycle:/data --env-file /etc/billcycle/billcycle.env \
+     "billcycle:$VERSION" import --as alex /data/billcycle-import.zip
+   docker start billcycle
+   ```
+
+   The page takes a file of up to 64 MiB; the command takes any import
    file. The command exits 0 once the file is imported, or its dry run is
-   clean, and 1 when something stops it.
+   clean, and 1 when something stops it. Once the import is in, remove
+   the file, which holds every record:
+   `sudo rm /var/lib/billcycle/billcycle-import.zip`, or
+   `sudo rm /srv/billcycle/billcycle-import.zip` in Docker.
 5. **Undo, if it is wrong.** Settings › Import & export undoes the import
    while nothing new has been added: until a customer opens an earlier
    link, or is invited, or staff add a record.
@@ -855,8 +1161,13 @@ under Settings › Import & export.
    - nginx: `server_name billing.example.com invoices.example.com;`, in
      both `server` blocks, with a certificate for both names;
    - Caddy: `billing.example.com, invoices.example.com {`;
-   - HAProxy: a certificate for both names in the `crt` file, or a
-     directory holding one for each as `crt`.
+   - HAProxy: a certificate for the name where the frontend finds
+     BillCycle's, and the name beside BillCycle's in its `use_backend`
+     line:
+
+     ```haproxy
+         use_backend billcycle if { req.hdr(host),host_only -i billing.example.com invoices.example.com }
+     ```
 
    `PUBLIC_URL` stays BillCycle's own address. Where BillCycle takes over
    the other system's host name itself, there is nothing more to do.
@@ -885,29 +1196,52 @@ it starts again.
 
 ## Backups
 
-**What to back up:** the database, and `SECRET_KEY`. A restore needs
-those two and nothing else: the settings, the logo and the other files
-staff upload, and the emails waiting to be sent are all in the database.
+**What to back up:** the database. Everything BillCycle keeps is in it:
+the settings made in admin, the logo and the other files staff upload,
+and the emails waiting to be sent.
+
+**What to keep apart from the backups:** a copy of the settings file,
+`/etc/billcycle/billcycle.env` (Compose's `.env` under Compose), off the
+server. A restore needs its `SECRET_KEY`, and its `PUBLIC_URL` unchanged:
+the links already emailed, and the addresses Stripe and PayPal send
+their events to, are made from it. Keep the copy as carefully as the
+backups, but not beside them: whoever has both has what `SECRET_KEY`
+seals.
 
 **`SECRET_KEY`** seals what the database must not give up to whoever
 copies it: the mail server's password, Stripe's and PayPal's secret keys,
 Stripe's signing secret and the emails waiting in the outbox; and it
-signs the links in emails. Without it the database still opens, but every
-sealed setting has to be typed again, the outbox cannot be sent, and the
-links already emailed open nothing. Keep a copy of it off the server, as
-carefully as the backups but not beside them: whoever has both has what
-it seals. Never change it on its own.
+signs the links in emails. Without it the database still opens, but the
+links already emailed open nothing, and the emails in the outbox fail.
+Sending mail with a password, Stripe and PayPal lose more than their
+secrets: what is left of each no longer passes its check, so the whole
+of it goes back to how it was before it was set up. Each has to be set
+up again in full, Stripe's signing secret included, and customers cannot
+pay online until Stripe or PayPal is. Never change it on its own.
 
 **How often:** at least once a day, and before every upgrade and every
 import; keep a month of them, and a copy away from the server. A restore
 loses what was done since the backup it restores.
+
+**A restore on another server** needs the backup, the copy of the
+settings, and the version of BillCycle that made the backup; and what the
+old server had around it: the proxy's configuration with its
+certificate, and for a database on other machines, a user that may sign
+in from the new server's address, with HAProxy's listener for a Galera
+cluster ([MariaDB Galera clusters](#mariadb-galera-clusters)).
+
+The commands below keep the backups in `/var/backups/billcycle`, which
+root alone reads:
+
+```bash
+sudo install -d -m 0700 /var/backups/billcycle
+```
 
 ### SQLite
 
 While BillCycle runs, with the `sqlite3` program:
 
 ```bash
-sudo install -d -m 0700 /var/backups/billcycle
 sudo sqlite3 /var/lib/billcycle/billcycle.db \
   ".backup '/var/backups/billcycle/billcycle-$(date +%F).db'"
 ```
@@ -932,7 +1266,8 @@ owned by 65532, and the container is stopped and started instead.
 
 ### PostgreSQL
 
-As root, signing in as BillCycle's user:
+As root, signing in as BillCycle's user, at BillCycle's `DB_HOST` (and
+its `DB_PORT` with `--port`, where it is set):
 
 ```bash
 sudo pg_dump --format=custom --host=127.0.0.1 --username=billcycle \
@@ -965,13 +1300,18 @@ docker compose start app
 
 ### MySQL and MariaDB
 
+As root, signing in as BillCycle's user the way BillCycle reaches the
+database, at its `DB_HOST` and `DB_PORT`: `--port=3307` through the
+[Galera](#mariadb-galera-clusters) listener. A dump sent to another port
+reaches another server, or none.
+
 ```bash
-sudo mysqldump --single-transaction --no-tablespaces --host=127.0.0.1 \
-  --user=billcycle --password \
+sudo mariadb-dump --single-transaction --no-tablespaces \
+  --host=127.0.0.1 --port=3306 --user=billcycle --password \
   --result-file=/var/backups/billcycle/billcycle-$(date +%F).sql billcycle
 ```
 
-MariaDB's is `mariadb-dump`, with the same options. `--single-transaction`
+MySQL's is `mysqldump`, with the same options. `--single-transaction`
 reads every table as it stood at one moment, without stopping BillCycle,
 and `--no-tablespaces` leaves out what BillCycle's user may not read and
 does not need.
@@ -980,15 +1320,37 @@ To restore, stop BillCycle, and read the file into the database: it drops
 each table before making it again.
 
 ```bash
-sudo mysql --host=127.0.0.1 --user=billcycle --password \
+sudo mariadb --host=127.0.0.1 --port=3306 --user=billcycle --password \
   --execute="source /var/backups/billcycle/billcycle-2026-12-22.sql" billcycle
 ```
 
-MariaDB's is `mariadb`, with the same options.
+MySQL's is `mysql`, with the same options.
 
 For a backup that runs on its own, the password goes in a file only root
 reads: `/root/.pgpass` for PostgreSQL, and for MySQL and MariaDB an option
-file named with `--defaults-extra-file`, given first.
+file, which can hold the address as well:
+
+```bash
+sudo install -m 0600 /dev/null /root/billcycle-db.cnf
+sudoedit /root/billcycle-db.cnf
+```
+
+```ini
+[client]
+host=127.0.0.1
+port=3306
+user=billcycle
+password=…
+```
+
+```bash
+sudo mariadb-dump --defaults-extra-file=/root/billcycle-db.cnf \
+  --single-transaction --no-tablespaces \
+  --result-file=/var/backups/billcycle/billcycle-$(date +%F).sql billcycle
+```
+
+`--defaults-extra-file` must come first. In a crontab line, write each
+`%` as `\%`: cron reads a bare one as the end of the command.
 
 Restore with the version of BillCycle that made the backup.
 
@@ -1010,10 +1372,15 @@ database, stop them all, start one on the new version, then the others.
 
 ## Health and monitoring
 
-- **`/health`** answers 200 with `{"status":"ok","version":"…",
+- **`GET /health`** answers 200 with `{"status":"ok","version":"…",
   "database":"ok","ui":true}`, and 503 with `"status":"degraded"` while
   the database does not answer. It needs no credential, is never cached,
-  and is left out of the log.
+  and is left out of the log. It answers GET alone: a monitor that sends
+  HEAD is told 405. It asks only that the database answers, as Settings ›
+  Server's check of it does, so a database that answers and refuses
+  queries passes both: on a Galera cluster, the listener's check of each
+  node is what takes such a node out
+  ([MariaDB Galera clusters](#mariadb-galera-clusters)).
 - **`billcycle healthcheck`** asks `/health` at `ADDR` (`127.0.0.1` in
   place of `0.0.0.0`) and exits 0 when it answers 200, and 1 otherwise. It
   is how the image checks itself, having no `curl`; it reads the same
@@ -1021,11 +1388,15 @@ database, stop them all, start one on the new version, then the others.
 - **`/metrics`** is for Prometheus: requests by route and status, how
   long they took, how many are under way, and the version. With
   `METRICS_TOKEN` set, it answers only a request with `Authorization:
-  Bearer` and the token, and production warns while it is unset. Refuse
-  it at the proxy too, and read it from the machine:
+  Bearer` and the token, `Bearer` written just so, and production warns
+  while it is unset. Refuse it at the proxy too, or let a scraper's
+  address alone through ([Behind a proxy](#behind-a-proxy) shows both).
+  On the machine, with the token from the settings file, which root
+  alone reads:
 
   ```bash
-  curl -s -H "Authorization: Bearer $METRICS_TOKEN" http://127.0.0.1:8080/metrics
+  token=$(sudo sed -n 's/^METRICS_TOKEN=//p' /etc/billcycle/billcycle.env)
+  curl -s -H "Authorization: Bearer $token" http://127.0.0.1:8080/metrics
   ```
 
 - **The log** has a line for every request but `/health` and `/metrics`,
