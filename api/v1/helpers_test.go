@@ -37,6 +37,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/exports"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/imports"
@@ -112,6 +113,9 @@ type api struct {
 	// imports brings records in from import files, whose runs no one
 	// makes until a test starts the runner (runImports).
 	imports *imports.Service
+	// exports takes them back out, whose files no one makes until a test
+	// starts the maker (runExports).
+	exports *exports.Service
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -233,6 +237,15 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	brought := imports.New(gdb, store, imports.Uses{
 		Invoices: bills, Counters: counts, Links: linked, Inviter: customerSignIn, AboutRecords: activity.AboutRecords,
 	}, imports.Options{}, log)
+	// The exports as main builds them, drawing each document's PDF as its
+	// email attaches it.
+	taken := exports.New(gdb, store, exports.Sources{
+		Documents: mail.Drawers{
+			models.LinkInvoice: bills, models.LinkReceipt: pays, models.DocumentCreditNote: notes,
+			models.LinkQuote: quoted,
+		},
+		Words: drawer(t), Customers: people, Subscriptions: recurs,
+	}, exports.Options{}, log)
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
@@ -257,10 +270,11 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Projects:      work,
 		Time:          logged,
 		Imports:       brought,
+		Exports:       taken,
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
-		paypal: payPal, pal: pal, files: kept, imports: brought,
+		paypal: payPal, pal: pal, files: kept, imports: brought, exports: taken,
 	}
 }
 

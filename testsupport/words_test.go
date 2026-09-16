@@ -69,3 +69,29 @@ func TestWordKeysOfAFileCutShort(t *testing.T) {
 		t.Fatalf("WordKeys = %v", got)
 	}
 }
+
+// The words of each key are read with it: a string on the key's line or the
+// next, its escapes undone, and nothing for words that are no one string.
+func TestWords(t *testing.T) {
+	src := []byte(`export const en = {
+  // A comment: "not words".
+  csv: {
+    name: "Customer",
+    quoted: "Say \"hello\"",
+    long:
+      "Words too long for the line their key is on: {day}.",
+    joined: "Part " + "two",
+    group: {
+      inner: 'single',
+    },
+  },
+};
+`)
+	want := map[string]string{
+		"csv.name": "Customer", "csv.quoted": `Say "hello"`, "csv.long": "Words too long for the line their key is on: {day}.",
+		"csv.joined": "", "csv.group.inner": "",
+	}
+	if got := testsupport.Words(src); !maps.Equal(got, want) {
+		t.Fatalf("Words = %v, want %v", got, want)
+	}
+}

@@ -65,7 +65,7 @@ type share struct {
 // stops the import: a number another payment has, an amount that is not
 // above 0, a currency other than its customer's, and allocations that pass
 // what they may. What is left of a payment is its customer's account
-// credit.
+// credit, but for what the file marks to give back (checkGiveBack).
 func (w *work) checkPayments() {
 	if w.batch.CSV != nil {
 		// A CSV file's payments were read as they pay what BillCycle
@@ -210,6 +210,41 @@ func (w *work) appliedAt(day string, recorded time.Time) time.Time {
 		return recorded
 	}
 	return start.UTC()
+}
+
+// checkGiveBack keeps, once the refunds are checked, what of each
+// payment's money that went to no invoice the file says is to go back to
+// its customer (give_back), as recording a payment by hand and marking the
+// rest to give back leaves one, less what its refunds took of that money,
+// which they take first: the payment says the money is to go back, and it
+// is not the customer's account credit, but waits under Payments' Refunds
+// for a refund to take it. It notes what stops the import: an amount below
+// 0, and more than is left of what went to no invoice once the payment's
+// refunds took theirs.
+func (w *work) checkGiveBack() {
+	for _, p := range w.payments {
+		f := p.file
+		if f.GiveBack == "" {
+			continue
+		}
+		bad := func(format string, args ...any) { w.problem("payments", f.At, f.ID, format, args...) }
+		back, read := w.amount(bad, "give_back", f.GiveBack, f.Currency)
+		switch {
+		case !read:
+		case back < 0:
+			bad("give_back is %s: what is to go back is 0 or more.", f.GiveBack)
+		case p.read && back > p.row.Unapplied:
+			bad("give_back is %s, and %s of it went to no invoice and is left once its refunds are taken off.",
+				f.GiveBack, importfile.MoneyOf(p.row.Unapplied, f.Currency))
+		default:
+			p.row.GiveBack = back
+			// What went to no invoice as it came was marked to give back, as
+			// its receipt says, however much of it has gone back since.
+			if p.row.LeftOver == models.LeftCredit {
+				p.row.LeftOver = models.LeftGiveBack
+			}
+		}
+	}
 }
 
 // writePayments writes the payments through tx: each one at a time, so

@@ -62,10 +62,12 @@ Every field is one of these types. Each field's row below says which.
 | `id` | text of 1 to 64 characters, unique among the records of its kind |
 | `ref(kind)` | the id of a record of that kind in the same file |
 | `text N` | text of at most N bytes in UTF-8, which is N characters of plain English |
+| `chars N` | text of at most N characters, however many bytes each takes in UTF-8, as BillCycle counts what it keeps there |
 | `email` | an email address, of 254 characters at most |
 | `list of email` | a list of them: `["office@example.com"]` |
 | `list of text` | a list of text: `["Backups", "Phones"]` |
 | `list of path` | a list of paths, each as an address has it after its host, starting with `/`, with its query if it has one: `["/billing/invoices/view/7f3a9c2e41b8"]`. Each is 2,000 characters at most, every `%` in it starts an escape of two hexadecimal digits, and a list holds five at most |
+| `list of hash` | a list of earlier links' hashes, as BillCycle keeps them: each the SHA-256 of a path as [Earlier links](#earlier-links) compares it, written as 64 lowercase hexadecimal digits. A list holds five at most |
 | `int` | a whole number, without quotes: `30` |
 | `bool` | `true` or `false` |
 | `day` | a day as `2026-12-04`, in the business's time zone |
@@ -153,7 +155,7 @@ and left out, it is none.
 | Field | Type | Required | What it holds |
 |---|---|---|---|
 | `amount` | money | yes | the payments' amounts |
-| `unapplied` | money | yes | what of them went to no invoice: the customers' account credit |
+| `unapplied` | money | yes | what of them went to no invoice: the customers' account credit, and the money to give back to them |
 
 <!-- importfile: CreditNoteTotals -->
 | Field | Type | Required | What it holds |
@@ -328,7 +330,7 @@ document BillCycle sends does.
 |---|---|---|---|
 | `id` | id | yes | what records' `fields` name it by |
 | `record` | one of | yes | the records it is on: `customer`, `invoice`, `quote` or `payment` |
-| `name` | text 100 | yes | what it is called, which makes its variable |
+| `name` | chars 100 | yes | what it is called, which makes its variable |
 | `kind` | one of | yes | what it holds, as below: `text`, `number`, `date`, `yes_no`, `one_of` or `several_of` |
 | `choices` | list of text | no | what `one_of` and `several_of` offer, in their order: 1 to 100, each of 100 characters at most, and none twice. Given on those alone |
 | `on_pdf` | bool | no | it is printed on the records' documents |
@@ -336,6 +338,7 @@ document BillCycle sends does.
 | `in_emails` | bool | no | an email template may write it |
 | `customer_edits` | bool | no | the customer may change it in the portal: on a field on customers that the portal shows alone |
 | `required` | bool | no | staff fill it in whenever they save one of the records. What the file's records hold is taken as it is |
+| `required_when` | ref(custom_fields) | no | the `yes_no` field on customers, other than itself, whose yes alone makes it required: on a record whose customer holds yes there. Given with `required` alone |
 | `added_by` | user | no | who added it; the importing Admin if left out |
 
 A record's `fields` hold what it holds in custom fields, each by the
@@ -424,7 +427,7 @@ draft BillCycle adds it to does.
 | `send_to` | list of email | no | where it goes, 20 at most; where its customer's invoices go if left out |
 | `note` | text 1000 | no | printed on it |
 | `terms_text` | text 1000 | no | its terms, printed on it |
-| `lines` | list | yes | from 1 to 200, below |
+| `lines` | list | yes | from 1 to 213, below: 200 of its own, as its editor allows, and room for a line for each of its late fees, 12 at most, and one for the deposit it takes off, as BillCycle's export of everything writes them |
 | `taxes` | list | no | below, in the order they apply |
 | `subtotal` | money | yes | |
 | `tax` | money | yes | |
@@ -443,6 +446,7 @@ draft BillCycle adds it to does.
 | `quote` | ref(quotes) | no | the quote whose approval made it, as above |
 | `project` | ref(projects) | no | the project whose work it bills, as above |
 | `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
+| `earlier_link_hashes` | list of hash | no | earlier links by their hashes alone, as BillCycle keeps them and its export of everything gives them, which go on opening it as the paths would ([Earlier links](#earlier-links)); none on a draft |
 | `fields` | fields | no | what it holds in custom fields on invoices. A sent invoice keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
@@ -493,6 +497,7 @@ as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
 | `recorded_by` | user | no | who recorded it; the importing Admin if left out |
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
+| `give_back` | money | no | what of the money that went to no invoice staff marked to give back to the customer as they recorded it, rather than keep as their account credit, less what its refunds gave back of it since, which take it first: at most what is left of that money. It is no credit, and Payments' Refunds lists it until a refund takes it. Given, even as 0.00 once all of it went back, the payment's receipt says that money is to be given back; left out, all of it is account credit |
 | `fields` | fields | no | what it holds in custom fields on payments |
 
 ### allocations
@@ -501,7 +506,8 @@ What of a payment went to each invoice. Together they come to the
 payment's amount at most, and to an invoice's total at most. Each names
 an invoice of the payment's customer, which is not a draft, nor void
 unless refunds took all of it back. What is left of the payment is its
-customer's account credit, which pays their next invoices.
+customer's account credit, which pays their next invoices, but for what
+`give_back` says is to go back to them.
 
 <!-- importfile: Allocation -->
 | Field | Type | Required | What it holds |
@@ -558,7 +564,7 @@ of a 450.00 invoice, which is then due with 350.00 owed:
 | `invoice` | ref(invoices) | no | the invoice it was issued for: one of its customer's, and not a draft. It comes to that invoice's total at most |
 | `number` | text 64 | yes | its number, kept as written, and unique among the file's credit notes |
 | `status` | one of | yes | `open`, `applied`, `refunded` or `void`, as above |
-| `reason` | text 1000 | yes | why the credit was given, as the customer reads it on the credit note |
+| `reason` | chars 1000 | yes | why the credit was given, as the customer reads it on the credit note |
 | `issued_on` | day | yes | the day it is dated |
 | `currency` | text 3 | yes | its customer's currency |
 | `amount` | money | yes | the credit before tax, above 0 |
@@ -620,7 +626,7 @@ note is `refunded`:
 | `id` | id | yes | |
 | `payment` | ref(payments) | yes | the payment it gave back from, or through |
 | `amount` | money | yes | above 0 |
-| `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; and `credit_note` for a credit note's credit, and for that alone |
+| `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; `credit_note` for a credit note's credit, and for that alone; and `at_provider` for one made in the payment provider's own dashboard, as BillCycle records those |
 | `note` | text 1000 | no | what was written with it: given with `other`. A credit note's refund takes the credit note's reason if left out |
 | `refunded_on` | day | yes | the day it was given back: on or after the payment's `received_on`, and for a credit note's refund on or after its `issued_on` and on or before its `voided_on` |
 | `refunded_by` | user | no | who gave it; the importing Admin if left out |
@@ -708,6 +714,7 @@ counts them. One whose day comes later is reminded on that day.
 | `created_by` | user | no | who wrote it; the importing Admin if left out |
 | `created_at` | instant | no | when it was written; the moment of the import if left out |
 | `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
+| `earlier_link_hashes` | list of hash | no | earlier links by their hashes alone, as BillCycle keeps them and its export of everything gives them, which go on opening it as the paths would ([Earlier links](#earlier-links)); none on a draft |
 | `fields` | fields | no | what it holds in custom fields on quotes. A sent quote keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
@@ -747,7 +754,7 @@ or a signed copy does not come across.
 | `recorded_by` | user | no | who recorded it: given when it came through staff alone; the importing Admin if left out then |
 | `typed_name` | text 255 | no | the name typed to sign a yes given online |
 | `terms` | text 16000 | no | the terms a yes given online agreed to |
-| `reason` | text 1000 | no | why it was declined: given on a declined quote alone |
+| `reason` | chars 1000 | no | why it was declined: given on a declined quote alone |
 | `ip_address` | text 45 | no | the address an answer given online came from |
 | `user_agent` | text 255 | no | the browser it came from |
 
@@ -955,7 +962,7 @@ stop it before the file is written, and its time comes as an entry.
 | `milestone` | id | no | the `id` of the milestone of its project it was worked on, on a project at a fixed price alone |
 | `worked_on` | day | yes | the day it was worked, by the day of the import |
 | `minutes` | int | yes | how long, from 1 to 1440, a day |
-| `note` | text 500 | no | what was done, in a few words |
+| `note` | chars 500 | no | what was done, in a few words |
 | `billable` | bool | yes | whether it is billable, as above: `true` on a fixed price's time, and `false` on time internal or on no project |
 | `invoice` | ref(invoices) | no | the invoice that billed it: one not void, that names its project, billed by the hour; given with `invoice_line` |
 | `invoice_line` | int | no | the line of that invoice that billed it, from 1: an item, billing no milestone; given with `invoice` |
@@ -1028,6 +1035,14 @@ list: `earlier_links[2]`. The server's log says "(withheld)" in place of
 any address the site is asked for that is not one of BillCycle's own, as
 it may be an earlier link.
 
+As BillCycle keeps an earlier link's hash alone, its export of everything
+gives the earlier links it keeps as `earlier_link_hashes`: the SHA-256 of
+each path, as it is compared above. An import keeps a hash as it keeps
+the hash of a path, and a browser that asks for the path is sent on to
+the document's link. What is said above of paths holds for hashes, but
+that a hash cannot be checked for a path BillCycle answers itself: no
+hash is that of a path in the file, or another hash it gives.
+
 ## People who had a login
 
 A contact or a person with `had_login` could sign in to the system the
@@ -1098,12 +1113,75 @@ and those the import ends, the approved quotes no invoice names, the
 milestones no invoice billed whose day's drafting had come, and the
 like.
 
+## An export of everything
+
+Settings › Import & export's Export everything makes a ZIP of the
+records BillCycle holds and their files: a CSV file of each kind of
+record, in the lists' columns; the PDF of every invoice, quote, receipt
+and credit note sent, in a folder for each kind, each named as the PDF's
+file name under Settings › Invoices & quotes says; the files uploaded,
+under `files/`: the brand's pictures in `files/brand`, the copy of each
+customer's tax exemption certificate in `files/tax-certificates`, named
+after the customer, and the proof of each approval given to staff in
+`files/quote-proofs`, named after its quote; and `billcycle-import.zip`,
+the import file of them all, which imports into a fresh BillCycle whole.
+Settings, email templates, the activity trail and the emails sent stay
+out of it. The records are read as they stood at one moment, what the
+lists show beside them too; each PDF is drawn after, as its document
+stands then, and each file is read after. The import file holds every
+record as this document says one does, and the manifest's totals are
+what they come to. What the file has no place for of its own comes as
+BillCycle would have it:
+
+- a late fee standing on an invoice is a line of it, "Late fee, added
+  Dec 3, 2026", taxed as it was, after the invoice's own lines; the
+  invoice's total is what it was;
+- the deposit an invoice took off is a discount line of it, "Deposit,
+  INV-2026-0101"; a deposit still a draft, waiting on its quote's
+  answer, is left out, as the quote comes without its deposit: its
+  `one_time_as` is `invoice`, and its one-time lines are billed whole,
+  on an invoice of their own, once it is approved;
+- a payment still clearing, or one that failed, brought no money and is
+  left out; a bank payment is received on the day it cleared; a payment
+  under dispute is written as it stood before the dispute, as the file
+  has no place for one, so what of it went to no invoice comes back as
+  account credit, or to give back as staff marked it: it is best to
+  settle disputes before moving;
+- the card fee a payment carried on top is not the file's: a refund
+  gives back what it gave of the payment's own money, its amount less
+  the share of the fee that went back with it, and the payment's status
+  and the credit are as those leave them; a refund of the fee alone is
+  left out; one made in Stripe's or PayPal's dashboard is `at_provider`;
+- a custom field on projects is left out, with what projects hold in
+  it, as the file has no place for projects: `projects.csv` holds those
+  values, a column for each field;
+- a field required only while a customer's yes-or-no field says yes
+  names that field in `required_when`; one whose condition names no
+  such field comes as not required;
+- a choice a record holds that its custom field no longer offers is
+  listed again, after the field's own choices;
+- an earlier link is carried by its hash, `earlier_link_hashes`, as
+  BillCycle keeps no earlier link's path ([Earlier links](#earlier-links));
+- who did something is named by their username on Team, and a name
+  nobody on Team has now is left out, as the import then reads it.
+
+It leaves out what anyone signs in with: password hashes, sessions and
+the links documents were sent with. It leaves out Stripe's and PayPal's
+keys and their IDs for customers, payments and refunds, the cards and
+bank accounts saved, and processing fees and what a payment was made
+with beyond its method. It leaves out mail, sent and waiting; the time a
+draft was to be sent at, as it comes as a draft; and each subscription's
+history, which the import works out again from the days it was paused,
+ended and cancelled. Nor does it carry what [What does not come
+across](#what-does-not-come-across) names.
+
 ## What does not come across
 
 The file holds the records alone. Staff are added on Team; settings and
 email templates are set under Settings and Email templates; files, as
-logos and certificates' copies, are not carried; and Stripe's and
-PayPal's keys are entered under Settings › Payments. Nothing the import
+logos and certificates' copies, are not carried, though an export of
+everything holds them beside the file; and Stripe's and PayPal's keys
+are entered under Settings › Payments. Nothing the import
 writes sends an email or makes a charge, but for the invitations it can
 send as it ends ([People who had a login](#people-who-had-a-login)).
 

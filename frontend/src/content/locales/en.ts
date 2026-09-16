@@ -6260,12 +6260,16 @@ export const en = {
         dev_paypal: "The PayPal stand-in keeps its own fee on a refund either way.",
       },
       why: "Why",
-      // Why money goes back, by the reason the API gives.
+      // Why money goes back, by the reason the API gives: the four the refund window offers, then two it never does,
+      // which the Refunds tab still says: money given back at the payment provider, in its own dashboard, and a credit
+      // note's credit given back, for one whose credit note gave no reason.
       reasons: {
         billed_by_mistake: "Billed by mistake",
         not_delivered: "Service not delivered",
         customer_asked: "Customer asked",
         other: "Other",
+        at_provider: "Given back at the payment provider",
+        credit_note: "A credit note's credit given back",
       },
       note: "Note",
       optional: "(optional)",
@@ -9156,10 +9160,15 @@ export const en = {
         raised: "raised the next {kind} number to {number}",
       },
       // An import file written: "imported billcycle-import-2026-12-04.zip: 8 customers, 18 invoices and the rest"; and
-      // taken back out: "undid the import of Dec 4, 2026".
+      // taken back out: "undid the import of Dec 4, 2026". An export made: "exported everything:
+      // billcycle-export-2026-12-07.zip", or a period's for the accountant: "exported Nov 1 to Nov 30 for the
+      // accountant"; and an export's file downloaded, by its name.
       data: {
         imported: "imported {file}: {brought}",
         import_undone: "undid the import of {importedOn}",
+        exported: "exported everything: {file}",
+        exportedPeriod: "exported {from} to {until} for the accountant",
+        export_downloaded: "downloaded the export {file}",
       },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
@@ -10352,6 +10361,49 @@ export const en = {
       },
       other: "{code} ({n}).",
     },
+  },
+  // Settings › Import & export's Export, as drawn: everything, a period for the accountant, and the exports made before,
+  // each kept a day.
+  exports: {
+    section: "Export",
+    sectionAbout: "Your records and their files, for your own copy, your accountant, or another system.",
+    everything: "Everything",
+    everythingAbout:
+      "A ZIP of CSV files, one for each kind of record, the PDF of every invoice, quote, receipt and credit note, and " +
+      "the files uploaded. Settings, email templates, the activity trail and the emails sent stay out.",
+    exportEverything: "Export everything",
+    onlyAdmins: "Only Admins",
+    accountant: "For your accountant",
+    accountantAbout: "Invoices, payments, credit notes and refunds over a period, as CSV.",
+    from: "From",
+    until: "Until",
+    exportPeriod: "Export the period",
+    thisYear: "This year so far, unless you change it",
+    // One being made: the bar's name, and under it how far it has come and how long it has to go, before the server has
+    // counted what there is to do and after; and who started it, when.
+    making: "Making the export",
+    makingStarting: "Making it… It is kept for 24 hours.",
+    makingIt: "Making it: {percent}%. It is kept for 24 hours.",
+    makingLeft: "Making it: {percent}%, {left}. It is kept for 24 hours.",
+    startedBy: "Started by {who} {when}",
+    justNow: "just now",
+    earlier: "Earlier exports",
+    none: "None yet",
+    logged: "Each is logged under Activity",
+    // An earlier export, by what it is of: an export for the accountant by its period, a month or a year by its name
+    // ("For your accountant, November"). Under it, the day it was asked for, by whom, and how it stands: kept until a
+    // time, with Download, expired, or failed, with why.
+    named: {
+      everything: "Everything",
+      accountant: "For your accountant, {period}",
+      period: "{from} to {until}",
+    },
+    listed: "{day} · {who} · {state}",
+    keptUntil: "until {time}",
+    keptUntilDay: "until {day}, {time}",
+    expired: "expired",
+    failed: "failed",
+    download: "Download",
   },
   // The zones known by an everyday name (utils/zones.ts).
   zones: {

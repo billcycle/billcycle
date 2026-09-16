@@ -83,7 +83,8 @@ type InvoiceTotals struct {
 }
 
 // PaymentTotals are what the payments in one currency come to, and what of
-// it went to no invoice: the customers' account credit.
+// it went to no invoice: the customers' account credit, and the money to
+// give back to them.
 type PaymentTotals struct {
 	Amount    Money `json:"amount" import:"money,required"`
 	Unapplied Money `json:"unapplied" import:"money,required"`
@@ -224,7 +225,7 @@ type CustomField struct {
 	At            int      `json:"-"`
 	ID            string   `json:"id" import:"id,required"`
 	Record        string   `json:"record" import:"one of,required" words:"customer invoice quote payment"`
-	Name          string   `json:"name" import:"text 100,required"`
+	Name          string   `json:"name" import:"chars 100,required"`
 	Kind          string   `json:"kind" import:"one of,required" words:"text number date yes_no one_of several_of"`
 	Choices       []string `json:"choices,omitempty" import:"list of text"`
 	OnPDF         bool     `json:"on_pdf,omitempty" import:"bool"`
@@ -232,7 +233,11 @@ type CustomField struct {
 	InEmails      bool     `json:"in_emails,omitempty" import:"bool"`
 	CustomerEdits bool     `json:"customer_edits,omitempty" import:"bool"`
 	Required      bool     `json:"required,omitempty" import:"bool"`
-	AddedBy       string   `json:"added_by,omitempty" import:"user"`
+	// RequiredWhen is the yes-or-no field on customers whose yes alone
+	// makes a required field required, as Settings › Custom fields says
+	// it; "" for one required always.
+	RequiredWhen string `json:"required_when,omitempty" import:"ref(custom_fields)"`
+	AddedBy      string `json:"added_by,omitempty" import:"user"`
 }
 
 // Invoice is a line of invoices.jsonl: one sent, made by hand, by a
@@ -270,7 +275,10 @@ type Invoice struct {
 	Quote        string   `json:"quote,omitempty" import:"ref(quotes)"`
 	Project      string   `json:"project,omitempty" import:"ref(projects)"`
 	EarlierLinks []string `json:"earlier_links,omitempty" import:"list of path"`
-	Fields       Fields   `json:"fields,omitempty" import:"fields"`
+	// EarlierLinkHashes are earlier links by their hashes alone, as
+	// BillCycle keeps them, and so as its export of everything gives them.
+	EarlierLinkHashes []string `json:"earlier_link_hashes,omitempty" import:"list of hash"`
+	Fields            Fields   `json:"fields,omitempty" import:"fields"`
 }
 
 // Line is one of a document's lines: an item, or a discount on the lines
@@ -310,7 +318,12 @@ type Payment struct {
 	RecordedBy  string       `json:"recorded_by,omitempty" import:"user"`
 	CreatedAt   string       `json:"created_at,omitempty" import:"instant"`
 	Allocations []Allocation `json:"allocations,omitempty" import:"list"`
-	Fields      Fields       `json:"fields,omitempty" import:"fields"`
+	// GiveBack is what of the money that went to no invoice staff marked to
+	// give back to the customer as they recorded the payment, rather than
+	// keep as their account credit, less what its refunds gave back of it
+	// since: given, even as 0.00, it says that money was so marked.
+	GiveBack Money  `json:"give_back,omitempty" import:"money"`
+	Fields   Fields `json:"fields,omitempty" import:"fields"`
 }
 
 // Allocation is what of a payment went to one invoice: when it came, or,
@@ -332,7 +345,7 @@ type CreditNote struct {
 	Invoice     string                 `json:"invoice,omitempty" import:"ref(invoices)"`
 	Number      string                 `json:"number" import:"text 64,required"`
 	Status      string                 `json:"status" import:"one of,required" words:"open applied refunded void"`
-	Reason      string                 `json:"reason" import:"text 1000,required"`
+	Reason      string                 `json:"reason" import:"chars 1000,required"`
 	IssuedOn    string                 `json:"issued_on" import:"day,required"`
 	Currency    string                 `json:"currency" import:"text 3,required"`
 	Amount      Money                  `json:"amount" import:"money,required"`
@@ -386,7 +399,9 @@ type Quote struct {
 	CreatedBy    string      `json:"created_by,omitempty" import:"user"`
 	CreatedAt    string      `json:"created_at,omitempty" import:"instant"`
 	EarlierLinks []string    `json:"earlier_links,omitempty" import:"list of path"`
-	Fields       Fields      `json:"fields,omitempty" import:"fields"`
+	// EarlierLinkHashes are as an invoice's are.
+	EarlierLinkHashes []string `json:"earlier_link_hashes,omitempty" import:"list of hash"`
+	Fields            Fields   `json:"fields,omitempty" import:"fields"`
 }
 
 // QuoteLine is one of a quote's lines: as an invoice's, billed once, or
@@ -407,7 +422,7 @@ type Decision struct {
 	RecordedBy  string `json:"recorded_by,omitempty" import:"user"`
 	TypedName   string `json:"typed_name,omitempty" import:"text 255"`
 	Terms       string `json:"terms,omitempty" import:"text 16000"`
-	Reason      string `json:"reason,omitempty" import:"text 1000"`
+	Reason      string `json:"reason,omitempty" import:"chars 1000"`
 	IPAddress   string `json:"ip_address,omitempty" import:"text 45"`
 	UserAgent   string `json:"user_agent,omitempty" import:"text 255"`
 }
@@ -466,7 +481,7 @@ type Refund struct {
 	ID          string             `json:"id" import:"id,required"`
 	Payment     string             `json:"payment" import:"ref(payments),required"`
 	Amount      Money              `json:"amount" import:"money,required"`
-	Reason      string             `json:"reason" import:"one of,required" words:"billed_by_mistake not_delivered customer_asked other credit_note"`
+	Reason      string             `json:"reason" import:"one of,required" words:"billed_by_mistake not_delivered customer_asked other credit_note at_provider"`
 	Note        string             `json:"note,omitempty" import:"text 1000"`
 	RefundedOn  string             `json:"refunded_on" import:"day,required"`
 	RefundedBy  string             `json:"refunded_by,omitempty" import:"user"`
@@ -541,7 +556,7 @@ type TimeEntry struct {
 	Milestone   string `json:"milestone,omitempty" import:"id"`
 	WorkedOn    string `json:"worked_on" import:"day,required"`
 	Minutes     int    `json:"minutes" import:"int,required"`
-	Note        string `json:"note,omitempty" import:"text 500"`
+	Note        string `json:"note,omitempty" import:"chars 500"`
 	Billable    bool   `json:"billable" import:"bool,required"`
 	Invoice     string `json:"invoice,omitempty" import:"ref(invoices)"`
 	InvoiceLine int    `json:"invoice_line,omitempty" import:"int"`

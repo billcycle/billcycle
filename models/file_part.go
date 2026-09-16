@@ -17,15 +17,20 @@ package models
 // import (Import), until it is imported or given up.
 const FilePartImport = "import"
 
+// FilePartExport is the owner of an export's file (Export), from the moment
+// its making writes the first part until it expires.
+const FilePartExport = "export"
+
 // FilePartSize is the most a part holds: 4 MiB, well under MariaDB's
 // default 16 MiB packet, which a row larger than it could not be written
 // in.
 const FilePartSize = 4 << 20
 
 // FilePart is one part of a file kept in the database while something
-// works on it, as an import file is until it is imported: a file up to 64
-// MiB in parts of FilePartSize, by its owner and its place among them,
-// from 0.
+// works on it, as an import file is until it is imported, or while it waits
+// to be downloaded, as an export does: a file in parts of FilePartSize, by
+// its owner and its place among them, from 0. Each part is written and
+// read on its own, so that no file is ever held whole by one statement.
 type FilePart struct {
 	ID        uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	OwnerKind string `gorm:"column:owner_kind;size:16;not null;uniqueIndex:idx_file_parts_part,priority:1"`

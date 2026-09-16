@@ -55,6 +55,7 @@ import (
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/exports"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/imports"
@@ -427,21 +428,22 @@ func runContext(ctx context.Context) error {
 		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
-	// the support codes that no longer work, the files nothing came to name
-	// and the import files kept too long, so that Settings › Server shows one
-	// clean-up; one sweep that fails does not keep the others from their
-	// turn. The payments, which keep the codes, and the imports are made
-	// further down: the clean-up first runs once the workers start, after
-	// everything is.
+	// the support codes that no longer work, the files nothing came to name,
+	// the import files kept too long and the exports kept their day, so that
+	// Settings › Server shows one clean-up; one sweep that fails does not
+	// keep the others from their turn. The payments, which keep the codes,
+	// the imports and the exports are made further down: the clean-up first
+	// runs once the workers start, after everything is.
 	var (
 		paymentService *payments.Service
 		importService  *imports.Service
+		exportService  *exports.Service
 	)
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 		AlsoSweep: func(ctx context.Context) error {
 			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx),
-				importService.Sweep(ctx))
+				importService.Sweep(ctx), exportService.Sweep(ctx))
 		},
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
@@ -631,10 +633,19 @@ func runContext(ctx context.Context) error {
 	// An invoice's email, a receipt's, a credit note's and a quote's carry
 	// their PDFs, which the mail worker, built before the services that
 	// draw them, asks them to draw when the email goes.
-	mailer.DrawWith(mail.Drawers{
+	drawers := mail.Drawers{
 		models.LinkInvoice: invoiceService, models.LinkReceipt: paymentService,
 		models.DocumentCreditNote: creditNoteService, models.LinkQuote: quoteService,
-	})
+	}
+	mailer.DrawWith(drawers)
+
+	// The exports, which take everything back out, or a period of it for
+	// the accountant: made in the background, the PDF of each document sent
+	// drawn as its email attaches it, what the lists show beside a record
+	// worked out as they work it out, and kept a day.
+	exportService = exports.New(gdb, store, exports.Sources{
+		Documents: drawers, Words: documentService, Customers: customerService, Subscriptions: subscriptionService,
+	}, exports.Options{Version: cfg.App.Version}, log)
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
@@ -696,6 +707,7 @@ func runContext(ctx context.Context) error {
 		Projects:       projectService,
 		Time:           timeService,
 		Imports:        importService,
+		Exports:        exportService,
 		Earlier:        earlierService,
 		Reports:        reportService,
 	}
@@ -732,6 +744,9 @@ func runContext(ctx context.Context) error {
 	// asked for them, one at a time; a shutdown rolls back what one was
 	// writing.
 	workers.Go(func() { importService.Run(workCtx) })
+	// The exports are made here, on the instance asked for them, each in a
+	// goroutine of its own; a shutdown stops each, marked failed.
+	workers.Go(func() { exportService.Run(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

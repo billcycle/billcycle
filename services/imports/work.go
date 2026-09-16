@@ -301,6 +301,7 @@ func (w *work) check(ctx context.Context) error {
 	w.checkPayments()
 	w.checkCreditNotes()
 	w.checkRefunds()
+	w.checkGiveBack()
 	w.checkPaid()
 	w.checkNotesLeft()
 	w.checkRefunded()

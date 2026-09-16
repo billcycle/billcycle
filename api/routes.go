@@ -44,6 +44,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/exports"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/imports"
@@ -110,6 +111,9 @@ type Deps struct {
 	// Imports bring a business's records in from an import file, and take
 	// them back out.
 	Imports *imports.Service
+	// Exports take everything back out, or a period of it for the
+	// accountant.
+	Exports *exports.Service
 	// Earlier finds where the earlier links an import kept lead, which the
 	// site answers.
 	Earlier *earlier.Service
@@ -162,6 +166,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Projects:       d.Projects,
 		Time:           d.Time,
 		Imports:        d.Imports,
+		Exports:        d.Exports,
 		Reports:        d.Reports,
 		DevPay:         d.DevPay,
 		DevPayPal:      d.DevPayPal,

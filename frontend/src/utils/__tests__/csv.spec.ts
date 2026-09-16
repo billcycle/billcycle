@@ -1,7 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { csv, download } from "@/utils/csv";
+
+// The cases the server's CSV files are held to (services/exports/csv_internal_test.go), so that a file an export makes
+// and the file a list's Export gives are written alike, byte for byte.
+const shared = JSON.parse(
+  readFileSync(join(import.meta.dirname, "../../../../services/exports/testdata/csv.json"), "utf8"),
+) as { cases: { name: string; rows: string[][]; text: string }[] };
 
 describe("csv", () => {
   it("quotes every field, doubles a quote, and ends each line with CR LF after the byte order mark", () => {
@@ -39,6 +48,10 @@ describe("csv", () => {
       expect(csv([[value]])).toBe(`\uFEFF"${value}"\r\n`);
     },
   );
+
+  it.each(shared.cases)("$name, as the server writes it", ({ rows, text }) => {
+    expect(csv(rows)).toBe(text);
+  });
 });
 
 describe("download", () => {

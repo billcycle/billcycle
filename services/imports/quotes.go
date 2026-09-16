@@ -188,7 +188,7 @@ func (w *work) checkQuoteLines(q *quote, bad func(string, ...any)) {
 	for j, l := range f.Lines {
 		ls[j] = l.Line
 	}
-	lines, products := w.linesOf(f.Number, "a quote", ls, m)
+	lines, products := w.linesOf(f.Number, "a quote", maxLines, ls, m)
 	var once, monthly int64
 	billsMonthly := false
 	for j, l := range lines {

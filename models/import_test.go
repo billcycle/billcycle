@@ -23,6 +23,7 @@ func TestImportTableNames(t *testing.T) {
 		{Import{}.TableName(), "imports"},
 		{ImportRow{}.TableName(), "import_rows"},
 		{FilePart{}.TableName(), "file_parts"},
+		{Export{}.TableName(), "exports"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {

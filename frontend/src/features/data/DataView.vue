@@ -9,6 +9,7 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useRecent } from "@/composables/useRecent";
 import { csvKinds, getStanding, sampleURL, undoImport, type Import, type Open } from "@/features/data/api";
+import ExportSection from "@/features/data/components/ExportSection.vue";
 import RunProgress from "@/features/data/components/RunProgress.vue";
 import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { inOrder, spoken } from "@/features/data/steps";
@@ -28,8 +29,8 @@ import { money } from "@/utils/money";
 // not typed lately; the undo runs in the background, and the page follows it, asking each second.
 //
 // Under it, the drawing's section for a CSV file of one kind of record, which goes beside what BillCycle holds: Import a
-// CSV file leads to its page, with a sample of each kind to download beside it. The drawing's section for exporting is
-// not here: it comes with what it does.
+// CSV file leads to its page, with a sample of each kind to download beside it. Last, the drawing's section for taking
+// everything back out (ExportSection).
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
@@ -267,5 +268,7 @@ watch(undone, (now) => {
         </template>
       </SettingRow>
     </SettingsSection>
+
+    <ExportSection v-if="data" />
   </SettingsPage>
 </template>

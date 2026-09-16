@@ -15,7 +15,6 @@ package importfile
 
 import (
 	"archive/zip"
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,6 +28,10 @@ import (
 // f's. Each member is dated at the manifest's written_at, so that the same
 // records always make the same file.
 //
+// The file is written to w as it is made, a record at a time, so that a
+// large one, as an export of everything writes into its parts, is never
+// held whole in memory.
+//
 // It writes what it is given: Read says whether that is a file BillCycle
 // imports.
 func Write(w io.Writer, f *File) error {
@@ -40,35 +43,49 @@ func Write(w io.Writer, f *File) error {
 		}
 	}
 	at, _ := Instant(m.WrittenAt)
-	// The file is made in memory, where nothing fails, and then written
-	// whole: nothing a record holds fails to encode either.
-	var buf bytes.Buffer
-	z := zip.NewWriter(&buf)
+	z := zip.NewWriter(w)
+	// The manifest's fields are text, numbers and maps of them, which
+	// always encode.
 	manifest, _ := json.MarshalIndent(m, "", "  ")
-	writeMember(z, ManifestName, at, append(manifest, '\n'))
+	if err := writeMember(z, ManifestName, at, func(mw io.Writer) error {
+		_, err := mw.Write(append(manifest, '\n'))
+		return err
+	}); err != nil {
+		return err
+	}
 	for _, kind := range Kinds() {
 		records := f.records(kind)
 		if records.Len() == 0 {
 			continue
 		}
-		var lines bytes.Buffer
-		enc := json.NewEncoder(&lines)
-		enc.SetEscapeHTML(false)
-		for i := range records.Len() {
-			_ = enc.Encode(records.Index(i).Interface())
+		if err := writeMember(z, Member(kind), at, func(mw io.Writer) error {
+			enc := json.NewEncoder(mw)
+			enc.SetEscapeHTML(false)
+			for i := range records.Len() {
+				if err := enc.Encode(records.Index(i).Interface()); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		writeMember(z, Member(kind), at, lines.Bytes())
 	}
-	_ = z.Close()
-	if _, err := w.Write(buf.Bytes()); err != nil {
+	if err := z.Close(); err != nil {
 		return fmt.Errorf("write the import file: %w", err)
 	}
 	return nil
 }
 
-// writeMember writes a member named name holding data to z, which writes to
-// memory and so never fails, dated at.
-func writeMember(z *zip.Writer, name string, at time.Time, data []byte) {
-	w, _ := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: at})
-	_, _ = w.Write(data)
+// writeMember writes a member named name to z, dated at, its content
+// written by write.
+func writeMember(z *zip.Writer, name string, at time.Time, write func(io.Writer) error) error {
+	mw, err := z.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: at})
+	if err == nil {
+		err = write(mw)
+	}
+	if err != nil {
+		return fmt.Errorf("write %s into the import file: %w", name, err)
+	}
+	return nil
 }

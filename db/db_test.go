@@ -503,3 +503,46 @@ func TestTryWrite(t *testing.T) {
 		t.Fatalf("written %v, want %v", names, want)
 	}
 }
+
+// A snapshot reads the database as it stood when it first read, whatever
+// other transactions commit meanwhile, as an export of everything reads
+// every table: a row committed beside it is not seen inside it, and is
+// once it ends. It returns what fn returns.
+func TestWithSnapshotReadsOneMoment(t *testing.T) {
+	gdb := setup(t)
+	ctx := t.Context()
+	if err := gdb.Create(&widget{Name: "before"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	count := func(q *gorm.DB) int64 {
+		var n int64
+		if err := q.Model(&widget{}).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var first, again int64
+	err := db.WithSnapshot(ctx, gdb, func(tx *gorm.DB) error {
+		first = count(tx)
+		if err := db.WithTx(ctx, gdb, 0, func(other *gorm.DB) error {
+			return other.Create(&widget{Name: "beside"}).Error
+		}); err != nil {
+			return fmt.Errorf("write beside the snapshot: %w", err)
+		}
+		again = count(tx)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("WithSnapshot = %v", err)
+	}
+	if first != 1 || again != 1 {
+		t.Errorf("the snapshot counted %d, then %d: want 1 both times", first, again)
+	}
+	if n := count(gdb); n != 2 {
+		t.Errorf("after the snapshot, %d rows: want 2", n)
+	}
+	sentinel := errors.New("fn's own")
+	if err := db.WithSnapshot(ctx, gdb, func(*gorm.DB) error { return sentinel }); !errors.Is(err, sentinel) {
+		t.Errorf("WithSnapshot = %v, want fn's own error", err)
+	}
+}

@@ -196,18 +196,47 @@ func (s *Service) Method(lang string, p models.Payment) string {
 	return w.paidWith(p)
 }
 
+// Country is the country with code by its name, in lang (English when there
+// is no catalog for it), as a document writes the address it is in: "United
+// States"; the code itself when the catalog has no name for it, and "" for
+// none.
+func (s *Service) Country(lang, code string) string {
+	w, ok := s.words[lang]
+	if !ok {
+		w = s.words[fallback]
+	}
+	return w.country(code)
+}
+
+// TaxName is a tax by its name alone, in lang (English when there is no
+// catalog for it), as a document names it before its rate: "Vermont sales
+// tax", "Burlington local tax", or the name the business gave a rate of
+// its own. An export's import file names each rate it carries by it, as
+// the documents it imports print the name they are given.
+func (s *Service) TaxName(lang string, x models.InvoiceTax) string {
+	w, ok := s.words[lang]
+	if !ok {
+		w = s.words[fallback]
+	}
+	return w.taxName(x)
+}
+
 // tax is a tax by its name and rate, as the sheet prints it under the
 // subtotal: "Vermont sales tax 6%", "Burlington local tax 1%", or the name
 // the business gave a rate of its own.
 func (w words) tax(x models.InvoiceTax) string {
-	name := x.Name
+	return w.t("taxes.applied", "name", w.taxName(x), "rate", percent(x.Rate))
+}
+
+// taxName is a tax by its name alone, as tax prints it before its rate.
+func (w words) taxName(x models.InvoiceTax) string {
 	switch x.Kind {
 	case "state":
-		name = w.t("taxes.state", "state", w.state(x.Region))
+		return w.t("taxes.state", "state", w.state(x.Region))
 	case "local":
-		name = w.t("taxes.local", "town", x.Town)
+		return w.t("taxes.local", "town", x.Town)
 	}
-	return w.t("taxes.applied", "name", name, "rate", percent(x.Rate))
+	return x.Name
 }
 
 // The numbers below are written as English writes them, as utils.Money

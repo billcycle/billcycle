@@ -530,6 +530,25 @@ const toGiveBack = (more: Partial<ToGiveBack> = {}): ToGiveBack => ({
   ...more,
 });
 
+// unoffered are two refunds no one gave in the refund window, with no note: $500.00 Stripe gave back of Willow Creek
+// Vineyard's card payment on December 3, in its own dashboard, and the one above, a credit note's credit given back.
+const unoffered: ListedRefund[] = [
+  refundOf({
+    payment: "PAY-2026-0301",
+    customer: { slug: "willow-creek-vineyard", name: "Willow Creek Vineyard" },
+    method: "card",
+    reference: "",
+    card: "mastercard",
+    last4: "8812",
+    amount: 50000,
+    reason: "at_provider",
+    note: "",
+    refunded_on: "2026-12-03",
+    refunded_by: "Stripe",
+  }),
+  refundOf({ credit_note: "CN-2026-0006", reason: "credit_note", note: "" }),
+];
+
 describe("Payments' Refunds tab", () => {
   it("lists every refund under what this year's came to, the latest first, as the drawing has it", async () => {
     const router = await open("/payments?show=refunds", viewer, {
@@ -655,6 +674,14 @@ describe("Payments' Refunds tab", () => {
     await row.get("td:nth-child(3)").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/credit-notes/CN-2026-0006");
+  });
+
+  it("says why money went back that the refund window never offers: at the payment provider, or a credit note's credit", async () => {
+    await open("/payments?show=refunds", viewer, { "GET /admin/payments/refunds": twoRefunds({ items: unoffered }) });
+    expect(wrapper!.findAll(".card tbody tr").map((tr) => tr.get("td:last-child").text())).toEqual([
+      "Given back at the payment provider",
+      "A credit note's credit given back",
+    ]);
   });
 
   it("says a refund of a payment paid online went back to its card", async () => {
@@ -1077,6 +1104,22 @@ describe("Payments' export", () => {
       '"PAY-2026-0414","Kestrel Law","2026-11-27","By hand","USD","210.00","Customer asked","Lee Chen"',
       '"PAY-2026-0222","Pinecrest Montessori","2026-07-18","By hand","USD","405.00",' +
         '"Booking widget dropped from the project","Sam Ortiz"',
+      "",
+    ]);
+  });
+
+  it("says why money went back that the refund window never offers, as an export's refunds.csv does", async () => {
+    const EXPORT = "GET /admin/payments/refunds?limit=500&offset=0";
+    await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments/refunds": twoRefunds(),
+      [EXPORT]: twoRefunds({ items: unoffered, limit: 500 }),
+    });
+    expect(await exported()).toEqual([
+      '\uFEFF"Refund of","Customer","Date","To","Currency","Amount","Why","By"',
+      '"PAY-2026-0301","Willow Creek Vineyard","2026-12-03","Mastercard ••8812","USD","500.00",' +
+        '"Given back at the payment provider","Stripe"',
+      '"CN-2026-0006","Pinecrest Montessori","2026-07-18","By hand","USD","405.00","A credit note\'s credit given back",' +
+        '"Sam Ortiz"',
       "",
     ]);
   });

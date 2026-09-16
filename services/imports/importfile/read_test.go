@@ -276,6 +276,43 @@ func TestRead(t *testing.T) {
 				"subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
 				"earlier_links": ["/a", "/b", "/c", "/d", "/e", "/f"]}`}),
 			[]string{"quotes.jsonl, line 1, q1: earlier_links holds 6 paths, and 5 at most are kept."}},
+		{"earlier links' hashes that are not hashes", zipOf(t, manifestOf(`"customers": 1, "quotes": 3`, ""),
+			entry{"customers.jsonl", customer("c1", "")}, entry{"quotes.jsonl", `{"id": "q1", "customer": "c1",
+				"number": "QUO-1", "status": "pending", "issued_on": "2026-12-01", "valid_until": "2026-12-31",
+				"currency": "USD", "lines": [{"kind": "item", "taxable": false, "amount": "0.00"}],
+				"subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
+				"earlier_link_hashes": ["` + strings.Repeat("0a", 32) + `", "` + strings.Repeat("0A", 32) + `", 7,
+				"` + strings.Repeat("0a", 31) + `", "` + strings.Repeat("0g", 32) + `"]}` + "\n" + `{"id": "q2",
+				"customer": "c1", "number": "QUO-2", "status": "pending", "issued_on": "2026-12-01",
+				"valid_until": "2026-12-31", "currency": "USD", "lines": [{"kind": "item", "taxable": false,
+				"amount": "0.00"}], "subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
+				"earlier_link_hashes": ["a", "b", "c", "d", "e", "f"]}` + "\n" + `{"id": "q3",
+				"customer": "c1", "number": "QUO-3", "status": "pending", "issued_on": "2026-12-01",
+				"valid_until": "2026-12-31", "currency": "USD", "lines": [{"kind": "item", "taxable": false,
+				"amount": "0.00"}], "subtotal": "0.00", "tax": "0.00", "total": "0.00", "monthly_total": "0.00",
+				"earlier_link_hashes": "a"}`}), []string{
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[2] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[3] should be text.",
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[4] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 1, q1: earlier_link_hashes[5] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes holds 6 hashes, and 5 at most are kept.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[1] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[2] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[3] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[4] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[5] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 2, q2: earlier_link_hashes[6] is not a SHA-256 hash written as 64 lowercase " +
+				"hexadecimal digits.",
+			"quotes.jsonl, line 3, q3: earlier_link_hashes should be a list.",
+		}},
 		{"a ref too long", zipOf(t, manifestOf(`"customers": 1, "payments": 1`, ""),
 			entry{"customers.jsonl", customer("c1", "")}, entry{"payments.jsonl", `{"id": "p1", "customer": "` +
 				strings.Repeat("c", 65) + `", "method": "check", "amount": "10.00", "currency": "USD", ` +
@@ -284,6 +321,39 @@ func TestRead(t *testing.T) {
 			"payments.jsonl, line 1, p1: customer names " + strings.Repeat("c", 65) +
 				", which customers.jsonl does not hold.",
 		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, ps := importfile.Read(tc.file)
+			if got := listed(ps); !slices.Equal(got, tc.want) {
+				t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(tc.want, "\n"))
+			}
+		})
+	}
+}
+
+// A text BillCycle counts in characters, as a custom field's name, is
+// counted so as it is read, however many bytes its letters take, so that
+// what BillCycle kept is read back; and a refund made at the provider, as
+// BillCycle records one, is read with its reason.
+func TestReadTakesWhatBillCycleKeeps(t *testing.T) {
+	field := func(name string) []byte {
+		return zipOf(t, manifestOf(`"custom_fields": 1`, ""), entry{"custom_fields.jsonl",
+			`{"id": "f1", "record": "customer", "name": "` + name + `", "kind": "text"}`})
+	}
+	refund := zipOf(t, manifestOf(`"customers": 1, "payments": 1, "refunds": 1`, ""),
+		entry{"customers.jsonl", customer("c1", "")}, entry{"payments.jsonl", `{"id": "p1", "customer": "c1",
+			"method": "card", "amount": "10.00", "currency": "USD", "received_on": "2026-12-01",
+			"status": "refunded"}`}, entry{"refunds.jsonl", `{"id": "r1", "payment": "p1", "amount": "10.00",
+			"reason": "at_provider", "refunded_on": "2026-12-02"}`})
+	for _, tc := range []struct {
+		name string
+		file []byte
+		want []string
+	}{
+		{"a hundred letters of two bytes", field(strings.Repeat("é", 100)), nil},
+		{"one letter more", field(strings.Repeat("é", 101)),
+			[]string{"custom_fields.jsonl, line 1, f1: name is longer than 100 characters."}},
+		{"a refund made at the provider", refund, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, ps := importfile.Read(tc.file)

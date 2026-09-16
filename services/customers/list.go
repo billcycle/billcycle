@@ -288,6 +288,13 @@ type Balance struct {
 // rather than by the database, whose sums are a different type on each
 // engine; a page of customers never owes on so many that it matters.
 func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint64]Balance, error) {
+	return s.BalancesIn(ctx, s.db, cs)
+}
+
+// BalancesIn is Balances read through q: an export of everything's
+// transaction, which reads every record as one moment had them, so that
+// what a customer owes agrees with the invoices read beside it.
+func (s *Service) BalancesIn(ctx context.Context, q *gorm.DB, cs []models.Customer) (map[uint64]Balance, error) {
 	out := map[uint64]Balance{}
 	if len(cs) == 0 {
 		return out, nil
@@ -303,7 +310,7 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		DueOn      string
 	}
 	ids := slices.Collect(maps.Keys(own))
-	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", leftToPay, "due_on").
+	if err := q.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", leftToPay, "due_on").
 		Where("status = ? AND customer_id IN ?", models.InvoiceDue, ids).
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find what the customers owe: %w", err)
@@ -328,13 +335,13 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		Credit     int64
 	}
 	var held, notes []holding
-	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+	if err := q.WithContext(ctx).Model(&models.Payment{}).
 		Select("customer_id", "currency", "unapplied - give_back AS credit").
 		Where("customer_id IN ? AND status IN ? AND unapplied > give_back", ids, models.HoldingCredit).
 		Scan(&held).Error; err != nil {
 		return nil, fmt.Errorf("find the customers' account credit: %w", err)
 	}
-	if err := s.db.WithContext(ctx).Model(&models.CreditNote{}).Select("customer_id", "currency", "unused AS credit").
+	if err := q.WithContext(ctx).Model(&models.CreditNote{}).Select("customer_id", "currency", "unused AS credit").
 		Where("customer_id IN ? AND status = ? AND unused > 0", ids, models.CreditNoteOpen).
 		Scan(&notes).Error; err != nil {
 		return nil, fmt.Errorf("find the customers' credit notes: %w", err)
@@ -360,6 +367,12 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 // whose autopay charges and has a method to charge are among them, one
 // paused waiting for another method having none.
 func (s *Service) AutopayMethods(ctx context.Context, cs []models.Customer) (map[uint64]models.PaymentMethod, error) {
+	return s.AutopayMethodsIn(ctx, s.db, cs)
+}
+
+// AutopayMethodsIn is AutopayMethods read through q, as BalancesIn is.
+func (s *Service) AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs []models.Customer,
+) (map[uint64]models.PaymentMethod, error) {
 	whose := map[uint64]uint64{}
 	for _, c := range cs {
 		if c.AutopayCharges() && c.AutopayMethodID != nil {
@@ -371,7 +384,7 @@ func (s *Service) AutopayMethods(ctx context.Context, cs []models.Customer) (map
 		return out, nil
 	}
 	var found []models.PaymentMethod
-	if err := s.db.WithContext(ctx).Where("id IN ?", slices.Sorted(maps.Keys(whose))).Find(&found).Error; err != nil {
+	if err := q.WithContext(ctx).Where("id IN ?", slices.Sorted(maps.Keys(whose))).Find(&found).Error; err != nil {
 		return nil, fmt.Errorf("read the methods autopay charges: %w", err)
 	}
 	for _, m := range found {

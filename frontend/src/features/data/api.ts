@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The calls Settings › Import & export makes, with what they answer (api/v1/admin/imports).
+// The calls Settings › Import & export makes, with what they answer (api/v1/admin/imports and api/v1/admin/exports).
 
 import { apiURL, call, upload } from "@/api/http";
 
@@ -221,4 +221,60 @@ export function cancelImport(id: number): Promise<void> {
 // sampleURL is where a sample file is downloaded from: the sample import file, or a sample CSV file, as customers.csv.
 export function sampleURL(name: string = sampleName): string {
   return apiURL(`/admin/import-samples/${name}`);
+}
+
+// What an export is of: everything BillCycle holds, or a period's figures for the accountant.
+export type ExportKind = "everything" | "accountant";
+
+// The states an export goes through (models.Export's): being made in the background, made and kept for a day, failed,
+// and expired once its day is over, when its file is deleted and the export stays listed.
+export type ExportStatus = "making" | "made" | "failed" | "expired";
+
+// Export is an export as the page lists it and follows it (exportResponse).
+export interface Export {
+  id: number;
+  kind: ExportKind;
+  // The first and last days of an export for the accountant, both included; "" for everything.
+  from_on: string;
+  until_on: string;
+  status: ExportStatus;
+  // How far its making has come: done of total things to do, total 0 until the server has counted them.
+  progress: { done: number; total: number };
+  // The name its file downloads as, and its size, once it is made.
+  file_name: string;
+  byte_count: number;
+  started_by: string;
+  created_at: string;
+  made_at: string | null;
+  // When its file is deleted; null until it is made.
+  expires_at: string | null;
+  downloads: number;
+  // Why it could not be made, in words that say to start it again; "" when it was.
+  problem: string;
+}
+
+// Exports are the exports, the latest first, with the day it is where the business is (exportsResponse).
+export interface Exports {
+  items: Export[];
+  today: string;
+}
+
+// getExports lists the exports: those being made, and the earlier ones.
+export function getExports(): Promise<Exports> {
+  return call<Exports>("GET", "/admin/exports");
+}
+
+// exportEverything asks for an export of everything, made in the background.
+export function exportEverything(): Promise<Export> {
+  return call<Export>("POST", "/admin/exports/everything");
+}
+
+// exportPeriod asks for an export for the accountant of the period from the day from to the day until, both included.
+export function exportPeriod(from: string, until: string): Promise<Export> {
+  return call<Export>("POST", "/admin/exports/accountant", { from, until });
+}
+
+// exportFileURL is where an export's file is downloaded from, while it is kept.
+export function exportFileURL(id: number): string {
+  return apiURL(`/admin/exports/${id}/file`);
 }

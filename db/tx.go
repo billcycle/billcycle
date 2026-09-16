@@ -78,6 +78,27 @@ func WithTxReadCommitted(ctx context.Context, gdb *gorm.DB, retries int, fn func
 	return withTx(ctx, gdb, retries, opts, fn)
 }
 
+// WithSnapshot runs fn, which only reads, in a transaction that reads the
+// database as it stood when fn first read: every statement sees the same
+// committed changes, though other transactions commit meanwhile, so that
+// what fn reads across many tables agrees, as an export of everything must.
+//
+// PostgreSQL reads at READ COMMITTED unless asked, where each statement
+// sees what was committed as it began, so it is asked for REPEATABLE READ,
+// as MySQL and MariaDB are, though it is theirs already; the transaction is
+// read-only on each, which takes no lock and, on MariaDB, never meets
+// snapshot isolation's refusal, which only a change can. SQLite, in WAL
+// mode, reads from the moment a transaction first reads, and has no level
+// to ask for; the transaction takes none of its write lock, so writes go
+// on beside it. It is never retried: reading meets no conflict.
+func WithSnapshot(ctx context.Context, gdb *gorm.DB, fn func(tx *gorm.DB) error) error {
+	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	if IsSQLite(gdb) {
+		opts = nil
+	}
+	return gdb.WithContext(ctx).Transaction(fn, opts)
+}
+
 // withTx is WithTx, beginning each attempt's transaction with opts: nil
 // for the database's own isolation level.
 func withTx(ctx context.Context, gdb *gorm.DB, retries int, opts *sql.TxOptions, fn func(tx *gorm.DB) error) error {

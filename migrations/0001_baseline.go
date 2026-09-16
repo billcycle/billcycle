@@ -166,6 +166,10 @@ func baselineTables() []any {
 		// and quotes at, which an import keeps, as hashes, beside the
 		// document links they lead to (services/earlier).
 		&models.EarlierLink{},
+		// Everything BillCycle holds, or a period of it for the
+		// accountant, made in the background and kept a day, its file in
+		// parts beside it (services/exports).
+		&models.Export{},
 	}
 }
 

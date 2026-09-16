@@ -70,6 +70,20 @@ func Hash(target string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// IsHash reports whether s is a hash as Hash writes one: 64 hexadecimal
+// digits, in lowercase.
+func IsHash(s string) bool {
+	if len(s) != sha256.Size*2 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // Escaped reports whether every "%" in target starts an escape, two
 // hexadecimal digits following it, as every one in an address a browser
 // sends does: a server refuses one that does not before anything reads it.

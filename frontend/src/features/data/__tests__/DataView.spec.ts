@@ -38,7 +38,11 @@ const Blank = { template: "<p>page</p>" };
 let router: Router;
 async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
   useAdminSessionStore().me = me;
-  answer(fetchMock, { "GET /admin/settings": { health: {} }, ...answers });
+  answer(fetchMock, {
+    "GET /admin/settings": { health: {} },
+    "GET /admin/exports": { items: [], today: "2026-12-09" },
+    ...answers,
+  });
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -115,6 +119,16 @@ describe("Settings › Import & export", () => {
       wrapper?.unmount();
       wrapper = null;
     }
+  });
+
+  it("ends with the section for taking everything back out", async () => {
+    const w = await open({ "GET /admin/imports": standing() });
+    expect(w.findAll("section h2").map((h) => h.text())).toEqual([
+      "Import everything",
+      "Import from another system",
+      "Export",
+    ]);
+    expect(w.get("section:last-child [data-test=export-everything] button").text()).toBe("Export everything");
   });
 
   it("says nothing was read yet before any dry run, and leads to the import", async () => {

@@ -104,7 +104,8 @@ func (w *work) compareInvoices(ctx context.Context, tx *gorm.DB) error {
 }
 
 // comparePayments compares the payments' totals: what they come to, and
-// what of them no invoice has taken, the customers' account credit.
+// what of them no invoice has taken, the customers' account credit and the
+// money to give back to them.
 func (w *work) comparePayments(ctx context.Context, tx *gorm.DB) error {
 	var rows []struct {
 		Currency  string

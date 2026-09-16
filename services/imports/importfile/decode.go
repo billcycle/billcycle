@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/earlier"
@@ -30,15 +31,17 @@ import (
 
 // field is how one field of a record is read: its name in the file, its
 // type as the documentation names it, whether every record gives it, the
-// words a "one of" field may hold, the most bytes a text may have, the kind
-// of record a ref names, where it is in its Go type, and whether its json
-// tag leaves it out when it holds nothing.
+// words a "one of" field may hold, the longest a text may be, in bytes, or
+// in characters for chars N, the kind of record a ref names, where it is in
+// its Go type, and whether its json tag leaves it out when it holds
+// nothing.
 type field struct {
 	name     string
 	kind     string
 	required bool
 	words    []string
 	limit    int
+	chars    bool
 	ref      string
 	index    []int
 	omits    bool
@@ -88,8 +91,15 @@ func fieldsOf(t reflect.Type) []field {
 			name: name, kind: kind, required: flags == "required", words: strings.Fields(sf.Tag.Get("words")),
 			index: []int{i}, omits: opts == "omitempty",
 		}
+		// A text BillCycle counts in characters, as it counts what its
+		// pages take for it, is counted so here, so that whatever it kept
+		// is read back; every other in bytes.
 		if n, ok := strings.CutPrefix(kind, "text "); ok {
 			f.limit, _ = strconv.Atoi(n)
+		}
+		if n, ok := strings.CutPrefix(kind, "chars "); ok {
+			f.limit, _ = strconv.Atoi(n)
+			f.chars = true
 		}
 		if k, ok := strings.CutPrefix(kind, "ref("); ok {
 			f.ref = strings.TrimSuffix(k, ")")
@@ -139,7 +149,7 @@ func mismatch(f field, t reflect.Type) string {
 		return want(t.Kind() == reflect.Int)
 	case f.kind == "bool":
 		return want(t.Kind() == reflect.Bool)
-	case f.kind == "list of email", f.kind == "list of text", f.kind == "list of path":
+	case f.kind == "list of email", f.kind == "list of text", f.kind == "list of path", f.kind == "list of hash":
 		return want(t == reflect.TypeFor[[]string]())
 	case f.kind == "fields":
 		return want(t == reflect.TypeFor[Fields]())
@@ -280,6 +290,8 @@ func (d *decoder) value(raw []byte, v reflect.Value, f field, path string) {
 		v.Set(reflect.ValueOf(out))
 	case "list of path":
 		d.paths(raw, v, path)
+	case "list of hash":
+		d.hashes(raw, v, path)
 	case "fields":
 		d.fields(raw, v, path)
 	case "int":
@@ -335,6 +347,34 @@ func (d *decoder) paths(raw []byte, v reflect.Value, path string) {
 			d.note("%s is longer than %d characters", at, earlier.MaxPath)
 		case !earlier.Escaped(s):
 			d.note("%s has a \"%%\" that is not followed by two hexadecimal digits", at)
+		}
+		out = append(out, s)
+	}
+	v.Set(reflect.ValueOf(out))
+}
+
+// hashes reads raw, a list of earlier links' hashes, into v: each the
+// SHA-256 of a path, as BillCycle keeps it (earlier.Hash), in lowercase
+// hexadecimal; MaxPaths of them at most. A hash opens nothing without its
+// path, but each is still said by its place in the list, as a path is.
+func (d *decoder) hashes(raw []byte, v reflect.Value, path string) {
+	items, ok := list(raw)
+	if !ok {
+		d.note("%s should be a list", path)
+		return
+	}
+	if len(items) > MaxPaths {
+		d.note("%s holds %d hashes, and %d at most are kept", path, len(items), MaxPaths)
+	}
+	out := make([]string, 0, len(items))
+	for i, item := range items {
+		at := fmt.Sprintf("%s[%d]", path, i+1)
+		s, ok := d.texts(item, at)
+		if !ok {
+			continue
+		}
+		if !earlier.IsHash(s) {
+			d.note("%s is not a SHA-256 hash written as 64 lowercase hexadecimal digits", at)
 		}
 		out = append(out, s)
 	}
@@ -443,7 +483,7 @@ func (d *decoder) text(f field, s string) string {
 	switch {
 	case f.required && strings.TrimSpace(s) == "":
 		return "is empty"
-	case f.limit > 0 && len(s) > f.limit:
+	case f.limit > 0 && f.length(s) > f.limit:
 		return fmt.Sprintf("is longer than %d characters", f.limit)
 	}
 	switch f.kind {
@@ -488,6 +528,15 @@ func (d *decoder) text(f field, s string) string {
 		return fmt.Sprintf("should be from 1 to %d characters", maxID)
 	}
 	return ""
+}
+
+// length is how long s is as f counts it: in characters for chars N, and
+// in bytes otherwise.
+func (f field) length(s string) int {
+	if f.chars {
+		return utf8.RuneCountInString(s)
+	}
+	return len(s)
 }
 
 // isAddress reports whether s is an email address mail can be delivered

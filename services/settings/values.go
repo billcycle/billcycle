@@ -1492,12 +1492,13 @@ const (
 // charge for paying late rather than a second bill; a smallest fee that is a
 // few hundred at most; and days within a year. A dozen fees, a year's at a
 // fee a month, is the most one invoice may take before it is a matter for a
-// person rather than a rule.
+// person rather than a rule; an import file of everything carries each as a
+// line of its invoice, which its import makes room for.
 const (
 	maxLateFeePercent = 25
 	maxLateFeeLeast   = 100_000
 	maxLateFeeDay     = 365
-	maxLateFees       = 12
+	MaxLateFees       = 12
 )
 
 func checkLateFees(l LateFees) error {
@@ -1526,7 +1527,7 @@ func checkLateFees(l LateFees) error {
 		name       string
 		value, max int
 	}{
-		{"fee_after", l.FeeAfter, maxLateFeeDay}, {"fee_every", l.FeeEvery, maxLateFeeDay}, {"fee_most", l.FeeMost, maxLateFees},
+		{"fee_after", l.FeeAfter, maxLateFeeDay}, {"fee_every", l.FeeEvery, maxLateFeeDay}, {"fee_most", l.FeeMost, MaxLateFees},
 	} {
 		if c.value < 1 || c.value > c.max {
 			return invalid(SectionLateFees, c.name, "%s must be a whole number from 1 to %d.", c.max)
