@@ -51,13 +51,13 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
 function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<InUse> = {}): Settings {
   const invoicing = [
     setting("invoice_format", "INV-{year}-{number}"),
-    setting("invoice_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("invoice_digits", 4, { choices: ["1", "2", "3", "4", "5", "6"] }),
     setting("payment_format", "PAY-{year}-{number}"),
-    setting("payment_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("payment_digits", 4, { choices: ["1", "2", "3", "4", "5", "6"] }),
     setting("credit_note_format", "CN-{year}-{number}"),
-    setting("credit_note_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("credit_note_digits", 4, { choices: ["1", "2", "3", "4", "5", "6"] }),
     setting("quote_format", "QUO-{year}-{number}"),
-    setting("quote_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("quote_digits", 4, { choices: ["1", "2", "3", "4", "5", "6"] }),
     setting("quote_days", 30),
     setting("quote_deposit", 0),
     setting("restart_each_year", true),
@@ -221,7 +221,14 @@ describe("Settings › Invoices & quotes", () => {
     expect(number.get<HTMLInputElement>("input").element.value).toBe("INV-{year}-{number}");
     expect(number.get("input").classes()).toContain("font-monospace");
     expect(number.get<HTMLSelectElement>("select").element.value).toBe("4");
-    expect(number.findAll("option").map((o) => o.text())).toEqual(["3 digits", "4 digits", "5 digits", "6 digits"]);
+    expect(number.findAll("option").map((o) => o.text())).toEqual([
+      "1 digit",
+      "2 digits",
+      "3 digits",
+      "4 digits",
+      "5 digits",
+      "6 digits",
+    ]);
     expect(number.get(".small.mt-2").text()).toBe("Next: INV-2026-0436");
     expect(number.get(".small.mt-2 b").classes()).toContain("font-monospace");
     expect(source(w, "Invoice numbers")).toBe("Default: INV-{year}-{number}, 4 digits");

@@ -60,7 +60,7 @@ func TestChangingInvoicing(t *testing.T) {
 		t.Fatalf("changed %s", got)
 	}
 	digits := saved.Settings.setting(t, "invoicing", "invoice_digits")
-	if digits.Value != float64(5) || digits.Default != float64(4) || !slices.Equal(digits.Choices, []string{"3", "4", "5", "6"}) ||
+	if digits.Value != float64(5) || digits.Default != float64(4) || !slices.Equal(digits.Choices, []string{"1", "2", "3", "4", "5", "6"}) ||
 		digits.Changed == nil || digits.Changed.By != "Pat Nguyen" {
 		t.Fatalf("invoice_digits: %+v", digits)
 	}
@@ -89,7 +89,7 @@ func TestChangingInvoicing(t *testing.T) {
 	}{
 		{"a number with no year while each year starts again", map[string]any{"invoice_format": "INV-{number}"},
 			"invoice_format", "The invoice number must have {year} in it while each year starts again at 1, or the numbers would repeat."},
-		{"two digits", map[string]any{"invoice_digits": 2}, "invoice_digits", ""},
+		{"seven digits", map[string]any{"invoice_digits": 7}, "invoice_digits", ""},
 		{"Net 20", map[string]any{"payment_terms": 20}, "payment_terms", ""},
 		{"legal paper", map[string]any{"paper_size": "legal"}, "paper_size", ""},
 		{"a file name that is not a PDF", map[string]any{"pdf_name": "{number}.txt"}, "pdf_name", "The file name must end with .pdf."},

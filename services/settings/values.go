@@ -810,8 +810,10 @@ var (
 	// keeps them.
 	PaymentTermsDays = []int{0, 7, 15, 30, 45, 60}
 	// NumberDigits are how many digits a document's number may be written
-	// with, at the fewest.
-	NumberDigits = []int{3, 4, 5, 6}
+	// with, at the fewest. One puts no zeros in front, so that a business
+	// whose numbers have always read INV-2026-80 can carry its count on
+	// unchanged, and an import can match the numbers it brings to the form.
+	NumberDigits = []int{1, 2, 3, 4, 5, 6}
 	// PaperSizes are US Letter and A4.
 	PaperSizes = []string{"letter", "a4"}
 	// RemindBeforeDaysOffered are how long before the due date a reminder

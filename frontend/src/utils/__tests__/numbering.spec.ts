@@ -11,6 +11,7 @@ describe("formatNumber", () => {
     ["{year}-{number}", 5, 2026, 436, "2026-00436"],
     ["{number}-{year}", 3, 2027, 1, "001-2027"],
     ["INV-{number}", 6, 2026, 42, "INV-000042"],
+    ["INV-{year}-{number}", 1, 2026, 80, "INV-2026-80"],
   ])("writes %s in %i digits for %i, place %i, as %s", (form, digits, year, seq, want) => {
     expect(formatNumber(form, digits, year, seq)).toBe(want);
   });

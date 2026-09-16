@@ -43,7 +43,9 @@ func TestHowInvoicesAreNumberedAndPrinted(t *testing.T) {
 		{"a slash", func(x *Invoicing) { x.InvoiceFormat = "INV/{year}/{number}" }, "invoice_format"},
 		{"two lines", func(x *Invoicing) { x.InvoiceFormat = "INV-{year}\n{number}" }, "invoice_format"},
 		{"too long", func(x *Invoicing) { x.InvoiceFormat = strings.Repeat("I", 30) + "-{year}-{number}" }, "invoice_format"},
-		{"two digits", func(x *Invoicing) { x.InvoiceDigits = 2 }, "invoice_digits"},
+		{"one digit, no zeros in front", func(x *Invoicing) { x.InvoiceDigits = 1 }, ""},
+		{"two digits", func(x *Invoicing) { x.InvoiceDigits = 2 }, ""},
+		{"no digits", func(x *Invoicing) { x.InvoiceDigits = 0 }, "invoice_digits"},
 		{"seven digits", func(x *Invoicing) { x.InvoiceDigits = 7 }, "invoice_digits"},
 		{"a payment number of its own", func(x *Invoicing) { x.PaymentFormat, x.PaymentDigits = " P{year}{number} ", 6 }, ""},
 		{"a payment number with no year, starting again each year", func(x *Invoicing) { x.PaymentFormat = "PAY-{number}" },
@@ -52,7 +54,8 @@ func TestHowInvoicesAreNumberedAndPrinted(t *testing.T) {
 			x.InvoiceFormat, x.PaymentFormat, x.RestartEachYear = "INV-{number}", "PAY-{number}", false
 		}, ""},
 		{"a payment number with no number", func(x *Invoicing) { x.PaymentFormat = "PAY-{year}" }, "payment_format"},
-		{"a payment number of two digits", func(x *Invoicing) { x.PaymentDigits = 2 }, "payment_digits"},
+		{"a payment number of one digit", func(x *Invoicing) { x.PaymentDigits = 1 }, ""},
+		{"a payment number of no digits", func(x *Invoicing) { x.PaymentDigits = 0 }, "payment_digits"},
 		{"a credit note number of its own", func(x *Invoicing) { x.CreditNoteFormat, x.CreditNoteDigits = " CR{year}{number} ", 3 }, ""},
 		{"a credit note number with no year, starting again each year", func(x *Invoicing) { x.CreditNoteFormat = "CN-{number}" },
 			"credit_note_format"},
@@ -62,7 +65,8 @@ func TestHowInvoicesAreNumberedAndPrinted(t *testing.T) {
 		{"a quote number with no year, starting again each year", func(x *Invoicing) { x.QuoteFormat = "Q-{number}" },
 			"quote_format"},
 		{"a quote number with no number", func(x *Invoicing) { x.QuoteFormat = "QUO-{year}" }, "quote_format"},
-		{"a quote number of two digits", func(x *Invoicing) { x.QuoteDigits = 2 }, "quote_digits"},
+		{"a quote number of one digit", func(x *Invoicing) { x.QuoteDigits = 1 }, ""},
+		{"a quote number of no digits", func(x *Invoicing) { x.QuoteDigits = 0 }, "quote_digits"},
 		{"quotes good for a day", func(x *Invoicing) { x.QuoteDays = 1 }, ""},
 		{"quotes good for a year", func(x *Invoicing) { x.QuoteDays = 365 }, ""},
 		{"quotes good for no days", func(x *Invoicing) { x.QuoteDays = 0 }, "quote_days"},
@@ -161,7 +165,7 @@ func TestTheInvoicingAsFirstStartLeavesIt(t *testing.T) {
 // text, as the table keeps every value.
 func TestTheInvoicingChoices(t *testing.T) {
 	for whole, want := range map[string]string{
-		"invoicing.invoice_digits": "3,4,5,6",
+		"invoicing.invoice_digits": "1,2,3,4,5,6",
 		"invoicing.payment_terms":  "0,7,15,30,45,60",
 		"invoicing.paper_size":     "letter,a4",
 	} {

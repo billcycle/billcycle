@@ -47,6 +47,9 @@ func TestFit(t *testing.T) {
 		{"{number}", 6, "123", 0, 0, false},
 		{"{year}{number}", 3, "2025001", 2025, 1, true},
 		{"{number}/{year}", 2, "07/2026", 2026, 7, true},
+		{"INV-{year}-{number}", 1, "INV-2026-80", 2026, 80, true},
+		{"INV-{year}-{number}", 1, "INV-2026-7", 2026, 7, true},
+		{"INV-{year}-{number}", 1, "INV-2026-07", 0, 0, false},
 		{"No. {number} (A)", 4, "No. 0007 (A)", 0, 7, true},
 		{"No. {number} (A)", 4, "No. 0007 A", 0, 0, false},
 	} {
