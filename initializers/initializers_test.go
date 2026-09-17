@@ -85,6 +85,23 @@ func TestLoadEnv(t *testing.T) {
 		}
 	})
 
+	// An empty value is still a value someone set, as `DB_HOST= ./billcycle`
+	// sets one; the file does not fill it in.
+	t.Run("an empty value in the environment wins too", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), ".env")
+		if err := os.WriteFile(path, []byte("SKELETON_TEST_EMPTY=from-file\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("SKELETON_TEST_EMPTY", "")
+
+		if err := initializers.LoadEnv(path); err != nil {
+			t.Fatalf("LoadEnv = %v", err)
+		}
+		if got, set := os.LookupEnv("SKELETON_TEST_EMPTY"); !set || got != "" {
+			t.Fatalf("value = %q (set %v), want the empty value kept", got, set)
+		}
+	})
+
 	// A path that cannot be looked at is not a missing file: a .env may be
 	// there, holding settings that would not be applied.
 	t.Run("a path that cannot be looked at is an error", func(t *testing.T) {
@@ -92,8 +109,9 @@ func TestLoadEnv(t *testing.T) {
 		if err := os.WriteFile(file, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := initializers.LoadEnv(filepath.Join(file, ".env")); err == nil || !strings.Contains(err.Error(), "stat ") {
-			t.Fatalf("LoadEnv through a file = %v, want the stat error", err)
+		path := filepath.Join(file, ".env")
+		if err := initializers.LoadEnv(path); err == nil || !strings.HasPrefix(err.Error(), "load "+path+": ") {
+			t.Fatalf("LoadEnv through a file = %v, want it refused, naming the file", err)
 		}
 	})
 
@@ -102,20 +120,28 @@ func TestLoadEnv(t *testing.T) {
 		if err := os.WriteFile(path, []byte("PUBLIC_URL=\"https://billing.example.com\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := initializers.LoadEnv(path); err == nil || !strings.Contains(err.Error(), "load "+path) {
-			t.Fatalf("LoadEnv of an unterminated quote = %v, want it refused, naming the file", err)
+		if err := initializers.LoadEnv(path); err == nil || !strings.Contains(err.Error(), "load "+path+": line 1: ") {
+			t.Fatalf("LoadEnv of an unterminated quote = %v, want it refused, naming the file and the line", err)
 		}
 	})
 
-	t.Run("an unparseable file is an error", func(t *testing.T) {
+	t.Run("an unparseable file is an error, and nothing is set", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), ".env")
-		if err := os.WriteFile(path, []byte("this is not = a valid \x00 line\n\x00\x00"), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte("SKELETON_TEST_BEFORE=1\nthis is not = a valid \x00 line\n\x00\x00"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		t.Setenv("SKELETON_TEST_BEFORE", "")
+		_ = os.Unsetenv("SKELETON_TEST_BEFORE")
+
 		// Starting with silently-default configuration is worse than not
 		// starting: the operator intended settings that are not being applied.
-		if err := initializers.LoadEnv(path); err == nil {
-			t.Skip("godotenv accepted this input; the guard is still correct for input it rejects")
+		if err := initializers.LoadEnv(path); err == nil || !strings.Contains(err.Error(), "load "+path+": line 2: ") {
+			t.Fatalf("LoadEnv of an unparseable file = %v, want it refused at line 2", err)
+		}
+		// The whole file is read before any of it is applied, so a refused
+		// file leaves no half of itself behind.
+		if got, set := os.LookupEnv("SKELETON_TEST_BEFORE"); set {
+			t.Fatalf("SKELETON_TEST_BEFORE = %q, want nothing set from a refused file", got)
 		}
 	})
 }

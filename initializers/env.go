@@ -21,13 +21,16 @@
 package initializers
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 
-	"github.com/joho/godotenv"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // LoadEnv loads a .env file into the environment if one is present.
+// utils.ParseEnvFile says what the file may hold.
 //
 // A missing file is not an error: .env is a convenience for running from a
 // checkout, and every deployed form of this server — container, systemd unit,
@@ -36,21 +39,30 @@ import (
 // applied, and starting with silently-default configuration is worse than not
 // starting.
 //
-// Values already present in the environment win. godotenv.Load does not
-// overwrite, which is what makes `DB_DRIVER=postgres ./billcycle` work in a
-// directory that has a .env naming SQLite.
+// Values already present in the environment win, even an empty one, which is
+// what makes `DB_DRIVER=postgres ./billcycle` work in a directory that has a
+// .env naming SQLite.
 func LoadEnv(path string) error {
 	if path == "" {
 		path = ".env"
 	}
-	if _, err := os.Stat(path); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return fmt.Errorf("stat %s: %w", path, err)
+	data, err := os.ReadFile(path) //nolint:gosec // the .env where the server runs, or a test's own
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	if err := godotenv.Load(path); err != nil {
+	if err != nil {
 		return fmt.Errorf("load %s: %w", path, err)
+	}
+	values, err := utils.ParseEnvFile(data)
+	if err != nil {
+		return fmt.Errorf("load %s: %w", path, err)
+	}
+	for name, value := range values {
+		if _, set := os.LookupEnv(name); !set {
+			// Setenv refuses only a name holding = or a NUL, or a value
+			// holding a NUL, and ParseEnvFile has refused all three already.
+			_ = os.Setenv(name, value)
+		}
 	}
 	return nil
 }
