@@ -70,9 +70,12 @@ func OpenDB(t *testing.T) *gorm.DB {
 		// A file in the test's own temporary directory rather than :memory:.
 		// An in-memory database is per-connection unless shared, and the pool
 		// opens more than one, so half the queries would run against an empty
-		// database. t.TempDir is removed for us when the test ends.
+		// database. t.TempDir is removed for us when the test ends. Each
+		// transaction begins holding the write lock, as the server's do (see
+		// config's DSN for why), so that the tests meet the locking it meets.
 		dsn := t.TempDir() + "/test.db" +
-			"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)"
+			"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)" +
+			"&_txlock=immediate"
 		gdb, err = gorm.Open(db.OpenSQLite(dsn), cfg)
 
 	case "postgres":

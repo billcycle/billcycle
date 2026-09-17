@@ -22,8 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"gorm.io/gorm"
-
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/password"
@@ -396,15 +394,17 @@ func TestAPasswordReplacedWhileTheChangeIsChecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The other change lands once this one has checked the current password
+	// The other change lands while this one checks the current password
 	// against its first reading of the account, before it reads it again to
 	// change it.
-	onRead(t, gdb, "staff", 2, false, func(*gorm.DB) {
+	if err := changedWhileChecking(t, s, func() {
 		if err := gdb.Model(&models.Staff{}).Where("id = ?", lee.ID).Update("password_hash", other).Error; err != nil {
 			t.Errorf("the other change: %v", err)
 		}
-	})
-	if _, err := s.ChangePassword(t.Context(), &in.Principal, leePassword, "quiet-harbor-maple-88", laptop); codeOf(err) != apierr.CodeConflict {
+	}, func() error {
+		_, err := s.ChangePassword(t.Context(), &in.Principal, leePassword, "quiet-harbor-maple-88", laptop)
+		return err
+	}); codeOf(err) != apierr.CodeConflict {
 		t.Fatalf("ChangePassword = %v, want it refused", err)
 	}
 	if a := reload(t, gdb, lee.ID); a.PasswordHash != other {

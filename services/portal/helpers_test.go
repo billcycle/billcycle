@@ -492,3 +492,40 @@ func givenUpAfterHashing(t *testing.T, s *Service, n int, call func(ctx context.
 	s.hasher = own
 	return err
 }
+
+// changedWhileChecking runs call with the turns to hash handed out by the
+// test, one at a time, and runs change while the first is worked on, as
+// another request might change what call checks a password against: once
+// the request has read it, and before it reads it again, in a transaction,
+// to act. A change from another connection could come no later on SQLite,
+// where a transaction holds the database's one write lock from its start
+// (config's DSN), and the change would wait for it to end. It returns what
+// call returned.
+func changedWhileChecking(t *testing.T, s *Service, change func(), call func() error) error {
+	t.Helper()
+	// Unbuffered, as givenUpAfterHashing's, so that the request holds its
+	// first turn while change runs.
+	own, turns := s.hasher, make(chan struct{})
+	s.hasher = password.HasherOn(turns)
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	for i := 0; ; i++ {
+		select {
+		case <-turns:
+		case err := <-done:
+			if i == 0 {
+				t.Fatalf("returned %v before checking a password", err)
+			}
+			s.hasher = own
+			return err
+		}
+		if i == 0 {
+			change()
+		}
+		select {
+		case turns <- struct{}{}:
+		case err := <-done:
+			t.Fatalf("returned %v holding a turn to hash", err)
+		}
+	}
+}

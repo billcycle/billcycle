@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/argon2"
-	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
@@ -498,15 +497,17 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 				plain = "maple-orbit-73-lantern"
 				setTemporary(t, gdb, c, lee, plain)
 			}
-			// The change lands once the password has been checked against a
-			// first reading of the account, before the sign-in reads it
-			// again to sign in.
-			onRead(t, gdb, "staff", 2, false, func(*gorm.DB) {
+			// The change lands while the password is checked against a first
+			// reading of the account, before the sign-in reads it again to
+			// sign in.
+			if err := changedWhileChecking(t, s, func() {
 				if err := gdb.Model(&models.Staff{}).Where("id = ?", lee.ID).Updates(tt.change).Error; err != nil {
 					t.Errorf("the change meanwhile: %v", err)
 				}
-			})
-			if _, err := s.SignIn(t.Context(), "lchen", plain, laptop); codeOf(err) != tt.code {
+			}, func() error {
+				_, err := s.SignIn(t.Context(), "lchen", plain, laptop)
+				return err
+			}); codeOf(err) != tt.code {
 				t.Fatalf("SignIn = %v, want %s", err, tt.code)
 			}
 			// Nothing is noted of it: it is no sign-in, nor a wrong password.

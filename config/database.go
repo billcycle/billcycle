@@ -176,8 +176,18 @@ func (d DatabaseConfig) buildDSN(password string) string {
 		// lets reads proceed during a write. foreign_keys is off by default in
 		// SQLite and has to be asked for per connection, and synchronous=NORMAL
 		// is safe under WAL.
+		//
+		// _txlock=immediate begins each transaction holding the write lock,
+		// waiting for it under busy_timeout. Begun deferred, as SQLite begins
+		// one unless told otherwise, a transaction that reads and then writes
+		// is refused at its first write when another connection wrote since it
+		// first read, at once and whatever busy_timeout is: a write made
+		// outside any transaction, as a worker's when it records its run, could
+		// fail an import's that way, and an import's is never tried again. A
+		// transaction that only reads asks to be read-only (db.WithSnapshot),
+		// which the driver begins deferred, so that writes go on beside it.
 		return d.Name + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)" +
-			"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
+			"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 
 	case DriverMySQL:
 		// parseTime makes the driver return time.Time rather than []byte, and

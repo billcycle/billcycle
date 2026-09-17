@@ -253,6 +253,60 @@ func TestWithTxCommitsAndRollsBack(t *testing.T) {
 	}
 }
 
+// A transaction that reads, and then writes, is not refused for a write
+// another connection makes outside any transaction meanwhile, as a worker
+// does when it records its run while an import's transaction, which is
+// never tried again, reads before it writes. SQLite would refuse it at its
+// first write, at once, had it begun deferred and the other write landed
+// between its read and its write; begun holding the write lock, it makes
+// the other write wait until it ends. The other engines lock the rows each
+// writes, which are not the same. The other write is given until the
+// transaction would write to land, which on SQLite it never does: it waits.
+func TestATransactionWritesAfterAWriteBesideIt(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		run  withTx
+	}{
+		{"WithTx", db.WithTx},
+		{"WithTxReadCommitted", db.WithTxReadCommitted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := setup(t)
+			ctx := t.Context()
+			if err := gdb.Create(&widget{Name: "before"}).Error; err != nil {
+				t.Fatal(err)
+			}
+			beside := make(chan error, 1)
+			err := tt.run(ctx, gdb, 0, func(tx *gorm.DB) error {
+				var n int64
+				if err := tx.Model(&widget{}).Count(&n).Error; err != nil {
+					return fmt.Errorf("read first: %w", err)
+				}
+				go func() { beside <- gdb.Create(&widget{Name: "beside"}).Error }()
+				select {
+				case err := <-beside:
+					beside <- err
+				case <-time.After(300 * time.Millisecond):
+				}
+				return tx.Create(&widget{Name: "inside"}).Error
+			})
+			if err != nil {
+				t.Fatalf("%s = %v, want the transaction kept", tt.name, err)
+			}
+			if err := <-beside; err != nil {
+				t.Fatalf("the write beside the transaction: %v", err)
+			}
+			var n int64
+			if err := gdb.Model(&widget{}).Count(&n).Error; err != nil {
+				t.Fatal(err)
+			}
+			if n != 3 {
+				t.Errorf("%d rows after both writes, want 3", n)
+			}
+		})
+	}
+}
+
 // A transaction changes a row another connection changed after the
 // transaction first read it, as an import changes its own row as it ends,
 // which its run's heartbeat changes meanwhile. At READ COMMITTED the
