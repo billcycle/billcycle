@@ -574,12 +574,14 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 			hp := harbor(t, gdb, c)
 			choosePassword(t, gdb, c, hp, danaPassword)
 			dana := personAt(t, gdb, hp.Email)
-			onRead(t, gdb, "people", 2, false, func(*gorm.DB) {
+			if err := changedWhileChecking(t, s, func() {
 				if err := tt.change(gdb.Session(&gorm.Session{NewDB: true}), hp, dana.ID); err != nil {
 					t.Errorf("the change meanwhile: %v", err)
 				}
-			})
-			if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop); codeOf(err) != tt.code {
+			}, func() error {
+				_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, laptop)
+				return err
+			}); codeOf(err) != tt.code {
 				t.Fatalf("SignInWithPassword = %v, want %s", err, tt.code)
 			}
 			if n := len(sessionsOf(t, gdb, hp.ID)); n != 0 {
@@ -597,12 +599,14 @@ func TestAWrongPasswordForAPersonDeletedMeanwhile(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	choosePassword(t, gdb, c, hp, danaPassword)
 	dana := personAt(t, gdb, hp.Email)
-	onRead(t, gdb, "people", 2, false, func(*gorm.DB) {
+	if err := changedWhileChecking(t, s, func() {
 		if err := gdb.Session(&gorm.Session{NewDB: true}).Delete(&models.Person{}, dana.ID).Error; err != nil {
 			t.Errorf("delete: %v", err)
 		}
-	})
-	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+	}, func() error {
+		_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, false, laptop)
+		return err
+	}); codeOf(err) != apierr.CodeInvalidCredentials {
 		t.Fatalf("SignInWithPassword = %v", err)
 	}
 }

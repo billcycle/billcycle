@@ -116,9 +116,13 @@ func TestPostgresDSNEscapesThePassword(t *testing.T) {
 func TestSQLiteDSNPragmas(t *testing.T) {
 	dsn := DatabaseConfig{Driver: DriverSQLite, Name: "billcycle.db"}.DSN()
 	// Each of these is load-bearing, and losing one is silent: without
-	// foreign_keys SQLite ignores every constraint in the schema, and without
-	// busy_timeout concurrent writes fail instead of waiting.
-	for _, want := range []string{"busy_timeout", "journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)"} {
+	// foreign_keys SQLite ignores every constraint in the schema, without
+	// busy_timeout concurrent writes fail instead of waiting, and without
+	// _txlock=immediate a transaction that reads before it writes, as an
+	// import's does, fails now and then for a write made beside it.
+	for _, want := range []string{
+		"busy_timeout", "journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)", "_txlock=immediate",
+	} {
 		if !strings.Contains(dsn, want) {
 			t.Errorf("the SQLite DSN is missing %s: %s", want, dsn)
 		}

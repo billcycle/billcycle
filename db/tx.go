@@ -28,13 +28,15 @@ import (
 
 // sqliteWriteMu serialises write transactions on SQLite.
 //
-// SQLite allows one writer at a time for the whole database. Two goroutines
-// starting write transactions concurrently do not deadlock — the second gets
-// SQLITE_BUSY — but with busy_timeout set they each sit for ten seconds first,
-// which turns a fast conflict into a slow one and makes a burst of concurrent
-// writes look like the server has hung. Taking the lock in-process means the
-// second waits on a mutex instead, and the retry loop below only ever has to
-// deal with genuine cross-process contention.
+// SQLite allows one writer at a time for the whole database, and each
+// transaction takes the write lock as it begins (_txlock=immediate in
+// config's DSN). A second goroutine beginning one meanwhile would wait for
+// the lock under busy_timeout, which SQLite spends sleeping in growing steps,
+// so that it wakes late, and which refuses it once ten seconds pass though
+// the first, an import's say, is still writing. Taking the lock in-process
+// means the second waits on a mutex instead, for as long as the first takes,
+// and the retry loop below only ever has to deal with genuine cross-process
+// contention.
 //
 // It is process-wide rather than per-handle because it is standing in for a
 // lock on a file, and two handles opened on the same file are the same
@@ -89,12 +91,14 @@ func WithTxReadCommitted(ctx context.Context, gdb *gorm.DB, retries int, fn func
 // read-only on each, which takes no lock and, on MariaDB, never meets
 // snapshot isolation's refusal, which only a change can. SQLite, in WAL
 // mode, reads from the moment a transaction first reads, and has no level
-// to ask for; the transaction takes none of its write lock, so writes go
-// on beside it. It is never retried: reading meets no conflict.
+// to ask for. There the transaction asks only to be read-only, which the
+// driver begins deferred, though it begins every other holding the write
+// lock (config's DSN): it takes none of the lock, so writes go on beside
+// it. It is never retried: reading meets no conflict.
 func WithSnapshot(ctx context.Context, gdb *gorm.DB, fn func(tx *gorm.DB) error) error {
 	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 	if IsSQLite(gdb) {
-		opts = nil
+		opts = &sql.TxOptions{ReadOnly: true}
 	}
 	return gdb.WithContext(ctx).Transaction(fn, opts)
 }
