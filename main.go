@@ -494,7 +494,7 @@ func runContext(ctx context.Context) error {
 	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil, store)
 
 	// The earlier links an import kept, which the site sends on to the
-	// links above they lead to.
+	// links above they lead to, and to a fresh one once one runs out.
 	earlierService := earlier.New(gdb, linkService)
 
 	// Documents drawn as PDFs, in the typefaces and words built into the

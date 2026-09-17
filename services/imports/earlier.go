@@ -17,7 +17,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"time"
 
 	"gorm.io/gorm"
 
@@ -103,7 +102,6 @@ func (w *work) checkEarlierLinks() {
 		x.Count = len(docs)
 		x.Values = map[string]string{
 			"invoices": strconv.Itoa(kept["invoices"]), "quotes": strconv.Itoa(kept["quotes"]),
-			"length": strconv.FormatInt(int64(w.v.Portal.LinksFor/time.Hour), 10) + "h",
 		}
 	}
 	for i := range docs {

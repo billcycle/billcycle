@@ -227,16 +227,16 @@ func TestEarlierLinksCounted(t *testing.T) {
 		lasts  time.Duration
 	}{
 		{"the sample's", func(*lab, *importfile.File) {}, map[string]string{
-			"invoices": "4", "quotes": "3", "length": "2160h",
+			"invoices": "4", "quotes": "3",
 		}, 90 * 24 * time.Hour},
 		{"links that last 30 days", func(l *lab, _ *importfile.File) {
 			l.rules.v.Portal.LinksFor = 30 * 24 * time.Hour
-		}, map[string]string{"invoices": "4", "quotes": "3", "length": "720h"}, 30 * 24 * time.Hour},
+		}, map[string]string{"invoices": "4", "quotes": "3"}, 30 * 24 * time.Hour},
 		{"the invoices' alone", func(l *lab, f *importfile.File) {
 			for i := range f.Quotes {
 				f.Quotes[i].EarlierLinks = nil
 			}
-		}, map[string]string{"invoices": "4", "quotes": "0", "length": "2160h"}, 90 * 24 * time.Hour},
+		}, map[string]string{"invoices": "4", "quotes": "0"}, 90 * 24 * time.Hour},
 		{"none", none, nil, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

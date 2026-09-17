@@ -547,8 +547,8 @@ func worthKnowing(x *imports.Warning) []string {
 }
 
 // earlierLinks says how many invoices and quotes keep their earlier links,
-// count in all, as v counts them, and for how long: "41 invoices and 9
-// quotes keep their earlier links, for 90 days."
+// count in all, as v counts them: "41 invoices and 9 quotes keep their
+// earlier links."
 func earlierLinks(v map[string]string, count int) string {
 	var kept []string
 	for _, k := range []struct{ kind, one, more string }{
@@ -558,29 +558,7 @@ func earlierLinks(v map[string]string, count int) string {
 			kept = append(kept, counted(n, k.one, k.more))
 		}
 	}
-	return fmt.Sprintf("%s %s, for %s.", and(kept), pick(count, "keeps its earlier links", "keep their earlier links"),
-		lengthWords(v["length"]))
-}
-
-// lengthWords says a length of time as the settings write one ("2160h") in
-// the largest unit it is whole in, as the pages do: "90 days", "1 year".
-// Text that is not a length is said as it is.
-func lengthWords(length string) string {
-	d, err := time.ParseDuration(length)
-	if err != nil || d <= 0 {
-		return length
-	}
-	for _, u := range []struct {
-		size      time.Duration
-		one, more string
-	}{
-		{365 * 24 * time.Hour, "year", "years"}, {24 * time.Hour, "day", "days"}, {time.Hour, "hour", "hours"},
-	} {
-		if d%u.size == 0 {
-			return counted(int(d/u.size), u.one, u.more)
-		}
-	}
-	return counted(int(d/time.Minute), "minute", "minutes")
+	return fmt.Sprintf("%s %s.", and(kept), pick(count, "keeps its earlier links", "keep their earlier links"))
 }
 
 // unlinked says that count records named one of a kind left out, by the

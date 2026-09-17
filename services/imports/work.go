@@ -124,9 +124,8 @@ const (
 	// not draft: staff invoice them from their projects.
 	WarnMilestonesPassed = "milestones_passed"
 	// WarnEarlierLinks counts the invoices and the quotes that keep their
-	// earlier links (Values: invoices, quotes), and says how long links in
-	// emails last (Values: length, as Settings › Customer portal writes
-	// it: "2160h"), which the links do, from the import.
+	// earlier links (Values: invoices, quotes), which go on opening them
+	// for as long as the import stands (services/earlier).
 	WarnEarlierLinks = "earlier_links"
 	// WarnInvitations counts the people who had a login, whom the import
 	// invites to the portal as it ends.

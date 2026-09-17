@@ -8,7 +8,6 @@ import { json, sam } from "@/__tests__/staff";
 import type { Import, ImportStatus } from "@/features/data/api";
 import ImportView from "@/features/data/ImportView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
-import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
 import { anImport, dryRun, found, imported, ready, standing } from "./imports";
@@ -409,9 +408,7 @@ describe("the import's steps", () => {
     const ticked = () => (box().element as HTMLInputElement).checked;
     const help = () => w.get("[data-test=choices] .form-text").text();
     expect(w.get("[data-test=choices]").classes()).toEqual(["bc-set-pad", "py-3", "border-top", "d-grid", "gap-2"]);
-    expect(w.get("[data-test=choices] label").text()).toBe(
-      "Keep the earlier links to invoices and quotes working for 90 days, then offer a fresh link",
-    );
+    expect(w.get("[data-test=choices] label").text()).toBe("Keep the earlier links to invoices and quotes working");
     expect(w.get("[data-test=choices] label").attributes("for")).toBe(box().attributes("id"));
     expect(ticked()).toBe(true);
     expect(help()).toBe(
@@ -461,23 +458,13 @@ describe("the import's steps", () => {
     expect(w.get("[data-test=choices] input").attributes("disabled")).toBeDefined();
   });
 
-  it("opens with the earlier links left out, when the dry run left them out, and says how long links last", async () => {
-    useBusinessStore().init("/admin/business");
+  it("opens with the earlier links left out, when the dry run left them out", async () => {
     const linked = found.map((f) => (f.kind === "invoices" ? { ...f, linked: 4 } : f));
     const w = await open({
       "GET /admin/imports": standing({ current: anImport({ found: linked, leave_links: true }) }),
-      "GET /admin/business": {
-        name: "",
-        email: "",
-        phone: "",
-        version: "",
-        portal: { ...firstStart, links_for: "8760h" },
-      },
     });
     expect((w.get("[data-test=choices] input").element as HTMLInputElement).checked).toBe(false);
-    expect(w.get("[data-test=choices] label").text()).toBe(
-      "Keep the earlier links to invoices and quotes working for 1 year, then offer a fresh link",
-    );
+    expect(w.get("[data-test=choices] label").text()).toBe("Keep the earlier links to invoices and quotes working");
   });
 
   it("offers to invite the people who had a login, unticked, and does the dry run of the choice", async () => {
@@ -569,7 +556,7 @@ describe("the import's steps", () => {
     );
     const w = await open({ "GET /admin/imports": standing({ current: anImport({ found: both }) }) });
     expect(w.findAll("[data-test=choices] label").map((l) => l.text())).toEqual([
-      "Keep the earlier links to invoices and quotes working for 90 days, then offer a fresh link",
+      "Keep the earlier links to invoices and quotes working",
       "Invite the 5 people who had a login to the portal",
     ]);
     expect(w.findAll("[data-test=choices] input").map((i) => (i.element as HTMLInputElement).checked)).toEqual([
