@@ -8,7 +8,6 @@ import { errorMessage } from "@/api/http";
 import BaseSteps from "@/components/BaseSteps.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
-import { usePortalLengths } from "@/composables/usePortalLengths";
 import { useRecent } from "@/composables/useRecent";
 import {
   cancelImport,
@@ -71,7 +70,6 @@ const ids = {
   invite: useId(),
   inviteHelp: useId(),
 };
-const lengths = usePortalLengths();
 
 const imp = ref<Import | null>(null);
 const loaded = ref(false);
@@ -510,7 +508,7 @@ async function undo(): Promise<void> {
               @change="keepLinks = ($event.target as HTMLInputElement).checked"
             />
             <label class="form-check-label" :for="ids.links">
-              {{ t("imports.found.keepLinks", { length: lengths.linksFor.value }) }}
+              {{ t("imports.found.keepLinks") }}
             </label>
             <div :id="ids.linksHelp" class="form-text mt-0">
               {{ linksWait || t("imports.found.keepLinksHelp") }}

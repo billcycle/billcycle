@@ -353,18 +353,18 @@ describe("a dry run's result", () => {
     },
     {
       name: "the invoices and the quotes that keep their earlier links",
-      warning: { code: "earlier_links", count: 50, values: { invoices: "41", quotes: "9", length: "2160h" } },
-      want: ["41 invoices and 9 quotes keep their earlier links, for 90 days."],
+      warning: { code: "earlier_links", count: 50, values: { invoices: "41", quotes: "9" } },
+      want: ["41 invoices and 9 quotes keep their earlier links."],
     },
     {
-      name: "the one invoice that keeps its earlier links, for as long as links are set to last",
-      warning: { code: "earlier_links", count: 1, values: { invoices: "1", quotes: "0", length: "8760h" } },
-      want: ["1 invoice keeps its earlier links, for 1 year."],
+      name: "the one invoice that keeps its earlier links",
+      warning: { code: "earlier_links", count: 1, values: { invoices: "1", quotes: "0" } },
+      want: ["1 invoice keeps its earlier links."],
     },
     {
       name: "the quotes that keep their earlier links",
-      warning: { code: "earlier_links", count: 1_204, values: { invoices: "0", quotes: "1204", length: "720h" } },
-      want: ["1,204 quotes keep their earlier links, for 30 days."],
+      warning: { code: "earlier_links", count: 1_204, values: { invoices: "0", quotes: "1204" } },
+      want: ["1,204 quotes keep their earlier links."],
     },
     {
       name: "an approved quote no invoice names",

@@ -189,11 +189,12 @@ func TestALinkSeen(t *testing.T) {
 	}
 }
 
-// What fails in the database is an error naming what was being done.
 // Revoking every link stops each that might still open its document, staff's
 // own among them, at once and for good: lengthening how long links last opens
-// none of them again. One already past its own end, or revoked before, is
-// left as it was, and a link made after works as usual.
+// none of them again. So does one an earlier link leads to, past its own end
+// or not, as its earlier link would otherwise lead to a fresh one; its page
+// still says when it ran out. Any other one already past its own end, or one
+// revoked before, is left as it was, and a link made after works as usual.
 func TestRevokeAll(t *testing.T) {
 	svc, gdb, clock := newLinks(t, 1)
 	ctx := t.Context()
@@ -205,7 +206,12 @@ func TestRevokeAll(t *testing.T) {
 		}
 		return l
 	}
-	old := link(models.LinkInvoice, "office@juniper.example")
+	old, led := link(models.LinkInvoice, "office@juniper.example"), link(models.LinkInvoice, "ap@juniper.example")
+	if err := gdb.Create(&models.EarlierLink{
+		ImportID: 1, PathHash: strings.Repeat("a", 64), LinkID: led.ID, CreatedAt: clock.now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 	clock.now = clock.now.Add(100 * 24 * time.Hour)
 	sent, staffs := link(models.LinkInvoice, "office@juniper.example"), link(models.LinkInvoice, "")
 	quote := link(models.LinkQuote, "office@juniper.example")
@@ -216,8 +222,8 @@ func TestRevokeAll(t *testing.T) {
 	clock.now = clock.now.Add(time.Hour)
 
 	n, err := links.RevokeAll(ctx, gdb, clock.now)
-	if err != nil || n != 2 {
-		t.Fatalf("RevokeAll = %d, %v, want the two that still opened", n, err)
+	if err != nil || n != 3 {
+		t.Fatalf("RevokeAll = %d, %v, want the two that still opened and the one an earlier link leads to", n, err)
 	}
 	read := func(l models.DocumentLink) models.DocumentLink {
 		t.Helper()
@@ -236,6 +242,10 @@ func TestRevokeAll(t *testing.T) {
 	if got := read(old); got.RevokedAt != nil {
 		t.Errorf("the link that ran out was revoked at %v", got.RevokedAt)
 	}
+	if got := read(led); got.RevokedAt == nil || !got.RevokedAt.Equal(clock.now) || !svc.Stops(got).Equal(got.ExpiresAt) {
+		t.Errorf("the link an earlier link leads to is revoked at %v and stops at %v, want revoked now, stopping at "+
+			"its end, %v", got.RevokedAt, svc.Stops(got), got.ExpiresAt)
+	}
 	if got := read(quote); got.RevokedAt == nil || !got.RevokedAt.Equal(earlier) {
 		t.Errorf("the link revoked before is revoked at %v, want %v", got.RevokedAt, earlier)
 	}
@@ -247,6 +257,7 @@ func TestRevokeAll(t *testing.T) {
 	}
 }
 
+// What fails in the database is an error naming what was being done.
 func TestLinksWhenTheDatabaseFails(t *testing.T) {
 	svc, gdb, _ := newLinks(t, 1)
 	ctx := t.Context()

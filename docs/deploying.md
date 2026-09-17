@@ -1153,11 +1153,11 @@ under Settings › Import & export.
    link, or is invited, or staff add a record.
 6. **Point the other system's host name at BillCycle.** The links the
    other system emailed customers to their invoices and quotes go on
-   working, for as long as Settings › Customer portal says links in emails
-   work, from the import: 90 days, unless it says otherwise. BillCycle
-   sends a browser asking for one, on any host name it answers, on to the
-   document's own link. The proxy must answer that name too, with a
-   certificate for it. For `invoices.example.com`:
+   working for as long as the import stands, until Revoke every link stops
+   them. BillCycle sends a browser asking for one, on any host name it
+   answers, on to the document's own link, and to a fresh one once that
+   has run out. The proxy must answer that name too, with a certificate
+   for it. For `invoices.example.com`:
    - nginx: `server_name billing.example.com invoices.example.com;`, in
      both `server` blocks, with a certificate for both names;
    - Caddy: `billing.example.com, invoices.example.com {`;

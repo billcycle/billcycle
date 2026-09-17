@@ -128,64 +128,183 @@ func TestLead(t *testing.T) {
 
 // The link an earlier link leads to opens its document for as long as
 // links in emails last, from the import, or less once they are made to
-// last less, and not once it is revoked; the earlier link goes on leading
-// to it all the same, whose page then says it has expired and offers a
-// fresh one.
-func TestWhereAnEarlierLinkLeadsRunsOut(t *testing.T) {
+// last less. From then on the earlier link leads to a fresh link to the
+// same document, for the same person, which opens it, however long after.
+// A revoked link is never replaced, even one revoked after it ran out: the
+// earlier link goes on leading to it, whose page says it has expired and
+// offers a fresh one.
+func TestWhereAnEarlierLinkLeads(t *testing.T) {
 	day := 24 * time.Hour
+	revoke := func(t *testing.T, k *kept, at time.Time) {
+		t.Helper()
+		if _, err := links.RevokeAll(context.Background(), k.db, at); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, tt := range []struct {
-		name   string
-		change func(k *kept)
-		opens  bool
+		name         string
+		change       func(t *testing.T, k *kept)
+		fresh, opens bool
 	}{
-		{"on the import's day", func(*kept) {}, true},
-		{"on its 89th day", func(k *kept) { k.clock = imported.Add(89 * day) }, true},
-		{"on its 90th day", func(k *kept) { k.clock = imported.Add(90 * day) }, false},
-		{"made to last 30 days, on its 29th", func(k *kept) {
+		{"on the import's day", func(*testing.T, *kept) {}, false, true},
+		{"on its 89th day", func(_ *testing.T, k *kept) { k.clock = imported.Add(89 * day) }, false, true},
+		{"on its 90th day", func(_ *testing.T, k *kept) { k.clock = imported.Add(90 * day) }, true, true},
+		{"years later", func(_ *testing.T, k *kept) { k.clock = imported.Add(5 * 365 * day) }, true, true},
+		{"made to last 30 days, on its 29th", func(_ *testing.T, k *kept) {
 			k.rules.v.Portal.LinksFor, k.clock = 30*day, imported.Add(29*day)
-		}, true},
-		{"made to last 30 days, on its 31st", func(k *kept) {
+		}, false, true},
+		{"made to last 30 days, on its 31st", func(_ *testing.T, k *kept) {
 			k.rules.v.Portal.LinksFor, k.clock = 30*day, imported.Add(31*day)
-		}, false},
-		{"made to last a year, on its 91st day", func(k *kept) {
+		}, true, true},
+		{"made to last a year, on its 91st day", func(_ *testing.T, k *kept) {
 			k.rules.v.Portal.LinksFor, k.clock = 365*day, imported.Add(91*day)
-		}, false},
-		{"revoked", func(k *kept) {
-			if _, err := links.RevokeAll(context.Background(), k.db, imported.Add(time.Hour)); err != nil {
-				panic(err)
-			}
+		}, true, true},
+		{"revoked", func(t *testing.T, k *kept) {
+			revoke(t, k, imported.Add(time.Hour))
 			k.clock = imported.Add(2 * time.Hour)
-		}, false},
+		}, false, false},
+		{"revoked once it had run out", func(t *testing.T, k *kept) {
+			revoke(t, k, imported.Add(100*day))
+			k.clock = imported.Add(101 * day)
+		}, false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			k := newKept(t)
-			tt.change(k)
+			tt.change(t, k)
 			ctx := context.Background()
 			to, ok, err := k.svc.Lead(ctx, invoicePath)
-			if err != nil || !ok || to != k.links.URL(k.invoice) {
+			if err != nil || !ok {
 				t.Fatalf("Lead = %q, %v, %v", to, ok, err)
 			}
 			l, err := k.links.Find(ctx, k.db, models.LinkInvoice, strings.TrimPrefix(to,
 				"https://billing.northwind.example/i/"))
-			if err != nil || l.ID != k.invoice.ID || k.links.Opens(l) != tt.opens {
-				t.Errorf("the link %+v opens %v (%v), want %v", l, k.links.Opens(l), err, tt.opens)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (l.ID != k.invoice.ID) != tt.fresh || k.links.Opens(l) != tt.opens {
+				t.Fatalf("Lead leads to link %d, the import's being %d, which opens %v; want a fresh one %v, "+
+					"opening %v", l.ID, k.invoice.ID, k.links.Opens(l), tt.fresh, tt.opens)
+			}
+			if tt.fresh && (l.Kind != k.invoice.Kind || l.DocumentID != k.invoice.DocumentID ||
+				l.Email != k.invoice.Email || l.Name != k.invoice.Name) {
+				t.Errorf("the fresh link is %+v, want one for %+v", l, k.invoice)
+			}
+			// Opened again, it leads to the same link, and makes none.
+			made := count(t, k)
+			if again, ok, err := k.svc.Lead(ctx, invoicePath); err != nil || !ok || again != to || count(t, k) != made {
+				t.Errorf("opened again, Lead = %q, %v, %v, with %d links made, want %q and %d", again, ok, err,
+					count(t, k), to, made)
+			}
+			if !tt.fresh && made != 2 {
+				t.Errorf("%d links, want the import's two alone", made)
 			}
 		})
 	}
 }
 
-// What cannot be read is an error, which names neither the path nor its
-// hash.
+// A fresh link runs out in turn, and the earlier link then leads to
+// another; an earlier link to a quote is given a link to the quote; and
+// each earlier link is given its own, as each is in its own email.
+func TestAFreshLinkRunsOutInTurn(t *testing.T) {
+	k := newKept(t)
+	ctx := context.Background()
+	day := 24 * time.Hour
+	lead := func(path string) models.DocumentLink {
+		t.Helper()
+		to, ok, err := k.svc.Lead(ctx, path)
+		if err != nil || !ok {
+			t.Fatalf("Lead(%q) = %q, %v, %v", path, to, ok, err)
+		}
+		kind, token := models.LinkInvoice, strings.TrimPrefix(to, "https://billing.northwind.example/i/")
+		if path == quotePath {
+			kind, token = models.LinkQuote, strings.TrimPrefix(to, "https://billing.northwind.example/q/")
+		}
+		l, err := k.links.Find(ctx, k.db, kind, token)
+		if err != nil || !k.links.Opens(l) {
+			t.Fatalf("Lead(%q) leads to %+v, which opens %v (%v)", path, l, k.links.Opens(l), err)
+		}
+		return l
+	}
+	k.clock = imported.Add(90 * day)
+	first := lead(invoicePath)
+	if first.ID == k.invoice.ID || !first.CreatedAt.Equal(k.clock) {
+		t.Fatalf("on the 90th day it leads to %+v", first)
+	}
+	byQuery := lead(queryPath)
+	if byQuery.ID == first.ID || byQuery.DocumentID != first.DocumentID {
+		t.Errorf("the other earlier link to the invoice leads to %+v, want a link of its own to it", byQuery)
+	}
+	if q := lead(quotePath); q.ID == k.quote.ID || q.Kind != models.LinkQuote || q.DocumentID != k.quote.DocumentID {
+		t.Errorf("the quote's earlier link leads to %+v", q)
+	}
+	k.clock = imported.Add(179 * day)
+	if l := lead(invoicePath); l.ID != first.ID {
+		t.Errorf("on the 179th day it leads to link %d, want %d", l.ID, first.ID)
+	}
+	k.clock = imported.Add(180 * day)
+	if l := lead(invoicePath); l.ID == first.ID || l.ID == k.invoice.ID {
+		t.Errorf("on the 180th day it leads to link %d, want another", l.ID)
+	}
+}
+
+// count is how many links there are.
+func count(t *testing.T, k *kept) int64 {
+	t.Helper()
+	var n int64
+	if err := k.db.Model(&models.DocumentLink{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// What cannot be read, or written as a link that has run out is replaced,
+// is an error, which names neither the path nor its hash; a replacement
+// that fails keeps nothing, and the earlier link leads where it did.
 func TestLeadFails(t *testing.T) {
-	for _, table := range []string{"earlier_links", "document_links"} {
-		t.Run(table, func(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		fault   testsupport.Fault
+		ranOut  bool
+		answers string
+	}{
+		{"looking it up", testsupport.Fault{Op: testsupport.Query, Table: "earlier_links"}, false,
+			"look up an earlier link"},
+		{"reading its link", testsupport.Fault{Op: testsupport.Query, Table: "document_links"}, false,
+			"read the link earlier link"},
+		{"locking it", testsupport.Fault{Op: testsupport.Query, Table: "earlier_links", After: 1}, true,
+			"lock earlier link"},
+		{"reading its link again", testsupport.Fault{Op: testsupport.Query, Table: "document_links", After: 1}, true,
+			"read the link earlier link"},
+		{"making a fresh link", testsupport.Fault{Op: testsupport.Create, Table: "document_links"}, true,
+			"make a link to invoice 9"},
+		{"leading it to the fresh link", testsupport.Fault{Op: testsupport.Update, Table: "earlier_links"}, true,
+			"to a fresh link"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			k := newKept(t)
-			testsupport.Fail(t, k.db, testsupport.Fault{Op: testsupport.Query, Table: table})
+			if tt.ranOut {
+				k.clock = imported.Add(90 * 24 * time.Hour)
+			}
+			testsupport.Fail(t, k.db, tt.fault)
 			_, ok, err := k.svc.Lead(context.Background(), invoicePath)
-			if ok || !errors.Is(err, testsupport.ErrInjected) || strings.Contains(err.Error(), "2f9c4e7a") ||
-				strings.Contains(err.Error(), earlier.Hash(invoicePath)) {
-				t.Errorf("Lead = %v, %v", ok, err)
+			if ok || !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.answers) ||
+				strings.Contains(err.Error(), "2f9c4e7a") || strings.Contains(err.Error(), earlier.Hash(invoicePath)) {
+				t.Errorf("Lead = %v, %v, want the failure, saying %q", ok, err, tt.answers)
 			}
 		})
 	}
+	t.Run("kept nothing", func(t *testing.T) {
+		k := newKept(t)
+		k.clock = imported.Add(90 * 24 * time.Hour)
+		testsupport.Fail(t, k.db, testsupport.Fault{Op: testsupport.Update, Table: "earlier_links"})
+		if _, _, err := k.svc.Lead(context.Background(), invoicePath); !errors.Is(err, testsupport.ErrInjected) {
+			t.Fatalf("Lead = %v", err)
+		}
+		var row models.EarlierLink
+		if err := k.db.Where("path_hash = ?", earlier.Hash(invoicePath)).Take(&row).Error; err != nil ||
+			row.LinkID != k.invoice.ID || count(t, k) != 2 {
+			t.Errorf("the earlier link leads to %d (%v), with %d links, want %d and the import's two", row.LinkID, err,
+				count(t, k), k.invoice.ID)
+		}
+	})
 }

@@ -10053,10 +10053,10 @@ export const en = {
       },
       // Under a kind that waits for a kind left out, as its box does: "Invoices need their customers and tax rates."
       needs: "{kind} need their {list}.",
-      // The box under the table, as drawn, shown when the file carries earlier links: {length} is how long links in
-      // emails last, as Settings › Customer portal says. Its line, while every kind that carries them is left out,
-      // names them as needs does: "Earlier links need their invoices and quotes."
-      keepLinks: "Keep the earlier links to invoices and quotes working for {length}, then offer a fresh link",
+      // The box under the table, shown when the file carries earlier links, which go on working for as long as the
+      // import stands. Its line, while every kind that carries them is left out, names them as needs does: "Earlier
+      // links need their invoices and quotes."
+      keepLinks: "Keep the earlier links to invoices and quotes working",
       keepLinksHelp: "They are in customers' inboxes. After the move they open the same invoice or quote in BillCycle.",
       earlierLinks: "Earlier links",
       // The second box, as drawn, shown when someone had a login: unticked, and waiting while the customers are left
@@ -10445,9 +10445,9 @@ export const en = {
         "{n} more payment was paid some other way, and is recorded as Other. | {n} more payments were paid some other way, and are recorded as Other.",
       prices_kept:
         "{n} subscription bills a product whose price the file changes: it goes on at the price it had, and nobody is emailed. | {n} subscriptions bill products whose prices the file changes: they go on at the prices they had, and nobody is emailed.",
-      // The invoices and the quotes that keep their earlier links, and for how long: "41 invoices and 9 quotes keep
-      // their earlier links, for 90 days."
-      earlier_links: "{list} keeps its earlier links, for {length}. | {list} keep their earlier links, for {length}.",
+      // The invoices and the quotes that keep their earlier links: "41 invoices and 9 quotes keep their earlier
+      // links."
+      earlier_links: "{list} keeps its earlier links. | {list} keep their earlier links.",
       earlier: {
         invoices: "{n} invoice | {n} invoices",
         quotes: "{n} quote | {n} quotes",

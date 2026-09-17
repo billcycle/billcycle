@@ -996,11 +996,15 @@ which BillCycle makes for its customer's contact as the import writes it.
 The link opens the document as the link in one of BillCycle's emails
 does, as it now stands: paid, void, declined or run out.
 
-- They work for as long as Settings › Customer portal says links in
-  emails work, from the import: 90 days, unless it says otherwise. Once
-  they no longer do, or Revoke every link has revoked them, the page they
-  open says the link has expired, and offers to email a fresh one to the
-  customer's contact.
+- They work for as long as the import stands, as the emails they are in
+  stay in customers' inboxes. The link one leads to runs out as a link in
+  one of BillCycle's emails does, once Settings › Customer portal says
+  links in emails stop working; from then on the earlier link leads to a
+  fresh link to the same document, for the same contact, which BillCycle
+  makes as it is opened.
+- Revoke every link stops them for good, those whose links had run out
+  among them: the page they open then says the link has expired, and
+  offers to email a fresh one to the customer's contact.
 - Once one has opened its document, the import can no longer be undone,
   as a customer has used BillCycle. Revoking every link, or making links
   last less, leaves it as undoable as it was.

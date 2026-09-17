@@ -199,8 +199,12 @@ func (s *Service) Opens(l models.DocumentLink) bool { return s.now().Before(s.St
 // RevokeAll revokes, through tx, at at, every link that might still open its
 // document: each not revoked yet and made with an end still to come, whatever
 // the settings now give links, so that lengthening them later opens none of
-// them again. A link already past its own end opens nothing for good, and is
-// left as it is, to say when it ran out. It answers how many it revoked.
+// them again, and each an earlier link leads to, even past its own end, as
+// the earlier link would otherwise lead to a fresh one (services/earlier).
+// Any other link already past its own end opens nothing for good, and is
+// left as it is; one an earlier link leads to still says when it ran out, as
+// a link stops at the first of its end and its revoking (Stops). It answers
+// how many it revoked.
 //
 // Staff's own links go with the rest: the document's page offers a fresh one
 // to copy. Whoever opens a revoked link to an invoice or a quote is offered a
@@ -208,7 +212,9 @@ func (s *Service) Opens(l models.DocumentLink) bool { return s.now().Before(s.St
 // (Opens).
 func RevokeAll(ctx context.Context, tx *gorm.DB, at time.Time) (int64, error) {
 	at = at.UTC()
-	res := tx.WithContext(ctx).Model(&models.DocumentLink{}).Where("revoked_at IS NULL AND expires_at > ?", at).
+	led := tx.Model(&models.EarlierLink{}).Select("link_id")
+	res := tx.WithContext(ctx).Model(&models.DocumentLink{}).
+		Where("revoked_at IS NULL AND (expires_at > ? OR id IN (?))", at, led).
 		Update("revoked_at", at)
 	if res.Error != nil {
 		return 0, fmt.Errorf("revoke the links: %w", res.Error)
