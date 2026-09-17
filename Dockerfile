@@ -24,7 +24,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- build the Go binary ---------------------------------------------------
-FROM golang:1.27-alpine@sha256:4cb7ac979db5fcc41cae44b2227ba5ab8a51e8807f40d9ba4dee20a0ad960b5b AS api
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS api
 
 WORKDIR /src
 
@@ -48,7 +48,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 #
 # Everything the binary needs from a base image, and nothing else: CA
 # certificates, a passwd entry, a writable /tmp, and a data directory.
-FROM golang:1.27-alpine@sha256:4cb7ac979db5fcc41cae44b2227ba5ab8a51e8807f40d9ba4dee20a0ad960b5b AS rootfs
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS rootfs
 
 RUN apk add --no-cache ca-certificates
 

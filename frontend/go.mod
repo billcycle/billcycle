@@ -4,4 +4,4 @@
 // part of the one above it. Nothing else is in this module, and nothing imports it.
 module billcycle.invalid/frontend
 
-go 1.27.1
+go 1.27.5

@@ -31,7 +31,7 @@ stages:
   - build
 
 default:
-  image: golang:1.27
+  image: golang:1.27.5
 
 variables:
   GOPATH: "$CI_PROJECT_DIR/.gocache"

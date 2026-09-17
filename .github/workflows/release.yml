@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  GO_VERSION: "1.27"
+  GO_VERSION: "1.27.5"
   IMAGE: billcycle/billcycle
 
 jobs:

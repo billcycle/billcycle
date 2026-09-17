@@ -48,7 +48,7 @@ No release has been published yet, so BillCycle is built from its source.
 
 ### The binary
 
-Building needs Go 1.27, Node 26 with npm, make and git. In a checkout of
+Building needs Go 1.27.5, Node 26 with npm, make and git. In a checkout of
 the source:
 
 ```bash
