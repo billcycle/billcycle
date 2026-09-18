@@ -1042,11 +1042,10 @@ Before the first invoice goes out:
    Until a server is set, every email waits in the outbox.
 5. **Settings › Payments.** Each provider is a few steps on its card:
    - **Stripe:** paste the publishable key and the secret key, and Check
-     with Stripe. Then add the address the card shows,
-     `https://billing.example.com/api/v1/webhooks/stripe`, in Stripe as
-     an endpoint, with the events the card lists, and paste the
-     endpoint's signing secret (`whsec_…`). Stripe takes no payments until
-     the signing secret is saved.
+     with Stripe. Then have Stripe send its payment events to BillCycle,
+     as [Stripe's payment events](#stripes-payment-events) says, and
+     paste the endpoint's signing secret (`whsec_…`). Stripe takes no
+     payments until the signing secret is saved.
 
      Use the standard secret key (`sk_live_…`), unless a restricted key
      with the same permissions has been tried end to end in test mode: a
@@ -1068,6 +1067,93 @@ Before the first invoice goes out:
    Use each provider's test or sandbox keys first, and pay an invoice of
    your own. The card says when each provider's last event came: one that
    never comes is a webhook that does not reach BillCycle.
+
+### Stripe's payment events
+
+Stripe tells BillCycle what happens to a payment by sending events to
+BillCycle's address for them: `PUBLIC_URL` followed by
+`/api/v1/webhooks/stripe`, such as
+`https://billing.example.com/api/v1/webhooks/stripe`. A card payment is
+answered while the customer waits, but much comes only as an event: a
+payment that finishes after the customer's bank asked them to approve
+it, a bank payment clearing days later, a refund made in Stripe's
+dashboard, a dispute, a card's network updating a card on file, and the
+fee Stripe took. Stripe calls such an address an endpoint, or an event
+destination.
+
+An endpoint belongs to one mode. Add one in Stripe's test mode, or a
+sandbox, to try the test keys, and another in live mode for the live
+keys: each has a signing secret of its own. Stripe sends only to an
+address it can reach on the internet, so set this up on the server, at
+the address customers use.
+
+1. Paste the keys in **Settings › Payments** and press **Check with
+   Stripe**. The card then shows the address, with **Copy address**, and
+   the events to choose. Until there is an endpoint, the check also says
+   that none sends events to this server.
+2. In Stripe's Dashboard, open **Workbench** from the **Developers** menu,
+   then its **Webhooks** tab, and add a destination. Stripe's words for
+   the steps change from time to time; the choices are:
+   - events on **your account**, not on connected accounts;
+   - the **Snapshot** payload, not **Thin**: BillCycle reads Stripe's
+     classic events, and refuses a thin one as an event it cannot read;
+   - any API version: BillCycle takes only the IDs from an event, and
+     reads what they name back from Stripe itself;
+   - these events, which are all BillCycle needs:
+     <!-- stripe-events -->
+     - `charge.dispute.closed`
+     - `charge.dispute.created`
+     - `charge.dispute.funds_reinstated`
+     - `charge.refunded`
+     - `charge.updated`
+     - `payment_intent.canceled`
+     - `payment_intent.payment_failed`
+     - `payment_intent.processing`
+     - `payment_intent.requires_action`
+     - `payment_intent.succeeded`
+     - `payment_method.automatically_updated`
+     - `payment_method.detached`
+     - `payment_method.updated`
+   - a **Webhook endpoint**, with the address from step 1 as its URL, and
+     a description, such as `BillCycle`, to tell it from others.
+3. Open the new endpoint in the **Webhooks** tab, reveal its signing
+   secret (`whsec_…`), paste it in the card's **Signing secret**, and
+   **Save**. Until it is saved, BillCycle answers every event with 503,
+   and Stripe sends the event again later.
+4. Press **Check connection**. It finds the endpoint by its address, and
+   says whether it is turned off or lacks an event; all being well, the
+   card says the events are signed and all are on.
+5. Pay an invoice of your own. In test mode Stripe's card
+   `4242 4242 4242 4242` pays, with any future expiry date, CVC and ZIP
+   code. The card's **Last event** then says when the latest event came,
+   and **Payment events** lists each one.
+
+**When events do not come,** the endpoint's page in Stripe lists each
+delivery with BillCycle's answer:
+
+- **204:** taken. An event BillCycle does not use is kept as ignored.
+- **400, "The event's signature does not check out":** the signing secret
+  saved is another endpoint's, such as the test endpoint's pasted for
+  live. Replace it with this endpoint's.
+- **400, "That is not an event BillCycle can read":** a thin destination.
+  Add a snapshot one in its place.
+- **503:** the signing secret is not saved yet.
+- **403, 404, or no answer:** the proxy does not let the address through.
+  It must be reachable from the internet, as [Behind a
+  proxy](#behind-a-proxy) says. A firewall that lets callers in by
+  address needs Stripe's, listed at
+  <https://stripe.com/files/ips/ips_webhooks.txt>.
+
+A signature is good for five minutes from when Stripe made it, so the
+server's clock must be right: keep it in time with NTP, through
+`systemd-timesyncd` or `chrony`. In live mode Stripe sends a delivery
+that failed again for up to three days. BillCycle also asks Stripe every
+hour for any event it missed, so a payment whose event never came is
+still recorded, an hour late.
+
+A Stripe account that other systems use too sends their events here as
+well, when they are of these kinds. BillCycle finds they are about no
+payment of its own, and keeps them as ignored.
 
 ## Moving in from another system
 
