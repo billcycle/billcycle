@@ -175,7 +175,9 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 		t.Errorf("staff charged it: %s", rec.Body)
 	}
 
-	expect(t, a.do(request{method: http.MethodPost, path: devTries, cookie: sam}), http.StatusOK, "")
+	// PayPal's event of the saving was sent as the account was saved, and
+	// arrives in its own time, as PayPal's does: wait for it, then apply it.
+	a.palApplied(sam)
 	rec = a.do(request{method: http.MethodGet, path: eventsPath + "?provider=" + devpaypal.Name, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	var named bool
