@@ -291,4 +291,5 @@ release notes from pull request labels, not here.
 * [CHANGE] Building BillCycle from source needs Go 1.27.5.
 * [CHANGE] MySQL must be 8.0 or later, and MariaDB 10.11 or later, as the database driver BillCycle is built with supports none older.
 * [CHANGE] A `.env` file no longer puts another variable's value in place of `$NAME` or `${NAME}`, so a value reads as systemd and Docker read it, and a quoted value must end on the line it starts on. A line that cannot be read is refused with its line number, and the message no longer repeats what the file holds.
+* [ENHANCEMENT] The deployment guide walks through having Stripe send its payment events to BillCycle: where the webhooks are in Stripe's Dashboard, the choices to make there, the events to pick, and what each of BillCycle's answers in Stripe's list of deliveries means.
 * [BUGFIX] BillCycle is built with the latest release of every library it uses, which fixes the known vulnerabilities its code reached in them, in handling HTTP/2, HTML and text.
