@@ -17,35 +17,67 @@ const el = useTemplateRef<HTMLElement>("el");
 const titleId = useId();
 let modal: Modal | null = null;
 // Whether Bootstrap is opening or closing the window, which it finishes on the window's element once the transition is
-// over.
+// over (shown, hidden). It is asked nothing more until then. Asked to close a window it is still opening, it does
+// nothing, and the window would stay open while open says it is closed. Asked to open one it is closing, it opens it
+// as soon as the window is out of sight, while the backdrop is still going: the closing's end then takes the opening
+// window's backdrop with it, and says the window has gone after it has opened again. So what open says is followed
+// once each opening or closing is over (follow).
 let moving = false;
+// Whether the window closing was closed by Bootstrap itself, by its close button, Escape or a click beside it, rather
+// than through open, which is told once the window has gone.
+let dismissed = false;
 
-function moves(): void {
+// follow opens or closes the window as open says, unless Bootstrap is opening or closing it: the end of that follows
+// open in turn.
+function follow(): void {
+  if (!modal || moving) {
+    return;
+  }
+  if (open.value) {
+    modal.show();
+  } else {
+    modal.hide();
+  }
+}
+
+function opens(): void {
   moving = true;
+}
+function closes(): void {
+  moving = true;
+  dismissed = open.value;
 }
 function shown(): void {
   moving = false;
   emit("shown");
+  follow();
 }
+// hidden says the window has gone, through open when Bootstrap closed it itself. open is not read again once it is
+// told: a page's v-model gives it the page's word only as the page next draws. A window opened again while it closed
+// opens now, and has not gone for whatever waits on closed.
 function hidden(): void {
   moving = false;
-  open.value = false;
+  if (dismissed) {
+    dismissed = false;
+    open.value = false;
+  } else if (open.value) {
+    follow();
+    return;
+  }
   emit("closed");
 }
 
 onMounted(() => {
   const node = el.value!;
   modal = new Modal(node);
-  node.addEventListener("show.bs.modal", moves);
+  node.addEventListener("show.bs.modal", opens);
   node.addEventListener("shown.bs.modal", shown);
-  node.addEventListener("hide.bs.modal", moves);
+  node.addEventListener("hide.bs.modal", closes);
   node.addEventListener("hidden.bs.modal", hidden);
-  if (open.value) {
-    modal.show();
-  }
+  follow();
 });
 
-watch(open, (value) => (value ? modal?.show() : modal?.hide()));
+watch(open, follow);
 
 // release takes away what Bootstrap put on the page for an open window: the backdrop, and the hold on the page's
 // scrolling.
@@ -59,8 +91,9 @@ function release(): void {
 // A page left while its window is open takes the window with it. Bootstrap tidies up after a window it closes, not one
 // taken away, so what it put on the page for an open one goes (release). A window taken away while Bootstrap is still
 // opening or closing it is let go once Bootstrap has finished, which it does on the window's element: let go before
-// then, it would have no element to finish on. One closing tidies up after itself as it finishes; one opening is put
-// back on the page to be opened, and once it is, is taken away again with what Bootstrap put there for it.
+// then, it would have no element to finish on. As it is asked one thing at a time (follow), the first end it comes to
+// is the last. One closing tidies up after itself as it finishes; one opening is put back on the page to be opened,
+// and once it is, is taken away again with what Bootstrap put there for it.
 onBeforeUnmount(() => {
   const node = el.value;
   const m = modal;
@@ -68,9 +101,9 @@ onBeforeUnmount(() => {
   if (!node || !m) {
     return;
   }
-  node.removeEventListener("show.bs.modal", moves);
+  node.removeEventListener("show.bs.modal", opens);
   node.removeEventListener("shown.bs.modal", shown);
-  node.removeEventListener("hide.bs.modal", moves);
+  node.removeEventListener("hide.bs.modal", closes);
   node.removeEventListener("hidden.bs.modal", hidden);
   if (moving) {
     node.addEventListener("hidden.bs.modal", () => m.dispose(), { once: true });

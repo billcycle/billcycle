@@ -289,10 +289,12 @@ describe("Add time", () => {
     await shown;
     expect(win().find(".alert-danger").exists()).toBe(false);
     expect(options("Who")).toHaveLength(3);
+    // Closed and opened again at once, it opens again once it has closed, and asks for nothing again.
+    const again = once(win().element, "shown.bs.modal");
     await wrapper!.setProps({ open: false });
     await flushPromises();
     await wrapper!.setProps({ open: true });
-    await flushPromises();
+    await again;
     expect(asked(fetchMock)).toEqual(["GET /admin/time/choices", "GET /admin/time/choices"]);
   });
 });
