@@ -41,7 +41,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/brand"
-	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 )
 
 // The two pages, as Vite writes them.
@@ -265,7 +265,7 @@ func (s *spa) earlier(c *gin.Context) bool {
 		// The request named the server too, as one sent to a proxy does.
 		target = c.Request.URL.RequestURI()
 	}
-	if earlier.Answered(target) {
+	if earlierpath.Answered(target) {
 		return false
 	}
 	middlewares.WithholdPath(c)

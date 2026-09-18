@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
@@ -81,13 +82,13 @@ func newKept(t *testing.T) *kept {
 		t.Fatal(err)
 	}
 	rows := []models.EarlierLink{
-		{ImportID: 1, PathHash: earlier.Hash(invoicePath), LinkID: k.invoice.ID, CreatedAt: imported},
-		{ImportID: 1, PathHash: earlier.Hash(queryPath), LinkID: k.invoice.ID, CreatedAt: imported},
-		{ImportID: 1, PathHash: earlier.Hash(quotePath), LinkID: k.quote.ID, CreatedAt: imported},
+		{ImportID: 1, PathHash: earlierpath.Hash(invoicePath), LinkID: k.invoice.ID, CreatedAt: imported},
+		{ImportID: 1, PathHash: earlierpath.Hash(queryPath), LinkID: k.invoice.ID, CreatedAt: imported},
+		{ImportID: 1, PathHash: earlierpath.Hash(quotePath), LinkID: k.quote.ID, CreatedAt: imported},
 		// No import keeps one BillCycle answers itself, nor one whose link
 		// is gone, but neither leads anywhere if one did.
-		{ImportID: 1, PathHash: earlier.Hash("/invoices/42"), LinkID: k.invoice.ID, CreatedAt: imported},
-		{ImportID: 1, PathHash: earlier.Hash("/gone"), LinkID: 99, CreatedAt: imported},
+		{ImportID: 1, PathHash: earlierpath.Hash("/invoices/42"), LinkID: k.invoice.ID, CreatedAt: imported},
+		{ImportID: 1, PathHash: earlierpath.Hash("/gone"), LinkID: 99, CreatedAt: imported},
 	}
 	if err := gdb.Create(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -288,7 +289,7 @@ func TestLeadFails(t *testing.T) {
 			testsupport.Fail(t, k.db, tt.fault)
 			_, ok, err := k.svc.Lead(context.Background(), invoicePath)
 			if ok || !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.answers) ||
-				strings.Contains(err.Error(), "2f9c4e7a") || strings.Contains(err.Error(), earlier.Hash(invoicePath)) {
+				strings.Contains(err.Error(), "2f9c4e7a") || strings.Contains(err.Error(), earlierpath.Hash(invoicePath)) {
 				t.Errorf("Lead = %v, %v, want the failure, saying %q", ok, err, tt.answers)
 			}
 		})
@@ -301,7 +302,7 @@ func TestLeadFails(t *testing.T) {
 			t.Fatalf("Lead = %v", err)
 		}
 		var row models.EarlierLink
-		if err := k.db.Where("path_hash = ?", earlier.Hash(invoicePath)).Take(&row).Error; err != nil ||
+		if err := k.db.Where("path_hash = ?", earlierpath.Hash(invoicePath)).Take(&row).Error; err != nil ||
 			row.LinkID != k.invoice.ID || count(t, k) != 2 {
 			t.Errorf("the earlier link leads to %d (%v), with %d links, want %d and the import's two", row.LinkID, err,
 				count(t, k), k.invoice.ID)

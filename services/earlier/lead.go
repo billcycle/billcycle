@@ -11,6 +11,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+// Package earlier keeps working the links the system a business moved from
+// emailed its customers to their invoices and quotes: an import file
+// carries each one's path (earlier_links), and a browser that asks
+// BillCycle for it is sent on to the document's own link, for as long as
+// links last. How a path is read, and what it is kept as, is earlierpath's.
+//
+// An earlier path opens a document without signing in, as a document's
+// link does, so it is a credential: only its hash is kept, and it is never
+// logged, nor said back in a problem or on Activity.
 package earlier
 
 import (
@@ -22,6 +31,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 )
 
 // Links makes document links, and says where each is and whether it still
@@ -59,11 +69,11 @@ func New(gdb *gorm.DB, l Links) *Service {
 // A path BillCycle answers itself leads nowhere, as no import keeps one.
 // Neither the path nor its hash is ever in an error.
 func (s *Service) Lead(ctx context.Context, target string) (string, bool, error) {
-	if Answered(target) {
+	if earlierpath.Answered(target) {
 		return "", false, nil
 	}
 	var kept models.EarlierLink
-	err := s.db.WithContext(ctx).Where("path_hash = ?", Hash(target)).Take(&kept).Error
+	err := s.db.WithContext(ctx).Where("path_hash = ?", earlierpath.Hash(target)).Take(&kept).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return "", false, nil

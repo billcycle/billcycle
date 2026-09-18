@@ -32,7 +32,7 @@ import (
 	"github.com/billcycle/billcycle/build"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/brand"
-	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -759,7 +759,7 @@ func TestTheServersAddressesAreNoEarlierLinks(t *testing.T) {
 	addresses = append(addresses, apiRoots...)
 	for _, a := range addresses {
 		for _, target := range []string{a, a + "/", a + "/x?y=z"} {
-			if !earlier.Answered(target) {
+			if !earlierpath.Answered(target) {
 				t.Errorf("%s could be an earlier link", target)
 			}
 		}

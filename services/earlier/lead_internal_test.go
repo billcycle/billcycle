@@ -21,6 +21,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
@@ -62,9 +63,9 @@ func TestRenewReadsAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := []models.EarlierLink{
-		{ImportID: 1, PathHash: Hash("/opens"), LinkID: opens.ID, CreatedAt: now},
-		{ImportID: 1, PathHash: Hash("/revoked"), LinkID: revoked.ID, CreatedAt: now},
-		{ImportID: 1, PathHash: Hash("/gone"), LinkID: 99, CreatedAt: now},
+		{ImportID: 1, PathHash: earlierpath.Hash("/opens"), LinkID: opens.ID, CreatedAt: now},
+		{ImportID: 1, PathHash: earlierpath.Hash("/revoked"), LinkID: revoked.ID, CreatedAt: now},
+		{ImportID: 1, PathHash: earlierpath.Hash("/gone"), LinkID: 99, CreatedAt: now},
 	}
 	if err := gdb.Create(&rows).Error; err != nil {
 		t.Fatal(err)

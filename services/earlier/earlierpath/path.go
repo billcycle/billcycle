@@ -11,16 +11,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package earlier keeps working the links the system a business moved from
-// emailed its customers to their invoices and quotes: an import file
-// carries each one's path (earlier_links), and a browser that asks
-// BillCycle for it is sent on to the document's own link, for as long as
-// links last.
+// Package earlierpath reads the paths of earlier links, the links the
+// system a business moved from emailed its customers to their invoices and
+// quotes: how long one may be, the one way it is written to be compared
+// (Reduce), the hash it is kept as (Hash), and whether BillCycle answers it
+// itself (Answered). It is apart from the package that leads an earlier
+// link on (services/earlier), which reads the database, so that what reads
+// an import file can check its paths without one (services/imports/
+// importfile).
 //
 // An earlier path opens a document without signing in, as a document's
 // link does, so it is a credential: only its hash is kept, and it is never
 // logged, nor said back in a problem or on Activity.
-package earlier
+package earlierpath
 
 import (
 	"crypto/sha256"

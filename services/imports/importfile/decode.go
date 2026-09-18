@@ -24,8 +24,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	"github.com/billcycle/billcycle/models"
-	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -47,12 +46,17 @@ type field struct {
 	omits    bool
 }
 
-// The longest an id and a username may be.
+// The longest an id, a username and an email address may be.
 const (
 	// maxID is an id's, and a ref's, which names one.
 	maxID = 64
 	// maxUser is the longest a username is (models.Staff.Username).
 	maxUser = 64
+	// maxAddress is the longest an address mail can still be delivered to
+	// is (models.MaxToAddress), which a test holds the same. It is written
+	// here rather than read from the models, as nothing this package is
+	// built from may reach the database.
+	maxAddress = 254
 )
 
 // MaxPaths is the most paths a list of them holds: the addresses an
@@ -322,7 +326,7 @@ func (d *decoder) value(raw []byte, v reflect.Value, f field, path string) {
 }
 
 // paths reads raw, a list of paths, into v: each text that starts with
-// "/", whose every "%" starts an escape, and no longer than earlier.MaxPath;
+// "/", whose every "%" starts an escape, and no longer than earlierpath.MaxPath;
 // MaxPaths of them at most. What is wrong is said by each path's place in
 // the list, never by the path, as an earlier link's path is a credential.
 func (d *decoder) paths(raw []byte, v reflect.Value, path string) {
@@ -343,9 +347,9 @@ func (d *decoder) paths(raw []byte, v reflect.Value, path string) {
 			continue
 		case !strings.HasPrefix(s, "/"):
 			d.note("%s does not start with \"/\", as a path does", at)
-		case len(s) > earlier.MaxPath:
-			d.note("%s is longer than %d characters", at, earlier.MaxPath)
-		case !earlier.Escaped(s):
+		case len(s) > earlierpath.MaxPath:
+			d.note("%s is longer than %d characters", at, earlierpath.MaxPath)
+		case !earlierpath.Escaped(s):
 			d.note("%s has a \"%%\" that is not followed by two hexadecimal digits", at)
 		}
 		out = append(out, s)
@@ -354,7 +358,7 @@ func (d *decoder) paths(raw []byte, v reflect.Value, path string) {
 }
 
 // hashes reads raw, a list of earlier links' hashes, into v: each the
-// SHA-256 of a path, as BillCycle keeps it (earlier.Hash), in lowercase
+// SHA-256 of a path, as BillCycle keeps it (earlierpath.Hash), in lowercase
 // hexadecimal; MaxPaths of them at most. A hash opens nothing without its
 // path, but each is still said by its place in the list, as a path is.
 func (d *decoder) hashes(raw []byte, v reflect.Value, path string) {
@@ -373,7 +377,7 @@ func (d *decoder) hashes(raw []byte, v reflect.Value, path string) {
 		if !ok {
 			continue
 		}
-		if !earlier.IsHash(s) {
+		if !earlierpath.IsHash(s) {
 			d.note("%s is not a SHA-256 hash written as 64 lowercase hexadecimal digits", at)
 		}
 		out = append(out, s)
@@ -542,5 +546,5 @@ func (f field) length(s string) int {
 // isAddress reports whether s is an email address mail can be delivered
 // to, as BillCycle keeps one.
 func isAddress(s string) bool {
-	return utils.IsEmailAddress(s) && len(s) <= models.MaxToAddress
+	return utils.IsEmailAddress(s) && len(s) <= maxAddress
 }

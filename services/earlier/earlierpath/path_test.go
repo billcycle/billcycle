@@ -11,7 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package earlier_test
+package earlierpath_test
 
 import (
 	"os"
@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 )
 
 func TestReduce(t *testing.T) {
@@ -49,7 +49,7 @@ func TestReduce(t *testing.T) {
 		{"two slashes", "//a//b", "//a//b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := earlier.Reduce(tc.target); got != tc.want {
+			if got := earlierpath.Reduce(tc.target); got != tc.want {
 				t.Errorf("Reduce(%q) = %q, want %q", tc.target, got, tc.want)
 			}
 		})
@@ -66,7 +66,7 @@ func TestHashIsOfThePathAsABrowserSendsIt(t *testing.T) {
 		{"dots", "/shared/../shared/./x", "/shared/x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if earlier.Hash(tc.written) != earlier.Hash(tc.sent) {
+			if earlierpath.Hash(tc.written) != earlierpath.Hash(tc.sent) {
 				t.Errorf("%q and %q hash differently", tc.written, tc.sent)
 			}
 		})
@@ -78,12 +78,12 @@ func TestHashIsOfThePathAsABrowserSendsIt(t *testing.T) {
 		{"a query or none", "/a?", "/a"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if earlier.Hash(tc.a) == earlier.Hash(tc.b) {
+			if earlierpath.Hash(tc.a) == earlierpath.Hash(tc.b) {
 				t.Errorf("%q and %q hash alike", tc.a, tc.b)
 			}
 		})
 	}
-	if h := earlier.Hash("/a"); len(h) != 64 || strings.Trim(h, "0123456789abcdef") != "" {
+	if h := earlierpath.Hash("/a"); len(h) != 64 || strings.Trim(h, "0123456789abcdef") != "" {
 		t.Errorf("Hash = %q, want 64 hexadecimal digits", h)
 	}
 }
@@ -96,15 +96,15 @@ func TestIsHash(t *testing.T) {
 		s    string
 		want bool
 	}{
-		{"Hash's", earlier.Hash("/billing/invoices/view/7f3a"), true},
-		{"in capitals", strings.ToUpper(earlier.Hash("/billing/invoices/view/7f3a")), false},
+		{"Hash's", earlierpath.Hash("/billing/invoices/view/7f3a"), true},
+		{"in capitals", strings.ToUpper(earlierpath.Hash("/billing/invoices/view/7f3a")), false},
 		{"too short", strings.Repeat("a", 63), false},
 		{"too long", strings.Repeat("a", 65), false},
 		{"not hexadecimal", strings.Repeat("g", 64), false},
 		{"empty", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := earlier.IsHash(tc.s); got != tc.want {
+			if got := earlierpath.IsHash(tc.s); got != tc.want {
 				t.Errorf("IsHash(%q) = %v, want %v", tc.s, got, tc.want)
 			}
 		})
@@ -124,7 +124,7 @@ func TestEscaped(t *testing.T) {
 		{"/a?b=%g1", false},
 	} {
 		t.Run(tc.target, func(t *testing.T) {
-			if got := earlier.Escaped(tc.target); got != tc.want {
+			if got := earlierpath.Escaped(tc.target); got != tc.want {
 				t.Errorf("Escaped(%q) = %v, want %v", tc.target, got, tc.want)
 			}
 		})
@@ -166,7 +166,7 @@ func TestAnswered(t *testing.T) {
 		{"//invoices", false},
 	} {
 		t.Run(tc.target, func(t *testing.T) {
-			if got := earlier.Answered(tc.target); got != tc.want {
+			if got := earlierpath.Answered(tc.target); got != tc.want {
 				t.Errorf("Answered(%q) = %v, want %v", tc.target, got, tc.want)
 			}
 		})
@@ -181,7 +181,7 @@ var routePath = regexp.MustCompile(`\bpath:\s*"([^"]*)"`)
 // as paths under it; its last routes, which find the page for any other
 // path, start with a parameter, and stand for no path of their own.
 func TestTheSitesPagesAreAnswered(t *testing.T) {
-	data, err := os.ReadFile("../../frontend/src/router/routes.ts")
+	data, err := os.ReadFile("../../../frontend/src/router/routes.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestTheSitesPagesAreAnswered(t *testing.T) {
 			continue
 		}
 		target := "/" + strings.TrimPrefix(p, "/")
-		if !earlier.Answered(target) {
+		if !earlierpath.Answered(target) {
 			t.Errorf("the site's router has a page at %s, which Answered does not know: add its first segment to own",
 				target)
 		}
@@ -205,7 +205,7 @@ func TestTheSitesPagesAreAnswered(t *testing.T) {
 // Every file the interface is built with that is served from the root is a
 // path BillCycle answers itself.
 func TestTheInterfacesFilesAreAnswered(t *testing.T) {
-	files, err := os.ReadDir("../../frontend/public")
+	files, err := os.ReadDir("../../../frontend/public")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestTheInterfacesFilesAreAnswered(t *testing.T) {
 		t.Fatal("frontend/public holds nothing, which is not the folder this test reads")
 	}
 	for _, f := range files {
-		if !earlier.Answered("/" + f.Name()) {
+		if !earlierpath.Answered("/" + f.Name()) {
 			t.Errorf("frontend/public/%s is served at /%s, which Answered does not know: add it to own", f.Name(),
 				f.Name())
 		}
