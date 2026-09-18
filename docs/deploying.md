@@ -48,7 +48,7 @@ No release has been published yet, so BillCycle is built from its source.
 
 ### The binary
 
-Building needs Go 1.27, Node 26 with npm, make and git. In a checkout of
+Building needs Go 1.27.5, Node 26 with npm, make and git. In a checkout of
 the source:
 
 ```bash
@@ -229,11 +229,12 @@ DB_PASSWORD=<what openssl rand -hex 24 printed>
 ```
 
 `DB_DRIVER` is `postgres`, `mysql` or `mariadb`, and `DB_PORT` is the
-engine's own (5432, or 3306) unless set. Write no comment after a value:
-systemd and Docker read it as part of the value. Nor quotes nor
-backslashes: systemd reads a backslash, and a quote at the start of a
-value, as a shell would, while Docker reads both as they are, so the same
-line can give the two different passwords.
+engine's own (5432, or 3306) unless set. MySQL must be 8.0 or later, and
+MariaDB 10.11 or later: the driver BillCycle uses supports none older.
+Write no comment after a value: systemd and Docker read it as part of
+the value. Nor quotes nor backslashes: systemd reads a backslash, and a
+quote at the start of a value, as a shell would, while Docker reads both
+as they are, so the same line can give the two different passwords.
 
 - **`DB_SSLMODE`** is PostgreSQL's `sslmode`: `disable` unless set. For a
   database on another machine, `require` encrypts the connection, and
@@ -256,8 +257,8 @@ and makes its MySQL and MariaDB tables InnoDB, in utf8mb4.
 
 ### MariaDB Galera clusters
 
-BillCycle runs on a MariaDB Galera cluster of MariaDB 10.5 or later as it
-is, with every connection sent to one node at a time. The way below is
+BillCycle runs on a MariaDB Galera cluster of MariaDB 10.11 or later as
+it is, with every connection sent to one node at a time. The way below is
 for three nodes, at 10.0.0.11, 10.0.0.12 and 10.0.0.13, with HAProxy on
 the machine BillCycle runs on, at 10.0.0.5, listening for BillCycle on
 `127.0.0.1:3307`.
@@ -282,10 +283,10 @@ the machine BillCycle runs on, at 10.0.0.5, listening for BillCycle on
   table has a primary key, which Galera needs to copy a row.
 - **IDs step by the cluster's size**, as Galera sets
   `auto_increment_increment` to the number of nodes: with three, a node's
-  IDs go up in threes, such as 2, 5 and 8. BillCycle does not mind on
-  MariaDB 10.5 or later, which tells it the ID of each row it adds: it
-  never counts on IDs following one another, and numbers invoices, quotes
-  and payments itself.
+  IDs go up in threes, such as 2, 5 and 8. BillCycle does not mind:
+  MariaDB tells it the ID of each row it adds, BillCycle never counts on
+  IDs following one another, and it numbers invoices, quotes and payments
+  itself.
 - **Leave `innodb_snapshot_isolation` on.** MariaDB 11.6.2 and later turn
   it on by default, and refuse to change a row another transaction changed
   since this one first read it ("Record has changed since last read").
