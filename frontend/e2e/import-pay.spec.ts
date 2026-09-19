@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, test } from "@playwright/test";
 
+import { typeCard } from "./card";
 import { importSample, staff } from "./importing";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
@@ -56,10 +57,7 @@ test("staff make a link to an imported invoice, which its customer pays by card 
   await expect(paying.getByText("INV-2026-0013").first()).toBeVisible();
   await paying.getByRole("button", { name: "Pay $1,604.10" }).click();
   await expect(paying.getByText("Paying INV-2026-0013")).toBeVisible();
-  await paying.getByLabel("Card number").fill("4242 4242 4242 4242");
-  await paying.getByLabel("Expiry").fill("12 / 30");
-  await paying.getByLabel("Security code").fill("123");
-  await paying.getByLabel("ZIP code").fill("04101");
+  await typeCard(paying, "4242 4242 4242 4242");
   await paying.getByRole("button", { name: /^Pay \$/ }).click();
   await expect(paying.getByText("Paid. Thank you.")).toBeVisible();
   await customer.close();

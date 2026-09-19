@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { typeCard } from "./card";
 import { emailTitled, inbox, newEmail } from "./mail";
 import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
@@ -685,14 +686,6 @@ test("a customer cancels a subscription and keeps it, staff keep it going as ask
   expect(asked.text).toContain("Closed for January");
 });
 
-// typeCard types a card into the development stand-in's fields, as Stripe's would take it.
-async function typeCard(page: Page, number: string): Promise<void> {
-  await page.getByLabel("Card number").fill(number);
-  await page.getByLabel("Expiry").fill("12 / 30");
-  await page.getByLabel("Security code").fill("123");
-  await page.getByLabel("ZIP code").fill("04101");
-}
-
 test("a customer turns autopay on with a new card, changes its day, moves it to another card, and turns it off", async ({
   page,
 }) => {
@@ -1365,10 +1358,7 @@ test("a customer whose autopay card runs out before its next charge is warned an
   await page.goto(`/subscriptions/${id}`);
   await page.locator('[data-test="autopay"]').getByRole("button", { name: "Turn on autopay" }).click();
   const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
-  await page.getByLabel("Card number").fill("4242 4242 4242 4242");
-  await page.getByLabel("Expiry").fill(`${mm} / ${year!.slice(2)}`);
-  await page.getByLabel("Security code").fill("123");
-  await page.getByLabel("ZIP code").fill("04101");
+  await typeCard(page, "4242 4242 4242 4242", `${mm} / ${year!.slice(2)}`);
   await turning.getByRole("button", { name: "Turn on autopay" }).click();
   await expect(turning).toBeHidden();
 

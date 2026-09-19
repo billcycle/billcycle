@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { typeCard } from "./card";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
@@ -93,10 +94,7 @@ async function pays(page: Page, api: APIRequestContext, invoice: { number: strin
   await page.goto(invoice.link);
   await page.getByRole("button", { name: /^Pay \$/ }).click();
   await expect(page.getByText(`Paying ${invoice.number}`)).toBeVisible();
-  await page.getByLabel("Card number").fill(card);
-  await page.getByLabel("Expiry").fill("12 / 30");
-  await page.getByLabel("Security code").fill("123");
-  await page.getByLabel("ZIP code").fill("04101");
+  await typeCard(page, card);
   await page.getByRole("button", { name: /^Pay \$/ }).click();
   await expect(page.getByText("Paid. Thank you.")).toBeVisible();
   const { payments } = (await (await api.get(`/api/v1/admin/invoices/${invoice.number}`)).json()) as {

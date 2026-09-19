@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { typeCard } from "./card";
 import { inbox } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
@@ -208,10 +209,7 @@ test("a bookkeeper added for a second customer chooses, switches, pays, and meet
   // Jamie pays it all with Pay all.
   await bookkeeper.getByRole("link", { name: /^Pay all, / }).click();
   await expect(bookkeeper).toHaveURL("/pay");
-  await bookkeeper.getByLabel("Card number").fill("4242 4242 4242 4242");
-  await bookkeeper.getByLabel("Expiry").fill("12 / 30");
-  await bookkeeper.getByLabel("Security code").fill("123");
-  await bookkeeper.getByLabel("ZIP code").fill("04101");
+  await typeCard(bookkeeper, "4242 4242 4242 4242");
   await bookkeeper.getByRole("button", { name: /^Pay / }).click();
   await expect(bookkeeper).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
   await expect(bookkeeper.getByRole("heading", { name: "Payment received" })).toBeVisible();
