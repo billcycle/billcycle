@@ -176,15 +176,19 @@ func refundOf(r refund) (provider.Refund, error) {
 }
 
 // Charge reads a capture, as a refund or a dispute names it: the order it
-// took the money of, by which BillCycle knows the payment, what it took, and
-// the refunds made of it, the oldest first. PayPal lists a capture's refunds
-// on its order rather than on the capture, so the order is read too. Verify:
-// that a capture's refunds are listed on its order alone, under
-// purchase_units[].payments.refunds.
+// took the money of, by which BillCycle knows the payment, what it took, the
+// refunds made of it, the oldest first, and its latest dispute as it stands
+// now (latestDispute), which is how BillCycle learns how a dispute ended.
+// PayPal lists a capture's refunds on its order rather than on the capture,
+// so the order is read too. Verify: that a capture's refunds are listed on
+// its order alone, under purchase_units[].payments.refunds.
 //
 // A refund that failed or was called off gave nothing back, and is left out;
-// one PayPal is finishing is a refund made. A capture PayPal holds back for a
-// complaint or a chargeback, or took back for one, is disputed.
+// one PayPal is finishing is a refund made. What PayPal took back for a
+// dispute the business lost is left out too: BillCycle records it as the
+// dispute's loss, by the dispute, and a refund's event that read it here
+// would record it again. A capture PayPal holds back for a complaint or a
+// chargeback, or took back for one, or that has a dispute, is disputed.
 func (p *Provider) Charge(ctx context.Context, id string) (provider.Charge, error) {
 	if err := checkID("capture", id); err != nil {
 		return provider.Charge{}, err
@@ -209,8 +213,27 @@ func (p *Provider) Charge(ctx context.Context, id string) (provider.Charge, erro
 	}
 	if out.PaymentID == "" {
 		// A capture of no order BillCycle could know of: nothing of it is a
-		// payment of BillCycle's, and its refunds are not read.
+		// payment of BillCycle's, and its refunds and disputes are not read.
 		return out, nil
+	}
+	d, err := p.latestDispute(ctx, id)
+	if err != nil {
+		return provider.Charge{}, err
+	}
+	lost := map[string]bool{}
+	if d != nil {
+		read, err := disputeOf(d)
+		if err != nil {
+			return provider.Charge{}, err
+		}
+		if d.Status == "RESOLVED" && read.Status == provider.DisputeOpen {
+			p.client.log.Warn("PayPal resolved a dispute in a way BillCycle does not know, so its payment stays "+
+				"disputed: see how it ended in PayPal", "capture", id, "dispute", d.ID, "outcome", d.Outcome.Code)
+		}
+		out.Dispute, out.Disputed = &read, true
+		if read.Status == provider.DisputeLost {
+			lost = d.refunds()
+		}
 	}
 	o, err := p.order(ctx, out.PaymentID)
 	if err != nil {
@@ -223,8 +246,9 @@ func (p *Provider) Charge(ctx context.Context, id string) (provider.Charge, erro
 	var refunds []made
 	for _, unit := range o.PurchaseUnits {
 		for _, r := range unit.Payments.Refunds {
-			// Of this capture alone, should the order have taken others.
-			if up := upID(r.Links, capturesPath); up != "" && up != c.ID {
+			// Of this capture alone, should the order have taken others,
+			// and not what a dispute lost took back.
+			if up := upID(r.Links, capturesPath); (up != "" && up != c.ID) || lost[r.ID] {
 				continue
 			}
 			given, err := refundOf(r)

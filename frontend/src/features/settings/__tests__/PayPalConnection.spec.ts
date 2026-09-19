@@ -32,6 +32,8 @@ const EVENTS = [
   "PAYMENT.CAPTURE.DENIED",
   "PAYMENT.CAPTURE.REFUNDED",
   "CUSTOMER.DISPUTE.CREATED",
+  "CUSTOMER.DISPUTE.UPDATED",
+  "CUSTOMER.DISPUTE.RESOLVED",
   "VAULT.PAYMENT-TOKEN.CREATED",
   "VAULT.PAYMENT-TOKEN.DELETED",
 ];
@@ -256,7 +258,7 @@ describe("PayPal's connection", () => {
     expect(rows[1]!.get<HTMLInputElement>("input").element.value).toBe("AXq7••••••••••••••••Vd3P");
     expect(rows[2]!.get(".src").text()).toBe("Sealed and write-only · saved by Alex Rivera, Nov 2");
     expect(rows[3]!.get(".bc-code").text()).toBe(HOOK);
-    expect(rows[3]!.findAll(".bc-chips .badge")).toHaveLength(6);
+    expect(rows[3]!.findAll(".bc-chips .badge")).toHaveLength(8);
     expect(rows[3]!.get(".font-monospace.small").text()).toBe("WH-6RJ••••••••••0K3");
     expect(rows[3]!.get(".src").text()).toBe("Last event today, 11:40 AM");
     expect(rows[3]!.find(".src .bc-dot.ok").exists()).toBe(true);
@@ -266,7 +268,7 @@ describe("PayPal's connection", () => {
     expect(sent(fetchMock, CHECK)).toEqual({});
     expect(w.get(".alert-success").text()).toBe(
       "PayPal answered. Fjord Works LLC, live mode. PayPal lets the app save accounts for autopay. " +
-        "The app sends its payment events here, all 6 of them.",
+        "The app sends its payment events here, all 8 of them.",
     );
     // What PayPal said is what was saved.
     expect(w.text()).not.toContain("Save PayPal’s answer");
@@ -315,7 +317,7 @@ describe("PayPal's connection", () => {
     await button(w, "Check connection").trigger("click");
     await flushPromises();
     expect(w.get(".alert-success").text()).toBe(
-      "PayPal answered. Sandbox mode. PayPal lets the app save accounts for autopay. The app sends its payment events here, all 6 of them.",
+      "PayPal answered. Sandbox mode. PayPal lets the app save accounts for autopay. The app sends its payment events here, all 8 of them.",
     );
     await button(w, "Save PayPal’s answer").trigger("click");
     await flushPromises();

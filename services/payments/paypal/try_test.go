@@ -81,14 +81,25 @@ func TestTry(t *testing.T) {
 			want: Connection{Account: Account{Live: true, Vault: true}, Problems: []string{
 				"No webhook of the app sends events to " + hookURL + ". Add one in PayPal’s developer dashboard, with these " +
 					"events: PAYMENT.CAPTURE.COMPLETED, PAYMENT.CAPTURE.DENIED, PAYMENT.CAPTURE.REFUNDED, " +
-					"CUSTOMER.DISPUTE.CREATED, VAULT.PAYMENT-TOKEN.CREATED, VAULT.PAYMENT-TOKEN.DELETED.",
+					"CUSTOMER.DISPUTE.CREATED, CUSTOMER.DISPUTE.UPDATED, CUSTOMER.DISPUTE.RESOLVED, " +
+					"VAULT.PAYMENT-TOKEN.CREATED, VAULT.PAYMENT-TOKEN.DELETED.",
 			}},
 		},
 		{
 			name: "a webhook short of events", live: tokens(""), account: answer(http.StatusNotFound, `{}`),
 			hooks: webhooks(webhook("6RJ49157VA7820315", hookURL, all[0], all[1], all[2], all[3], "CHECKOUT.ORDER.APPROVED")),
 			want: Connection{Account: Account{Live: true}, WebhookID: "6RJ49157VA7820315", Problems: []string{
-				"The app’s webhook for this server doesn’t send VAULT.PAYMENT-TOKEN.CREATED, VAULT.PAYMENT-TOKEN.DELETED.",
+				"The app’s webhook for this server doesn’t send CUSTOMER.DISPUTE.UPDATED, CUSTOMER.DISPUTE.RESOLVED, " +
+					"VAULT.PAYMENT-TOKEN.CREATED, VAULT.PAYMENT-TOKEN.DELETED.",
+			}},
+		},
+		{
+			// A webhook added with the events BillCycle asked for before it
+			// read how disputes end.
+			name: "a webhook without disputes' ends", live: tokens(""), account: answer(http.StatusNotFound, `{}`),
+			hooks: webhooks(webhook("6RJ49157VA7820315", hookURL, all[0], all[1], all[2], all[3], all[6], all[7])),
+			want: Connection{Account: Account{Live: true}, WebhookID: "6RJ49157VA7820315", Problems: []string{
+				"The app’s webhook for this server doesn’t send CUSTOMER.DISPUTE.UPDATED, CUSTOMER.DISPUTE.RESOLVED.",
 			}},
 		},
 		{name: "keys neither takes", live: refused, sandbox: refused, err: ErrKeyRefused},
