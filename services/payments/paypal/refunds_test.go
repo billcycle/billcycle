@@ -291,6 +291,8 @@ func TestCharge(t *testing.T) {
 			f := newFake(t)
 			f.on(http.MethodGet, capturePath, tt.capture)
 			if tt.order != nil {
+				// Never disputed: its disputes are read with its order.
+				f.on(http.MethodGet, disputesPath, answer(http.StatusOK, `{"items":[]}`))
 				f.on(http.MethodGet, orderPath, tt.order)
 			}
 			got, err := testProvider(t, f).Charge(t.Context(), captureID)

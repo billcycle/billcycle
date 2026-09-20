@@ -71,10 +71,14 @@ describe("A list of payment events", () => {
       event("WH-dev-2", { ...paypal, provider: "dev_paypal", type: "PAYMENT.CAPTURE.DENIED", status: "processed" }),
       event("WH-dev-3", { ...paypal, provider: "dev_paypal", type: "PAYMENT.CAPTURE.REFUNDED", status: "processed" }),
       event("WH-dev-4", { ...paypal, provider: "dev_paypal", type: "CUSTOMER.DISPUTE.CREATED", status: "processed" }),
+      event("WH-dev-5", { ...paypal, provider: "dev_paypal", type: "CUSTOMER.DISPUTE.UPDATED", status: "processed" }),
+      event("WH-dev-6", { ...paypal, provider: "dev_paypal", type: "CUSTOMER.DISPUTE.RESOLVED", status: "processed" }),
     ]);
     const rows = w.findAll("tbody tr").map((tr) => tr.findAll("td"));
     expect(rows.map((cells) => cells[1]!.text())).toEqual([
       "PayPal",
+      "PayPal stand-in",
+      "PayPal stand-in",
       "PayPal stand-in",
       "PayPal stand-in",
       "PayPal stand-in",
@@ -86,14 +90,11 @@ describe("A list of payment events", () => {
       "A PayPal payment was declined · PayPal stand-in · Today, 9:11 AM",
       "A PayPal refund went through · PayPal stand-in · Today, 9:11 AM",
       "A customer disputed a PayPal payment · PayPal stand-in · Today, 9:11 AM",
+      "A PayPal dispute was updated · PayPal stand-in · Today, 9:11 AM",
+      "A PayPal dispute was resolved · PayPal stand-in · Today, 9:11 AM",
     ]);
     // What it is about is the customer, PayPal and the money, as PayPal names no card.
-    expect(rows.map((cells) => cells[3]!.text())).toEqual([
-      "Kestrel Law · PayPal · $220.00",
-      "Kestrel Law · PayPal · $220.00",
-      "Kestrel Law · PayPal · $220.00",
-      "Kestrel Law · PayPal · $220.00",
-    ]);
+    expect(rows.map((cells) => cells[3]!.text())).toEqual(Array(6).fill("Kestrel Law · PayPal · $220.00"));
   });
 
   it("says a charge Stripe changed in plain words, as it does once it knows its fee", async () => {

@@ -229,8 +229,9 @@ What Stripe's dashboard would do is an API call for an Admin signed in:
 `POST /api/v1/admin/dev/payments/{number}/events` with `{"kind": "refund",
 "amount": 1000}` (in cents; 0 for all of it) or `{"kind": "dispute"}`, and
 then `{"kind": "dispute_won"}` or `{"kind": "dispute_lost"}` for the bank's
-decision; `PUT /api/v1/admin/dev/outage` with `{"on": true}` puts the
-stand-in out of reach, to see what fails; and
+decision. A payment made with PayPal takes the same four, as PayPal's own
+pages and PayPal's decision would do them. `PUT /api/v1/admin/dev/outage`
+with `{"on": true}` puts the stand-in out of reach, to see what fails; and
 `POST /api/v1/admin/dev/payment-events/tries` tries the events waiting for
 another try at once, rather than in 5 or 25 minutes.
 

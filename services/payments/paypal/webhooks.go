@@ -99,9 +99,12 @@ func (p *Provider) ParseEvent(body []byte) (provider.Event, error) { return Read
 // changed, which names the order it took the money of, as BillCycle asked
 // for the payment by it, and the capture. A refund names the capture it gave
 // back from, by its "up" link, and a dispute the capture it disputes, which
-// BillCycle reads back with its order (Charge). An account saved, or taken
-// off the business's vault, names its payment token, and PayPal's customer.
-// Anything else is stored and ignored.
+// BillCycle reads back with its order and its latest dispute (Charge): a
+// dispute opened or changed is one to bring the payment to where its
+// dispute stands, and one resolved is its end, whichever of them comes
+// first. An account saved, or taken off the business's vault, names its
+// payment token, and PayPal's customer. Anything else is stored and
+// ignored.
 func ReadEvent(body []byte) (provider.Event, error) {
 	var ev struct {
 		ID         string    `json:"id"`
@@ -148,7 +151,7 @@ func ReadEvent(body []byte) (provider.Event, error) {
 			out.Kind, out.ChargeID = provider.EventRefunded, capture
 			out.PaymentID = ev.Resource.SupplementaryData.RelatedIDs.OrderID
 		}
-	case EventDisputeCreated:
+	case EventDisputeCreated, EventDisputeUpdated, EventDisputeResolved:
 		// The first transaction that names a capture PayPal could be asked
 		// for: a dispute BillCycle could not read back is stored and
 		// ignored, rather than tried in vain.
@@ -157,6 +160,9 @@ func ReadEvent(body []byte) (provider.Event, error) {
 				out.Kind, out.ChargeID = provider.EventDisputed, tx.SellerTransactionID
 				break
 			}
+		}
+		if out.Kind != "" && ev.EventType == EventDisputeResolved {
+			out.Kind = provider.EventDisputeClosed
 		}
 	case EventTokenCreated, EventTokenDeleted:
 		if objectID.MatchString(ev.Resource.ID) {

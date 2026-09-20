@@ -90,7 +90,7 @@ func TestWherePayPalSendsEvents(t *testing.T) {
 	if got := s.PayPalWebhookURL(); got != publicURL+"/api/v1/webhooks/paypal" {
 		t.Fatalf("PayPalWebhookURL = %q", got)
 	}
-	if got := s.PayPalEvents(); len(got) != 6 || strings.Join(got, ",") != strings.Join(paypal.EventTypes(), ",") {
+	if got := s.PayPalEvents(); len(got) != 8 || strings.Join(got, ",") != strings.Join(paypal.EventTypes(), ",") {
 		t.Fatalf("PayPalEvents = %q", got)
 	}
 }

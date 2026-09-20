@@ -50,8 +50,8 @@ var errMoreThanLeft = fmt.Errorf("devpaypal: more than is left: %w", provider.Er
 // make it. A capture it does not remember, as it remembers none from before
 // the server started, is recorded from the request, as of the amount asked
 // for; all that is left of one it does not remember is not known. A capture
-// the payer disputed, or with less left than asked for, has nothing to give
-// back, as at PayPal.
+// whose dispute PayPal is deciding, or with less left than asked for, has
+// nothing to give back, as at PayPal.
 func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {
 	switch {
 	case req.Reference == "":
@@ -80,14 +80,15 @@ func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (prov
 }
 
 // giveBack gives back amount of o's capture, or all that is left when it is
-// 0, and tells BillCycle. The caller holds the lock.
+// 0, and tells BillCycle. What a dispute lost gave the payer back is not
+// left, and a dispute won leaves all of it. The caller holds the lock.
 func (p *Provider) giveBack(ctx context.Context, o *order, amount int64) (provider.Refund, error) {
-	left := o.amount - o.refunded()
+	left := o.amount - o.refunded() - o.lost()
 	switch {
 	case o.capture != "COMPLETED":
 		return provider.Refund{}, fmt.Errorf("devpaypal: order %s has taken no money: %w", o.id,
 			provider.ErrNothingToRefund)
-	case o.disputed:
+	case o.dispute.open():
 		// PayPal holds the money while it decides, and gives none of it
 		// back meanwhile.
 		return provider.Refund{}, fmt.Errorf("devpaypal: capture %s is disputed: %w", o.captureID,
@@ -105,8 +106,11 @@ func (p *Provider) giveBack(ctx context.Context, o *order, amount int64) (provid
 	return provider.Refund{ID: g.id, Amount: amount, Currency: o.currency}, nil
 }
 
-// Charge reads a capture back, with the order it took the money of and its
-// refunds, the oldest first, as PayPal's adapter reads one with its order's.
+// Charge reads a capture back, with the order it took the money of, its
+// refunds, the oldest first, and its dispute as it stands, as PayPal's
+// adapter reads one with its order's and its latest dispute. What a dispute
+// lost gave back is the dispute's, not a refund, as the adapter leaves it
+// out of the refunds.
 func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -116,8 +120,9 @@ func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error)
 	}
 	out := provider.Charge{
 		ID: o.captureID, PaymentID: o.id, Amount: o.amount, Currency: o.currency, Refunds: []provider.Refund{},
-		Disputed: o.disputed,
+		Dispute: o.disputeRead(),
 	}
+	out.Disputed = out.Dispute != nil
 	for _, g := range o.given {
 		out.Refunds = append(out.Refunds, provider.Refund{ID: g.id, Amount: g.amount, Currency: o.currency})
 		out.AmountRefunded += g.amount
@@ -203,28 +208,5 @@ func (p *Provider) RefundAtPayPal(ctx context.Context, paid Paid, amount int64) 
 	case err != nil:
 		return apierr.Conflict("Nothing is left of that payment to refund.").Wrap(err)
 	}
-	return p.Flush(ctx)
-}
-
-// Dispute has the payer dispute a payment with PayPal, as they would in
-// PayPal's own pages, and tells BillCycle with the event PayPal would send,
-// waiting for its delivery as RefundAtPayPal does.
-func (p *Provider) Dispute(ctx context.Context, paid Paid) error {
-	p.mu.Lock()
-	o := p.paidAs(paid)
-	switch {
-	case o == nil:
-		p.mu.Unlock()
-		return apierr.NotFound("PayPal's stand-in doesn't remember that payment. Say what is left of it.")
-	case o.capture != "COMPLETED":
-		p.mu.Unlock()
-		return apierr.Conflict("PayPal has taken none of that payment's money to dispute.")
-	case o.disputed:
-		p.mu.Unlock()
-		return apierr.Conflict("That payment is disputed already.")
-	}
-	o.disputed = true
-	p.queueDispute(ctx, o)
-	p.mu.Unlock()
 	return p.Flush(ctx)
 }

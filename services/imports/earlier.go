@@ -21,7 +21,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/models"
-	"github.com/billcycle/billcycle/services/earlier"
+	"github.com/billcycle/billcycle/services/earlier/earlierpath"
 	"github.com/billcycle/billcycle/services/imports/importfile"
 )
 
@@ -70,7 +70,7 @@ type kept struct {
 func (d *carrying) kept() []kept {
 	out := make([]kept, 0, len(d.paths)+len(d.hashes))
 	for j, p := range d.paths {
-		out = append(out, kept{"earlier_links", j + 1, earlier.Hash(p)})
+		out = append(out, kept{"earlier_links", j + 1, earlierpath.Hash(p)})
 	}
 	for j, h := range d.hashes {
 		out = append(out, kept{"earlier_link_hashes", j + 1, h})
@@ -112,7 +112,7 @@ func (w *work) checkEarlierLinks() {
 			continue
 		}
 		for _, k := range d.kept() {
-			if k.field == "earlier_links" && earlier.Answered(d.paths[k.n-1]) {
+			if k.field == "earlier_links" && earlierpath.Answered(d.paths[k.n-1]) {
 				bad("earlier_links[%d] is a path BillCycle answers itself, and can lead nowhere else.", k.n)
 				continue
 			}

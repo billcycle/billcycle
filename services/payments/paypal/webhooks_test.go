@@ -140,9 +140,11 @@ func TestVerifyWebhook(t *testing.T) {
 }
 
 // A capture completed or denied is a payment that changed, named by its
-// order, with the capture as its charge, and a payment token made or
-// deleted an account saved or removed, of PayPal's customer; any other
-// event, or one that names nothing BillCycle could find, is ignored.
+// order, with the capture as its charge; a dispute opened or changed is
+// one to bring its capture's payment to where it stands, and one resolved
+// its end; and a payment token made or deleted an account saved or
+// removed, of PayPal's customer. Any other event, or one that names
+// nothing BillCycle could find, is ignored.
 func TestParseEvent(t *testing.T) {
 	at := time.Date(2026, 12, 3, 15, 14, 7, 0, time.UTC)
 	tests := []struct {
@@ -175,6 +177,17 @@ func TestParseEvent(t *testing.T) {
 		}},
 		{"a dispute of no capture", disputeEvent("WH-7", ""),
 			provider.Event{ID: "WH-7", Type: EventDisputeCreated, OccurredAt: at}},
+		{"a dispute changed", strings.Replace(disputeEvent("WH-10", captureID), EventDisputeCreated,
+			EventDisputeUpdated, 1), provider.Event{
+			ID: "WH-10", Type: EventDisputeUpdated, Kind: provider.EventDisputed, OccurredAt: at, ChargeID: captureID,
+		}},
+		{"a dispute resolved", strings.Replace(disputeEvent("WH-11", "not/an/id", captureID), EventDisputeCreated,
+			EventDisputeResolved, 1), provider.Event{
+			ID: "WH-11", Type: EventDisputeResolved, Kind: provider.EventDisputeClosed, OccurredAt: at,
+			ChargeID: captureID,
+		}},
+		{"a dispute of no capture resolved", strings.Replace(disputeEvent("WH-11", "not/an/id"), EventDisputeCreated,
+			EventDisputeResolved, 1), provider.Event{ID: "WH-11", Type: EventDisputeResolved, OccurredAt: at}},
 		{"a capture of no order", strings.Replace(captureEvent("WH-4", EventCaptureCompleted), orderID, "", 1),
 			provider.Event{ID: "WH-4", Type: EventCaptureCompleted, OccurredAt: at}},
 		{"an account saved", tokenEvent("WH-8", EventTokenCreated), provider.Event{

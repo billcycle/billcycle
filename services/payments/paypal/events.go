@@ -15,13 +15,22 @@ package paypal
 
 // The payment events BillCycle acts on, by PayPal's names for them: a
 // capture, which is PayPal taking the money, completed, denied or refunded; a
-// dispute opened; and a customer's PayPal account saved for BillCycle to
-// charge, or the saving removed, which pauses the autopay that charged it.
+// dispute opened, changed, as one taken to PayPal to decide is, or resolved;
+// and a customer's PayPal account saved for BillCycle to charge, or the
+// saving removed, which pauses the autopay that charged it.
+//
+// PayPal sends the dispute's three for a chargeback by the payer's card's
+// bank too. It also says when it reverses a capture
+// (PAYMENT.CAPTURE.REVERSED), as it can when a dispute ends against the
+// business, but a dispute's end is read from the dispute (Charge), which
+// says why and for how much, so that event is not asked for.
 const (
 	EventCaptureCompleted = "PAYMENT.CAPTURE.COMPLETED"
 	EventCaptureDenied    = "PAYMENT.CAPTURE.DENIED"
 	EventCaptureRefunded  = "PAYMENT.CAPTURE.REFUNDED"
 	EventDisputeCreated   = "CUSTOMER.DISPUTE.CREATED"
+	EventDisputeUpdated   = "CUSTOMER.DISPUTE.UPDATED"
+	EventDisputeResolved  = "CUSTOMER.DISPUTE.RESOLVED"
 	EventTokenCreated     = "VAULT.PAYMENT-TOKEN.CREATED"
 	EventTokenDeleted     = "VAULT.PAYMENT-TOKEN.DELETED"
 )
@@ -31,7 +40,7 @@ const (
 func EventTypes() []string {
 	return []string{
 		EventCaptureCompleted, EventCaptureDenied, EventCaptureRefunded, EventDisputeCreated,
-		EventTokenCreated, EventTokenDeleted,
+		EventDisputeUpdated, EventDisputeResolved, EventTokenCreated, EventTokenDeleted,
 	}
 }
 

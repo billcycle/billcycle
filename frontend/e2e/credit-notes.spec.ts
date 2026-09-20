@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { typeCard } from "./card";
 import { inbox, newEmail } from "./mail";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
@@ -69,10 +70,7 @@ async function payByCard(page: Page, email: string): Promise<string> {
   await page.goto(link![0]);
   await expect(page).toHaveURL(at("/"));
   await page.goto(at("/pay"));
-  await page.getByLabel("Card number").fill("4242 4242 4242 4242");
-  await page.getByLabel("Expiry").fill("12 / 30");
-  await page.getByLabel("Security code").fill("123");
-  await page.getByLabel("ZIP code").fill("04101");
+  await typeCard(page, "4242 4242 4242 4242");
   await page.getByRole("button", { name: /^Pay / }).click();
   await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
   return page.url().split("/paid/")[1]!;

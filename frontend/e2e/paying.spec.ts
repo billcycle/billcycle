@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { typeCard } from "./card";
 import { emailTitled, inbox } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
@@ -137,14 +138,6 @@ async function signIn(page: Page, email: string): Promise<void> {
   await expect(page).toHaveURL("/");
 }
 
-// card types a test card into the stand-in's card field, good until the end of 2030.
-async function card(page: Page, number: string): Promise<void> {
-  await page.getByLabel("Card number").fill(number);
-  await page.getByLabel("Expiry").fill("12 / 30");
-  await page.getByLabel("Security code").fill("123");
-  await page.getByLabel("ZIP code").fill("04101");
-}
-
 // bankAccount types a bank account at Stripe's test bank into the stand-in's bank account field: 000123456789 clears,
 // and 000222222227 is returned for want of money.
 async function bankAccount(page: Page, account: string): Promise<void> {
@@ -167,7 +160,7 @@ async function bankAnswers(number: string, kind: "clear" | "return"): Promise<vo
 async function pays(page: Page, number: string): Promise<string> {
   await page.goto("/pay");
   await expect(page.getByRole("heading", { name: "Pay invoices" })).toBeVisible();
-  await card(page, number);
+  await typeCard(page, number);
   await page.getByRole("button", { name: /^Pay / }).click();
   await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
   return page.url().split("/paid/")[1]!;
@@ -186,14 +179,14 @@ test("a customer pays an invoice by card on Pay, after a declined card and the b
   await expect(pay).toBeVisible();
 
   // A card the bank declines is refused in plain words, and nothing is paid.
-  await card(page, "4000 0000 0000 0002");
+  await typeCard(page, "4000 0000 0000 0002");
   await pay.click();
   await expect(page.getByText("Your card was declined.")).toBeVisible();
   await expect(page).toHaveURL("/pay");
 
   // A card whose bank wants the payment approved opens the bank's window; refused there, nothing is paid either, and
   // the same amount is still owed.
-  await card(page, "4000 0025 0000 3155");
+  await typeCard(page, "4000 0025 0000 3155");
   await pay.click();
   const bank = page.getByRole("dialog", { name: "Approve this payment" });
   await expect(bank).toBeVisible();
@@ -203,7 +196,7 @@ test("a customer pays an invoice by card on Pay, after a declined card and the b
   await expect(page).toHaveURL("/pay");
 
   // Paid again with the same card, the bank's window opens again, and this time the payment is approved.
-  await card(page, "4000 0025 0000 3155");
+  await typeCard(page, "4000 0025 0000 3155");
   await pay.click();
   await expect(bank).toBeVisible();
   await bank.getByRole("button", { name: "Approve" }).click();
@@ -258,7 +251,7 @@ test("whoever has an invoice's emailed link pays it by card without signing in, 
   await page.getByRole("button", { name: "Pay $2,337.30" }).click();
   await expect(page.getByText(`Paying ${number}`)).toBeVisible();
   await expect(page.getByText("Card processing fee, 3%")).toBeVisible();
-  await card(page, "4242 4242 4242 4242");
+  await typeCard(page, "4242 4242 4242 4242");
   await page.getByRole("button", { name: "Pay $2,407.42" }).click();
 
   await expect(page.getByText("Paid. Thank you.")).toBeVisible();
@@ -439,7 +432,7 @@ test("a customer saves a card in Payment methods, pays with it, replaces it thro
   const adding = page.getByRole("dialog", { name: "Add a card" });
   await expect(adding).toBeVisible();
   await expect(adding).toContainText("Nothing is charged now.");
-  await card(page, "4242 4242 4242 4242");
+  await typeCard(page, "4242 4242 4242 4242");
   await adding.getByRole("button", { name: "Save card" }).click();
   await expect(adding).toBeHidden();
   await expect(page.getByText("Visa ••4242 is saved.")).toBeVisible();
@@ -466,7 +459,7 @@ test("a customer saves a card in Payment methods, pays with it, replaces it thro
   await page.getByRole("button", { name: "Replace Visa ••4242" }).click();
   const replacing = page.getByRole("dialog", { name: "Replace Visa ••4242" });
   await expect(replacing).toContainText("Once the new one is saved, Visa ••4242 is removed.");
-  await card(page, "4000 0025 0000 3155");
+  await typeCard(page, "4000 0025 0000 3155");
   await replacing.getByRole("button", { name: "Save card" }).click();
   const bank = page.getByRole("dialog", { name: "Approve this card" });
   await expect(bank).toBeVisible();
@@ -531,7 +524,7 @@ test("staff charge a saved card for an invoice with the customer's agreement, af
     await page.getByRole("button", { name: "Add a card" }).click();
     const adding = page.getByRole("dialog", { name: "Add a card" });
     await expect(adding).toBeVisible();
-    await card(page, number);
+    await typeCard(page, number);
     await adding.getByRole("button", { name: "Save card" }).click();
     await expect(adding).toBeHidden();
     await expect(page.getByText(`${name} is saved.`)).toBeVisible();

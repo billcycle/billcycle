@@ -1060,9 +1060,10 @@ Before the first invoice goes out:
    - **PayPal:** paste the client ID and secret of a REST app from
      PayPal's developer dashboard, and Check with PayPal. Then add
      `https://billing.example.com/api/v1/webhooks/paypal` to the app, with
-     the events the card lists, check the connection, and save PayPal's
-     answer. PayPal takes no payments until the app sends its events
-     there.
+     the events the card lists, as [PayPal's payment
+     events](#paypals-payment-events) says, check the connection, and
+     save PayPal's answer. PayPal takes no payments until the app sends
+     its events there.
 
    Use each provider's test or sandbox keys first, and pay an invoice of
    your own. The card says when each provider's last event came: one that
@@ -1154,6 +1155,44 @@ still recorded, an hour late.
 A Stripe account that other systems use too sends their events here as
 well, when they are of these kinds. BillCycle finds they are about no
 payment of its own, and keeps them as ignored.
+
+### PayPal's payment events
+
+PayPal tells BillCycle what happens to a payment by sending events to
+BillCycle's address for them: `PUBLIC_URL` followed by
+`/api/v1/webhooks/paypal`, such as
+`https://billing.example.com/api/v1/webhooks/paypal`. A customer comes
+back from PayPal's page having paid, but a payment PayPal holds back and
+settles later, a refund made in PayPal's own pages, a dispute and how it
+ends, and a PayPal account saved for autopay or taken off it come only as
+events. PayPal calls the address a webhook, and keeps it with the app
+whose keys BillCycle has, live or sandbox. PayPal's words for the steps
+change from time to time.
+
+1. Paste the app's keys in **Settings › Payments** and press **Check
+   with PayPal**. The card then shows the address, with **Copy
+   address**, and the events to choose.
+2. In PayPal's developer dashboard, open the app under **Apps &
+   Credentials**, in the mode its keys are for, and add a webhook with
+   the address from step 1 and these events, which are all BillCycle
+   needs:
+   <!-- paypal-events -->
+   - `PAYMENT.CAPTURE.COMPLETED`
+   - `PAYMENT.CAPTURE.DENIED`
+   - `PAYMENT.CAPTURE.REFUNDED`
+   - `CUSTOMER.DISPUTE.CREATED`
+   - `CUSTOMER.DISPUTE.UPDATED`
+   - `CUSTOMER.DISPUTE.RESOLVED`
+   - `VAULT.PAYMENT-TOKEN.CREATED`
+   - `VAULT.PAYMENT-TOKEN.DELETED`
+3. Among the app's features, turn on **Disputes**. BillCycle reads how a
+   dispute ended from PayPal, which shows an app without it no
+   disputes: a dispute then still marks its payment disputed, but its
+   end fails on **Payment events**, and BillCycle's log says why, until
+   Disputes is on and the event is replayed.
+4. Press **Check connection**. It finds the webhook by its address, and
+   says which events it lacks; all being well, it says the app sends
+   them all. Save PayPal's answer.
 
 ## Moving in from another system
 

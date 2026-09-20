@@ -8891,6 +8891,8 @@ export const en = {
       PAYMENT_CAPTURE_DENIED: "A PayPal payment was declined",
       PAYMENT_CAPTURE_REFUNDED: "A PayPal refund went through",
       CUSTOMER_DISPUTE_CREATED: "A customer disputed a PayPal payment",
+      CUSTOMER_DISPUTE_UPDATED: "A PayPal dispute was updated",
+      CUSTOMER_DISPUTE_RESOLVED: "A PayPal dispute was resolved",
       VAULT_PAYMENT_TOKEN_CREATED: "A PayPal account was saved",
       VAULT_PAYMENT_TOKEN_DELETED: "A saved PayPal account was removed",
     },

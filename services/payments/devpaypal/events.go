@@ -90,16 +90,27 @@ func (p *Provider) queueRefund(ctx context.Context, o *order, g given) {
 	})
 }
 
-// queueDispute makes PayPal's event of the payer disputing o's capture, of
-// what is left of it, and queues it for delivery: the dispute, which names
-// the capture as the seller's transaction, as PayPal's does. The caller
-// holds the lock.
-func (p *Provider) queueDispute(ctx context.Context, o *order) {
-	p.queueEvent(ctx, paypal.EventDisputeCreated, "dispute", "A development PayPal dispute", map[string]any{
-		"dispute_id": newID("PP-D-"), "reason": "MERCHANDISE_OR_SERVICE_NOT_RECEIVED",
-		"status": "WAITING_FOR_SELLER_RESPONSE", "dispute_amount": money(o.amount-o.refunded(), o.currency),
+// queueDispute makes PayPal's event typ of o's dispute, as it stands, and
+// queues it for delivery: the dispute, which names the capture as the
+// seller's transaction, as PayPal's does, and once PayPal has resolved it,
+// how, with what the payer was given back when it was for them. BillCycle
+// reads none of it but the capture, and reads the dispute back (Charge).
+// The caller holds the lock.
+func (p *Provider) queueDispute(ctx context.Context, typ string, o *order) {
+	d := o.dispute
+	resource := map[string]any{
+		"dispute_id": d.id, "reason": "MERCHANDISE_OR_SERVICE_NOT_RECEIVED", "status": d.status,
+		"dispute_amount":        money(d.amount, o.currency),
 		"disputed_transactions": []map[string]any{{"seller_transaction_id": o.captureID}},
-	})
+	}
+	if d.outcome != "" {
+		outcome := map[string]any{"outcome_code": d.outcome}
+		if lost := o.lost(); lost > 0 {
+			outcome["amount_refunded"] = money(lost, o.currency)
+		}
+		resource["dispute_outcome"] = outcome
+	}
+	p.queueEvent(ctx, typ, "dispute", "A development PayPal dispute", resource)
 }
 
 // queueToken makes PayPal's event typ of the payment token id, an account

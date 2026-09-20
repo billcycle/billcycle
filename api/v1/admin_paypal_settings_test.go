@@ -137,7 +137,7 @@ func TestConnectingPayPal(t *testing.T) {
 		settingsBody
 		PayPal paypalInfo `json:"paypal"`
 	}](t, rec)
-	if p := view.PayPal; p.WebhookURL != paypalSite+"/api/v1/webhooks/paypal" || len(p.Events) != 6 ||
+	if p := view.PayPal; p.WebhookURL != paypalSite+"/api/v1/webhooks/paypal" || len(p.Events) != 8 ||
 		p.LastEventAt != nil || p.Payments == nil || *p.Payments != 0 || p.Ready || p.Saving ||
 		p.Autopay == nil || *p.Autopay != 0 || view.Online {
 		t.Fatalf("paypal: %+v, online %v", p, view.Online)

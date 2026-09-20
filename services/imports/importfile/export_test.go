@@ -26,6 +26,10 @@ func LowerMaxUnpacked(t *testing.T, n uint64) {
 	t.Cleanup(func() { maxUnpacked = before })
 }
 
+// MaxAddress is the longest address an import file may give, for a test to
+// hold it to the models'.
+const MaxAddress = maxAddress
+
 // FieldsOf makes the fields of v's type known, panicking as reading would
 // for a tag that names no type, or one its Go field cannot hold.
 func FieldsOf(v any) { fieldsOf(reflect.TypeOf(v)) }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { typeCard } from "./card";
 import { emailTitled, inbox } from "./mail";
 import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
@@ -586,10 +587,7 @@ test.describe("on a server of its own", () => {
     await sent(api, heron, "Room booking pages", today, 30, 95_000);
     await inPortal(page, heron.email);
     await page.goto(at("/pay"));
-    await page.getByLabel("Card number").fill("4242 4242 4242 4242");
-    await page.getByLabel("Expiry").fill("12 / 30");
-    await page.getByLabel("Security code").fill("123");
-    await page.getByLabel("ZIP code").fill("04101");
+    await typeCard(page, "4242 4242 4242 4242");
     await page.getByRole("button", { name: "Pay $978.50" }).click();
     const byCard = await paid(page);
 

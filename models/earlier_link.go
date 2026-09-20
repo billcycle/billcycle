@@ -23,7 +23,7 @@ import "time"
 //
 // The path opens the document to whoever has it, as a password would, so
 // the row keeps its hash alone: the SHA-256, in hexadecimal, of the path as
-// a browser sends it (earlier.Reduce). The row outlives the link's last
+// a browser sends it (earlierpath.Reduce). The row outlives the link's last
 // day, so that the page the link then opens can say it has expired and
 // offer a fresh one; an undo of its import takes it away with the link.
 type EarlierLink struct {
