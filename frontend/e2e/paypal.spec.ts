@@ -16,11 +16,12 @@ import { startWithAdmin, type Started } from "./start";
 // capture on Payment events, from PayPal's stand-in. Staff give back part of a PayPal payment through PayPal, PayPal's
 // fee with it, and refund a credit note to one, each to the PayPal account it came from, and PayPal's word of each
 // finds it recorded; a payment its payer disputes with PayPal, which the development server has the stand-in do, is
-// disputed, and Home tells of it. A customer saves their PayPal account on Payment methods through PayPal's page, pays
-// with it on Pay without PayPal's page, and removes it; one the payer takes the business off at PayPal, which the
-// development server has the stand-in do, is no longer listed, and Payment events says PayPal's word of each. PayPal's
-// fee is a setting every test paying on the shared server would be offered, so each test has a server to itself, with
-// its first Admin, on a port no other test running at once has.
+// disputed, and Home tells of it; and once PayPal decides the dispute, lost, the money is recorded gone back to the
+// payer and the invoice owed again, and won, the payment stands as it was. A customer saves their PayPal account on
+// Payment methods through PayPal's page, pays with it on Pay without PayPal's page, and removes it; one the payer takes
+// the business off at PayPal, which the development server has the stand-in do, is no longer listed, and Payment events
+// says PayPal's word of each. PayPal's fee is a setting every test paying on the shared server would be offered, so
+// each test has a server to itself, with its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -489,6 +490,73 @@ test("a payment its payer disputes with PayPal is disputed, Home tells of it, an
   await expect(rows.first()).toContainText("A customer disputed a PayPal payment");
   await expect(rows.first()).toContainText("Harbor Pine Dental · $621.00");
   await expect(rows.first()).toContainText("Processed");
+});
+
+// decided has the payer of payment number dispute it with PayPal, and PayPal decide the dispute as kind says, which the
+// development server has the stand-in do: PayPal tells of the dispute, then of it under review and resolved, and each
+// of its words is processed, the newest first on Payment events.
+async function decided(number: string, kind: "dispute_won" | "dispute_lost"): Promise<void> {
+  const api = await staff();
+  for (const simulated of ["dispute", kind]) {
+    const done = await api.post(`/api/v1/admin/dev/payments/${number}/events`, { data: { kind: simulated } });
+    expect(done.status()).toBe(204);
+  }
+  await expect
+    .poll(() => events(api), { message: "PayPal's events of the dispute", timeout: 15_000 })
+    .toEqual([
+      "CUSTOMER.DISPUTE.RESOLVED processed",
+      "CUSTOMER.DISPUTE.UPDATED processed",
+      "CUSTOMER.DISPUTE.CREATED processed",
+      "PAYMENT.CAPTURE.COMPLETED processed",
+    ]);
+  await api.dispose();
+}
+
+test("a dispute PayPal decides for the payer gives them the payment back, and its invoice is owed again", async ({
+  page,
+}) => {
+  const [invoice] = await owing({ title: "Managed backups, January", cents: 60_000 });
+  const number = await paidWithPayPal(page, `You are asked for $621.00, for Invoice ${invoice}.`);
+  await decided(number, "dispute_lost");
+
+  // Home tells of the money gone back, all the payer paid, PayPal's fee with it, leading to the payment, refunded for
+  // the dispute lost by PayPal's stand-in, and disputed no more.
+  await asStaff(page, "/admin");
+  const lost = page
+    .locator(".list-group-item")
+    .filter({ hasText: "A disputed payment went back to Harbor Pine Dental" });
+  await expect(lost).toContainText(new RegExp(`${number} · \\$621\\.00 · lost [A-Z][a-z]{2} \\d{1,2}`));
+  await expect(page.locator(".list-group-item").filter({ hasText: "disputed a payment" })).toHaveCount(0);
+  await lost.getByRole("link", { name: "Open" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(number);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Refunded");
+  await expect(page.locator(".alert-danger")).toHaveCount(0);
+  await expect(refunds(page).locator(".list-group-item")).toHaveCount(1);
+  await expect(refunds(page)).toContainText("Dispute lost");
+  await expect(refunds(page)).toContainText("PayPal stand-in");
+
+  // With all of its money gone back, the invoice owes all of it again.
+  await page.goto(at(`/admin/invoices/${invoice}`));
+  await expect(page.locator(".bc-head")).toContainText("Due");
+});
+
+test("a dispute PayPal decides for the business leaves the payment as it was, which says so, to refund", async ({
+  page,
+}) => {
+  const [invoice] = await owing({ title: "Managed backups, January", cents: 60_000 });
+  const number = await paidWithPayPal(page, `You are asked for $621.00, for Invoice ${invoice}.`);
+  await decided(number, "dispute_won");
+
+  // The payment stands as it came in, its history saying PayPal's stand-in won the dispute, and offers its refund
+  // again; the invoice it paid stays paid.
+  await asStaff(page, `/admin/payments/${number}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(number);
+  await expect(page.locator(".bc-tl")).toContainText("PayPal stand-in said the dispute was won");
+  await expect(page.getByRole("heading", { level: 1 })).not.toContainText("Disputed");
+  await expect(page.locator(".alert-danger")).toHaveCount(0);
+  await expect(page.locator(".bc-head").getByRole("button", { name: /^Refund/ })).toBeVisible();
+  await page.goto(at(`/admin/invoices/${invoice}`));
+  await expect(page.locator(".bc-head")).toContainText("Paid");
 });
 
 // savePayPal has the signed-in customer save their PayPal account, as payer, on Payment methods: its window says what

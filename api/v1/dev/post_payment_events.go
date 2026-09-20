@@ -27,13 +27,13 @@ import (
 // provider's own pages or the customer's bank would. Through Stripe's: it
 // refunds it, or disputes it, or has its dispute decided, won or lost, or,
 // for a bank payment still clearing, clears it or returns it, as its bank
-// would days later. Through PayPal's: it
-// refunds it, as the business would in PayPal's pages, or disputes it, as the
-// payer would there; PayPal does nothing else to a payment it took. The
-// stand-in tells BillCycle as its provider would, and the events waiting are
-// tried before the answer, as the worker would a moment later, so that the
-// payment's page shows what came of it; an event the worker took first may
-// still be mid-try.
+// would days later. Through PayPal's: it refunds it, as the business would in
+// PayPal's pages, or disputes it, as the payer would there, or has PayPal
+// decide its dispute, won or lost; PayPal does nothing else to a payment it
+// took. The stand-in tells BillCycle as its provider would, and the events
+// waiting are tried before the answer, as the worker would a moment later,
+// so that the payment's page shows what came of it; an event the worker took
+// first may still be mid-try.
 //
 // The stand-ins forget their payments when the server stops, so each is told
 // what BillCycle knows of this one, should it have to record it again: what
@@ -84,7 +84,8 @@ func (h *Handler) postPaymentEvents(c *gin.Context) {
 
 // atPayPal does to a payment PayPal's stand-in took what req asks, as in
 // PayPal's own pages: a refund of req's amount, or all that is left when it
-// is 0, or a dispute.
+// is 0, a dispute, or its dispute decided, for the business or for the
+// payer, under Stripe's stand-in's names for the same.
 func (h *Handler) atPayPal(c *gin.Context, req simulationRequest, found *payments.Found) error {
 	p := found.Payment
 	paid := devpaypal.Paid{
@@ -95,7 +96,9 @@ func (h *Handler) atPayPal(c *gin.Context, req simulationRequest, found *payment
 		return h.paypal.RefundAtPayPal(c.Request.Context(), paid, req.Amount)
 	case devpay.SimulateDispute:
 		return h.paypal.Dispute(c.Request.Context(), paid)
+	case devpay.SimulateDisputeWon, devpay.SimulateDisputeLost:
+		return h.paypal.DecideDispute(c.Request.Context(), paid, req.Kind == devpay.SimulateDisputeWon)
 	}
-	return apierr.Validation("kind must be %q or %q for a payment made with PayPal.", devpay.SimulateRefund,
-		devpay.SimulateDispute)
+	return apierr.Validation("kind must be %q, %q, %q or %q for a payment made with PayPal.", devpay.SimulateRefund,
+		devpay.SimulateDispute, devpay.SimulateDisputeWon, devpay.SimulateDisputeLost)
 }

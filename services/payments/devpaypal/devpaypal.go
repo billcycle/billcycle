@@ -23,8 +23,9 @@
 // A payer whose address begins "action@" has to act again once they are
 // back, as PayPal sometimes asks. A capture is refunded through it as
 // PayPal refunds one, and refunded or disputed as if in PayPal's own pages
-// when asked. Its events are in PayPal's shape, under PayPal's own names,
-// signed with a key of its own.
+// when asked, and its dispute decided, for the business or for the payer,
+// as PayPal decides one (disputes.go). Its events are in PayPal's shape,
+// under PayPal's own names, signed with a key of its own.
 //
 // An account is saved through the same page, agreed to or given up there,
 // and paid from without it, as PayPal's vault does (vault.go). The account
@@ -136,10 +137,10 @@ type order struct {
 	// capture is the money taken, once it has been: its ID, and PayPal's
 	// word for where it stands, COMPLETED, PENDING or DECLINED.
 	captureID, capture string
-	// given are the refunds of the capture, the oldest first, and disputed
-	// whether the payer disputed it.
-	given    []given
-	disputed bool
+	// given are the refunds of the capture, the oldest first, and dispute
+	// the payer's dispute of it, once they have disputed it.
+	given   []given
+	dispute *dispute
 }
 
 // New returns the stand-in. Its signing key is new each time.
