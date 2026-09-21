@@ -100,6 +100,9 @@ const session = useAdminSessionStore();
           t(`settings.health.${dots.mail}`)
         }}</span>
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-settings-signin' }">
+        <i class="bi bi-shield-lock" aria-hidden="true"></i><span>{{ t("settings.signin") }}</span>
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-team' }">
         <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("settings.team") }}</span>
       </RouterLink>

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { call } from "@/api/http";
 import { json, sam } from "@/__tests__/staff";
-import { useAdminSessionStore } from "@/stores/adminSession";
+import { FIRST_RULES, useAdminSessionStore } from "@/stores/adminSession";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -24,6 +24,19 @@ describe("who is signed in to admin", () => {
     expect((await session.whoami())?.username).toBe("sortiz");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/admin/session");
+  });
+
+  it("keeps how staff sign in as the server says it, and as BillCycle starts until it has", async () => {
+    const session = useAdminSessionStore();
+    expect(session.rules).toEqual(FIRST_RULES);
+    const rules = { recent_minutes: 15, temporary_minutes: 1440 };
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: sam, rules: { ...rules, recent_minutes: 10 } })));
+    await session.whoami();
+    expect(session.rules).toEqual({ ...rules, recent_minutes: 10 });
+    // An answer without them, as a test's may be, leaves them as they were.
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: sam }, 201)));
+    await session.signIn("sortiz", "harbor-lantern-26-fig");
+    expect(session.rules).toEqual({ ...rules, recent_minutes: 10 });
   });
 
   it("is nobody when the server says nobody is, and the server is not asked again", async () => {

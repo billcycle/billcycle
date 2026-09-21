@@ -74,6 +74,9 @@ func TestTheSettings(t *testing.T) {
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
 		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",
+		"signin.password_length integer", "signin.refuse_common boolean", "signin.lock_tries integer",
+		"signin.lock_minutes integer", "signin.reset_link_lasts duration", "signin.idle_after duration",
+		"signin.session_lasts duration",
 		"server.log_level text", "server.debug_for text",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -174,6 +177,8 @@ func TestSecretAndRecentSettings(t *testing.T) {
 		"paypal.paypal_client_id", "paypal.paypal_secret",
 		"portal.link_for", "portal.stay_for", "portal.links_for",
 		"mail.smtp_host", "mail.smtp_password",
+		"signin.password_length", "signin.refuse_common", "signin.lock_tries", "signin.lock_minutes",
+		"signin.reset_link_lasts", "signin.idle_after", "signin.session_lasts",
 	}; !reflect.DeepEqual(recent, want) {
 		t.Fatalf("recent = %q, want %q", recent, want)
 	}

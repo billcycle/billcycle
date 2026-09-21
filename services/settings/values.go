@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -48,13 +49,14 @@ const (
 	SectionLateFees  = "late_fees"
 	SectionPortal    = "portal"
 	SectionMail      = "mail"
+	SectionSignIn    = "signin"
 	SectionServer    = "server"
 )
 
 // Sections is every section, in the order admin shows them.
 var Sections = []string{
 	SectionGeneral, SectionBranding, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionPayPal,
-	SectionAutopay, SectionLateFees, SectionPortal, SectionMail, SectionServer,
+	SectionAutopay, SectionLateFees, SectionPortal, SectionMail, SectionSignIn, SectionServer,
 }
 
 // Values is every setting, as the server goes by it now.
@@ -74,7 +76,8 @@ var Sections = []string{
 //	recent    it is changed only with the password typed in the last
 //	          fifteen minutes (Edit.Recent): one that decides where mail
 //	          goes, and so where a password reset link would go, or a
-//	          password that would follow it there.
+//	          password that would follow it there, and those that decide
+//	          how staff sign in.
 //
 // Values is copied whole by assignment, which is how Current and the hooks
 // each get a copy of their own. listFields allows settings of a few plain
@@ -92,6 +95,7 @@ type Values struct {
 	LateFees  LateFees  `section:"late_fees"`
 	Portal    Portal    `section:"portal"`
 	Mail      Mail      `section:"mail"`
+	SignIn    SignIn    `section:"signin"`
 	Server    Server    `section:"server"`
 }
 
@@ -741,6 +745,63 @@ var addresses = map[string]string{ //nolint:gosec // names of settings, not thei
 	"mail.smtp_password": "mail.smtp_host",
 }
 
+// SignIn is how staff sign in to admin: the rules for a password they
+// choose, the lock wrong ones put on an account, how long a reset link works,
+// and how long a session lasts. Each asks for the password typed lately, as
+// it guards every account. Customers' passwords keep rules of their own
+// (password.Standard), as Settings › Customer portal draws none.
+type SignIn struct {
+	// PasswordLength is the fewest characters a new password may have,
+	// from password.MinLength to MaxPasswordLength. A password chosen
+	// before it was raised goes on working: it is for the next one chosen.
+	PasswordLength int `setting:"password_length,recent"`
+	// RefuseCommon refuses a password on the list of common and leaked ones
+	// kept on the server.
+	RefuseCommon bool `setting:"refuse_common,recent"`
+	// LockTries wrong passwords in a row lock an account for LockMinutes,
+	// from MinLockTries to MaxLockTries and from 1 to MaxLockMinutes.
+	LockTries   int `setting:"lock_tries,recent"`
+	LockMinutes int `setting:"lock_minutes,recent"`
+	// ResetLinkLasts is how long a reset link works, once, one of
+	// ResetLinkLengths. A link already sent keeps the time it was sent
+	// with.
+	ResetLinkLasts time.Duration `setting:"reset_link_lasts,recent"`
+	// IdleAfter ends a session left unused this long, one of IdleLengths,
+	// and SessionLasts ends one this long after it began, however busy,
+	// one of SessionLengths. Both are checked at every request, so a
+	// shorter one ends at once the open sessions it would have ended. A
+	// session never outlasts the longest it began with, so a longer
+	// SessionLasts is for the sessions begun after it.
+	IdleAfter    time.Duration `setting:"idle_after,recent"`
+	SessionLasts time.Duration `setting:"session_lasts,recent"`
+}
+
+// The bounds of Staff sign-in's numbers, and its lengths offered. Their
+// choices are written as lengths of time are kept ("15m", "12h").
+const (
+	// MaxPasswordLength is the most a least length may be: room for any
+	// passphrase, short of a password nobody can type.
+	MaxPasswordLength = 64
+	// A lock takes MinLockTries wrong passwords at the fewest, so that a
+	// typo or two never locks anybody, and MaxLockTries at the most; and it
+	// lasts a day at the longest.
+	MinLockTries   = 3
+	MaxLockTries   = 20
+	MaxLockMinutes = 24 * 60
+)
+
+var (
+	// ResetLinkLengths are how long a reset link may work: fifteen and
+	// thirty minutes, and an hour.
+	ResetLinkLengths = []time.Duration{15 * time.Minute, 30 * time.Minute, time.Hour}
+	// IdleLengths are how long a session may go unused: half an hour, an
+	// hour, and four.
+	IdleLengths = []time.Duration{30 * time.Minute, time.Hour, 4 * time.Hour}
+	// SessionLengths are how long a session may last: eight hours, twelve,
+	// and a day.
+	SessionLengths = []time.Duration{8 * time.Hour, 12 * time.Hour, 24 * time.Hour}
+)
+
 // Server is about the server itself.
 type Server struct {
 	// LogLevel is how much the server logs: debug, info, warn or error.
@@ -859,6 +920,9 @@ var choices = map[string][]string{
 	"portal.links_for":             lengths(LinksFors),
 	"mail.smtp_security":           SMTPSecurities,
 	"mail.keep_trying":             KeepTryingFor,
+	"signin.reset_link_lasts":      lengths(ResetLinkLengths),
+	"signin.idle_after":            lengths(IdleLengths),
+	"signin.session_lasts":         lengths(SessionLengths),
 	"server.log_level":             LogLevels,
 	"server.debug_for":             DebugFors,
 }
@@ -933,6 +997,11 @@ func lengths(list []time.Duration) []string {
 // There is no mail server until one is set, as nothing here can know it. The
 // port and security are the submission port with STARTTLS, which is what
 // mail services give out.
+//
+// Staff choose passwords of at least 12 characters, none of them common, as
+// customers always do; 5 wrong ones in a row lock an account for 15 minutes,
+// a reset link works for 15 minutes, and a session ends after an hour unused
+// and after 12 hours at most.
 func FromConfig(cfg config.Config) Values {
 	return Values{
 		General: General{
@@ -1011,6 +1080,15 @@ func FromConfig(cfg config.Config) Values {
 			SMTPSecurity: "starttls",
 			SMTPTimeout:  15 * time.Second,
 			KeepTrying:   24 * time.Hour,
+		},
+		SignIn: SignIn{
+			PasswordLength: password.Standard.MinLength,
+			RefuseCommon:   password.Standard.RefuseCommon,
+			LockTries:      password.StandardLock.Tries,
+			LockMinutes:    int(password.StandardLock.For / time.Minute),
+			ResetLinkLasts: 15 * time.Minute,
+			IdleAfter:      time.Hour,
+			SessionLasts:   12 * time.Hour,
 		},
 		Server: Server{LogLevel: levelName(cfg.App.LogLevel), DebugFor: "1h"},
 	}
@@ -1236,6 +1314,8 @@ func check(section string, v Values) error {
 		return checkPortal(v.Portal)
 	case SectionMail:
 		return checkMail(v.Mail)
+	case SectionSignIn:
+		return checkSignIn(v.SignIn)
 	case SectionServer:
 		return checkServer(v.Server)
 	}
@@ -1776,6 +1856,33 @@ func checkPortal(p Portal) error {
 	return nil
 }
 
+// checkSignIn refuses a number outside its bounds, and a length that is not
+// offered. The least length is never under password.MinLength: the list of
+// common passwords holds none shorter, so it could not refuse them.
+func checkSignIn(s SignIn) error {
+	for _, c := range []struct {
+		name               string
+		value, least, most int
+	}{
+		{"password_length", s.PasswordLength, password.MinLength, MaxPasswordLength},
+		{"lock_tries", s.LockTries, MinLockTries, MaxLockTries},
+		{"lock_minutes", s.LockMinutes, 1, MaxLockMinutes},
+	} {
+		if c.value < c.least || c.value > c.most {
+			return invalid(SectionSignIn, c.name, "%s must be a whole number from %d to %d.", c.least, c.most)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		value time.Duration
+	}{{"reset_link_lasts", s.ResetLinkLasts}, {"idle_after", s.IdleAfter}, {"session_lasts", s.SessionLasts}} {
+		if err := oneOf(SectionSignIn, c.name, formatDuration(c.value)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func checkServer(s Server) error {
 	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
 		return err
@@ -1924,6 +2031,13 @@ var labels = map[string]string{
 	"mail.smtp_password":                "The password",
 	"mail.smtp_timeout":                 "The wait for the mail server",
 	"mail.keep_trying":                  "How long to keep trying",
+	"signin.password_length":            "The least length",
+	"signin.refuse_common":              "Whether common passwords are refused",
+	"signin.lock_tries":                 "The wrong tries before a lock",
+	"signin.lock_minutes":               "The minutes locked",
+	"signin.reset_link_lasts":           "How long reset links last",
+	"signin.idle_after":                 "How long a session may go unused",
+	"signin.session_lasts":              "The longest a session lasts",
 	"server.log_level":                  "The log level",
 	"server.debug_for":                  "How long debug logging lasts",
 }

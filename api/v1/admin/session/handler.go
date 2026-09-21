@@ -116,12 +116,32 @@ type StaffResponse struct {
 	TemporarySetBy string `json:"temporary_set_by,omitempty"`
 }
 
-type sessionResponse struct {
-	Staff StaffResponse `json:"staff"`
+// rulesResponse is how staff sign in, as the server goes by it now, for the
+// pages that say so: the interface repeats none of these numbers itself.
+// Lengths of time are in minutes.
+type rulesResponse struct {
+	// RecentMinutes is how long a typed password counts as typed lately,
+	// for the changes that ask for it again.
+	RecentMinutes int `json:"recent_minutes"`
+	// TemporaryMinutes is how long a temporary password works, once.
+	TemporaryMinutes int `json:"temporary_minutes"`
 }
 
-// newSessionResponse maps a signed-in member of staff.
-func newSessionResponse(p *staff.Principal, now time.Time) sessionResponse {
+// newRulesResponse maps how staff sign in.
+func newRulesResponse(r staff.Rules) rulesResponse {
+	return rulesResponse{
+		RecentMinutes: int(r.RecentFor / time.Minute), TemporaryMinutes: int(r.TemporaryFor / time.Minute),
+	}
+}
+
+type sessionResponse struct {
+	Staff StaffResponse `json:"staff"`
+	Rules rulesResponse `json:"rules"`
+}
+
+// newSessionResponse maps a signed-in member of staff, and how staff sign
+// in as rules have it.
+func newSessionResponse(p *staff.Principal, rules staff.Rules, now time.Time) sessionResponse {
 	perms := p.Permissions()
 	out := StaffResponse{
 		ID: p.Staff.ID, Username: p.Staff.Username, Name: p.Staff.Name, Email: p.Staff.Email, Role: p.Staff.Role,
@@ -137,7 +157,7 @@ func newSessionResponse(p *staff.Principal, now time.Time) sessionResponse {
 	if until := p.RecentUntil(); now.Before(until) {
 		out.RecentUntil = &until
 	}
-	return sessionResponse{Staff: out}
+	return sessionResponse{Staff: out, Rules: newRulesResponse(rules)}
 }
 
 // client is the browser asking, as the service records it.

@@ -1,0 +1,107 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// Staff sign-in is an Admin's, as it guards every account, and each of its
+// settings asks for the password typed lately. Billing reads it, and may not
+// change it.
+func TestChangingStaffSignIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	path := "/api/v1/admin/settings/signin"
+	type savedBody struct {
+		Changed  []string     `json:"changed"`
+		Settings settingsBody `json:"settings"`
+	}
+
+	// Signed in a moment ago, the password counts as typed lately.
+	rec := a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: map[string]any{
+		"password_length": 16, "lock_tries": 3, "session_lasts": "8h",
+	}})
+	expect(t, rec, http.StatusOK, "")
+	saved := decode[savedBody](t, rec)
+	if strings.Join(saved.Changed, ",") != "password_length,lock_tries,session_lasts" {
+		t.Fatalf("changed: %s", rec.Body)
+	}
+	if length := saved.Settings.setting(t, "signin", "password_length"); length.Value != float64(16) ||
+		length.Default != float64(12) || !length.Recent || length.Changed == nil || length.Changed.By != "Sam Ortiz" {
+		t.Fatalf("password_length: %+v", length)
+	}
+	if got := a.settings.Current().SignIn; got.PasswordLength != 16 || got.LockTries != 3 || got.SessionLasts != 8*time.Hour {
+		t.Fatalf("the server goes by %+v", got)
+	}
+
+	// A number out of its bounds, or a length not offered, is refused,
+	// naming it.
+	for _, tt := range []struct {
+		body    map[string]any
+		setting string
+	}{
+		{map[string]any{"lock_minutes": 0}, "lock_minutes"},
+		{map[string]any{"password_length": 8}, "password_length"},
+		{map[string]any{"idle_after": "2h"}, "idle_after"},
+	} {
+		rec := a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: tt.body})
+		expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+		if got := decode[errorBody](t, rec).Details["setting"]; got != tt.setting {
+			t.Fatalf("%v named %v, want %s", tt.body, got, tt.setting)
+		}
+	}
+
+	// Fifteen minutes on, nothing here changes until the password is typed
+	// again.
+	if err := a.db.Model(&models.StaffSession{}).Where("1 = 1").
+		Update("recent_auth_at", time.Now().Add(-16*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	later := request{method: http.MethodPatch, path: path, cookie: sam, body: map[string]any{"refuse_common": false}}
+	expect(t, a.do(later), http.StatusForbidden, "recent_sign_in_required")
+	if !a.settings.Current().SignIn.RefuseCommon {
+		t.Fatal("common passwords are allowed without the password typed again")
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/sessions/current/confirmations", cookie: sam,
+		body: map[string]string{"password": samPassword}}), http.StatusCreated, "")
+	expect(t, a.do(later), http.StatusOK, "")
+
+	// The Activity page has each change, with what it was.
+	var entry models.Activity
+	if err := a.db.Where("action = ?", settings.ActionChanged).Order("id DESC").First(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(entry.Details, `"section":"signin"`) || !strings.Contains(entry.Details, `"setting":"refuse_common"`) {
+		t.Fatalf("the last change recorded: %s", entry.Details)
+	}
+
+	// Billing sees how staff sign in, and may not change it.
+	lee := a.signIn("lchen", leePassword, computerUA)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: lee})
+	expect(t, rec, http.StatusOK, "")
+	if common := decode[settingsBody](t, rec).setting(t, "signin", "refuse_common"); common.Value != false || !common.Recent {
+		t.Fatalf("refuse_common: %+v", common)
+	}
+	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: lee, body: map[string]any{"lock_tries": 10}}),
+		http.StatusForbidden, "forbidden")
+}

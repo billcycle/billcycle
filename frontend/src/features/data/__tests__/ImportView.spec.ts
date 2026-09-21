@@ -41,7 +41,7 @@ async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
     history: createMemoryHistory(),
     routes: [
       ...["general", "branding", "invoicing", "taxes", "payments", "autopay", "late-fees", "custom-fields"]
-        .concat(["portal", "templates", "mail", "team", "roles", "server"])
+        .concat(["portal", "templates", "mail", "signin", "team", "roles", "server"])
         .map((s) => ({ path: `/settings/${s}`, name: `admin-settings-${s}`, component: Blank })),
       { path: "/settings", name: "admin-settings", component: Blank },
       { path: "/settings/data", name: "admin-settings-data", component: Blank },

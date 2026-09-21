@@ -34,5 +34,5 @@ func (h *Handler) postSessions(c *gin.Context) {
 		return
 	}
 	h.cookies.SetStaffSession(c, in.Token)
-	response.Created(c, newSessionResponse(&in.Principal, time.Now()))
+	response.Created(c, newSessionResponse(&in.Principal, h.staff.Rules(), time.Now()))
 }

@@ -2,16 +2,16 @@
 import { describe, expect, it } from "vitest";
 import { createApp, defineComponent, h } from "vue";
 
-import { useLengthWords } from "@/composables/useLengthWords";
+import { useLengthWords, type Unit } from "@/composables/useLengthWords";
 import { i18n } from "@/i18n";
 
-// words is what lengthWords writes for a length, as a component that uses it has it.
-function words(length: string): string {
+// words is what lengthWords writes for a length, as a component that uses it has it, in units no larger than largest.
+function words(length: string, largest?: Unit): string {
   let said = "";
   const app = createApp(
     defineComponent({
       setup() {
-        said = useLengthWords()(length);
+        said = useLengthWords(largest)(length);
         return () => h("p");
       },
     }),
@@ -41,5 +41,16 @@ describe("lengths in words", () => {
 
   it.each(["", "soon", "0m", "-5m"])("writes %j, which is no length, as it is", (length) => {
     expect(words(length)).toBe(length);
+  });
+
+  it.each([
+    { length: "24h", largest: "hours", want: "24 hours" },
+    { length: "1440m", largest: "hours", want: "24 hours" },
+    { length: "1h", largest: "hours", want: "1 hour" },
+    { length: "90m", largest: "hours", want: "90 minutes" },
+    { length: "720h", largest: "days", want: "30 days" },
+    { length: "2h", largest: "minutes", want: "120 minutes" },
+  ] as const)("writes $length as $want, in units no larger than $largest", ({ length, largest, want }) => {
+    expect(words(length, largest)).toBe(want);
   });
 });

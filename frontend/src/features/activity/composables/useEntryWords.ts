@@ -2,6 +2,7 @@
 import { useI18n } from "vue-i18n";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 
+import { useLengthWords } from "@/composables/useLengthWords";
 import type { Entry } from "@/features/activity/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -1094,6 +1095,8 @@ export function useEntryWords() {
     const s = seconds(value);
     return Number.isNaN(s) ? value : words(s);
   };
+  // Staff sign-in's lengths, in hours at the most, as its page says them: "24 hours".
+  const hoursAtMost = useLengthWords("hours");
   const said: Record<string, (code: string) => string> = {
     time_zone: (zone) => (namedZone(zone) ? known(`zones.${namedZone(zone)}`, zone) : zone),
     date_format: (format) => writeDate(format, new Date()),
@@ -1114,6 +1117,9 @@ export function useEntryWords() {
     charge_on: (on) => upperFirst(known(`autopaySettings.chargeOnSaid.${on}`, on)),
     after_last: (after) => upperFirst(known(`autopaySettings.afterLastSaid.${after}`, after)),
     accent: (hex) => (hex.toUpperCase() === SIGNAL_BLUE ? t("branding.said.signalBlue", { hex: SIGNAL_BLUE }) : hex),
+    reset_link_lasts: hoursAtMost,
+    idle_after: hoursAtMost,
+    session_lasts: hoursAtMost,
   };
   // A setting whose value is a whole number said in words: digits, payment terms, and Branding's pictures, BillCycle's
   // (or none) or a file uploaded.
@@ -1126,6 +1132,8 @@ export function useEntryWords() {
     payment_terms: (days) => customer.terms(days),
     email_before_days: (n) => t("autopaySettings.daysBefore", { n }, n),
     expiry_reminder: (n) => (n === 0 ? t("autopaySettings.remindOff") : t("autopaySettings.remindDays", { n })),
+    password_length: (n) => t("signinSettings.charactersSaid", { n }, n),
+    lock_minutes: (n) => hoursAtMost(`${n}m`),
   };
 
   // settingValue is a setting's value as its settings page says it, and any other as it is.

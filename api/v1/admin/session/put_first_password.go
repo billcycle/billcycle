@@ -35,5 +35,5 @@ func (h *Handler) putFirstPassword(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newSessionResponse(out, time.Now()))
+	response.OK(c, newSessionResponse(out, h.staff.Rules(), time.Now()))
 }

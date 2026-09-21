@@ -158,6 +158,21 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	}
 }
 
+// Rules are how staff sign in now, for the pages that say so: the interface
+// repeats none of these numbers itself.
+type Rules struct {
+	// RecentFor is how long a typed password counts as typed lately, for
+	// the changes that ask for it again.
+	RecentFor time.Duration
+	// TemporaryFor is how long a temporary password works, once.
+	TemporaryFor time.Duration
+}
+
+// Rules are how staff sign in now.
+func (s *Service) Rules() Rules {
+	return Rules{RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime}
+}
+
 // Client is the browser asking.
 type Client struct {
 	IP        string

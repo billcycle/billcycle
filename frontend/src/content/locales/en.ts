@@ -6763,6 +6763,7 @@ export const en = {
     portal: "Customer portal",
     templates: "Email templates",
     mail: "Sending mail",
+    signin: "Staff sign-in",
     team: "Team",
     roles: "Roles",
     server: "Server",
@@ -9530,6 +9531,13 @@ export const en = {
       keep_trying: "time emails are tried for",
       log_level: "log level",
       debug_for: "length of debug logging",
+      password_length: "least length of a staff password",
+      refuse_common: "refusal of common passwords",
+      lock_tries: "wrong tries before a lock",
+      lock_minutes: "time an account is locked",
+      reset_link_lasts: "length of reset links",
+      idle_after: "time a session may go unused",
+      session_lasts: "longest time a session lasts",
       tax_by: "way tax is charged",
       tax_prices: "way prices are given",
       tax_rounding: "tax rounding",
@@ -9727,6 +9735,59 @@ export const en = {
     whyPassword: "the password asks you to sign in again",
     whyBoth: "the server and the password ask you to sign in again",
     blocked: "a test must pass first",
+  },
+  // Settings › Staff sign-in: how staff sign in to admin. Local accounts keep their password in BillCycle, held to the
+  // rules here, and locked after wrong ones; Sessions say how long a sign-in lasts. Each section's settings ask for the
+  // password typed lately. A row of how BillCycle always works says so under it.
+  signinSettings: {
+    sub: "How staff sign in: local accounts, and how long a session lasts.",
+    local: "Local accounts",
+    localSub: "A password kept by BillCycle.",
+    usernames: "Usernames",
+    usernamesHelp: "Everyone signs in with a username and a password, on one form.",
+    oneForm: "One form for everyone",
+    always: "How BillCycle always works",
+    length: "Passwords are at least",
+    lengthLabel: "Least length",
+    characters: "characters",
+    // A least length, as a source line says it: "Default: 12 characters".
+    charactersSaid: "{n} character | {n} characters",
+    common: "Common passwords",
+    commonHelp: "Checked against a list of common and leaked passwords kept on the server. Nothing is sent anywhere.",
+    commonSwitch: "Refuse common passwords",
+    on: "on",
+    off: "off",
+    wrong: "Wrong passwords",
+    wrongHelp: "Every address is slowed down after a few wrong tries, too.",
+    // The two boxes, as drawn: "after [5] tries", "lock [15] min".
+    after: "after",
+    tries: "tries",
+    triesLabel: "Wrong tries before a lock",
+    lock: "lock",
+    minutes: "min",
+    minutesLabel: "Minutes locked",
+    // The lock, as a source line says it: "Default: lock for 15 minutes after 5".
+    lockSaid: "lock for {length} after {tries}",
+    resetLinks: "Reset links last",
+    resetLinksHelp: "A reset link works once, and is stored only as a hash.",
+    resetting: "Resetting a password",
+    // "Team" is a link to Settings › Team.
+    resettingHelp:
+      "A local account can reset its own, with a link emailed to it. An Admin can send that link, or set a temporary password, on {team}.",
+    team: "Team",
+    emailedLink: "With an emailed link",
+    temporary: "Temporary passwords",
+    // How long a temporary password works, as the server says: "24 hours".
+    temporaryHelp: "Set by an Admin on {team}. They work once, within {length}, and must be changed at sign-in.",
+    alwaysOn: "Always on",
+    alwaysSource: "Always",
+    sessions: "Sessions",
+    idle: "Sign out when unused for",
+    longest: "Sign out at the latest after",
+    sensitive: "Sign in again for a sensitive change",
+    // How long a typed password counts, as the server says: "15 minutes".
+    sensitiveHelp:
+      "Keys, passwords, the team and these settings ask for the password when it was not typed in the last {length}.",
   },
   // Settings › Server.
   server: {

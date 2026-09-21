@@ -29,6 +29,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/templates", name: "admin-settings-templates", component: Blank },
       { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
+      { path: "/settings/signin", name: "admin-settings-signin", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       ...(drafts
@@ -2987,6 +2988,38 @@ describe("what a change changed", () => {
       { what: "Reminder before a card expires", before: "Off", after: "60 days before" },
       { what: "Day autopay charges", before: "Weekly", after: "—" },
     ]);
+  });
+
+  it("says staff sign-in's settings as its page does, on its page", () => {
+    const changed = entry(1, "settings.changed", {
+      details: {
+        section: "signin",
+        changes: [
+          setting("password_length", 12, 16),
+          setting("refuse_common", true, false),
+          setting("lock_tries", 5, 3),
+          setting("lock_minutes", 15, 1440),
+          setting("lock_minutes", 90, 60),
+          setting("reset_link_lasts", "15m", "1h"),
+          setting("idle_after", "1h", "4h"),
+          setting("session_lasts", "12h", "24h"),
+        ],
+      },
+    });
+    expect(words().changes(changed)).toEqual([
+      { what: "Least length of a staff password", before: "12 characters", after: "16 characters" },
+      { what: "Refusal of common passwords", before: "On", after: "Off" },
+      { what: "Wrong tries before a lock", before: "5", after: "3" },
+      { what: "Time an account is locked", before: "15 minutes", after: "24 hours" },
+      { what: "Time an account is locked", before: "90 minutes", after: "1 hour" },
+      { what: "Length of reset links", before: "15 minutes", after: "1 hour" },
+      { what: "Time a session may go unused", before: "1 hour", after: "4 hours" },
+      { what: "Longest time a session lasts", before: "12 hours", after: "24 hours" },
+    ]);
+    expect(words().where(changed)).toEqual({
+      label: "Settings › Staff sign-in",
+      to: { name: "admin-settings-signin" },
+    });
   });
 
   it("says the branding as its page does", () => {

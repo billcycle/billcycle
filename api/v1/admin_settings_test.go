@@ -90,7 +90,7 @@ func TestReadingTheSettings(t *testing.T) {
 	}
 	if want := []string{
 		"general", "branding", "invoicing", "taxes", "payments", "stripe", "paypal", "autopay", "late_fees", "portal",
-		"mail", "server",
+		"mail", "signin", "server",
 	}; !slices.Equal(names, want) {
 		t.Fatalf("sections %v, want %v", names, want)
 	}

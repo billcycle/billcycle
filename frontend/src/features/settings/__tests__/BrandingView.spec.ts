@@ -102,6 +102,7 @@ async function open(settings = view(), me: Staff = { ...sam, permissions: [...sa
       "portal",
       "templates",
       "mail",
+      "signin",
       "team",
       "roles",
       "server",
