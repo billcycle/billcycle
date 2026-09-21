@@ -226,7 +226,7 @@ func isWrongPassword(err error) bool {
 // checkNew holds a new password to the rules.
 func checkNew(plain, field string) error {
 	var p *password.Problem
-	if err := password.Validate(plain); errors.As(err, &p) {
+	if err := password.Standard.Validate(plain); errors.As(err, &p) {
 		return problem(p, field)
 	}
 	return nil

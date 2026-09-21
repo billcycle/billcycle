@@ -173,7 +173,7 @@ func (s *Service) refuseUnknown(ctx context.Context, username, plain string, cli
 	}
 	s.countFrom(client)
 	s.log.Warn("admin sign-in refused", "username", username, "known", false)
-	if l, lockedNow := s.unknown.Fail(username, now); lockedNow {
+	if l, lockedNow := s.unknown.Fail(username, now, password.StandardLock); lockedNow {
 		return accountLocked(l.LockedUntil)
 	}
 	return wrongPassword()
@@ -196,7 +196,7 @@ func (s *Service) failed(ctx context.Context, id uint64, username string, client
 		if err != nil {
 			return err
 		}
-		l, lockedNow := lockoutOf(a).Fail(now)
+		l, lockedNow := lockoutOf(a).Fail(now, password.StandardLock)
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(lockoutColumns(l)).Error; err != nil {
 			return fmt.Errorf("count a wrong password: %w", err)
 		}
@@ -214,7 +214,7 @@ func (s *Service) failed(ctx context.Context, id uint64, username string, client
 	})
 	if err != nil {
 		s.log.Error("could not count a wrong password, so it is counted in memory", "username", username, "error", err)
-		if l, lockedNow := s.unknown.Fail(username, now); lockedNow {
+		if l, lockedNow := s.unknown.Fail(username, now, password.StandardLock); lockedNow {
 			return accountLocked(l.LockedUntil)
 		}
 		return wrongPassword()

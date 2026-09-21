@@ -289,7 +289,7 @@ type temporaryPassword struct {
 // temporary makes a temporary password, set by setBy (a name, or "" for the
 // command line), and returns it with what goes on the account.
 func (s *Service) temporary(ctx context.Context, setBy string) (string, temporaryPassword, error) {
-	plain, err := password.Temporary()
+	plain, err := password.Temporary(password.MinLength)
 	if err != nil {
 		return "", temporaryPassword{}, err
 	}
