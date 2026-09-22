@@ -6723,7 +6723,11 @@ export const en = {
     changedJustNow: "Changed just now",
     current: "Current password",
     newPassword: "New password",
-    newHelp: "At least {n} characters. Common and leaked passwords are refused.",
+    // The new password's rules, as Settings › Staff sign-in sets them; {page} is that page, a link for whoever may open
+    // it.
+    newHelp: "At least {n} characters. Common and leaked passwords are refused; {page} sets the rules.",
+    newHelpCommonAllowed: "At least {n} characters; {page} sets the rules.",
+    rulesPage: "Staff sign-in",
     again: "Type it again",
     mismatch: "The two copies do not match.",
     change: "Change password",

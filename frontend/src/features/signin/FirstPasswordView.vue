@@ -14,8 +14,8 @@ import { usePasswordRules } from "@/features/signin/composables/usePasswordRules
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // The first page somebody signed in with a temporary password sees, and the only one that opens for them until they
-// have chosen their own (router/adminGuards.ts). The rules are ticked off as it is typed, and Save waits until they are
-// all met and the two copies match. Choosing it ends the temporary password and every other session, and goes on to
+// have chosen their own (router/adminGuards.ts). The rules, as Settings › Staff sign-in sets them, are ticked off as it
+// is typed, and Save waits until they are all met and the two copies match. Choosing it ends the temporary password and every other session, and goes on to
 // admin.
 //
 // The drawing's foot names the business and the version, which join when there is a business and a version to name.
@@ -27,7 +27,11 @@ const ids = { password: useId(), again: useId(), error: useId(), mismatch: useId
 const password = ref("");
 const again = ref("");
 const check = usePasswordCheck(password, checkFirstPassword);
-const { rules, meter, met } = usePasswordRules(password, check, { temporary: true });
+const { rules, meter, met } = usePasswordRules(password, check, {
+  temporary: true,
+  least: () => session.rules.password_length,
+  common: () => session.rules.refuse_common,
+});
 
 const mismatch = computed(() => again.value !== "" && again.value !== password.value);
 

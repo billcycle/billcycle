@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, reactive, ref, useId } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
-import { app } from "@/content/app";
 import { changePassword, type Session } from "@/features/profile/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -14,7 +14,7 @@ import { shortDay } from "@/utils/dates";
 // says where. A wrong current password counts towards the account's lock, as at sign-in. The three fields are required,
 // and the browser says so of an empty one before anything is sent.
 //
-// The drawing's help links to Staff sign-in, which sets the rules; the link joins with that page.
+// The new password's help says the rules as Settings › Staff sign-in sets them, and leads there for whoever may open it.
 const props = defineProps<{ me: Staff }>();
 const emit = defineEmits<{ changed: [signedOut: Session[]] }>();
 const session = useAdminSessionStore();
@@ -106,7 +106,20 @@ async function change(): Promise<void> {
           required
         />
         <div v-if="error.field === 'next'" class="invalid-feedback">{{ error.message }}</div>
-        <div :id="ids.nextHelp" class="form-text">{{ t("profile.newHelp", { n: app.minPasswordLength }) }}</div>
+        <div :id="ids.nextHelp" class="form-text">
+          <I18nT
+            :keypath="session.rules.refuse_common ? 'profile.newHelp' : 'profile.newHelpCommonAllowed'"
+            scope="global"
+          >
+            <template #n>{{ session.rules.password_length }}</template>
+            <template #page>
+              <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-signin' }">{{
+                t("profile.rulesPage")
+              }}</RouterLink>
+              <template v-else>{{ t("profile.rulesPage") }}</template>
+            </template>
+          </I18nT>
+        </div>
       </div>
       <div class="mb-3">
         <label class="form-label" :for="ids.again">{{ t("profile.again") }}</label>

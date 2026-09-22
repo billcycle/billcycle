@@ -22,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/staff"
 )
 
@@ -76,13 +77,28 @@ type resetUseRequest struct {
 }
 
 // resetCheckResponse is whose password a reset link chooses, until when it
-// works, and whether the password typed so far is a common one.
+// works, the rules the new one is held to, and whether the password typed so
+// far is a common one.
 type resetCheckResponse struct {
 	Name      string    `json:"name"`
 	Username  string    `json:"username"`
 	Role      string    `json:"role"`
 	ExpiresAt time.Time `json:"expires_at"`
-	IsCommon  bool      `json:"is_common"`
+	passwordRulesResponse
+	IsCommon bool `json:"is_common"`
+}
+
+// passwordRulesResponse is what a password chosen now is held to, for the
+// pages that tick the rules off as it is typed: the fewest characters it may
+// have, and whether a common one is refused.
+type passwordRulesResponse struct {
+	PasswordLength int  `json:"password_length"`
+	RefuseCommon   bool `json:"refuse_common"`
+}
+
+// newPasswordRulesResponse maps the rules for a new password.
+func newPasswordRulesResponse(r password.Rules) passwordRulesResponse {
+	return passwordRulesResponse{PasswordLength: r.MinLength, RefuseCommon: r.RefuseCommon}
 }
 
 // resetDoneResponse is the username a password was chosen for, for the
@@ -120,6 +136,7 @@ type StaffResponse struct {
 // pages that say so: the interface repeats none of these numbers itself.
 // Lengths of time are in minutes.
 type rulesResponse struct {
+	passwordRulesResponse
 	// RecentMinutes is how long a typed password counts as typed lately,
 	// for the changes that ask for it again.
 	RecentMinutes int `json:"recent_minutes"`
@@ -130,7 +147,8 @@ type rulesResponse struct {
 // newRulesResponse maps how staff sign in.
 func newRulesResponse(r staff.Rules) rulesResponse {
 	return rulesResponse{
-		RecentMinutes: int(r.RecentFor / time.Minute), TemporaryMinutes: int(r.TemporaryFor / time.Minute),
+		passwordRulesResponse: newPasswordRulesResponse(r.Passwords),
+		RecentMinutes:         int(r.RecentFor / time.Minute), TemporaryMinutes: int(r.TemporaryFor / time.Minute),
 	}
 }
 

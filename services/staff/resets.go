@@ -170,30 +170,34 @@ func (s *Service) sendReset(ctx context.Context, a *models.Staff, actor audit.Ac
 	return nil
 }
 
-// ResetCheck is who a reset link is for, until when it works, and what
-// CheckReset found of the password typed so far.
+// ResetCheck is who a reset link is for, until when it works, what the new
+// password is held to, and what CheckReset found of the password typed so
+// far.
 type ResetCheck struct {
 	Staff     models.Staff
 	ExpiresAt time.Time
+	Rules     password.Rules
 	// Common is set when the password is on the list of common and leaked
-	// passwords.
+	// passwords, while common passwords are refused.
 	Common bool
 }
 
 // CheckReset reads the link token came in, for the page it opens to say
-// whose password it chooses, or that the link no longer works; and says
-// whether plain, as typed so far, is a common password, for the page to
-// tick the rules off as it goes. Reset checks every rule again.
+// whose password it chooses and the rules it is held to, or that the link no
+// longer works; and says whether plain, as typed so far, is a common
+// password, for the page to tick the rules off as it goes. Reset checks
+// every rule again.
 func (s *Service) CheckReset(ctx context.Context, token, plain string, client Client) (ResetCheck, error) {
 	r, a, err := s.resetFor(ctx, s.db, token, client, false)
 	if err != nil {
 		return ResetCheck{}, err
 	}
-	out := ResetCheck{Staff: *a, ExpiresAt: r.ExpiresAt}
+	rules := s.passwordRules()
+	out := ResetCheck{Staff: *a, ExpiresAt: r.ExpiresAt, Rules: rules}
 	// Counted by the page, like a first password's: one too short or too
-	// long to be chosen is on no list.
+	// long to be chosen by any rules is on no list.
 	if utf8.RuneCountInString(plain) >= password.MinLength && len(plain) <= password.MaxLength {
-		out.Common = password.IsCommon(plain)
+		out.Common = rules.RefuseCommon && password.IsCommon(plain)
 	}
 	return out, nil
 }
@@ -209,7 +213,7 @@ func (s *Service) Reset(ctx context.Context, token, plain string, client Client)
 	if _, _, err := s.resetFor(ctx, s.db, token, client, false); err != nil {
 		return nil, err
 	}
-	if err := checkNew(plain, "password"); err != nil {
+	if err := checkNew(s.passwordRules(), plain, "password"); err != nil {
 		return nil, err
 	}
 	hash, err := s.hash(ctx, plain)

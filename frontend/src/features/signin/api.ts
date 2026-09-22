@@ -25,13 +25,16 @@ export function requestReset(username: string): Promise<ResetRequested> {
   return call<ResetRequested>("POST", "/admin/password-resets", { username });
 }
 
-// ResetCheck is whose password a reset link chooses, until when the link works, and whether the password typed so far
-// is a common one (resetCheckResponse).
+// ResetCheck is whose password a reset link chooses, until when the link works, the rules the new one is held to (the
+// fewest characters, and whether a common one is refused), and whether the password typed so far is a common one
+// (resetCheckResponse).
 export interface ResetCheck {
   name: string;
   username: string;
   role: Role;
   expires_at: string;
+  password_length: number;
+  refuse_common: boolean;
   is_common: boolean;
 }
 

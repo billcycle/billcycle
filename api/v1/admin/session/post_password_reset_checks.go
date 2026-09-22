@@ -35,6 +35,6 @@ func (h *Handler) postPasswordResetChecks(c *gin.Context) {
 	}
 	response.OK(c, resetCheckResponse{
 		Name: got.Staff.Name, Username: got.Staff.Username, Role: got.Staff.Role, ExpiresAt: got.ExpiresAt,
-		IsCommon: got.Common,
+		passwordRulesResponse: newPasswordRulesResponse(got.Rules), IsCommon: got.Common,
 	})
 }

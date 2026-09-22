@@ -15,7 +15,8 @@
 // rules for their passwords and their accounts.
 //
 // Staff sign in with a username and a password kept here, hashed
-// (services/password). Five wrong passwords in a row lock an account
+// (services/password), and chosen to the rules Settings › Staff sign-in
+// sets (Options.Settings). Five wrong passwords in a row lock an account
 // for fifteen minutes, and a username nobody has locks the same way, so that
 // the answers never say who has an account. An Admin who sets a temporary
 // password replaces the password with it; the session the temporary password
@@ -34,12 +35,14 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // The limits on sessions and sign-ins.
@@ -86,8 +89,17 @@ const (
 	ActionPasswordReset   = "staff.password_reset" //nolint:gosec // an action's name, not a credential
 )
 
+// Settings is where the service reads Settings › Staff sign-in, as it
+// stands at each use.
+type Settings interface {
+	Current() settings.Values
+}
+
 // Options configure the service.
 type Options struct {
+	// Settings are the business's rules for staff sign-in. Nil keeps them
+	// as first start leaves them.
+	Settings Settings
 	// Limits counts wrong passwords by address. Nil makes one for the
 	// service alone.
 	Limits *ratelimit.Memory
@@ -121,6 +133,7 @@ type Runs interface {
 // Service signs staff in and keeps their accounts.
 type Service struct {
 	db       *gorm.DB
+	settings Settings
 	limits   *ratelimit.Memory
 	mailer   Mailer
 	resetURL string
@@ -150,17 +163,39 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if hasher == nil {
 		hasher = password.NewHasher(password.HashesAtOnce)
 	}
+	rules := opts.Settings
+	if rules == nil {
+		rules = firstStart{}
+	}
 	return &Service{
-		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs, more: opts.AlsoSweep, now: now,
+		db: gdb, settings: rules, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs,
+		more: opts.AlsoSweep, now: now,
 		log:     log.With("component", "staff"),
 		unknown: password.NewUnknownLocks(), hasher: hasher,
 		setupUntil: now().Add(SetupWindow),
 	}
 }
 
+// firstStart is the settings as first start leaves them, for a service given
+// none.
+type firstStart struct{}
+
+func (firstStart) Current() settings.Values { return settings.FromConfig(config.Config{}) }
+
+// policy is Settings › Staff sign-in as it stands now.
+func (s *Service) policy() settings.SignIn { return s.settings.Current().SignIn }
+
+// passwordRules are what a password chosen now is held to.
+func (s *Service) passwordRules() password.Rules {
+	p := s.policy()
+	return password.Rules{MinLength: p.PasswordLength, RefuseCommon: p.RefuseCommon}
+}
+
 // Rules are how staff sign in now, for the pages that say so: the interface
 // repeats none of these numbers itself.
 type Rules struct {
+	// Passwords are what a password chosen now is held to.
+	Passwords password.Rules
 	// RecentFor is how long a typed password counts as typed lately, for
 	// the changes that ask for it again.
 	RecentFor time.Duration
@@ -170,7 +205,7 @@ type Rules struct {
 
 // Rules are how staff sign in now.
 func (s *Service) Rules() Rules {
-	return Rules{RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime}
+	return Rules{Passwords: s.passwordRules(), RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime}
 }
 
 // Client is the browser asking.

@@ -280,6 +280,7 @@ describe("Settings › Staff sign-in", () => {
         lock_minutes: { value: 60, changed: alex },
       }),
       [SAVE]: () => saved({ password_length: 20, lock_tries: 3, lock_minutes: 1440, session_lasts: "24h" }),
+      "GET /admin/session": { staff: admin, rules: { ...FIRST_RULES, password_length: 20 } },
     });
     expect(source(w, "Passwords are at least")).toBe("Changed by Alex Rivera, Nov 2 · default 12 characters Reset");
     expect(source(w, "Wrong passwords")).toBe(
@@ -306,6 +307,8 @@ describe("Settings › Staff sign-in", () => {
       session_lasts: "24h",
     });
     expect(toasts()).toEqual(["Saved."]);
+    // The pages that say the rules have them as saved.
+    expect(useAdminSessionStore().rules.password_length).toBe(20);
     expect(source(w, "Passwords are at least")).toBe("Changed by Sam Ortiz, Dec 24 · default 12 characters Reset");
     expect(source(w, "Wrong passwords")).toBe(
       "Changed by Sam Ortiz, Dec 24 · default lock for 15 minutes after 5 Reset",

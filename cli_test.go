@@ -102,6 +102,35 @@ func TestTheAdminsCommand(t *testing.T) {
 	}
 }
 
+// A temporary password made on the server is as long as Settings › Staff
+// sign-in asks a password to be, as one an Admin sets is.
+func TestTheAdminsCommandFollowsStaffSignIn(t *testing.T) {
+	cliEnv(t)
+	if code, _, errOut := admins(t, "add", "sortiz", "--name", "Sam Ortiz", "--email", "sam@harborpine.example"); code != 0 {
+		t.Fatalf("add: %d %q", code, errOut)
+	}
+	prepared(t, func(gdb *gorm.DB) error {
+		return gdb.Create(&models.Setting{Name: "signin.password_length", Value: "40", UpdatedAt: time.Now(),
+			UpdatedBy: "Sam Ortiz"}).Error
+	})
+	for _, args := range [][]string{{"password", "sortiz"}, {"add", "pmoss", "--name", "Pat Moss", "--email", "pat@harborpine.example"}} {
+		code, out, errOut := admins(t, args...)
+		shown := regexp.MustCompile(`\n {4}([a-z0-9-]+)\n`).FindStringSubmatch(out)
+		if code != 0 || shown == nil || len(shown[1]) < 40 {
+			t.Fatalf("%v: %d %q %q, want a temporary password of 40 characters at least", args, code, out, errOut)
+		}
+	}
+
+	// Settings it cannot read stop either command before it changes
+	// anything, saying why.
+	prepared(t, madeBy(unreadableSetting))
+	for _, args := range [][]string{{"password", "sortiz"}, {"add", "rkim", "--name", "Robin Kim", "--email", "robin@harborpine.example"}} {
+		if code, out, errOut := admins(t, args...); code != 1 || out != "" || !strings.Contains(errOut, "read the settings") {
+			t.Fatalf("%v: %d %q %q, want 1 saying the settings could not be read", args, code, out, errOut)
+		}
+	}
+}
+
 // A configuration that does not validate stops the command before it opens
 // anything, saying why.
 func TestTheAdminsCommandWithABadConfiguration(t *testing.T) {

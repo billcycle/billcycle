@@ -29,14 +29,31 @@ describe("who is signed in to admin", () => {
   it("keeps how staff sign in as the server says it, and as BillCycle starts until it has", async () => {
     const session = useAdminSessionStore();
     expect(session.rules).toEqual(FIRST_RULES);
-    const rules = { recent_minutes: 15, temporary_minutes: 1440 };
-    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: sam, rules: { ...rules, recent_minutes: 10 } })));
+    expect(session.rules).toEqual({
+      password_length: 12,
+      refuse_common: true,
+      recent_minutes: 15,
+      temporary_minutes: 1440,
+    });
+    const rules = { ...FIRST_RULES, password_length: 20, recent_minutes: 10 };
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: sam, rules })));
     await session.whoami();
-    expect(session.rules).toEqual({ ...rules, recent_minutes: 10 });
+    expect(session.rules).toEqual(rules);
     // An answer without them, as a test's may be, leaves them as they were.
     fetchMock.mockImplementation(() => Promise.resolve(json({ staff: sam }, 201)));
     await session.signIn("sortiz", "harbor-lantern-26-fig");
-    expect(session.rules).toEqual({ ...rules, recent_minutes: 10 });
+    expect(session.rules).toEqual(rules);
+  });
+
+  it("reads the session again once a page has changed how staff sign in", async () => {
+    const session = useAdminSessionStore();
+    const rules = { ...FIRST_RULES, refuse_common: false };
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: { ...sam, name: "Sam O." }, rules })));
+    await session.reread();
+    expect(fetchMock.mock.calls.map(([path, init]) => [String(path), init?.method ?? "GET"])).toEqual([
+      ["/api/v1/admin/session", "GET"],
+    ]);
+    expect([session.me?.name, session.rules, session.known]).toEqual(["Sam O.", rules, true]);
   });
 
   it("is nobody when the server says nobody is, and the server is not asked again", async () => {

@@ -157,7 +157,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		t.Fatal(err)
 	}
 	outbox := mail.NewOutbox(keys, renderer, nil)
-	svc := staff.New(gdb, staff.Options{Mailer: outbox, ResetURL: cfg.App.PublicURL + "/admin/reset"}, log)
+	svc := staff.New(gdb, staff.Options{Settings: store, Mailer: outbox, ResetURL: cfg.App.PublicURL + "/admin/reset"},
+		log)
 	worker := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
 	configure := func(v settings.Values) {
 		worker.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))

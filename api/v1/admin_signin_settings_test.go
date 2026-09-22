@@ -105,3 +105,50 @@ func TestChangingStaffSignIn(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: lee, body: map[string]any{"lock_tries": 10}}),
 		http.StatusForbidden, "forbidden")
 }
+
+// A password is chosen to the rules as they are saved, which the session and
+// a reset link's page say: a longer least length refuses a shorter one, and
+// with common passwords allowed, one is neither ticked off nor refused.
+func TestStaffPasswordsFollowStaffSignIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	lee := a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/signin", cookie: sam,
+		body: map[string]any{"password_length": 22, "refuse_common": false}}), http.StatusOK, "")
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if rules := decode[session](t, rec).Rules; rules["password_length"] != float64(22) || rules["refuse_common"] != false {
+		t.Fatalf("rules %v", rules)
+	}
+
+	// Lee's password, chosen before, signs in still; a new one is held to
+	// the rules saved.
+	old := a.signIn("lchen", leePassword, phoneUA)
+	change := func(next string) request {
+		return request{method: http.MethodPut, path: "/api/v1/admin/profile/password", cookie: old,
+			body: map[string]string{"current_password": leePassword, "new_password": next}}
+	}
+	rec = a.do(change("quiet-harbor-maple-88"))
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec); got.Error != "A password needs at least 22 characters." || got.Details["rule"] != "length" {
+		t.Fatalf("a short password: %s", rec.Body)
+	}
+
+	// A reset link's page says the rules, and ticks off no common password.
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets",
+		body: map[string]string{"username": "lchen"}}), http.StatusOK, "")
+	link, _ := a.resetLink(lee.ID)
+	_, token, _ := strings.Cut(link, "#")
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets/checks",
+		body: map[string]string{"token": token, "password": "12345678912345678912345678"}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[map[string]any](t, rec); got["password_length"] != float64(22) || got["refuse_common"] != false ||
+		got["is_common"] != false {
+		t.Fatalf("checked: %s", rec.Body)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets/confirmations",
+		body: map[string]string{"token": token, "password": "12345678912345678912345678"}}), http.StatusOK, "")
+	a.signIn("lchen", "12345678912345678912345678", phoneUA)
+}

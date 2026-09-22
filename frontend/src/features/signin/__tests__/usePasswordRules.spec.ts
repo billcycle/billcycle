@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import { defineComponent, ref, type Ref } from "vue";
+import { defineComponent, nextTick, ref, type Ref } from "vue";
 
 import {
   usePasswordRules,
@@ -70,6 +70,35 @@ describe("a new password's rules", () => {
       true,
     ]);
     expect(rulesFor("qwertyuiop12", { is_common: true }, false).met.value).toBe(false);
+  });
+
+  it("holds a staff password to the rules Staff sign-in gives, as they change", async () => {
+    const least = ref(20);
+    const common = ref(false);
+    let rules!: PasswordRules;
+    mount(
+      defineComponent({
+        setup() {
+          rules = usePasswordRules(ref("quiet-ledger-maple-77"), ref<PasswordCheck | null>({ is_common: true }), {
+            least,
+            common,
+          });
+          return () => null;
+        },
+      }),
+    );
+    // A common password is not ruled out where common passwords are allowed.
+    expect(rules.rules.value.map((r) => [r.words, r.state])).toEqual([["At least 20 characters", 1]]);
+    expect([rules.meter.value.word, rules.met.value]).toEqual(["Strong", true]);
+
+    least.value = 24;
+    common.value = true;
+    await nextTick();
+    expect(rules.rules.value.map((r) => [r.words, r.state])).toEqual([
+      ["At least 24 characters: 21 so far", -1],
+      ["Not a common password", 0],
+    ]);
+    expect([rules.meter.value.word, rules.met.value]).toEqual(["Too short", false]);
   });
 
   it("rules out the email address a password signs in with, however it is written", () => {

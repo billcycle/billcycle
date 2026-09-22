@@ -8,6 +8,7 @@ import { errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
+import { app } from "@/content/app";
 import { checkReset, confirmReset, type ResetCheck } from "@/features/signin/api";
 import PasswordRules from "@/features/signin/components/PasswordRules.vue";
 import { usePasswordCheck } from "@/features/signin/composables/usePasswordCheck";
@@ -82,7 +83,12 @@ const check = usePasswordCheck(password, (typed, signal) =>
     throw e;
   }),
 );
-const { rules, meter, met } = usePasswordRules(password, check);
+// The rules are Settings › Staff sign-in's, as the link's first read said them.
+const link = computed(() => (state.value.kind === "choosing" ? state.value.link : null));
+const { rules, meter, met } = usePasswordRules(password, check, {
+  least: () => link.value?.password_length ?? app.minPasswordLength,
+  common: () => link.value?.refuse_common ?? true,
+});
 const mismatch = computed(() => again.value !== "" && again.value !== password.value);
 
 async function save(): Promise<void> {

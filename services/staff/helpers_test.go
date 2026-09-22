@@ -28,9 +28,11 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -83,6 +85,40 @@ func openDB(t *testing.T) *gorm.DB {
 
 func newService(gdb *gorm.DB, c *clock) *Service {
 	return New(gdb, Options{Now: c.now}, testsupport.Logger())
+}
+
+// policy is Settings › Staff sign-in as a test has it, which it may change
+// as an Admin saving them would.
+type policy struct {
+	mu sync.Mutex
+	v  settings.Values
+}
+
+// newPolicy is the settings as first start leaves them, with change made to
+// Staff sign-in.
+func newPolicy(change func(*settings.SignIn)) *policy {
+	v := settings.FromConfig(config.Config{})
+	change(&v.SignIn)
+	return &policy{v: v}
+}
+
+func (p *policy) Current() settings.Values {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.v
+}
+
+// set changes Staff sign-in.
+func (p *policy) set(change func(*settings.SignIn)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change(&p.v.SignIn)
+}
+
+// newServiceUnder is the service going by Staff sign-in as p has it, sending
+// reset links to box.
+func newServiceUnder(gdb *gorm.DB, c *clock, p *policy, box *postbox) *Service {
+	return New(gdb, Options{Now: c.now, Settings: p, Mailer: box, ResetURL: resetPage}, testsupport.Logger())
 }
 
 // addStaff adds somebody with a password of their own.

@@ -147,6 +147,8 @@ async function submit(): Promise<void> {
   if (await form.save()) {
     refills.forEach((r) => r());
     toasts.success(t("settings.save.saved"));
+    // The pages that say the rules take them from the session, which is read again to have them as saved.
+    void session.reread().catch(() => undefined);
   }
 }
 </script>

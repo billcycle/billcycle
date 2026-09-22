@@ -8,6 +8,7 @@ import { acceptHMRUpdate, defineStore } from "pinia";
 import { computed, onScopeDispose, ref } from "vue";
 
 import { ApiError, call, onUnauthorized } from "@/api/http";
+import { app } from "@/content/app";
 
 // The four roles, by the names the API gives them (services/staff/roles.go), in the order the pages list them.
 export const roles = ["admin", "billing", "staff", "viewer"] as const;
@@ -63,6 +64,9 @@ export interface Staff {
 // Rules are how staff sign in, as the server goes by it now (api/v1/admin/session, rulesResponse), for the pages that
 // say so: no page repeats one of these numbers of its own. Lengths of time are in minutes.
 export interface Rules {
+  // The fewest characters a new password may have, and whether a common one is refused (Settings › Staff sign-in).
+  password_length: number;
+  refuse_common: boolean;
   // How long a typed password counts as typed lately, for the changes that ask for it again.
   recent_minutes: number;
   // How long a temporary password works, once.
@@ -70,7 +74,12 @@ export interface Rules {
 }
 
 // FIRST_RULES are how staff sign in as BillCycle starts, which the pages say until the server has said otherwise.
-export const FIRST_RULES: Readonly<Rules> = { recent_minutes: 15, temporary_minutes: 24 * 60 };
+export const FIRST_RULES: Readonly<Rules> = {
+  password_length: app.minPasswordLength,
+  refuse_common: true,
+  recent_minutes: 15,
+  temporary_minutes: 24 * 60,
+};
 
 interface SessionBody {
   staff: Staff;
@@ -142,6 +151,12 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     known.value = true;
     ended.value = false;
     return body.staff;
+  }
+
+  // reread asks the server again who is signed in and how staff sign in, after a page here changed how, as Settings ›
+  // Staff sign-in does when it is saved.
+  async function reread(): Promise<void> {
+    keep(await call<SessionBody>("GET", "/admin/session"));
   }
 
   async function signIn(username: string, password: string): Promise<Staff> {
@@ -249,6 +264,7 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     known,
     ended,
     whoami,
+    reread,
     signIn,
     choosePassword,
     confirm,

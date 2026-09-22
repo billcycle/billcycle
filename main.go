@@ -440,7 +440,8 @@ func runContext(ctx context.Context) error {
 		exportService  *exports.Service
 	)
 	staffService := staff.New(gdb, staff.Options{
-		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
+		Settings: store, Limits: limits, Hasher: hasher, Mailer: outbox, Runs: runs,
+		ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset",
 		AlsoSweep: func(ctx context.Context) error {
 			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx),
 				importService.Sweep(ctx), exportService.Sweep(ctx))
