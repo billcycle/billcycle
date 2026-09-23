@@ -16,6 +16,7 @@ package staff
 import (
 	"fmt"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -209,5 +210,50 @@ func TestTheRulesSaid(t *testing.T) {
 	want.Passwords = password.Rules{MinLength: 16}
 	if got := s.Rules(); got != want {
 		t.Fatalf("changed: %+v, want %+v", got, want)
+	}
+}
+
+// Wrong passwords lock an account as Settings › Staff sign-in says, and a
+// username nobody has alike: every answer says the lock, the tries and the
+// minutes, for the sign-in page.
+func TestTheLockFollowsTheSettings(t *testing.T) {
+	for _, username := range []string{"lchen", "nobody"} {
+		t.Run(username, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newServiceUnder(gdb, c, newPolicy(func(p *settings.SignIn) { p.LockTries, p.LockMinutes = 3, 60 }),
+				&postbox{})
+			addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			for i := range 2 {
+				_, err := s.SignIn(t.Context(), username, "wrong-but-long-enough", laptop)
+				if codeOf(err) != apierr.CodeInvalidCredentials || detail(err, "tries") != 3 || detail(err, "minutes") != 60 {
+					t.Fatalf("try %d: %v", i+1, err)
+				}
+			}
+			_, err := s.SignIn(t.Context(), username, "wrong-but-long-enough", laptop)
+			e, _ := apierr.As(err)
+			if codeOf(err) != apierr.CodeAccountLocked || !sameTime(detail(err, "until"), c.now().Add(time.Hour)) ||
+				detail(err, "tries") != 3 || e.Message != "This account is locked for now: 3 wrong passwords were typed in a row." {
+				t.Fatalf("the third: %v", err)
+			}
+		})
+	}
+}
+
+// A lock of fewer tries than were typed already locks at the next wrong
+// password, and a longer one is for the locks after.
+func TestAChangedLockAppliesAtTheNextTry(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	rules := newPolicy(noChange)
+	s := newServiceUnder(gdb, c, rules, &postbox{})
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	for range 3 {
+		_, _ = s.SignIn(t.Context(), "lchen", "wrong-but-long-enough", laptop)
+	}
+	rules.set(func(p *settings.SignIn) { p.LockTries, p.LockMinutes = 3, 5 })
+	if _, err := s.SignIn(t.Context(), "lchen", "wrong-but-long-enough", laptop); codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("the fourth, with three to lock: %v", err)
+	}
+	if a := reload(t, gdb, lee.ID); a.LockedUntil == nil || !a.LockedUntil.Equal(c.now().Add(5*time.Minute)) {
+		t.Fatalf("locked until %v", a.LockedUntil)
 	}
 }

@@ -65,22 +65,50 @@ describe("staff sign-in", () => {
   });
 
   it("says a wrong username or password in one message, and empties the password", async () => {
-    fetchMock.mockResolvedValue(json({ error: "x", code: "invalid_credentials" }, 401));
+    fetchMock.mockResolvedValue(
+      json({ error: "x", code: "invalid_credentials", details: { tries: 5, minutes: 15 } }, 401),
+    );
     const { wrapper } = await signInAs("sortiz", "wrong-but-long-enough");
     expect(wrapper.get('[role="alert"]').text()).toBe(
       "That username and password do not match. Check both and try again.",
     );
-    expect(wrapper.text()).toContain("Five wrong tries in a row lock the account for 15 minutes.");
+    const help = wrapper.get(".form-text");
+    expect(help.text()).toBe("After 5 wrong tries in a row, the account is locked for 15 minutes.");
+    expect(wrapper.get('input[type="password"]').attributes("aria-describedby")).toBe(help.attributes("id"));
     expect((wrapper.get('input[type="password"]').element as HTMLInputElement).value).toBe("");
+  });
+
+  it("says the lock as Staff sign-in sets it, and nothing of one the server did not say", async () => {
+    // Whole hours are said in hours, and one of them as a sentence says it.
+    for (const [minutes, length] of [
+      [1440, "24 hours"],
+      [60, "an hour"],
+    ] as const) {
+      fetchMock.mockResolvedValue(
+        json({ error: "x", code: "invalid_credentials", details: { tries: 3, minutes } }, 401),
+      );
+      const { wrapper } = await signInAs("sortiz", "wrong-but-long-enough");
+      expect(wrapper.get(".form-text").text()).toBe(
+        `After 3 wrong tries in a row, the account is locked for ${length}.`,
+      );
+      wrapper.unmount();
+    }
+
+    fetchMock.mockResolvedValue(json({ error: "x", code: "invalid_credentials" }, 401));
+    const unsaid = (await signInAs("sortiz", "wrong-but-long-enough")).wrapper;
+    expect(unsaid.find(".form-text").exists()).toBe(false);
+    expect(unsaid.get('input[type="password"]').attributes("aria-describedby")).toBeUndefined();
   });
 
   it("says until when an account is locked, takes nothing until then, and opens again after", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     vi.setSystemTime(new Date(2026, 11, 7, 9, 52));
     const until = new Date(2026, 11, 7, 10, 7).toISOString();
-    fetchMock.mockResolvedValue(json({ error: "x", code: "account_locked", details: { until } }, 423));
+    fetchMock.mockResolvedValue(json({ error: "x", code: "account_locked", details: { until, tries: 3 } }, 423));
     const { wrapper } = await signInAs("lchen", "wrong-but-long-enough");
-    expect(wrapper.get('[role="alert"]').text()).toContain("It unlocks by itself at 10:07 AM");
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      "This account is locked for now. It was locked after 3 wrong passwords in a row. It unlocks by itself at 10:07 AM, or an Admin can unlock it now in Settings › Team.",
+    );
     expect(wrapper.get('button[type="submit"]').attributes("disabled")).toBeDefined();
     expect(wrapper.get('input[autocomplete="username"]').attributes("disabled")).toBeDefined();
     vi.advanceTimersByTime(15 * 60 * 1000);

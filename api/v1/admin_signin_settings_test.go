@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -151,4 +152,72 @@ func TestStaffPasswordsFollowStaffSignIn(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets/confirmations",
 		body: map[string]string{"token": token, "password": "12345678912345678912345678"}}), http.StatusOK, "")
 	a.signIn("lchen", "12345678912345678912345678", phoneUA)
+}
+
+// Wrong passwords lock an account as Staff sign-in says, and each answer says
+// the lock, for the sign-in page.
+func TestTheLockFollowsStaffSignIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/signin", cookie: sam,
+		body: map[string]any{"lock_tries": 3, "lock_minutes": 60}}), http.StatusOK, "")
+
+	wrong := request{method: http.MethodPost, path: "/api/v1/admin/sessions",
+		body: map[string]string{"username": "lchen", "password": "wrong-but-long-enough"}}
+	for range 2 {
+		rec := a.do(wrong)
+		expect(t, rec, http.StatusUnauthorized, "invalid_credentials")
+		if got := decode[errorBody](t, rec).Details; got["tries"] != float64(3) || got["minutes"] != float64(60) {
+			t.Fatalf("a wrong password: %s", rec.Body)
+		}
+	}
+	rec := a.do(wrong)
+	expect(t, rec, http.StatusLocked, "account_locked")
+	if got := decode[errorBody](t, rec); got.Details["tries"] != float64(3) ||
+		got.Error != "This account is locked for now: 3 wrong passwords were typed in a row." {
+		t.Fatalf("the third: %s", rec.Body)
+	}
+	var lee models.Staff
+	if err := a.db.Where("username = ?", "lchen").First(&lee).Error; err != nil {
+		t.Fatal(err)
+	}
+	if lee.LockedUntil == nil || time.Until(*lee.LockedUntil) < 59*time.Minute {
+		t.Fatalf("locked until %v", lee.LockedUntil)
+	}
+}
+
+// Staff sign-in is staff's alone: with it asking for longer passwords,
+// allowing common ones and locking sooner and for longer, a customer still
+// chooses a password to the portal's own rules, and is locked after the
+// portal's own count, for its own time.
+func TestCustomersKeepTheirOwnSignIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	cookie := a.harborPineSignedIn(sam)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/signin", cookie: sam, body: map[string]any{
+		"password_length": 20, "refuse_common": false, "lock_tries": 3, "lock_minutes": 60,
+	}}), http.StatusOK, "")
+
+	choose := func(plain string) request {
+		return request{method: http.MethodPut, path: "/api/v1/portal/signing-in/password", cookie: cookie,
+			body: map[string]string{"password": plain}}
+	}
+	expect(t, a.do(choose("qwertyuiop12")), http.StatusUnprocessableEntity, "validation_failed")
+	expect(t, a.do(choose("harbor-pine-14")), http.StatusOK, "")
+
+	wrong := request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"email": "billing@harborpine.example", "password": "harbor-pine-back-door"}}
+	for range password.FailuresToLock - 1 {
+		expect(t, a.do(wrong), http.StatusUnauthorized, "invalid_credentials")
+	}
+	expect(t, a.do(wrong), http.StatusLocked, "account_locked")
+	var dana models.Person
+	if err := a.db.Where("email_key = ?", "billing@harborpine.example").First(&dana).Error; err != nil {
+		t.Fatal(err)
+	}
+	if dana.LockedUntil == nil || time.Until(*dana.LockedUntil) > password.LockFor {
+		t.Fatalf("locked until %v", dana.LockedUntil)
+	}
 }

@@ -52,7 +52,7 @@ type MemberResponse struct {
 	Email    string `json:"email"`
 	Role     string `json:"role"`
 	Disabled bool   `json:"disabled"`
-	// LockedUntil is when a lock five wrong passwords put on the account
+	// LockedUntil is when a lock wrong passwords put on the account
 	// ends; null when it is not locked.
 	LockedUntil *time.Time `json:"locked_until"`
 	// Temporary is the temporary password waiting to be replaced, if there

@@ -444,10 +444,12 @@ export const en = {
     submit: "Sign in",
     wrongLead: "That username and password do not match.",
     wrongRest: "Check both and try again.",
-    wrongHelp: "Five wrong tries in a row lock the account for 15 minutes.",
+    // The lock, as Settings › Staff sign-in sets it and the answer says it: "After 5 wrong tries in a row, the account
+    // is locked for 15 minutes."
+    wrongHelp: "After {tries} wrong tries in a row, the account is locked for {length}.",
     lockedLead: "This account is locked for now.",
-    lockedRest:
-      "Five wrong passwords were typed in a row. It unlocks by itself at {time}, or an Admin can unlock it now in Settings › Team.",
+    lockedWhy: "It was locked after {tries} wrong passwords in a row.",
+    lockedRest: "It unlocks by itself at {time}, or an Admin can unlock it now in Settings › Team.",
     forgot: "Forgot your password?",
     // Under the card, for a customer at staff's door: "Paying an invoice? Customers sign in here."
     customers: "Paying an invoice? {link}.",
@@ -8207,6 +8209,8 @@ export const en = {
     hours: "{n} hour | {n} hours",
     days: "{n} day | {n} days",
     years: "{n} year | {n} years",
+    // One hour, as a sentence says it: "It works once, within an hour."
+    anHour: "an hour",
   },
   // The foot of a list too long for one page.
   pager: {

@@ -16,11 +16,11 @@
 //
 // Staff sign in with a username and a password kept here, hashed
 // (services/password), and chosen to the rules Settings › Staff sign-in
-// sets (Options.Settings). Five wrong passwords in a row lock an account
-// for fifteen minutes, and a username nobody has locks the same way, so that
-// the answers never say who has an account. An Admin who sets a temporary
-// password replaces the password with it; the session the temporary password
-// opens may do nothing but choose a new one.
+// sets (Options.Settings). Wrong passwords in a row lock an account, as many
+// and for as long as the settings say, and a username nobody has locks the
+// same way, so that the answers never say who has an account. An Admin who
+// sets a temporary password replaces the password with it; the session the
+// temporary password opens may do nothing but choose a new one.
 //
 // The limits the drawings give are fixed here until Settings › Staff sign-in
 // is built: a session ends after an hour unused and after twelve hours at
@@ -57,12 +57,6 @@ const (
 	// TemporaryLifetime is how long a temporary password works, once.
 	TemporaryLifetime = 24 * time.Hour
 
-	// failuresToLock wrong passwords in a row lock an account for lockFor,
-	// as the sign-in page says, and as they lock a customer
-	// (services/password).
-	failuresToLock    = password.FailuresToLock
-	lockFor           = password.LockFor
-	failuresForgotten = password.FailuresForgotten
 	// failuresPerAddress wrong passwords from one address in failureWindow
 	// refuse the next unchecked, whatever username it is for: the lock
 	// guards one account, and this one address trying many.
@@ -184,6 +178,12 @@ func (firstStart) Current() settings.Values { return settings.FromConfig(config.
 
 // policy is Settings › Staff sign-in as it stands now.
 func (s *Service) policy() settings.SignIn { return s.settings.Current().SignIn }
+
+// lock is how wrong passwords lock an account now.
+func (s *Service) lock() password.Lock {
+	p := s.policy()
+	return password.Lock{Tries: p.LockTries, For: time.Duration(p.LockMinutes) * time.Minute}
+}
 
 // passwordRules are what a password chosen now is held to.
 func (s *Service) passwordRules() password.Rules {

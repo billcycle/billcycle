@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
+import { useLengthWords } from "@/composables/useLengthWords";
 import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 import TemporaryExpired from "@/features/signin/components/TemporaryExpired.vue";
@@ -14,8 +15,9 @@ import { timeOfDay } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
 // How staff get into admin: a username and a password. What the server answers decides what the page says: a wrong
-// username or password gets one message that does not say which was wrong; a locked account says until when, and
-// takes nothing more until then; and a temporary password that has expired says who can set a new one. Signing in
+// username or password gets one message that does not say which was wrong, and the lock wrong ones put on an account;
+// a locked account says until when, and takes nothing more until then; and a temporary password that has expired says
+// who can set a new one. The lock is Settings › Staff sign-in's, as the answer says it: the tries, and the minutes. Signing in
 // goes to the page the link asked for, or to choosing a password for a session opened with a temporary one.
 //
 // The username comes filled in after a new password is chosen with a reset link (?username=), and goes on to Forgot
@@ -40,14 +42,27 @@ const forgot = computed(() => ({
 const busy = ref(false);
 
 type Answer =
-  | { kind: "wrong" }
-  | { kind: "locked"; until: string }
+  | { kind: "wrong"; tries: number; minutes: number }
+  | { kind: "locked"; until: string; tries: number }
   | { kind: "expired"; setBy: string; setAt: string; email: string }
   | { kind: "other"; message: string };
 const answer = ref<Answer | null>(null);
 
 const locked = computed(() => answer.value?.kind === "locked");
 const until = computed(() => (answer.value?.kind === "locked" ? timeOfDay(answer.value.until) : ""));
+// The lock, in words: "After 5 wrong tries in a row, the account is locked for 15 minutes." An answer that does not say
+// it says nothing of it.
+const lengthWords = useLengthWords("hours", { inSentence: true });
+const lockWords = computed(() => {
+  const a = answer.value;
+  if (a?.kind === "wrong" && a.tries > 0 && a.minutes > 0) {
+    return t("signIn.wrongHelp", { tries: a.tries, length: lengthWords(`${a.minutes}m`) });
+  }
+  return a?.kind === "locked" && a.tries > 0 ? t("signIn.lockedWhy", { tries: a.tries }) : "";
+});
+const lockedRest = computed(() =>
+  [lockWords.value, t("signIn.lockedRest", { time: until.value })].filter(Boolean).join(" "),
+);
 
 // A lock lifts by itself at its time, and the form opens again then.
 let unlock = 0;
@@ -70,6 +85,12 @@ function detail(e: unknown, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+// figure is a number the server added to its refusal under key, or 0.
+function figure(e: unknown, key: string): number {
+  const value = e instanceof ApiError ? e.details[key] : undefined;
+  return typeof value === "number" ? value : 0;
+}
+
 async function signIn(): Promise<void> {
   busy.value = true;
   answer.value = null;
@@ -79,9 +100,9 @@ async function signIn(): Promise<void> {
   } catch (e) {
     if (isRefusal(e, "invalid_credentials")) {
       form.password = "";
-      answer.value = { kind: "wrong" };
+      answer.value = { kind: "wrong", tries: figure(e, "tries"), minutes: figure(e, "minutes") };
     } else if (isRefusal(e, "account_locked")) {
-      answer.value = { kind: "locked", until: detail(e, "until") };
+      answer.value = { kind: "locked", until: detail(e, "until"), tries: figure(e, "tries") };
       lockUntil(detail(e, "until"));
     } else if (isRefusal(e, "temporary_password_expired")) {
       answer.value = {
@@ -132,7 +153,7 @@ function back(): void {
           <div v-else-if="locked" class="alert alert-warning d-flex gap-2 align-items-start mb-3" role="alert">
             <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
             <div class="flex-grow-1 min-w-0">
-              <b>{{ t("signIn.lockedLead") }}</b> {{ t("signIn.lockedRest", { time: until }) }}
+              <b>{{ t("signIn.lockedLead") }}</b> {{ lockedRest }}
             </div>
           </div>
           <div
@@ -166,11 +187,11 @@ function back(): void {
               class="form-control"
               :class="{ 'is-invalid': answer?.kind === 'wrong' }"
               autocomplete="current-password"
-              :aria-describedby="answer?.kind === 'wrong' ? ids.help : undefined"
+              :aria-describedby="answer?.kind === 'wrong' && lockWords ? ids.help : undefined"
               :disabled="locked"
               required
             />
-            <div v-if="answer?.kind === 'wrong'" :id="ids.help" class="form-text">{{ t("signIn.wrongHelp") }}</div>
+            <div v-if="answer?.kind === 'wrong' && lockWords" :id="ids.help" class="form-text">{{ lockWords }}</div>
           </div>
           <button type="submit" class="btn btn-primary w-100" :disabled="busy || locked">
             {{ t("signIn.submit") }}

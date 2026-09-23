@@ -200,10 +200,10 @@ func (s *Service) checkOwn(ctx context.Context, p *Principal, plain string, clie
 		return "", fmt.Errorf("read the account: %w", err)
 	}
 	if l := lockoutOf(&a); l.Locked(s.now()) {
-		return "", accountLocked(l.LockedUntil)
+		return "", s.accountLocked(l.LockedUntil)
 	}
 	if l := s.unknown.Get(a.Username); l.Locked(s.now()) {
-		return "", accountLocked(l.LockedUntil)
+		return "", s.accountLocked(l.LockedUntil)
 	}
 	switch err := s.check(ctx, plain, a.PasswordHash); {
 	case errors.Is(err, password.ErrMismatch):

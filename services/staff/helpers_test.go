@@ -36,6 +36,14 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
+// The lock as first start leaves it: five wrong passwords in a row lock an
+// account for fifteen minutes, and one is forgotten fifteen minutes on.
+const (
+	failuresToLock    = password.FailuresToLock
+	lockFor           = password.LockFor
+	failuresForgotten = password.FailuresForgotten
+)
+
 // The passwords of the people in these tests.
 const (
 	leePassword = "quiet-ledger-maple-77"

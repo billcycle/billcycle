@@ -169,8 +169,8 @@ func (s *Service) SetTemporaryPassword(ctx context.Context, p *Principal, id uin
 	return &WithTemporary{Staff: *a, Temporary: plain, SignedOut: signedOut}, nil
 }
 
-// Unlock lifts the lock five wrong passwords put on an account, before it
-// ends by itself.
+// Unlock lifts the lock wrong passwords put on an account, before it ends by
+// itself.
 func (s *Service) Unlock(ctx context.Context, p *Principal, id uint64) (*models.Staff, error) {
 	return s.change(ctx, p.Actor(), id, func(_ *gorm.DB, a *models.Staff) (string, map[string]any, error) {
 		if !a.LockedAt(s.now()) {
