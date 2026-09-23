@@ -44,7 +44,7 @@ const busy = ref(false);
 type Answer =
   | { kind: "wrong"; tries: number; minutes: number }
   | { kind: "locked"; until: string; tries: number }
-  | { kind: "expired"; setBy: string; setAt: string; email: string }
+  | { kind: "expired"; setBy: string; setAt: string; email: string; lasts: number }
   | { kind: "other"; message: string };
 const answer = ref<Answer | null>(null);
 
@@ -110,6 +110,7 @@ async function signIn(): Promise<void> {
         setBy: detail(e, "set_by"),
         setAt: detail(e, "set_at"),
         email: detail(e, "email"),
+        lasts: figure(e, "minutes"),
       };
     } else {
       answer.value = { kind: "other", message: errorMessage(e) };
@@ -136,6 +137,7 @@ function back(): void {
           :set-by="answer.setBy"
           :set-at="answer.setAt"
           :email="answer.email"
+          :lasts="answer.lasts"
           @back="back"
         />
         <form v-else @submit.prevent="signIn">

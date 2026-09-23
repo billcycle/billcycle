@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
+import { useStaffLengths } from "@/composables/useStaffLengths";
 import type { Setting, Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
@@ -133,8 +134,7 @@ const longestRow = lengthsRow("session_lasts");
 const resetAll = (names: string[]): void => names.forEach((n) => form.reset(n));
 
 // How long a temporary password works, and a typed password counts, as the server says.
-const temporaryFor = computed(() => minutesSaid(session.rules.temporary_minutes));
-const recentFor = computed(() => minutesSaid(session.rules.recent_minutes));
+const { temporaryFor, recentFor } = useStaffLengths();
 
 // What the bar counts is rows, as the person changed them: the lock's tries and minutes are one change.
 const changes = computed(() => new Set(form.dirty.value.map((n) => (LOCK.includes(n) ? LOCK[0] : n))).size);

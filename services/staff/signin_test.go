@@ -49,7 +49,7 @@ func TestSignIn(t *testing.T) {
 	got := rows[0]
 	if got.TokenHash != utils.HashToken(in.Token) || strings.Contains(got.TokenHash, in.Token) ||
 		!got.CreatedAt.Equal(now) || !got.LastSeenAt.Equal(now) || !got.RecentAuthAt.Equal(now) ||
-		!got.ExpiresAt.Equal(now.Add(SessionMaxAge)) || got.IPAddress != laptop.IP || got.UserAgent != laptop.UserAgent {
+		!got.ExpiresAt.Equal(now.Add(sessionLasts)) || got.IPAddress != laptop.IP || got.UserAgent != laptop.UserAgent {
 		t.Fatalf("session row %+v", got)
 	}
 	if a := reload(t, gdb, lee.ID); a.LastSignInAt == nil || !a.LastSignInAt.Equal(now) {
@@ -310,8 +310,9 @@ func TestATemporaryPasswordExpires(t *testing.T) {
 	setTemporary(t, gdb, c, lee, "maple-orbit-73-lantern")
 
 	c.advance(TemporaryLifetime)
-	if _, err := s.SignIn(t.Context(), "lchen", "maple-orbit-73-lantern", laptop); codeOf(err) != apierr.CodeTemporaryExpired {
-		t.Fatalf("a day later = %v", err)
+	_, err := s.SignIn(t.Context(), "lchen", "maple-orbit-73-lantern", laptop)
+	if codeOf(err) != apierr.CodeTemporaryExpired || detail(err, "minutes") != 24*60 {
+		t.Fatalf("a day later = %v, saying %v minutes", err, detail(err, "minutes"))
 	}
 	if a := reload(t, gdb, lee.ID); a.TemporaryUsedAt != nil || a.FailedSignIns != 0 {
 		t.Fatalf("an expired password was used or counted: %+v", a)

@@ -20,7 +20,6 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
-	"github.com/billcycle/billcycle/services/staff"
 )
 
 // postPasswordResets emails somebody a link to choose a new password. Their
@@ -37,6 +36,6 @@ func (h *Handler) postPasswordResets(c *gin.Context) {
 		return
 	}
 	response.Created(c, resetSentResponse{
-		Member: newMemberResponse(a, time.Now()), SentTo: a.Email, Minutes: int(staff.ResetFor / time.Minute),
+		Member: newMemberResponse(a, time.Now()), SentTo: a.Email, Minutes: int(h.staff.Rules().ResetFor / time.Minute),
 	})
 }

@@ -4,14 +4,17 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import BaseChip from "@/components/BaseChip.vue";
+import { useStaffLengths } from "@/composables/useStaffLengths";
 import type { Device, Session } from "@/features/profile/api";
 import { dayAndTime } from "@/utils/dates";
 
 // Where you are signed in: this browser first, marked as where you are, then each other, with Sign out for each, and
-// Sign out everywhere else when there is anywhere else.
+// Sign out everywhere else when there is anywhere else. Its sub-line says how long a session lasts, as Settings › Staff
+// sign-in has it.
 const props = defineProps<{ sessions: Session[]; busy: boolean }>();
 const emit = defineEmits<{ end: [id: number]; endOthers: [] }>();
 const { t } = useI18n();
+const { idleFor, sessionFor } = useStaffLengths();
 
 const listed = computed(() => [...props.sessions].sort((a, b) => Number(b.current) - Number(a.current)));
 const icons: Record<Device, string> = { computer: "bi-laptop", phone: "bi-phone", tablet: "bi-tablet" };
@@ -22,7 +25,7 @@ const icons: Record<Device, string> = { computer: "bi-laptop", phone: "bi-phone"
     <div class="card-header">
       <div class="min-w-0">
         <h2>{{ t("profile.sessions") }}</h2>
-        <p class="bc-sub">{{ t("profile.sessionsSub") }}</p>
+        <p class="bc-sub">{{ t("profile.sessionsSub", { idle: idleFor, longest: sessionFor }) }}</p>
       </div>
     </div>
     <ul class="list-group list-group-flush">

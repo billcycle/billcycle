@@ -14,6 +14,7 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -185,6 +186,56 @@ func TestTheLockFollowsStaffSignIn(t *testing.T) {
 	}
 	if lee.LockedUntil == nil || time.Until(*lee.LockedUntil) < 59*time.Minute {
 		t.Fatalf("locked until %v", lee.LockedUntil)
+	}
+}
+
+// How long a session lasts is Staff sign-in's: a session begun after a change
+// has a cookie as long, the session's answer says both lengths, and a shorter
+// time unused ends a session already open at its next request. A reset link
+// works as long as the settings say when it is sent, which the answers say.
+func TestSessionsFollowStaffSignIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	lee := a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	open := a.signIn("lchen", leePassword, computerUA)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/signin", cookie: sam, body: map[string]any{
+		"idle_after": "30m", "session_lasts": "8h", "reset_link_lasts": "1h",
+	}}), http.StatusOK, "")
+
+	phone := a.signIn("lchen", leePassword, phoneUA)
+	if phone.MaxAge != 8*60*60 {
+		t.Fatalf("a session begun now has a cookie of %d seconds", phone.MaxAge)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: phone})
+	expect(t, rec, http.StatusOK, "")
+	if rules := decode[session](t, rec).Rules; rules["idle_minutes"] != float64(30) || rules["session_minutes"] != float64(8*60) {
+		t.Fatalf("rules %v", rules)
+	}
+
+	// Unused for 31 minutes, the session begun before the change ends.
+	if err := a.db.Model(&models.StaffSession{}).Where("staff_id = ? AND user_agent = ?", lee.ID, computerUA).
+		Update("last_seen_at", time.Now().Add(-31*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: open}),
+		http.StatusUnauthorized, "unauthorized")
+
+	// Both ways of sending a reset link say the hour.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets",
+		body: map[string]string{"username": "lchen"}})
+	expect(t, rec, http.StatusOK, "")
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"minutes":60}` {
+		t.Fatalf("asked for: %s", got)
+	}
+	rec = a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/team/%d/password-resets", lee.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusCreated, "")
+	if got := decode[map[string]any](t, rec)["minutes"]; got != float64(60) {
+		t.Fatalf("sent from Team: %s", rec.Body)
+	}
+	if _, email := a.resetLink(lee.ID); email.ExpiresAt == nil || time.Until(*email.ExpiresAt) < 59*time.Minute {
+		t.Fatalf("the email goes at %v", email.ExpiresAt)
 	}
 }
 

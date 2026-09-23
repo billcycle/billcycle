@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import BaseModal from "@/components/BaseModal.vue";
 import BaseSteps from "@/components/BaseSteps.vue";
+import { useStaffLengths } from "@/composables/useStaffLengths";
 import { checkPayPal, type Changes, type PayPalCheck } from "@/features/settings/api";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
@@ -46,6 +47,7 @@ const ANSWER = {
 
 const emit = defineEmits<{ state: [{ connected: boolean; vault: boolean }] }>();
 const { t } = useI18n();
+const { recentFor } = useStaffLengths();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const form = useSettingsForm("paypal");
@@ -499,7 +501,7 @@ const unplaced = computed(() =>
     <p>{{ t("paypalSettings.replaceSecretText") }}</p>
     <div class="alert alert-info d-flex gap-2 align-items-start" role="note">
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
-      <div class="flex-grow-1 min-w-0">{{ t("paypalSettings.recentNote") }}</div>
+      <div class="flex-grow-1 min-w-0">{{ t("paypalSettings.recentNote", { length: recentFor }) }}</div>
     </div>
     <label :for="`${ids.field}-new`" class="form-label">{{ t("paypalSettings.newSecret") }}</label>
     <input

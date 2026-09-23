@@ -67,6 +67,25 @@ func (f *fill) text(name string) string {
 	}
 }
 
+// length is the param name, a length of time in minutes, in the words of a
+// sentence, as the pages say a length: whole hours in hours, one of them as
+// "an hour", and anything else in minutes. A param that is no whole number
+// of minutes is written as it is.
+func (f *fill) length(name string) string {
+	minutes, err := strconv.Atoi(f.text(name))
+	switch {
+	case err != nil:
+		return f.text(name)
+	case minutes == 60:
+		return f.c.t("length.hour")
+	case minutes > 0 && minutes%60 == 0:
+		return f.c.t("length.hours", "n", strconv.Itoa(minutes/60))
+	case minutes == 1:
+		return f.c.t("length.minute")
+	}
+	return f.c.t("length.minutes", "n", strconv.Itoa(minutes))
+}
+
 // is reports whether the param name is set, as a template's if takes it:
 // not there, false, empty, zero and an empty list are not.
 func (f *fill) is(name string) bool { return truth(f.p[name]) }

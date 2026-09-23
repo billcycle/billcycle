@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WithTemporary } from "@/features/team/api";
 import TemporaryPasswordModal from "@/features/team/components/TemporaryPasswordModal.vue";
+import { FIRST_RULES, useAdminSessionStore } from "@/stores/adminSession";
 
 // The window is drawn where it stands rather than over the page, so that the test can read it: Bootstrap's opening and
 // closing is not what is under test. Copied stays on the button on a clock the tests keep.
@@ -66,6 +67,15 @@ describe("the temporary password's window", () => {
     const w = open();
     expect(w.get(".bc-code span").classes()).toContain("user-select-all");
     expect(w.find(".bc-code button").exists()).toBe(false);
+  });
+
+  it("says how long the password works as the server does", () => {
+    useAdminSessionStore().rules = { ...FIRST_RULES, temporary_minutes: 48 * 60 };
+    expect(
+      open()
+        .findAll("li")
+        .map((li) => li.text())[0],
+    ).toBe("It works once, within 48 hours, and is not shown again.");
   });
 
   it("says nothing was copied when the browser refuses", async () => {

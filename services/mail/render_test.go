@@ -431,6 +431,19 @@ func TestThePasswordResetEmail(t *testing.T) {
 		strings.Contains(sent.Text, "Somebody asked") {
 		t.Fatalf("sent by an Admin: %q", sent.Text)
 	}
+
+	// A link that works for an hour says so as the pages do, from the
+	// minutes as the outbox gives them back.
+	params["minutes"] = 60.0
+	hour, err := r.Render(t.Context(), "en", TemplatePasswordReset, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{hour.Text, hour.HTML} {
+		if !strings.Contains(part, "within an hour.") {
+			t.Fatalf("an hour: %q", part)
+		}
+	}
 }
 
 // The sign-in link says it was asked for, works once within its minutes, and
@@ -1518,6 +1531,36 @@ func TestTruth(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := truth(tt.v); got != tt.want {
 				t.Errorf("truth(%#v) = %v, want %v", tt.v, got, tt.want)
+			}
+		})
+	}
+}
+
+// A length in minutes is written as a sentence says it: whole hours in
+// hours, one of them as "an hour", and a param that is no number of minutes
+// as it is.
+func TestALengthInWords(t *testing.T) {
+	c := newRenderer(t, fjordWorks()).catalog("en")
+	tests := []struct {
+		name    string
+		minutes any
+		want    string
+	}{
+		{"fifteen", 15, "15 minutes"},
+		{"thirty, from JSON", 30.0, "30 minutes"},
+		{"one", 1, "1 minute"},
+		{"ninety", 90, "90 minutes"},
+		{"sixty", 60, "an hour"},
+		{"sixty, from JSON", 60.0, "an hour"},
+		{"four hours", 240, "4 hours"},
+		{"nothing", nil, ""},
+		{"no number", "soon", "soon"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fill{p: map[string]any{"minutes": tt.minutes}, c: c, v: Values{}}
+			if got := f.length("minutes"); got != tt.want {
+				t.Errorf("length(%#v) = %q, want %q", tt.minutes, got, tt.want)
 			}
 		})
 	}

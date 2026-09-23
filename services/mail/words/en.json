@@ -11,6 +11,12 @@
     "page": "PDF, 1 page",
     "pages": "PDF, {n} pages"
   },
+  "length": {
+    "minute": "1 minute",
+    "minutes": "{n} minutes",
+    "hour": "an hour",
+    "hours": "{n} hours"
+  },
   "fields": {
     "yes": "Yes",
     "no": "No"

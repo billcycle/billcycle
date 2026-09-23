@@ -137,6 +137,10 @@ type StaffResponse struct {
 // Lengths of time are in minutes.
 type rulesResponse struct {
 	passwordRulesResponse
+	// IdleMinutes ends a session left unused this long, and SessionMinutes
+	// one this long after it began.
+	IdleMinutes    int `json:"idle_minutes"`
+	SessionMinutes int `json:"session_minutes"`
 	// RecentMinutes is how long a typed password counts as typed lately,
 	// for the changes that ask for it again.
 	RecentMinutes int `json:"recent_minutes"`
@@ -148,7 +152,8 @@ type rulesResponse struct {
 func newRulesResponse(r staff.Rules) rulesResponse {
 	return rulesResponse{
 		passwordRulesResponse: newPasswordRulesResponse(r.Passwords),
-		RecentMinutes:         int(r.RecentFor / time.Minute), TemporaryMinutes: int(r.TemporaryFor / time.Minute),
+		IdleMinutes:           int(r.IdleFor / time.Minute), SessionMinutes: int(r.SessionFor / time.Minute),
+		RecentMinutes: int(r.RecentFor / time.Minute), TemporaryMinutes: int(r.TemporaryFor / time.Minute),
 	}
 }
 

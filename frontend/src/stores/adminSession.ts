@@ -67,6 +67,9 @@ export interface Rules {
   // The fewest characters a new password may have, and whether a common one is refused (Settings › Staff sign-in).
   password_length: number;
   refuse_common: boolean;
+  // How long a session may go unused, and how long it lasts at the most, from when it began (the same page).
+  idle_minutes: number;
+  session_minutes: number;
   // How long a typed password counts as typed lately, for the changes that ask for it again.
   recent_minutes: number;
   // How long a temporary password works, once.
@@ -77,6 +80,8 @@ export interface Rules {
 export const FIRST_RULES: Readonly<Rules> = {
   password_length: app.minPasswordLength,
   refuse_common: true,
+  idle_minutes: 60,
+  session_minutes: 12 * 60,
   recent_minutes: 15,
   temporary_minutes: 24 * 60,
 };

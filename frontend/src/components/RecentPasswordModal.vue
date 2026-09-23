@@ -5,13 +5,15 @@ import { useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
 import { useAction } from "@/composables/useAction";
+import { useStaffLengths } from "@/composables/useStaffLengths";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
-// The password asked for again, for a change the server makes only when it was typed in the last 15 minutes
-// (composables/useRecent.ts). It opens over whatever page asked; typed, the change goes ahead, and put aside, it does
+// The password asked for again, for a change the server makes only when it was typed lately, for as long as the
+// session's rules say (composables/useRecent.ts). It opens over whatever page asked; typed, the change goes ahead, and put aside, it does
 // not. A wrong password is said here, and counts towards the account's lock as any other.
 const session = useAdminSessionStore();
 const { t } = useI18n();
+const { recentFor } = useStaffLengths();
 const id = useId();
 const field = useTemplateRef<HTMLInputElement>("field");
 const password = ref("");
@@ -38,7 +40,7 @@ function closed(): void {
 
 <template>
   <BaseModal v-model:open="open" :title="t('recent.title')" @submit="run" @shown="field?.focus()" @closed="closed">
-    <p class="text-body-secondary">{{ t("recent.body") }}</p>
+    <p class="text-body-secondary">{{ t("recent.body", { length: recentFor }) }}</p>
     <label class="form-label" :for="id">{{ t("recent.password") }}</label>
     <input
       :id="id"

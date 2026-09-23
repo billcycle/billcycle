@@ -7,7 +7,7 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Setting, Settings, StripeCheck } from "@/features/settings/api";
 import StripeConnection from "@/features/settings/components/StripeConnection.vue";
-import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { FIRST_RULES, useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -239,9 +239,14 @@ describe("Stripe's connection", () => {
       [SAVE]: () => json({ changed: ["stripe_secret_key"], cleared: [], settings: settings("connected") }),
     });
     const shown = once("shown.bs.modal");
+    useAdminSessionStore().rules = { ...FIRST_RULES, recent_minutes: 10 };
     await w.findAll(".bc-set")[2]!.get("button").trigger("click");
     await shown;
     expect(modal().querySelector(".modal-title")!.textContent).toBe("Replace Stripe’s secret key");
+    // How long a typed password counts is the server's.
+    expect(modal().querySelector('[role="note"]')!.textContent!.trim()).toBe(
+      "Changing a key needs a sign-in in the last 10 minutes, so you may be asked for your password first.",
+    );
     const field = modal().querySelector<HTMLInputElement>("input[type=password]")!;
     field.value = "rk_test_51New";
     field.dispatchEvent(new Event("input"));

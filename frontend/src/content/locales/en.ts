@@ -462,7 +462,7 @@ export const en = {
     send: "Email me a reset link",
     again: "Send it again",
     sentLead: "If {username} has a password kept in BillCycle, a reset link is on its way",
-    sentRest: "to the email address on that account. It works once, within {minutes} minutes.",
+    sentRest: "to the email address on that account. It works once, within {length}.",
     back: "Back to sign-in",
   },
   // The page a reset link opens.
@@ -482,15 +482,16 @@ export const en = {
   // A temporary password that was used once already, or was not used within its day.
   expired: {
     title: "This temporary password has expired",
-    setBy: "{name} set it for {email} on {day}. A temporary password works once, within 24 hours.",
+    // How long one works, as the server's answer says it: "within 24 hours".
+    setBy: "{name} set it for {email} on {day}. A temporary password works once, within {length}.",
     // Set on the server (billcycle admins password), by nobody the page can name.
-    setOnServer: "It was set for {email} on {day}. A temporary password works once, within 24 hours.",
+    setOnServer: "It was set for {email} on {day}. A temporary password works once, within {length}.",
     askThem: "Ask {name}, or another Admin, to set a new one in Settings › Team.",
     askAnAdmin: "Ask an Admin to set a new one in Settings › Team.",
     orLink: "Or have a reset link emailed to you, to choose your own.",
     sendLink: "Email me a reset link",
     sentLead: "A reset link is on its way to {email}.",
-    sentRest: "It works once, within {minutes} minutes.",
+    sentRest: "It works once, within {length}.",
     again: "Send it again",
     back: "Back to sign-in",
   },
@@ -2208,10 +2209,11 @@ export const en = {
     notYou: "Not you?",
     signOut: "Sign out",
   },
-  // Asking for the password again, for a change that needs it typed in the last 15 minutes.
+  // Asking for the password again, for a change that needs it typed lately: "in the last 15 minutes", as the session's
+  // rules say it.
   recent: {
     title: "Type your password again",
-    body: "This change asks for your password, as it was not typed in the last 15 minutes.",
+    body: "This change asks for your password, as it was not typed in the last {length}.",
     password: "Password",
     submit: "Go on",
   },
@@ -6738,7 +6740,8 @@ export const en = {
     signedOutOne: "You were signed out on your {device}.",
     signedOutMany: "You were signed out on {n} other devices.",
     sessions: "Where you are signed in",
-    sessionsSub: "A session ends after an hour unused, and after 12 hours at most.",
+    // As Settings › Staff sign-in has it: "A session ends after 1 hour unused, and after 12 hours at most."
+    sessionsSub: "A session ends after {idle} unused, and after {longest} at most.",
     youAreHere: "You are here",
     signedIn: "Signed in {when} · {ip}",
     signOut: "Sign out",
@@ -7441,7 +7444,8 @@ export const en = {
     replaceSigning: "Replace Stripe’s signing secret",
     replaceSecretText: "The new key is checked with Stripe, then sealed. The old key stops being used at once.",
     replaceSigningText: "The new secret is sealed. Events signed with the old one are refused from then on.",
-    recentNote: "Changing a key needs a sign-in in the last 15 minutes, so you may be asked for your password first.",
+    // How long a typed password counts, as the session's rules say it: "in the last 15 minutes".
+    recentNote: "Changing a key needs a sign-in in the last {length}, so you may be asked for your password first.",
     newSecret: "New secret key",
     newSecretHelp:
       "A restricted key needs PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
@@ -7501,7 +7505,8 @@ export const en = {
     replace: "Replace",
     replaceSecret: "Replace PayPal’s secret",
     replaceSecretText: "The new secret is checked with PayPal, then sealed. The old one stops being used at once.",
-    recentNote: "Changing a key needs a sign-in in the last 15 minutes, so you may be asked for your password first.",
+    // How long a typed password counts, as the session's rules say it: "in the last 15 minutes".
+    recentNote: "Changing a key needs a sign-in in the last {length}, so you may be asked for your password first.",
     newSecret: "New secret",
     newSecretHelp: "The same app’s, from PayPal’s developer dashboard.",
     saveSecret: "Save secret",
@@ -7968,7 +7973,8 @@ export const en = {
       fresh: "A customer who opens an old link is offered a fresh one, sent to the email the invoice went to.",
       signedIn: "Signed-in customers are not signed out.",
       after: "Links in emails sent after this work as usual.",
-      password: "This asks for your password first: you last typed it more than 15 minutes ago.",
+      // How long a typed password counts, as the session's rules say it: "more than 15 minutes ago".
+      password: "This asks for your password first: you last typed it more than {length} ago.",
       why: "Why",
       whyPlaceholder: "A forwarded email reached the wrong person",
       kept: "Kept in Activity.",
@@ -10725,7 +10731,7 @@ export const en = {
     needsTemporary: "needs a new temporary password",
     lockedUntil: "Locked until {time}",
     turnedOff: "Turned off",
-    resetSent: "A reset link is on its way to {email}. It works once, within {minutes} minutes.",
+    resetSent: "A reset link is on its way to {email}. It works once, within {length}.",
     forWhom: "For {name}",
     roleFor: "Role for {name}",
     actions: {
@@ -10758,7 +10764,8 @@ export const en = {
     temporaryGive: "Give it to {first} in person or read it out by phone. Do not email it.",
     copy: "Copy password",
     copied: "Copied",
-    temporaryOnce: "It works once, within 24 hours, and is not shown again.",
+    // How long it works, as the session's rules say it: "within 24 hours".
+    temporaryOnce: "It works once, within {length}, and is not shown again.",
     temporarySignsIn: "{first} signs in as {username} and chooses a new password.",
     temporarySignedOut: "{first} is signed out everywhere else now.",
     done: "Done",

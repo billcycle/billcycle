@@ -15,6 +15,8 @@ package staff
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -202,12 +204,19 @@ func TestATemporaryPasswordIsLongEnough(t *testing.T) {
 func TestTheRulesSaid(t *testing.T) {
 	rules := newPolicy(noChange)
 	s := newServiceUnder(openDB(t), newClock(), rules, &postbox{})
-	want := Rules{Passwords: password.Standard, RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime}
+	want := Rules{
+		Passwords: password.Standard, IdleFor: idleAfter, SessionFor: sessionLasts, ResetFor: resetLasts,
+		RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime,
+	}
 	if got := s.Rules(); got != want {
 		t.Fatalf("as first start leaves them: %+v, want %+v", got, want)
 	}
-	rules.set(func(p *settings.SignIn) { p.PasswordLength, p.RefuseCommon = 16, false })
+	rules.set(func(p *settings.SignIn) {
+		p.PasswordLength, p.RefuseCommon = 16, false
+		p.IdleAfter, p.SessionLasts, p.ResetLinkLasts = 4*time.Hour, 24*time.Hour, time.Hour
+	})
 	want.Passwords = password.Rules{MinLength: 16}
+	want.IdleFor, want.SessionFor, want.ResetFor = 4*time.Hour, 24*time.Hour, time.Hour
 	if got := s.Rules(); got != want {
 		t.Fatalf("changed: %+v, want %+v", got, want)
 	}
@@ -255,5 +264,133 @@ func TestAChangedLockAppliesAtTheNextTry(t *testing.T) {
 	}
 	if a := reload(t, gdb, lee.ID); a.LockedUntil == nil || !a.LockedUntil.Equal(c.now().Add(5*time.Minute)) {
 		t.Fatalf("locked until %v", a.LockedUntil)
+	}
+}
+
+// A session ends as Settings › Staff sign-in says at each request: once it
+// has gone unused as long as they say now, and at the latest as long after
+// it began as they say now or said when it began, whichever is sooner. The
+// list of where somebody is signed in, and the clean-up, agree.
+func TestSessionsFollowTheSettings(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(*settings.SignIn)
+		// busy has the session used every half hour until at; otherwise it
+		// goes unused until then.
+		busy  bool
+		at    time.Duration
+		ended bool
+	}{
+		{"unused, when a shorter time unused ends it", func(p *settings.SignIn) { p.IdleAfter = 30 * time.Minute },
+			false, 30 * time.Minute, true},
+		{"unused, when a longer time unused keeps it", func(p *settings.SignIn) { p.IdleAfter = 4 * time.Hour },
+			false, 4*time.Hour - time.Second, false},
+		{"busy, when a shorter longest ends it", func(p *settings.SignIn) { p.SessionLasts = 8 * time.Hour },
+			true, 8 * time.Hour, true},
+		{"busy, a second short of a shorter longest", func(p *settings.SignIn) { p.SessionLasts = 8 * time.Hour },
+			true, 8*time.Hour - time.Second, false},
+		{"busy, when a longer longest came after it began", func(p *settings.SignIn) { p.SessionLasts = 24 * time.Hour },
+			true, sessionLasts, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c, rules := openDB(t), newClock(), newPolicy(noChange)
+			s := newServiceUnder(gdb, c, rules, &postbox{})
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			start := c.now()
+			rules.set(tt.change)
+			for tt.busy && c.now().Add(30*time.Minute).Before(start.Add(tt.at)) {
+				c.advance(30 * time.Minute)
+				if _, err := s.Authenticate(t.Context(), in.Token); err != nil {
+					t.Fatalf("at %s: %v", c.now().Sub(start), err)
+				}
+			}
+			c.set(start.Add(tt.at))
+
+			// A session begun now lasts as long as the settings say now.
+			now := signIn(t, s, "lchen", leePassword, phone)
+			if lasts := rules.Current().SignIn.SessionLasts; !now.Session.ExpiresAt.Equal(c.now().Add(lasts)) {
+				t.Fatalf("a new session ends at %s, want %s", now.Session.ExpiresAt, c.now().Add(lasts))
+			}
+			listed, err := s.Sessions(t.Context(), &now.Principal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if open := slices.ContainsFunc(listed, func(r models.StaffSession) bool { return r.ID == in.Session.ID }); open == tt.ended {
+				t.Fatalf("listed %+v, want the first ended %v", listed, tt.ended)
+			}
+			if err := s.sweep(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if kept := len(sessionsOf(t, gdb, lee.ID)) == 2; kept == tt.ended {
+				t.Fatalf("swept to %+v, want the first ended %v", sessionsOf(t, gdb, lee.ID), tt.ended)
+			}
+			_, err = s.Authenticate(t.Context(), in.Token)
+			if tt.ended && codeOf(err) != apierr.CodeUnauthorized || !tt.ended && err != nil {
+				t.Fatalf("Authenticate = %v, want ended %v", err, tt.ended)
+			}
+		})
+	}
+}
+
+// A reset link works for as long as Settings › Staff sign-in said when it
+// was sent, which its email says, whatever they say after. A link that no
+// longer works says how long one sent now would.
+func TestAResetLinkKeepsItsTime(t *testing.T) {
+	tests := []struct {
+		name      string
+		sent, now time.Duration
+		said      string
+	}{
+		{"sent for an hour, then fifteen minutes", time.Hour, 15 * time.Minute, "within 15 minutes"},
+		{"sent for fifteen minutes, then an hour", 15 * time.Minute, time.Hour, "within an hour"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c, box := openDB(t), newClock(), &postbox{}
+			rules := newPolicy(func(p *settings.SignIn) { p.ResetLinkLasts = tt.sent })
+			s := newServiceUnder(gdb, c, rules, box)
+			addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			if err := s.RequestReset(t.Context(), "lchen", laptop); err != nil {
+				t.Fatal(err)
+			}
+			m, token := box.last(t)
+			if m.Params["minutes"] != int(tt.sent/time.Minute) || !m.Expires.Equal(c.now().Add(tt.sent)) {
+				t.Fatalf("the email says %v minutes and goes at %s", m.Params["minutes"], m.Expires)
+			}
+			rules.set(func(p *settings.SignIn) { p.ResetLinkLasts = tt.now })
+			c.advance(tt.sent - time.Second)
+			if _, err := s.CheckReset(t.Context(), token, "", laptop); err != nil {
+				t.Fatalf("a second before its time: %v", err)
+			}
+			c.advance(time.Second)
+			_, err := s.CheckReset(t.Context(), token, "", laptop)
+			if codeOf(err) != apierr.CodeResetLinkExpired || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("at its time: %v, want %q", err, tt.said)
+			}
+		})
+	}
+}
+
+// A reset link's length is said as a sentence says it: whole hours in hours,
+// one of them as "an hour", and anything else in minutes.
+func TestLengthSaid(t *testing.T) {
+	tests := []struct {
+		d    time.Duration
+		want string
+	}{
+		{15 * time.Minute, "15 minutes"},
+		{30 * time.Minute, "30 minutes"},
+		{90 * time.Minute, "90 minutes"},
+		{time.Hour, "an hour"},
+		{4 * time.Hour, "4 hours"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.d.String(), func(t *testing.T) {
+			if got := lengthSaid(tt.d); got != tt.want {
+				t.Errorf("lengthSaid(%s) = %q, want %q", tt.d, got, tt.want)
+			}
+		})
 	}
 }

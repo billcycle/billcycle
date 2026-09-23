@@ -85,7 +85,7 @@ func TestAResetLinkIsSent(t *testing.T) {
 	}
 	m, token := box.last(t)
 	if m.Template != billmail.TemplatePasswordReset || m.To.Name != "Lee Chen" || m.To.Address != "lchen@harborpine.example" ||
-		m.StaffID == nil || *m.StaffID != lee.ID || m.Expires == nil || !m.Expires.Equal(c.now().Add(ResetFor)) ||
+		m.StaffID == nil || *m.StaffID != lee.ID || m.Expires == nil || !m.Expires.Equal(c.now().Add(resetLasts)) ||
 		m.Params["name"] != "Lee Chen" || m.Params["username"] != "lchen" || m.Params["minutes"] != 15 ||
 		m.Params["by"] != "" || m.Params["link"] != resetPage+"#"+token {
 		t.Fatalf("queued %+v", m)
@@ -97,7 +97,7 @@ func TestAResetLinkIsSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(rows) != 1 || rows[0].StaffID != lee.ID || rows[0].TokenHash != utils.HashToken(token) || rows[0].SentBy != "" ||
-		!rows[0].ExpiresAt.Equal(c.now().Add(ResetFor)) || rows[0].UsedAt != nil {
+		!rows[0].ExpiresAt.Equal(c.now().Add(resetLasts)) || rows[0].UsedAt != nil {
 		t.Fatalf("kept %+v", rows)
 	}
 
@@ -218,7 +218,7 @@ func TestChoosingAPasswordWithAResetLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if check.Staff.Username != "lchen" || check.Staff.Name != "Lee Chen" || !check.ExpiresAt.Equal(c.now().Add(ResetFor-time.Minute)) ||
+	if check.Staff.Username != "lchen" || check.Staff.Name != "Lee Chen" || !check.ExpiresAt.Equal(c.now().Add(resetLasts-time.Minute)) ||
 		check.Common {
 		t.Fatalf("checked %+v", check)
 	}
@@ -297,7 +297,7 @@ func TestAResetLinkStopsWorking(t *testing.T) {
 		after func(t *testing.T, gdb *gorm.DB, c *clock, a *models.Staff)
 		token string // "" for the link sent
 	}{
-		{"once its time is up", func(_ *testing.T, _ *gorm.DB, c *clock, _ *models.Staff) { c.advance(ResetFor) }, ""},
+		{"once its time is up", func(_ *testing.T, _ *gorm.DB, c *clock, _ *models.Staff) { c.advance(resetLasts) }, ""},
 		{"once the account is turned off", func(t *testing.T, gdb *gorm.DB, _ *clock, a *models.Staff) {
 			if err := gdb.Model(a).Update("disabled", true).Error; err != nil {
 				t.Fatal(err)
@@ -433,7 +433,7 @@ func TestResetLinksThatRanOutAreDeleted(t *testing.T) {
 	if err := s.RequestReset(t.Context(), "lchen", laptop); err != nil {
 		t.Fatal(err)
 	}
-	c.advance(ResetFor - time.Second)
+	c.advance(resetLasts - time.Second)
 	if err := s.RequestReset(t.Context(), "lchen", laptop); err != nil {
 		t.Fatal(err)
 	}

@@ -116,7 +116,7 @@ describe("staff sign-in", () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 
-  it("says who set a temporary password that has expired, and who can set a new one", async () => {
+  it("says who set a temporary password that has expired, for how long it worked, and who can set a new one", async () => {
     fetchMock.mockResolvedValue(
       json(
         {
@@ -126,6 +126,7 @@ describe("staff sign-in", () => {
             set_by: "Sam Ortiz",
             set_at: new Date(2026, 11, 2, 9, 0).toISOString(),
             email: "lee@harborpine.example",
+            minutes: 48 * 60,
           },
         },
         401,
@@ -133,7 +134,9 @@ describe("staff sign-in", () => {
     );
     const { wrapper } = await signInAs("lchen", "maple-orbit-73-lantern");
     expect(wrapper.get("h1").text()).toBe("This temporary password has expired");
-    expect(wrapper.text()).toContain("Sam Ortiz set it for lee@harborpine.example on Dec 2.");
+    expect(wrapper.text()).toContain(
+      "Sam Ortiz set it for lee@harborpine.example on Dec 2. A temporary password works once, within 48 hours.",
+    );
     expect(wrapper.text()).toContain(
       "Ask Sam Ortiz, or another Admin, to set a new one in Settings › Team. Or have a reset link emailed to you, to choose your own.",
     );
@@ -224,7 +227,10 @@ describe("staff sign-in", () => {
       ),
     );
     const { wrapper } = await signInAs("lchen", "maple-orbit-73-lantern");
-    expect(wrapper.text()).toContain("It was set for lee@harborpine.example on Dec 2.");
+    // An answer that does not say how long one works has it as BillCycle starts.
+    expect(wrapper.text()).toContain(
+      "It was set for lee@harborpine.example on Dec 2. A temporary password works once, within 24 hours.",
+    );
     expect(wrapper.text()).toContain("Ask an Admin to set a new one in Settings › Team.");
   });
 });

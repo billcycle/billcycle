@@ -14,6 +14,8 @@
 package middlewares
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/apierr"
@@ -30,10 +32,11 @@ const (
 )
 
 // SetStaffSession writes the admin session cookie, to last as long as the
-// session can. The server ends an idle session sooner; the cookie is then a
-// token it no longer takes.
-func (k Cookies) SetStaffSession(c *gin.Context, token string) {
-	k.Set(c, staffCookie, token, staff.SessionMaxAge)
+// session may (lasts). The server ends a session sooner once it goes unused,
+// or once Settings › Staff sign-in shortens how long sessions last; the
+// cookie is then a token it no longer takes.
+func (k Cookies) SetStaffSession(c *gin.Context, token string, lasts time.Duration) {
+	k.Set(c, staffCookie, token, lasts)
 }
 
 // ClearStaffSession removes it.

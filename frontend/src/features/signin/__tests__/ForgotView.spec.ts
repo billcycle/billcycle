@@ -67,6 +67,14 @@ describe("Forgot your password?", () => {
     expect(w.get('a[href^="/sign-in"]').attributes("href")).toBe("/sign-in?username=sortiz");
   });
 
+  it("says how long the link works as Staff sign-in sets it, an hour as a sentence says it", async () => {
+    const w = await open("/forgot?username=lchen");
+    fetchMock.mockResolvedValue(json({ minutes: 60 }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get('[role="status"]').text()).toContain("It works once, within an hour.");
+  });
+
   it("says what the server refused: the username under its field, anything else above the form", async () => {
     const w = await open();
     expect(w.get('a[href^="/sign-in"]').attributes("href")).toBe("/sign-in");

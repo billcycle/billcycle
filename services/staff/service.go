@@ -22,9 +22,11 @@
 // sets a temporary password replaces the password with it; the session the
 // temporary password opens may do nothing but choose a new one.
 //
-// The limits the drawings give are fixed here until Settings › Staff sign-in
-// is built: a session ends after an hour unused and after twelve hours at
-// most, and a password counts as typed lately for fifteen minutes.
+// A session ends once it has gone unused for as long as the settings say,
+// and at the latest as long after it began as they say; a reset link works
+// for as long as they said when it was sent. A temporary password works for
+// a day, and a typed password counts as typed lately for fifteen minutes,
+// whatever the settings.
 package staff
 
 import (
@@ -45,12 +47,8 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 )
 
-// The limits on sessions and sign-ins.
+// The limits on sessions and sign-ins that no setting changes.
 const (
-	// SessionMaxAge is the longest a session lasts, however busy.
-	SessionMaxAge = 12 * time.Hour
-	// IdleTimeout ends a session left unused this long.
-	IdleTimeout = time.Hour
 	// RecentWindow is how long a typed password counts as recent, for the
 	// changes that ask for it again.
 	RecentWindow = 15 * time.Minute
@@ -64,7 +62,8 @@ const (
 	failureWindow      = 15 * time.Minute
 
 	// touchEvery bounds how often a busy session's last-seen time is written:
-	// once a minute is plenty for an idle timeout of an hour.
+	// once a minute is plenty for an idle timeout of half an hour at the
+	// least.
 	touchEvery = time.Minute
 	// SweepEvery is how often sessions that ended unseen, and reset links
 	// that ran out, are deleted: what Settings › Server says of the clean-up.
@@ -196,6 +195,12 @@ func (s *Service) passwordRules() password.Rules {
 type Rules struct {
 	// Passwords are what a password chosen now is held to.
 	Passwords password.Rules
+	// IdleFor ends a session left unused this long, and SessionFor one this
+	// long after it began.
+	IdleFor    time.Duration
+	SessionFor time.Duration
+	// ResetFor is how long a reset link sent now works, once.
+	ResetFor time.Duration
 	// RecentFor is how long a typed password counts as typed lately, for
 	// the changes that ask for it again.
 	RecentFor time.Duration
@@ -205,7 +210,11 @@ type Rules struct {
 
 // Rules are how staff sign in now.
 func (s *Service) Rules() Rules {
-	return Rules{Passwords: s.passwordRules(), RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime}
+	p := s.policy()
+	return Rules{
+		Passwords: s.passwordRules(), IdleFor: p.IdleAfter, SessionFor: p.SessionLasts, ResetFor: p.ResetLinkLasts,
+		RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime,
+	}
 }
 
 // Client is the browser asking.

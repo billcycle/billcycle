@@ -23,6 +23,9 @@ var staffFills = map[string]fillFunc{
 func fillPasswordReset(f *fill) {
 	f.copyText("staff.name", "name", "staff.username", "username", "reset.by", "by", "reset.minutes", "minutes",
 		"reset.url", "link")
+	// The length in words, as the pages say it; the minutes stay for a
+	// template changed in Settings › Email templates that writes them.
+	f.set("reset.length", f.length("minutes"))
 	f.why("why.password_reset")
 }
 

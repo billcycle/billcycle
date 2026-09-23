@@ -28,15 +28,16 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// startSession begins a session for an account, in tx, and returns it with
-// the token for its cookie.
-func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Client, now time.Time) (models.StaffSession, string, error) {
+// startSession begins a session for an account, in tx, to last at the most
+// lasts, and returns it with the token for its cookie.
+func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Client, now time.Time, lasts time.Duration,
+) (models.StaffSession, string, error) {
 	token := utils.NewToken()
 	sess := models.StaffSession{
 		StaffID: staffID, TokenHash: utils.HashToken(token),
 		// Set here rather than left to GORM, which would take the wall
 		// clock: the session's age is measured against it.
-		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(SessionMaxAge), RecentAuthAt: now,
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(lasts), RecentAuthAt: now,
 		IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255),
 	}
 	if err := tx.WithContext(ctx).Create(&sess).Error; err != nil {
@@ -45,9 +46,9 @@ func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Clien
 	return sess, token, nil
 }
 
-// Authenticate finds who a session cookie belongs to. A session ends at its
-// maximum age, or once it has gone unused for IdleTimeout, and with the
-// account that is turned off.
+// Authenticate finds who a session cookie belongs to. A session ends at the
+// longest it may last, or once it has gone unused as long as Settings › Staff
+// sign-in allows, and with the account that is turned off.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
 	signIn := apierr.Unauthorized("Sign in to go on.")
 	if token == "" {
@@ -61,8 +62,8 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	case err != nil:
 		return nil, fmt.Errorf("read the session: %w", err)
 	}
-	now := s.now()
-	if ended(sess, now) {
+	now, p := s.now(), s.policy()
+	if ended(sess, p.SessionLasts, p.IdleAfter, now) {
 		if err := s.db.WithContext(ctx).Delete(&models.StaffSession{}, sess.ID).Error; err != nil {
 			s.log.Warn("could not delete an ended session", "error", err)
 		}
@@ -85,7 +86,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 		// Noting the use can wait for a later request while SQLite is busy
 		// with a long write, an import's, which would keep this request
 		// waiting and then fail it, as a page that polls the import would.
-		// A minute is all an idle timeout of an hour needs noted.
+		// A minute is all an idle timeout of half an hour needs noted.
 		err := db.TryWrite(s.db, func(gdb *gorm.DB) error {
 			return gdb.WithContext(ctx).Model(&models.StaffSession{}).Where("id = ?", sess.ID).
 				Update("last_seen_at", now).Error
@@ -102,15 +103,18 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	return &Principal{Staff: a, Session: sess}, nil
 }
 
-// ended reports whether a session has passed either of its limits at now.
-// The maximum age is counted from when it began, so a shorter limit applies
-// to sessions already running as well.
-func ended(sess models.StaffSession, now time.Time) bool {
+// ended reports whether a session has passed one of its limits at now: the
+// longest it may last, which it began with (ExpiresAt) and which the
+// settings now give (longest, from when it began), or how long it may go
+// unused (idle). A shorter longest so ends the sessions open at once, and a
+// longer one is for the sessions begun after it; how long one may go unused
+// is the settings' now, either way.
+func ended(sess models.StaffSession, longest, idle time.Duration, now time.Time) bool {
 	ends := sess.ExpiresAt
-	if byNow := sess.CreatedAt.Add(SessionMaxAge); byNow.Before(ends) {
+	if byNow := sess.CreatedAt.Add(longest); byNow.Before(ends) {
 		ends = byNow
 	}
-	return !now.Before(ends) || !now.Before(sess.LastSeenAt.Add(IdleTimeout))
+	return !now.Before(ends) || !now.Before(sess.LastSeenAt.Add(idle))
 }
 
 // SignOut ends the session whose cookie holds token, whatever state it is
@@ -137,10 +141,10 @@ func (s *Service) Sessions(ctx context.Context, p *Principal) ([]models.StaffSes
 		Order("created_at DESC").Order("id DESC").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("read the sessions: %w", err)
 	}
-	now := s.now()
+	now, rules := s.now(), s.policy()
 	live := rows[:0]
 	for _, r := range rows {
-		if !ended(r, now) {
+		if !ended(r, rules.SessionLasts, rules.IdleAfter, now) {
 			live = append(live, r)
 		}
 	}
@@ -220,12 +224,13 @@ func (s *Service) ConfirmPassword(ctx context.Context, p *Principal, plain strin
 	return &out, nil
 }
 
-// sweep deletes the sessions past either limit, and the reset links that ran
-// out, then whatever else each clean-up deletes (Options.AlsoSweep).
+// sweep deletes the sessions past a limit, as Authenticate would end them,
+// and the reset links that ran out, then whatever else each clean-up deletes
+// (Options.AlsoSweep).
 func (s *Service) sweep(ctx context.Context) error {
-	now := s.now()
+	now, p := s.now(), s.policy()
 	res := s.db.WithContext(ctx).
-		Where("expires_at <= ? OR created_at <= ? OR last_seen_at <= ?", now, now.Add(-SessionMaxAge), now.Add(-IdleTimeout)).
+		Where("expires_at <= ? OR created_at <= ? OR last_seen_at <= ?", now, now.Add(-p.SessionLasts), now.Add(-p.IdleAfter)).
 		Delete(&models.StaffSession{})
 	if res.Error != nil {
 		return fmt.Errorf("delete ended sessions: %w", res.Error)

@@ -19,7 +19,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
-	"github.com/billcycle/billcycle/services/staff"
 )
 
 // postPasswordResets emails a link to choose a new password to the account
@@ -35,5 +34,5 @@ func (h *Handler) postPasswordResets(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, resetRequestedResponse{Minutes: int(staff.ResetFor / time.Minute)})
+	response.OK(c, resetRequestedResponse{Minutes: int(h.staff.Rules().ResetFor / time.Minute)})
 }

@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useRecent } from "@/composables/useRecent";
+import { useStaffLengths } from "@/composables/useStaffLengths";
 import { revokeEveryLink, type Revoked } from "@/features/settings/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
@@ -14,7 +15,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // without signing in, a receipt's and the sign-in links not yet used among them, which the first line says as the
 // drawing's does not.
 //
-// Revoking asks for the password typed in the last fifteen minutes, as the server has it: the window says so before the
+// Revoking asks for the password typed lately, as the server has it: the window says so, and for how long, before the
 // password is asked for, once that time has passed (recent_until), and the revocation goes through useRecent, which
 // asks for it when the server refuses for want of it. What the server refuses under why is said there until why is
 // changed, and anything else above the field. Once revoked, the window closes, and only then says so (revoked).
@@ -24,6 +25,7 @@ const emit = defineEmits<{ revoked: [revoked: Revoked] }>();
 const { t } = useI18n();
 const session = useAdminSessionStore();
 const withRecent = useRecent();
+const { recentFor } = useStaffLengths();
 const ids = { why: useId(), help: useId() };
 const field = useTemplateRef<HTMLInputElement>("field");
 
@@ -93,7 +95,7 @@ function closed(): void {
     </ul>
     <div v-if="asks" class="alert alert-info d-flex gap-2 align-items-start mb-3" role="note">
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
-      <div class="flex-grow-1 min-w-0">{{ t("portalSettings.revoking.password") }}</div>
+      <div class="flex-grow-1 min-w-0">{{ t("portalSettings.revoking.password", { length: recentFor }) }}</div>
     </div>
     <div class="mb-0">
       <label class="form-label" :for="ids.why">{{ t("portalSettings.revoking.why") }}</label>

@@ -101,6 +101,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	}
 
 	var out *SignedIn
+	lasts := s.policy().SessionLasts
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		cur, err := lockStaff(ctx, tx, a.ID)
 		if err != nil {
@@ -131,7 +132,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", cur.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("note the sign-in: %w", err)
 		}
-		sess, token, err := startSession(ctx, tx, cur.ID, client, now)
+		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts)
 		if err != nil {
 			return err
 		}
@@ -302,9 +303,11 @@ func (s *Service) accountLocked(until time.Time) error {
 
 // temporaryExpired is the answer to a temporary password typed right but too
 // late, or a second time: who set it and when, for the page to say who can
-// set a new one.
+// set a new one, and how long one works, for it to say that.
 func temporaryExpired(a *models.Staff) error {
-	details := map[string]any{"set_by": a.TemporarySetBy, "email": a.Email}
+	details := map[string]any{
+		"set_by": a.TemporarySetBy, "email": a.Email, "minutes": int(TemporaryLifetime / time.Minute),
+	}
 	if a.TemporarySetAt != nil {
 		details["set_at"] = a.TemporarySetAt.UTC()
 	}

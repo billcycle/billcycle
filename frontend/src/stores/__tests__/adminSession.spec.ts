@@ -32,6 +32,8 @@ describe("who is signed in to admin", () => {
     expect(session.rules).toEqual({
       password_length: 12,
       refuse_common: true,
+      idle_minutes: 60,
+      session_minutes: 720,
       recent_minutes: 15,
       temporary_minutes: 1440,
     });

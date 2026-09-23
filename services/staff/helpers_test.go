@@ -44,6 +44,15 @@ const (
 	failuresForgotten = password.FailuresForgotten
 )
 
+// The lengths Staff sign-in gives as first start leaves it: a session ends
+// after an hour unused and twelve hours at most, and a reset link works for
+// fifteen minutes.
+const (
+	sessionLasts = 12 * time.Hour
+	idleAfter    = time.Hour
+	resetLasts   = 15 * time.Minute
+)
+
 // The passwords of the people in these tests.
 const (
 	leePassword = "quiet-ledger-maple-77"
