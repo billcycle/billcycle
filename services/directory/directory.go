@@ -37,6 +37,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,6 +66,15 @@ type Settings struct {
 	// Filter finds a person, {username} standing for what they typed. Empty
 	// is one that finds them in Active Directory and in OpenLDAP alike.
 	Filter string
+	// Groups are the directory's groups that give a role here, in the order
+	// that the page lists them. Two can give one role.
+	Groups []Group
+}
+
+// Group is a group in the directory, and the role that its people have
+// here: one of the models.Role constants.
+type Group struct {
+	Role, DN string
 }
 
 // The settings, as Settings › Staff sign-in names them, which an error
@@ -76,6 +86,7 @@ const (
 	settingBindPassword = "bind_password"
 	settingBase         = "base_dn"
 	settingFilter       = "user_filter"
+	settingGroups       = "directory_groups"
 )
 
 const (
@@ -102,6 +113,7 @@ type Directory struct {
 	wait    time.Duration
 
 	baseDN, account, password, filter string
+	groups                            []Group
 
 	log *slog.Logger
 }
@@ -136,10 +148,10 @@ func New(s Settings, log *slog.Logger) (*Directory, error) {
 	if err != nil {
 		return nil, invalid(settingAuthority, "This is not a certificate in PEM: one begins with -----BEGIN CERTIFICATE-----.")
 	}
-	for _, address := range s.Servers {
+	for i, address := range s.Servers {
 		at, ok := serverAt(address, trusted)
 		if !ok {
-			return nil, invalid(settingServers, "%q is not a server: write it as ldaps://dc1.example.com, or as "+
+			return nil, invalidLine(settingServers, i, "%q is not a server: write it as ldaps://dc1.example.com, or as "+
 				"ldap://dc1.example.com for one that StartTLS makes private.", strings.TrimSpace(address))
 		}
 		d.servers = append(d.servers, at)
@@ -160,7 +172,31 @@ func New(s Settings, log *slog.Logger) (*Directory, error) {
 	if _, err := ldap.CompileFilter(d.finds("somebody")); err != nil {
 		return nil, invalid(settingFilter, "The user filter is not one a directory understands: %s.", answer(err))
 	}
+	if err := d.readGroups(s.Groups); err != nil {
+		return nil, err
+	}
 	return d, nil
+}
+
+// readGroups checks the groups that give a role: each a role and a DN, and
+// no group twice, since it could not give two roles.
+func (d *Directory) readGroups(groups []Group) error {
+	var seen []*ldap.DN
+	for i, g := range groups {
+		g.DN = strings.TrimSpace(g.DN)
+		dn, err := ldap.ParseDN(g.DN)
+		switch {
+		case !slices.Contains(able, g.Role):
+			return invalidLine(settingGroups, i, "Give each group the role it gives: Admin, Billing, Staff or Viewer.")
+		case err != nil || len(dn.RDNs) == 0:
+			return invalidLine(settingGroups, i, "%q is not a group's DN, such as cn=billcycle-admins,ou=groups,dc=example,dc=com.", g.DN)
+		case slices.ContainsFunc(seen, dn.EqualFold):
+			return invalidLine(settingGroups, i, "%s is given twice. Give each group once, with the role it gives.", g.DN)
+		}
+		seen = append(seen, dn)
+		d.groups = append(d.groups, g)
+	}
+	return nil
 }
 
 // serverAt reads a server's address: ldaps:// or ldap://, a host, and
@@ -207,6 +243,12 @@ func invalid(setting, format string, args ...any) error {
 	return apierr.Validation(format, args...).WithDetails(map[string]any{"setting": setting})
 }
 
+// invalidLine is one line of a setting that has a line for each server or
+// group, counted from 1.
+func invalidLine(setting string, i int, format string, args ...any) error {
+	return apierr.Validation(format, args...).WithDetails(map[string]any{"setting": setting, "line": i + 1})
+}
+
 // finds is the filter for a name. What means something in a filter means
 // nothing in the name (RFC 4515), so that nobody can type their way to
 // somebody else.
@@ -215,7 +257,9 @@ func (d *Directory) finds(name string) string {
 }
 
 // SignIn is whoever has a name and a password in the directory, asked at the
-// first of its servers that answers.
+// first of its servers that answers, with the role that their groups give.
+// Somebody in none of the groups has no Role, and nothing else wrong with
+// them: it is for the caller to keep them out, and to end what they had.
 //
 // A wrong password, and a name that nobody has, are the one answer that a
 // username and password do not match. Active Directory's reasons for keeping
@@ -238,11 +282,15 @@ func (d *Directory) SignIn(ctx context.Context, name, password string) (Person, 
 		if err := conn.bind(entry.DN, password); err != nil {
 			return d.turnedAway(conn, err, password)
 		}
+		if err := conn.introduceAgain(); err != nil {
+			return unavailable(fmt.Errorf("sign in again at %s with the bind account: %w", conn.server.host, without(err, d.password)))
+		}
 		return nil
 	})
 }
 
-// Find is whoever has a name in the directory, for somebody else than them.
+// Find is whoever has a name in the directory, for somebody else than them,
+// with the role that their groups give.
 func (d *Directory) Find(ctx context.Context, name string) (Person, error) {
 	if err := typed(name, "none"); err != nil {
 		return Person{}, nobody(err)
@@ -313,7 +361,16 @@ func (d *Directory) withEntryAt(ctx context.Context, s *server, name string, loo
 	if err := look(conn, entry, err); err != nil {
 		return Person{}, err
 	}
-	return personOf(entry, name), nil
+	person := personOf(entry, name)
+	if _, err := conn.sortInto(&person, entry); err != nil {
+		err = fmt.Errorf("ask %s which groups they are in: %w", s.host, err)
+		d.log.Error("the directory would not say who is in a group", "server", s.address, "error", brief(err))
+		return Person{}, unavailable(err)
+	}
+	if person.Role == "" {
+		d.log.Info("somebody is in no group that gives a role", "server", s.address, "dn", person.DN)
+	}
+	return person, nil
 }
 
 // unanswered is a server that could not be asked, so that the next is.
@@ -395,4 +452,11 @@ func several(cause error) error {
 // nobody is a name nobody has, for whoever looked somebody up.
 func nobody(cause error) error {
 	return apierr.NotFound("The directory knows nobody by that username.").Wrap(brief(cause))
+}
+
+// InNoGroup is the answer to somebody whose password the directory took,
+// who is in none of the groups that give a role. It is said only to them: a
+// stranger is told that the username and password do not match.
+func InNoGroup() error {
+	return apierr.Forbidden("Your directory account is in no group that can use BillCycle. Ask an Admin.")
 }

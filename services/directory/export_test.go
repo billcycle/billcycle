@@ -30,3 +30,6 @@ func (d *Directory) WaitFor(wait time.Duration) { d.wait = wait }
 
 // Guard is the one that the directory is dialled through.
 var Guard = guard
+
+// Able are the roles, from the one that can do the most.
+var Able = able

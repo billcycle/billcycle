@@ -46,6 +46,16 @@ type Person struct {
 	// Email is their mail. A directory need not make sure that it is theirs,
 	// so it is no proof of anything.
 	Email string
+
+	// Role is the role that their groups give them, the one that can do the
+	// most, or nothing where they are in none of the groups that give one.
+	Role string
+	// Group is the DN of the group that gave them their role, as the
+	// settings write it: of two that give it, the first.
+	Group string
+	// Groups are the DNs of all the groups that give a role that they are
+	// in, in the order of the settings.
+	Groups []string
 }
 
 // Key is the Subject that an account is kept under: its SHA-256, in hex,
@@ -68,8 +78,11 @@ const objectGUID = "objectGUID"
 // with: Active Directory, and the others.
 var usernames = []string{"sAMAccountName", "uid"}
 
-// reads are the attributes that say who somebody is.
-var reads = []string{"cn", "displayName", "entryUUID", "givenName", "mail", "nsUniqueId", objectGUID, "sAMAccountName", "sn", "uid"}
+// reads are the attributes that say who somebody is, and which groups they
+// are in.
+var reads = []string{
+	"cn", "displayName", "entryUUID", "givenName", "mail", memberOf, "nsUniqueId", objectGUID, "sAMAccountName", "sn", "uid",
+}
 
 // personOf is who an entry says somebody is, who typed a name to be found.
 func personOf(entry *ldap.Entry, typed string) Person {

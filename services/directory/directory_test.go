@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/directory"
 	"github.com/billcycle/billcycle/testsupport/ldapserver"
 )
@@ -42,6 +43,11 @@ const (
 	benDN   = "CN=Ben Weiss," + people
 	benPW   = "staple"
 
+	groups   = "ou=groups," + base
+	admins   = "cn=billcycle-admins," + groups
+	billing  = "cn=billcycle-billing," + groups
+	accounts = "cn=accounts," + groups
+
 	wrongPassword = "That username and password do not match. Check both and try again."
 	notAnswering  = "The directory is not answering. Try again in a while."
 )
@@ -49,8 +55,9 @@ const (
 type values = map[string][]string
 
 // company is a directory with somebody as OpenLDAP writes them down, and
-// somebody as Active Directory does. It encrypts when it is asked to, as a
-// directory has to that staff sign in with.
+// somebody as Active Directory does: Farah is in the admins, which her
+// memberOf says, and Ben in a group in the group for billing. It encrypts
+// when it is asked to, as a directory has to that staff sign in with.
 func company() ldapserver.Config {
 	return ldapserver.Config{StartTLS: true, Entries: []ldapserver.Entry{
 		{DN: base, Attributes: values{"objectClass": {"domain"}}},
@@ -62,7 +69,7 @@ func company() ldapserver.Config {
 				"objectClass": {"top", "person", "inetOrgPerson"}, "uid": {"farah"}, "cn": {"Farah Nasser"},
 				"displayName": {"Farah N."}, "mail": {"farah@example.net"},
 			},
-			Hidden: values{"entryUUID": {"5F0C2B1A-6e6b-103f-9d3c-c5b2d4a1e0f7"}},
+			Hidden: values{"entryUUID": {"5F0C2B1A-6e6b-103f-9d3c-c5b2d4a1e0f7"}, "memberOf": {admins}},
 		},
 		{
 			DN: benDN, Password: benPW,
@@ -72,6 +79,10 @@ func company() ldapserver.Config {
 				"objectGUID": {"\x33\x22\x11\x00\x55\x44\x77\x66\x88\x99\xaa\xbb\xcc\xdd\xee\xff"},
 			},
 		},
+		{DN: groups, Attributes: values{"objectClass": {"organizationalUnit"}}},
+		{DN: admins, Attributes: values{"objectClass": {"groupOfNames"}, "cn": {"billcycle-admins"}, "member": {farahDN}}},
+		{DN: billing, Attributes: values{"objectClass": {"group"}, "cn": {"billcycle-billing"}, "member": {accounts}}},
+		{DN: accounts, Attributes: values{"objectClass": {"group"}, "cn": {"accounts"}, "member": {benDN}}},
 	}}
 }
 
@@ -79,14 +90,20 @@ func company() ldapserver.Config {
 var (
 	farah = directory.Person{
 		Subject: "5f0c2b1a-6e6b-103f-9d3c-c5b2d4a1e0f7", DN: farahDN, Username: "farah", Name: "Farah N.",
-		Email: "farah@example.net",
+		Email: "farah@example.net", Role: models.RoleAdmin, Group: admins, Groups: []string{admins},
 	}
-	ben = directory.Person{Subject: "00112233-4455-6677-8899-aabbccddeeff", DN: benDN, Username: "bweiss", Name: "Ben Weiss"}
+	ben = directory.Person{
+		Subject: "00112233-4455-6677-8899-aabbccddeeff", DN: benDN, Username: "bweiss", Name: "Ben Weiss",
+		Role: models.RoleBilling, Group: billing, Groups: []string{billing},
+	}
 )
+
+// mapped are the groups that give a role.
+var mapped = []directory.Group{{Role: models.RoleAdmin, DN: admins}, {Role: models.RoleBilling, DN: billing}}
 
 // settings are those of a directory with these servers, in this order.
 func settings(servers ...*ldapserver.Server) directory.Settings {
-	s := directory.Settings{BindDN: account, BindPassword: bindPW, Base: people}
+	s := directory.Settings{BindDN: account, BindPassword: bindPW, Base: people, Groups: mapped}
 	for _, server := range servers {
 		s.Servers = append(s.Servers, server.Address())
 		s.Authority = server.Authority() // which is the same for each of them
@@ -229,7 +246,10 @@ func TestSomebodyIsFoundWithoutTheirPassword(t *testing.T) {
 	if !reflect.DeepEqual(got, farah) {
 		t.Fatalf("got %+v, want %+v", got, farah)
 	}
-	if want := []string{"starttls", "bind " + account, "search " + people}; !reflect.DeepEqual(server.Asked(), want) {
+	// Farah's memberOf says that she is in the admins, and the group for
+	// billing is asked whether it has her DN, and then her uid.
+	want := []string{"starttls", "bind " + account, "search " + people, "search " + billing, "search " + billing}
+	if !reflect.DeepEqual(server.Asked(), want) {
 		t.Errorf("asked %q, want %q", server.Asked(), want)
 	}
 
@@ -491,14 +511,8 @@ func TestTheDirectoryHasToShowWhoItIs(t *testing.T) {
 			s.Servers = []string{strings.Replace(server.Address(), "127.0.0.1", "localhost", 1)} // which its certificate is not for
 			told(t, signIn(), apierr.CodeUnavailable, notAnswering)
 
-			binds := 0
-			for _, request := range server.Asked() {
-				if strings.HasPrefix(request, "bind") {
-					binds++
-				}
-			}
-			if binds != 2 {
-				t.Errorf("asked %q, want binds only where the directory was trusted", server.Asked())
+			if sent := strings.Count(strings.Join(server.Asked(), "\n"), "bind "+farahDN); sent != 1 {
+				t.Errorf("asked %q, want the password sent only where the directory was trusted", server.Asked())
 			}
 		})
 	}

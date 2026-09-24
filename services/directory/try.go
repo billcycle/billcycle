@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/go-ldap/ldap/v3"
@@ -27,8 +28,8 @@ import (
 // steps, in the order of the settings: reach, whether it answers, as
 // privately as it should; bind, whether it takes the bind account; and base,
 // whether the base DN is there. Then come the person's, at the server that a
-// sign-in would ask: person, whether one person has the username; and
-// password, whether theirs is right.
+// sign-in would ask: person, whether one person has the username; password,
+// whether theirs is right; and groups, whether a group gives them a role.
 type Trial []Step
 
 // Step is one thing that a Test goes through.
@@ -41,7 +42,9 @@ type Step struct {
 	Why    Why
 	// Detail is what the directory said, or why it said nothing, such as
 	// "invalid credentials (LDAP 49)". It is the person's DN where they were
-	// found, and the filter that found nobody where they were not.
+	// found, and the filter that found nobody where they were not. Of their
+	// groups, it names those that give a role that they are in, and those
+	// that the directory does not have.
 	Detail string
 	Took   time.Duration
 }
@@ -70,6 +73,7 @@ const (
 	KeptOut      Why = "kept_out"      // Active Directory keeps the person out, though their password is right
 	Nobody       Why = "nobody"        // nobody has the username
 	Several      Why = "several"       // more than one person has it
+	NoGroup      Why = "no_group"      // they are in none of the groups that give a role
 	Otherwise    Why = "otherwise"     // it answered something else, such as that there is no base DN
 )
 
@@ -91,7 +95,7 @@ func (t Trial) Stopped() (Step, bool) {
 		case step.Name == "base" && step.State == Passed:
 			answered = true
 		case step.State != Failed:
-		case step.Name == "person" || step.Name == "password" || !answered && !step.Why.passedOver():
+		case !ofServer(step) || !answered && !step.Why.passedOver():
 			return step, true
 		case !answered:
 			passedOver = append(passedOver, step)
@@ -101,6 +105,12 @@ func (t Trial) Stopped() (Step, bool) {
 		return passedOver[0], true
 	}
 	return Step{}, false
+}
+
+// ofServer reports whether a step is one that each server is asked, and
+// not one of the person's.
+func ofServer(step Step) bool {
+	return step.Name == "reach" || step.Name == "bind" || step.Name == "base"
 }
 
 // Answered are the servers that answered all that they were asked, as the
@@ -120,9 +130,9 @@ func (t Trial) Answered() []string {
 // the bind account and has the base DN, so that a backup that does not is
 // found out before it is needed. The person is looked for at the server
 // that a sign-in would ask. Without a password that step is left out, and
-// without a name both, which is how saving the settings asks whether the
-// directory answers. What it says is for an Admin: whoever signs in is told
-// less.
+// without a name all three, which is how saving the settings asks whether
+// the directory answers. What it says is for an Admin: whoever signs in is
+// told less.
 func (d *Directory) Try(ctx context.Context, name, password string) (Trial, Person) {
 	t := &trial{Directory: d, typedName: name, typedPassword: password}
 	if name != "" {
@@ -130,6 +140,7 @@ func (d *Directory) Try(ctx context.Context, name, password string) (Trial, Pers
 		if password != "" {
 			t.personal = append(t.personal, Step{Name: "password", State: NotReached})
 		}
+		t.personal = append(t.personal, Step{Name: "groups", State: NotReached})
 	}
 	for _, s := range d.servers {
 		t.at(ctx, s)
@@ -209,17 +220,54 @@ func (t *trial) lookFor(conn *conversation) bool {
 	}
 	t.found, person.Detail = personOf(entry, t.typedName), entry.DN
 
-	if t.typedPassword == "" {
-		return true
-	}
-	password := &t.personal[1]
-	if err := password.take(func() error { return conn.bind(entry.DN, t.typedPassword) }); err != nil {
-		password.Why, password.Detail = refusal(err), t.told(err, conn.server, t.typedPassword)
-		if activeDirectory[subCode(err)].toThem != "" {
-			password.Why = KeptOut
+	if t.typedPassword != "" {
+		password := &t.personal[1]
+		if err := password.take(func() error { return conn.bind(entry.DN, t.typedPassword) }); err != nil {
+			password.Why, password.Detail = refusal(err), t.told(err, conn.server, t.typedPassword)
+			if activeDirectory[subCode(err)].toThem != "" {
+				password.Why = KeptOut
+			}
+			return true
 		}
 	}
+
+	groups := &t.personal[len(t.personal)-1]
+	var missing []string
+	err = groups.take(func() (err error) {
+		if t.typedPassword != "" {
+			if err = conn.introduceAgain(); err != nil {
+				return err
+			}
+		}
+		missing, err = conn.sortInto(&t.found, entry)
+		return err
+	})
+	switch {
+	case err != nil:
+		groups.Why, groups.Detail = refusal(err), t.told(err, conn.server, t.Directory.password)
+	case t.found.Role == "":
+		groups.State, groups.Why, groups.Detail = Failed, NoGroup, inGroups(nil, missing)
+	default:
+		groups.Detail = inGroups(t.found.Groups, missing)
+	}
 	return true
+}
+
+// inGroups names the groups that give a role that somebody is in, by their
+// short names, and those that the directory does not have, by their DNs.
+func inGroups(in, missing []string) string {
+	var said []string
+	if len(in) > 0 {
+		names := make([]string, len(in))
+		for i, dn := range in {
+			names[i] = called(dn)
+		}
+		said = append(said, strings.Join(names, ", "))
+	}
+	for _, dn := range missing {
+		said = append(said, "the directory has no "+dn)
+	}
+	return strings.Join(said, "; ")
 }
 
 // take takes a step, which passes where ask has nothing to say against it.

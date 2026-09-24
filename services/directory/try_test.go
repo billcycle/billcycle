@@ -63,9 +63,10 @@ func personal(server string, names []string, steps ...directory.Step) directory.
 }
 
 var (
-	passed  = directory.Step{State: directory.Passed}
-	both    = []string{"person", "password"}
-	theName = []string{"person"}
+	passed   = directory.Step{State: directory.Passed}
+	inAdmins = directory.Step{State: directory.Passed, Detail: "billcycle-admins"}
+	all      = []string{"person", "password", "groups"}
+	theName  = []string{"person", "groups"}
 )
 
 func failed(why directory.Why, detail string) directory.Step {
@@ -104,7 +105,7 @@ func TestATrialGoesTheWayOfASignIn(t *testing.T) {
 
 	trial, person := d.Try(t.Context(), "farah", farahPW)
 	same(t, trial, slices.Concat(at(one, passed, passed, passed), at(two, passed, passed, passed),
-		personal(one, both, found(farahDN), passed)))
+		personal(one, all, found(farahDN), passed, inAdmins)))
 	if !reflect.DeepEqual(person, farah) {
 		t.Errorf("found %+v, want %+v", person, farah)
 	}
@@ -119,7 +120,7 @@ func TestATrialGoesTheWayOfASignIn(t *testing.T) {
 		trial, person := d.Try(t.Context(), "farah", "wrong")
 		wrong := failed(directory.Refused, "invalid credentials (LDAP 49)")
 		same(t, trial, slices.Concat(at(one, passed, passed, passed), at(two, passed, passed, passed),
-			personal(one, both, found(farahDN), wrong)))
+			personal(one, all, found(farahDN), wrong)))
 		if stopped, _ := trial.Stopped(); stopped.Name != "password" || stopped.Why != directory.Refused {
 			t.Errorf("stopped at %+v", stopped)
 		}
@@ -134,17 +135,18 @@ func TestATrialNeedsNoPasswordAndNoName(t *testing.T) {
 	one := server.Address()
 
 	trial, person := d.Try(t.Context(), "farah", "")
-	same(t, trial, slices.Concat(at(one, passed, passed, passed), personal(one, theName, found(farahDN))))
+	same(t, trial, slices.Concat(at(one, passed, passed, passed), personal(one, theName, found(farahDN), inAdmins)))
 	if !reflect.DeepEqual(person, farah) {
 		t.Errorf("found %+v", person)
 	}
-	if want := []string{"starttls", "bind " + account, "search " + people, "search " + people}; !reflect.DeepEqual(server.Asked(), want) {
+	want := []string{"starttls", "bind " + account, "search " + people, "search " + people, "search " + billing, "search " + billing}
+	if !reflect.DeepEqual(server.Asked(), want) {
 		t.Errorf("asked %q, want %q", server.Asked(), want)
 	}
 
 	trial, person = d.Try(t.Context(), "", "")
 	same(t, trial, at(one, passed, passed, passed))
-	if person != (directory.Person{}) {
+	if !reflect.DeepEqual(person, directory.Person{}) {
 		t.Errorf("found %+v without a name", person)
 	}
 }
@@ -257,7 +259,7 @@ func TestATrialSaysWhereItEndedAndWhy(t *testing.T) {
 				from = one
 			}
 			trial, _ := open(t, s).Try(t.Context(), cmp.Or(tt.typed, "farah"), farahPW)
-			same(t, trial, slices.Concat(at(one, tt.server...), personal(from, both, tt.person...)))
+			same(t, trial, slices.Concat(at(one, tt.server...), personal(from, all, tt.person...)))
 			last := len(tt.server) - 1
 			if len(tt.person) > 0 {
 				last = 3 + len(tt.person) - 1
@@ -310,7 +312,7 @@ func TestATrialTriesTheBackupAsASignInWould(t *testing.T) {
 			first: func(*testing.T) string { return "ldap://127.0.0.1:1" },
 			want: func(one, two string) directory.Trial {
 				return slices.Concat(at(one, failed(directory.NotAnswering, "dial tcp 127.0.0.1:1: connect: connection refused")),
-					at(two, passed, passed, passed), personal(two, both, found(farahDN), passed))
+					at(two, passed, passed, passed), personal(two, all, found(farahDN), passed, inAdmins))
 			},
 			answered: []int{1},
 		},
@@ -319,7 +321,7 @@ func TestATrialTriesTheBackupAsASignInWould(t *testing.T) {
 			first: func(t *testing.T) string { return ldapserver.Start(t, firstSearchBusy).Address() },
 			want: func(one, two string) directory.Trial {
 				return slices.Concat(at(one, passed, passed, passed), at(two, passed, passed, passed),
-					personal(two, both, found(farahDN), passed))
+					personal(two, all, found(farahDN), passed, inAdmins))
 			},
 			answered: []int{0, 1},
 		},
@@ -327,7 +329,7 @@ func TestATrialTriesTheBackupAsASignInWould(t *testing.T) {
 			name:  "the server refuses the bind account",
 			first: func(t *testing.T) string { return ldapserver.Start(t, refusing).Address() },
 			want: func(one, two string) directory.Trial {
-				return slices.Concat(at(one, passed, refused), at(two, passed, passed, passed), personal("", both))
+				return slices.Concat(at(one, passed, refused), at(two, passed, passed, passed), personal("", all))
 			},
 			stopped:  "first",
 			answered: []int{1},
@@ -337,7 +339,7 @@ func TestATrialTriesTheBackupAsASignInWould(t *testing.T) {
 			second: func(t *testing.T) string { return ldapserver.Start(t, refusing).Address() },
 			want: func(one, two string) directory.Trial {
 				return slices.Concat(at(one, passed, passed, passed), at(two, passed, refused),
-					personal(one, both, found(farahDN), passed))
+					personal(one, all, found(farahDN), passed, inAdmins))
 			},
 			answered: []int{0},
 		},
@@ -347,7 +349,7 @@ func TestATrialTriesTheBackupAsASignInWould(t *testing.T) {
 			second: func(t *testing.T) string { return ldapserver.Say(t, []byte{}) },
 			want: func(one, two string) directory.Trial {
 				return slices.Concat(at(one, failed(directory.NotAnswering, "dial tcp 127.0.0.1:1: connect: connection refused")),
-					at(two, failed(directory.NotAnswering, "StartTLS: EOF")), personal("", both))
+					at(two, failed(directory.NotAnswering, "StartTLS: EOF")), personal("", all))
 			},
 			stopped: "first",
 		},
@@ -357,7 +359,7 @@ func TestATrialTriesTheBackupAsASignInWould(t *testing.T) {
 			second: func(*testing.T) string { return "ldap://127.0.0.1:1" },
 			want: func(one, two string) directory.Trial {
 				return slices.Concat(at(one, passed, refused),
-					at(two, failed(directory.NotAnswering, "dial tcp 127.0.0.1:1: connect: connection refused")), personal("", both))
+					at(two, failed(directory.NotAnswering, "dial tcp 127.0.0.1:1: connect: connection refused")), personal("", all))
 			},
 			stopped: "first",
 		},
@@ -415,7 +417,7 @@ func TestATrialSaysInWordsWhatActiveDirectorySaysInCodes(t *testing.T) {
 			trial, _ := d.Try(t.Context(), "farah", farahPW)
 			one := server.Address()
 			same(t, trial, slices.Concat(at(one, passed, passed, passed),
-				personal(one, both, found(farahDN), failed(tt.why, "invalid credentials (LDAP 49): "+tt.means))))
+				personal(one, all, found(farahDN), failed(tt.why, "invalid credentials (LDAP 49): "+tt.means))))
 		})
 	}
 }

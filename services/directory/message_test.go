@@ -37,15 +37,17 @@ const (
 	letIn     = "\x30\x0c\x02\x01\x03\x61\x07\x0a\x01\x00\x04\x00\x04\x00"
 )
 
-// toldBy is a sign-in at a directory that says no more than this.
+// toldBy is a sign-in at a directory that says no more than this. There
+// are no groups to ask about.
 func toldBy(t testing.TB, answers ...string) (directory.Person, error) {
 	t.Helper()
 	var said [][]byte
 	for _, answer := range answers {
 		said = append(said, []byte(answer))
 	}
-	server := ldapserver.Start(t, ldapserver.Config{StartTLS: true, Answers: said})
-	return open(t, settings(server)).SignIn(t.Context(), "farah", farahPW)
+	s := settings(ldapserver.Start(t, ldapserver.Config{StartTLS: true, Answers: said}))
+	s.Groups = nil
+	return open(t, s).SignIn(t.Context(), "farah", farahPW)
 }
 
 func TestADirectoryIsUnderstoodToTheByte(t *testing.T) {
@@ -114,7 +116,7 @@ func FuzzWhateverADirectorySays(f *testing.F) {
 		}
 		server := ldapserver.Start(t, ldapserver.Config{StartTLS: true, Answers: answers})
 		s := settings(server)
-		s.Servers = []string{"ldap://127.0.0.1:1"} // which is never dialled
+		s.Servers, s.Groups = []string{"ldap://127.0.0.1:1"}, nil // the server is never dialled
 		d := open(t, s)
 		d.DialWith(server.Pipe())
 		begun := time.Now()
