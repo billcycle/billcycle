@@ -24,6 +24,16 @@ const (
 	RoleViewer  = "viewer"
 )
 
+// The ways a member of staff signs in, which is also how each of their
+// sessions was opened.
+const (
+	// SourceLocal is a password whose hash BillCycle keeps.
+	SourceLocal = "local"
+	// SourceDirectory is the directory's password, which BillCycle checks
+	// with the directory and never keeps.
+	SourceDirectory = "directory"
+)
+
 // Staff is somebody who signs in to admin.
 //
 // Their password is never stored, only its hash. An Admin who sets a
@@ -83,6 +93,19 @@ type Staff struct {
 	// member of Billing who never opens their profile is still told.
 	QuoteNoticesOff   bool `gorm:"column:quote_notices_off;not null;default:false"`
 	AutopayNoticesOff bool `gorm:"column:autopay_notices_off;not null;default:false"`
+
+	// Source is how they sign in, SourceLocal or SourceDirectory. Every
+	// account made before the directory is local, which is its default.
+	Source string `gorm:"column:source;size:16;not null;default:'local';uniqueIndex:idx_staff_source_subject,priority:1"`
+	// Subject is what the directory knows a directory account by for good,
+	// as the SHA-256 in hex of its unique ID, or of its DN where it has
+	// none, so that somebody renamed there is still this row. It is NULL on
+	// a local account, and no two directory accounts share one.
+	Subject *string `gorm:"column:subject;size:64;uniqueIndex:idx_staff_source_subject,priority:2"`
+	// DirectoryGroup is the DN of the group that gave a directory account
+	// its role at its last sign-in, as the settings name it; NULL on a
+	// local account. LDAP sets no longest DN, hence text.
+	DirectoryGroup *string `gorm:"column:directory_group;type:text"`
 }
 
 // TableName is the staff table.

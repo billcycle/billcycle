@@ -39,6 +39,9 @@ type StaffSession struct {
 	// places a person is signed in.
 	IPAddress string `gorm:"column:ip_address;size:45;not null"`
 	UserAgent string `gorm:"column:user_agent;size:255;not null"`
+	// Via is how it was opened, SourceLocal or SourceDirectory, for the
+	// trail to say who signed in with the directory.
+	Via string `gorm:"column:via;size:16;not null;default:'local'"`
 }
 
 // TableName is the staff sessions table.
