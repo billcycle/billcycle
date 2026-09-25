@@ -78,8 +78,9 @@ export interface SettingsForm {
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
-  // refused is what the server refused at the last save: the setting it named ("" for none), and why.
-  refused: { setting: string; message: string };
+  // refused is what the server refused at the last save: the setting it named ("" for none), and why, and for a setting
+  // with an item on each line, such as the directory's servers, the line counted from 1 (0 for none).
+  refused: { setting: string; message: string; line: number };
   load: () => Promise<void>;
   // reset puts a setting's default in the form, as a change to save.
   reset: (name: string) => void;
@@ -99,7 +100,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   const values = reactive<Record<string, Value | null>>({});
   const cleared = ref<string[]>([]);
   const busy = ref(false);
-  const refused = reactive({ setting: "", message: "" });
+  const refused = reactive({ setting: "", message: "", line: 0 });
   const withRecent = useRecent();
   const business = useBusinessStore();
 
@@ -143,13 +144,13 @@ export function useSettingsForm(section: SectionName): SettingsForm {
 
   function discard(): void {
     fill();
-    Object.assign(refused, { setting: "", message: "" });
+    Object.assign(refused, { setting: "", message: "", line: 0 });
   }
 
   async function save(): Promise<boolean> {
     const sent = changes.value;
     busy.value = true;
-    Object.assign(refused, { setting: "", message: "" });
+    Object.assign(refused, { setting: "", message: "", line: 0 });
     try {
       const saved = await withRecent(() => saveSection(section, sent));
       const { health, in_use: inUse, expiring, late_fee_figures: fees, pictures, ...rest } = saved.settings;
@@ -179,7 +180,8 @@ export function useSettingsForm(section: SectionName): SettingsForm {
       return true;
     } catch (e) {
       const named = e instanceof ApiError && typeof e.details.setting === "string" ? e.details.setting : "";
-      Object.assign(refused, { setting: named, message: errorMessage(e) });
+      const line = e instanceof ApiError && typeof e.details.line === "number" ? e.details.line : 0;
+      Object.assign(refused, { setting: named, message: errorMessage(e), line });
       return false;
     } finally {
       busy.value = false;

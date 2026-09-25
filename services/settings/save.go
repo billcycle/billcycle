@@ -49,6 +49,13 @@ type Edit struct {
 	// asks for it is refused, for the interface to ask for the password and
 	// send the change again.
 	Recent bool
+	// Check, when set, is asked about a change that would be saved, with
+	// the settings before and after it, and refuses it with an error: how
+	// staff sign-in is saved only once the directory answers, and never so
+	// as to lock out whoever saves it. It is asked last, once nothing else
+	// refuses the change, so a change refused anyway costs no question of
+	// anything else, and never about a change that changes nothing.
+	Check func(ctx context.Context, before, after Values) error
 }
 
 // Saved is what a save changed.
@@ -106,6 +113,11 @@ func (s *Service) Save(ctx context.Context, e Edit) (Saved, error) {
 	// says why before the password is asked for.
 	if !e.Recent && slices.ContainsFunc(changed, func(f field) bool { return f.recent }) {
 		return Saved{}, apierr.RecentSignInRequired("For this, type your password again.")
+	}
+	if e.Check != nil {
+		if err := e.Check(ctx, cur, next); err != nil {
+			return Saved{}, err
+		}
 	}
 
 	now := s.now().UTC()
@@ -201,11 +213,14 @@ func (s *Service) apply(cur Values, e Edit) (Values, []field, []string, error) {
 	var cleared []string
 	for _, secret := range slices.Sorted(maps.Keys(addresses)) {
 		sf, _ := findWhole(secret)
-		af, _ := findWhole(addresses[secret])
-		if sf.section != e.Section || typed[secret] || s.opts.Pins[secret] != "" {
+		if sf.section != e.Section || typed[secret] || s.opts.Pins[secret] != "" || sf.text(next) == "" {
 			continue
 		}
-		if af.text(next) != af.text(cur) && sf.text(next) != "" {
+		moved := slices.ContainsFunc(addresses[secret], func(where string) bool {
+			af, _ := findWhole(where)
+			return af.text(next) != af.text(cur)
+		})
+		if moved {
 			sf.copySetting(&next, Values{})
 			cleared = append(cleared, sf.name)
 		}

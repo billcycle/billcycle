@@ -46,11 +46,23 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
   ...more,
 });
 
-// settings are Settings › Staff sign-in as first start leaves them: passwords of 12 characters at least, common ones
-// refused, a lock for 15 minutes after 5 wrong ones, reset links for 15 minutes, and a session ended after an hour
-// unused and 12 hours at most.
+// text is a setting of text at its default of nothing, and secret one that is sealed on the server, none at first.
+const text = (name: string): Setting => setting(name, "", { kind: "text" });
+const secret = (name: string): Setting => setting(name, "", { kind: "text", value: null, secret: true });
+
+// settings are Settings › Staff sign-in as first start leaves them: the directory off, with nothing typed for it,
+// passwords of 12 characters at least, common ones refused, a lock for 15 minutes after 5 wrong ones, reset links for
+// 15 minutes, and a session ended after an hour unused and 12 hours at most.
 function settings(change: Record<string, Partial<Setting>> = {}): Settings {
   const signin = [
+    setting("directory", false),
+    text("directory_servers"),
+    text("directory_ca"),
+    text("bind_dn"),
+    secret("bind_password"),
+    text("base_dn"),
+    text("user_filter"),
+    text("directory_groups"),
     setting("password_length", 12),
     setting("refuse_common", true),
     setting("lock_tries", 5),
@@ -149,17 +161,24 @@ async function save(w: VueWrapper): Promise<void> {
 describe("Settings › Staff sign-in", () => {
   it("shows local accounts and sessions as drawn, each section asking for the password", async () => {
     const w = await open();
-    expect(w.get(".bc-sub").text()).toBe("How staff sign in: local accounts, and how long a session lasts.");
+    expect(w.get(".bc-sub").text()).toBe(
+      "How staff sign in: local accounts, the directory and its groups, and how long a session lasts.",
+    );
     expect(w.findAll("section.card .bc-sec-head h2").map((h) => h.text())).toEqual([
+      "Directory (AD/LDAP) Asks you to sign in again",
       "Local accounts Asks you to sign in again",
       "Sessions Asks you to sign in again",
     ]);
-    expect(w.findAll("section.card .bc-sec-head h2 .bc-recent i.bi-shield-lock")).toHaveLength(2);
-    expect(w.findAll("section.card .bc-sec-head p").map((p) => p.text())).toEqual(["A password kept by BillCycle."]);
+    expect(w.findAll("section.card .bc-sec-head h2 .bc-recent i.bi-shield-lock")).toHaveLength(3);
+    expect(w.findAll("section.card .bc-sec-head p").map((p) => p.text())).toEqual([
+      "A password kept by BillCycle. At least one Admin keeps one, so admin can be reached when the directory is down.",
+    ]);
     // The chip is the section's, said once, and on none of the rows.
     expect(w.findAll(".bc-set .bc-recent")).toHaveLength(0);
     expect(titles(w)).toEqual([
+      "Sign in with the directory",
       "Usernames",
+      "Allow local accounts",
       "Passwords are at least",
       "Common passwords",
       "Wrong passwords",
@@ -180,11 +199,29 @@ describe("Settings › Staff sign-in", () => {
     expect(w.get(".bc-sidenav a.router-link-active").text()).toBe("Staff sign-in");
     expect(w.get(".bc-sidenav a.router-link-active i").classes()).toContain("bi-shield-lock");
 
-    expect(help(w, "Usernames")).toBe("Everyone signs in with a username and a password, on one form.");
+    // Turned off, the directory is its switch alone.
+    expect(help(w, "Sign in with the directory")).toBe(
+      "Staff sign in with their directory account, and their groups give their role. Off: local accounts only.",
+    );
+    expect(row(w, "Sign in with the directory").get<HTMLInputElement>("input[role=switch]").element.checked).toBe(
+      false,
+    );
+    expect(row(w, "Sign in with the directory").get("label").text()).toBe("Use the directory");
+    expect(source(w, "Sign in with the directory")).toBe("Default: off");
+
+    expect(help(w, "Usernames")).toBe(
+      "Everyone signs in with a username and a password, on one form. BillCycle works out whether the account is local or in the directory.",
+    );
     expect(row(w, "Usernames").find("a").exists()).toBe(false);
     expect(control(w, "Usernames")).toBe("One form for everyone");
     expect(row(w, "Usernames").find("i.bi-check-circle-fill.text-success").exists()).toBe(true);
     expect(source(w, "Usernames")).toBe("How BillCycle always works");
+
+    // Local accounts are always allowed: the way in when the directory is down.
+    const local = row(w, "Allow local accounts").get<HTMLInputElement>("input[role=switch]");
+    expect([local.element.checked, local.element.disabled]).toEqual([true, true]);
+    expect(row(w, "Allow local accounts").get("label").text()).toBe("Local accounts");
+    expect(source(w, "Allow local accounts")).toBe("Always: the way in when the directory is down");
 
     expect(row(w, "Passwords are at least").find("h3 + p").exists()).toBe(false);
     expect(box(w, "Least length").element.value).toBe("12");
@@ -221,7 +258,7 @@ describe("Settings › Staff sign-in", () => {
     expect(source(w, "Reset links last")).toBe("Default: 15 minutes");
 
     expect(help(w, "Resetting a password")).toBe(
-      "A local account can reset its own, with a link emailed to it. An Admin can send that link, or set a temporary password, on Team.",
+      "A local account can reset its own, with a link emailed to it. An Admin can send that link, or set a temporary password, on Team. A directory password is reset in the directory.",
     );
     expect(row(w, "Resetting a password").get("p a").attributes("href")).toBe("/settings/team");
     expect(control(w, "Resetting a password")).toBe("With an emailed link");
@@ -257,9 +294,9 @@ describe("Settings › Staff sign-in", () => {
     expect(source(w, "Sign in again for a sensitive change")).toBe("Always");
 
     // The bar is the Sessions section's, at the foot of the page.
-    expect(w.findAll("section.card")[1]!.find(".bc-savebar").exists()).toBe(true);
+    expect(w.findAll("section.card")[2]!.find(".bc-savebar").exists()).toBe(true);
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
-    expect(w.text()).not.toMatch(/directory|two-step/i);
+    expect(w.text()).not.toMatch(/two-step/i);
   });
 
   it("says how long a temporary password works and a typed one counts as the server does", async () => {
@@ -387,6 +424,228 @@ describe("Settings › Staff sign-in", () => {
     expect(w.find(".bc-savebar button").exists()).toBe(false);
     await save(w);
     expect(sent(fetchMock, SAVE)).toBeUndefined();
+  });
+
+  // onDirectory is a directory saved on: dc1, the authority's certificate, the bind account with its password sealed,
+  // where people are, and two groups.
+  const onDirectory = (change: Record<string, Partial<Setting>> = {}) =>
+    settings({
+      directory: { value: true, changed: alex },
+      directory_servers: { value: "ldaps://dc1.example.com:636", changed: alex },
+      directory_ca: { value: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----", changed: alex },
+      bind_dn: { value: "CN=svc-billcycle,OU=Service Accounts,DC=example,DC=com", changed: alex },
+      bind_password: { set: true, changed: alex },
+      base_dn: { value: "DC=example,DC=com", changed: alex },
+      user_filter: { value: "(&(objectClass=user)(sAMAccountName={username}))", changed: alex },
+      directory_groups: {
+        value:
+          "admin: CN=BillCycle Admins,OU=Groups,DC=example,DC=com\nbilling: CN=Accounting,OU=Groups,DC=example,DC=com",
+        changed: alex,
+      },
+      ...change,
+    });
+  const groupRows = (w: VueWrapper) =>
+    row(w, "Groups and roles")
+      .findAll("tbody tr")
+      .map((tr) => [
+        tr
+          .get("td")
+          .findAll("span")
+          .map((name) => name.text())
+          .join(" "),
+        tr.get("select").element.value,
+      ]);
+  const warning = (w: VueWrapper) => w.get(".alert-warning[role=note]").text();
+  // certificate is what the certificate's row names, and its button.
+  const certificate = (w: VueWrapper) => [
+    row(w, "Certificate").get("span.small").text(),
+    row(w, "Certificate").get("button").text(),
+  ];
+
+  it("shows a saved directory as drawn", async () => {
+    const w = await open({ "GET /admin/settings": onDirectory() });
+    expect(w.findAll("section.card .bc-sec-head p")[0]!.text()).toBe(
+      "Staff sign in with their directory username and password, and their groups give their role.",
+    );
+    expect(titles(w).slice(0, 6)).toEqual([
+      "Sign in with the directory",
+      "Servers",
+      "Certificate",
+      "Bind account",
+      "Where people are",
+      "Groups and roles",
+    ]);
+    expect(row(w, "Sign in with the directory").find("h3 + p").exists()).toBe(false);
+    expect(source(w, "Sign in with the directory")).toBe("Changed by Alex Rivera, Nov 2 · default off Reset");
+
+    expect(help(w, "Servers")).toBe("Tried in order. LDAPS, or StartTLS on port 389.");
+    expect(box(w, "Server").element.value).toBe("ldaps://dc1.example.com:636");
+    expect(w.find('input[aria-label="Backup server"]').exists()).toBe(false);
+    // The button spans the box, as the backup's box will once it is asked for.
+    expect(row(w, "Servers").get(".d-grid > button").text()).toBe("Add a backup server");
+
+    expect(help(w, "Certificate")).toBe("The authority that signed the directory's certificate, when it is your own.");
+    expect(certificate(w)).toEqual(["A certificate of your own", "Replace"]);
+    expect(source(w, "Certificate")).toBe("Changed by Alex Rivera, Nov 2 · default the public authorities Reset");
+
+    expect(help(w, "Bind account")).toBe("A service account that may read users and groups, and nothing more.");
+    expect(w.get<HTMLTextAreaElement>('textarea[aria-label="Bind DN"]').element.value).toBe(
+      "CN=svc-billcycle,OU=Service Accounts,DC=example,DC=com",
+    );
+    expect(row(w, "Bind account").get("input[readonly]").attributes("aria-label")).toBe(
+      "Saved and sealed: it is never shown",
+    );
+    expect(row(w, "Bind account").get(".d-grid .src").text()).toBe(
+      "Sealed and write-only · saved by Alex Rivera, Nov 2",
+    );
+
+    expect(help(w, "Where people are")).toBe("The base DN to search under, and how a username is found.");
+    expect(box(w, "Base DN").element.value).toBe("DC=example,DC=com");
+    expect(w.get<HTMLTextAreaElement>('textarea[aria-label="User filter"]').element.value).toBe(
+      "(&(objectClass=user)(sAMAccountName={username}))",
+    );
+    expect(w.get<HTMLTextAreaElement>('textarea[aria-label="User filter"]').attributes("placeholder")).toBe(
+      "(&(objectClass=user)(sAMAccountName={username}))",
+    );
+
+    expect(help(w, "Groups and roles")).toMatch(/^Each group gives a role, Admin included\./);
+    expect(groupRows(w)).toEqual([
+      ["BillCycle Admins CN=BillCycle Admins,OU=Groups,DC=example,DC=com", "admin"],
+      ["Accounting CN=Accounting,OU=Groups,DC=example,DC=com", "billing"],
+    ]);
+    expect(
+      choose(w, "Role for Accounting")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Admin", "Billing", "Staff", "Viewer"]);
+    expect(warning(w)).toBe(
+      "Members of BillCycle Admins are Admins here, so whoever can change that group's members in the directory decides who is an Admin. Keep it to people who already are.",
+    );
+    expect(bar(w)).toBe("Saving tries the directory first, so a change cannot lock you out.");
+  });
+
+  it("turns the directory on, its settings following, and sends them as lines", async () => {
+    const w = await open({ [SAVE]: () => json({ error: "The directory is not answering." }, 503) });
+    await row(w, "Sign in with the directory").get("input[role=switch]").setValue(true);
+    expect(titles(w).slice(0, 6)).toEqual([
+      "Sign in with the directory",
+      "Servers",
+      "Certificate",
+      "Bind account",
+      "Where people are",
+      "Groups and roles",
+    ]);
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+    expect(certificate(w)).toEqual(["The public authorities", "Add a certificate"]);
+    expect(source(w, "Groups and roles")).toBe("Default: no groups");
+    expect(w.find(".alert-warning[role=note]").exists()).toBe(false);
+
+    await box(w, "Server").setValue(" ldaps://dc1.example.com ");
+    await row(w, "Servers").get("button").trigger("click");
+    expect(document.activeElement).toBe(box(w, "Backup server").element);
+    await box(w, "Backup server").setValue("ldap://10.0.4.12");
+    expect(source(w, "Servers")).toBe("Not saved yet · was none");
+    await w.get('textarea[aria-label="Bind DN"]').setValue("cn=billcycle,dc=example,dc=com");
+    await row(w, "Bind account").get("input[type=password]").setValue("looks people up");
+    await box(w, "Base DN").setValue("dc=example,dc=com");
+
+    await row(w, "Groups and roles").get("button.btn-sm:not([aria-label])").trigger("click");
+    expect(document.activeElement).toBe(box(w, "Group DN").element);
+    await choose(w, "Role for the new group").setValue("admin");
+    await box(w, "Group DN").setValue("cn=Admins\\, Owners,ou=groups,dc=example,dc=com");
+    expect(groupRows(w)).toEqual([["", "admin"]]);
+    expect(warning(w)).toBe(
+      "Members of Admins, Owners are Admins here, so whoever can change that group's members in the directory decides who is an Admin. Keep it to people who already are.",
+    );
+    await row(w, "Groups and roles").get("button.btn-sm:not([aria-label])").trigger("click");
+    await choose(w, "Role for the new group").setValue("admin");
+    await w.findAll<HTMLInputElement>('input[aria-label="Group DN"]')[1]!.setValue("cn=It,dc=example,dc=com");
+    expect(warning(w)).toMatch(
+      /^Members of Admins, Owners and It are Admins here, so whoever can change those groups'/,
+    );
+    await w.get('button[aria-label="Remove It"]').trigger("click");
+    expect(bar(w)).toBe("5 unsaved changes · the directory is tried again first");
+
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      directory: true,
+      directory_servers: "ldaps://dc1.example.com\nldap://10.0.4.12",
+      bind_dn: "cn=billcycle,dc=example,dc=com",
+      bind_password: "looks people up",
+      base_dn: "dc=example,dc=com",
+      directory_groups: "admin: cn=Admins\\, Owners,ou=groups,dc=example,dc=com",
+    });
+    expect(w.get(".alert-danger").text()).toBe("The directory is not answering.");
+  });
+
+  it("says what the server refused at the box or the group it names", async () => {
+    const refusal = (setting: string, line: number, error: string) => () =>
+      json({ error, code: "validation_failed", details: { setting, line } }, 422);
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [SAVE]: refusal("directory_groups", 2, "CN=Accounting,OU=Groups,DC=example,DC=com is given twice."),
+    });
+    await choose(w, "Role for Accounting").setValue("staff");
+    await save(w);
+    expect(row(w, "Groups and roles").get(".invalid-feedback").text()).toBe(
+      "CN=Accounting,OU=Groups,DC=example,DC=com is given twice.",
+    );
+    expect(
+      row(w, "Groups and roles")
+        .findAll("tbody tr")
+        .map((tr) => tr.classes("table-danger")),
+    ).toEqual([false, true]);
+
+    answer(
+      fetchMock,
+      answers({
+        "GET /admin/settings": onDirectory(),
+        [SAVE]: refusal("directory_servers", 2, '"ldap//dc2" is not a server.'),
+      }),
+    );
+    await row(w, "Servers").get("button").trigger("click");
+    await box(w, "Backup server").setValue("ldap//dc2");
+    await row(w, "Bind account").get(".input-group button").trigger("click");
+    await row(w, "Bind account").get("input[type=password]").setValue("again");
+    await save(w);
+    expect(box(w, "Backup server").classes()).toContain("is-invalid");
+    expect(box(w, "Server").classes()).not.toContain("is-invalid");
+  });
+
+  it("asks for the bind password again for another server, and says when it went with one", async () => {
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [SAVE]: () =>
+        json({
+          changed: ["directory", "directory_servers"],
+          cleared: ["bind_password"],
+          settings: settings({ directory_servers: { value: "ldaps://dc9.example.com", changed: now } }),
+        }),
+    });
+    await box(w, "Server").setValue("ldaps://dc9.example.com");
+    expect(source(w, "Bind account")).toBe("Not saved yet type the bind password again for the new server or account");
+    expect(row(w, "Bind account").get("input[readonly]").classes()).not.toContain("is-invalid");
+    await row(w, "Sign in with the directory").get("input[role=switch]").setValue(false);
+    await save(w);
+    expect(w.get(".alert-warning[role=status]").text()).toBe(
+      "The bind password was removed: it was typed for the servers and the bind account before they changed. Type it again before turning the directory on.",
+    );
+    expect(titles(w)[0]).toBe("Sign in with the directory");
+    expect(titles(w)[1]).toBe("Usernames");
+  });
+
+  it("reads a certificate chosen as a file, and puts the public authorities back", async () => {
+    const w = await open({ "GET /admin/settings": onDirectory({ directory_ca: {} }) });
+    const pem = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n";
+    const field = w.get<HTMLInputElement>('input[type=file][aria-label="Choose the authority\'s certificate, in PEM"]');
+    Object.defineProperty(field.element, "files", { value: [new File([pem], "example-root-ca.pem")] });
+    await field.trigger("change");
+    await flushPromises();
+    expect(certificate(w)).toEqual(["example-root-ca.pem", "Replace"]);
+    expect(source(w, "Certificate")).toBe("Not saved yet · was the public authorities");
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ directory_ca: pem });
   });
 
   it("says why it could not read the settings", async () => {

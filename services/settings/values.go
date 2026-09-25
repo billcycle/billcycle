@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
+	"github.com/billcycle/billcycle/services/directory"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -741,16 +742,50 @@ func (v Values) From() mail.Address {
 // names the server. A secret kept from before goes only to the server it was
 // typed for: whoever may change the server may not know the password, which
 // would otherwise follow it anywhere, unread.
-var addresses = map[string]string{ //nolint:gosec // names of settings, not their values
-	"mail.smtp_password": "mail.smtp_host",
+var addresses = map[string][]string{ //nolint:gosec // names of settings, not their values
+	"mail.smtp_password": {"mail.smtp_host"},
+	// The bind password is the directory's, for the servers, the authority
+	// that vouches for them, and the account it was typed for: a change to
+	// any of them would send it where it was never meant to go.
+	"signin.bind_password": {"signin.directory_servers", "signin.directory_ca", "signin.bind_dn"},
 }
 
-// SignIn is how staff sign in to admin: the rules for a password they
-// choose, the lock wrong ones put on an account, how long a reset link works,
-// and how long a session lasts. Each asks for the password typed lately, as
-// it guards every account. Customers' passwords keep rules of their own
-// (password.Standard), as Settings › Customer portal draws none.
+// SignIn is how staff sign in to admin: with the directory as well as a
+// password kept here, the rules for a password they choose, the lock wrong
+// ones put on an account, how long a reset link works, and how long a
+// session lasts. Each asks for the password typed lately, as it guards every
+// account. Customers' passwords keep rules of their own (password.Standard),
+// as Settings › Customer portal draws none.
 type SignIn struct {
+	// Directory is whether staff may sign in with the directory, Active
+	// Directory or another LDAP directory, whose groups give their role.
+	// Local accounts sign in whether it is on or off. Turned on, the rest of
+	// the directory's settings must make one services/directory takes.
+	Directory bool `setting:"directory,recent"`
+	// DirectoryServers are the directory's servers, one URL per line, tried
+	// in order: ldaps://, or ldap:// upgraded with StartTLS, at most a
+	// server and a backup.
+	DirectoryServers string `setting:"directory_servers,recent"`
+	// DirectoryCA is the authority that signed the directory's
+	// certificate when it is the business's own, as PEM, a bundle allowed;
+	// none trusts the public authorities alone.
+	DirectoryCA string `setting:"directory_ca,recent"`
+	// BindDN and BindPassword are the account BillCycle looks people up
+	// with. The password goes only to the servers, the certificate and the
+	// account it was typed for (addresses).
+	BindDN       string `setting:"bind_dn,recent"`
+	BindPassword string `setting:"bind_password,secret,recent"`
+	// BaseDN is where people are looked for, and UserFilter how a typed
+	// username finds them, with {username} where it goes; none is a filter
+	// for Active Directory and OpenLDAP alike.
+	BaseDN     string `setting:"base_dn,recent"`
+	UserFilter string `setting:"user_filter,recent"`
+	// DirectoryGroups are the groups that give a role, one per line, each
+	// its role, a colon and its DN: "billing: cn=accounts,dc=example,dc=com".
+	// The role goes first, so that the first colon ends it whatever the DN
+	// holds.
+	DirectoryGroups string `setting:"directory_groups,recent"`
+
 	// PasswordLength is the fewest characters a new password may have,
 	// from password.MinLength to MaxPasswordLength. A password chosen
 	// before it was raised goes on working: it is for the next one chosen.
@@ -774,6 +809,35 @@ type SignIn struct {
 	// SessionLasts is for the sessions begun after it.
 	IdleAfter    time.Duration `setting:"idle_after,recent"`
 	SessionLasts time.Duration `setting:"session_lasts,recent"`
+}
+
+// DirectorySettings are the directory's settings as services/directory
+// takes them: each server and each group a line of its own, and a group's
+// line its role, a colon and its DN. A line without a colon is a group
+// with no role, which services/directory refuses, naming the line.
+func (s SignIn) DirectorySettings() directory.Settings {
+	var groups []directory.Group
+	for _, line := range lines(s.DirectoryGroups) {
+		role, dn, ok := strings.Cut(line, ":")
+		if !ok {
+			role, dn = "", line
+		}
+		groups = append(groups, directory.Group{Role: strings.ToLower(strings.TrimSpace(role)), DN: strings.TrimSpace(dn)})
+	}
+	return directory.Settings{
+		Servers: lines(s.DirectoryServers), Authority: s.DirectoryCA,
+		BindDN: s.BindDN, BindPassword: s.BindPassword,
+		Base: s.BaseDN, Filter: s.UserFilter, Groups: groups,
+	}
+}
+
+// lines are the lines of a list kept a line for each item, without the
+// spaces around them and the blank ones.
+func lines(s string) []string {
+	if s = tidyLines(s); s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
 }
 
 // The bounds of Staff sign-in's numbers, and its lengths offered. Their
@@ -1173,6 +1237,15 @@ func tidy(v Values) Values {
 	po.Notice = strings.Join(strings.Fields(po.Notice), " ")
 	po.NoticeFrom, po.NoticeUntil = strings.TrimSpace(po.NoticeFrom), strings.TrimSpace(po.NoticeUntil)
 
+	// The directory's names are kept as typed but for the spaces around
+	// them, a DN's case included, which some directories keep; a list is a
+	// line for each, and the bind password is kept as typed.
+	si := &v.SignIn
+	si.DirectoryServers, si.DirectoryGroups = tidyLines(si.DirectoryServers), tidyLines(si.DirectoryGroups)
+	for _, s := range []*string{&si.DirectoryCA, &si.BindDN, &si.BaseDN, &si.UserFilter} {
+		*s = strings.TrimSpace(*s)
+	}
+
 	// The password is kept as typed: spaces may be part of it.
 	m := &v.Mail
 	for _, s := range []*string{&m.FromName, &m.FromAddress, &m.ReplyTo, &m.CopyTo, &m.SMTPUsername} {
@@ -1336,6 +1409,10 @@ const (
 	maxFormat  = 40
 	maxNote    = 1000
 	maxPDFName = 100
+	// maxCertificates is room for a bundle of an authority's certificates,
+	// and maxGroups for a long list of the directory's groups.
+	maxCertificates = 64 << 10
+	maxGroups       = 10000
 )
 
 func checkGeneral(g General) error {
@@ -1856,10 +1933,36 @@ func checkPortal(p Portal) error {
 	return nil
 }
 
-// checkSignIn refuses a number outside its bounds, and a length that is not
-// offered. The least length is never under password.MinLength: the list of
-// common passwords holds none shorter, so it could not refuse them.
+// checkSignIn refuses a number outside its bounds, a length that is not
+// offered, and a directory turned on that services/directory would refuse,
+// naming the setting (and the line of a list) at fault. The least length is
+// never under password.MinLength: the list of common passwords holds none
+// shorter, so it could not refuse them. A directory turned off may be part
+// typed: it is checked whole once it is turned on.
 func checkSignIn(s SignIn) error {
+	// The directory's settings are held to their lengths on or off, as they
+	// are kept either way; what they say is checked once it is on.
+	for _, l := range []struct {
+		name, value string
+		limit       int
+	}{
+		{"directory_servers", s.DirectoryServers, maxNote},
+		{"directory_ca", s.DirectoryCA, maxCertificates},
+		{"bind_dn", s.BindDN, maxNote},
+		{"bind_password", s.BindPassword, maxSecret},
+		{"base_dn", s.BaseDN, maxNote},
+		{"user_filter", s.UserFilter, maxNote},
+		{"directory_groups", s.DirectoryGroups, maxGroups},
+	} {
+		if utf8.RuneCountInString(l.value) > l.limit {
+			return invalid(SectionSignIn, l.name, "%s is at most %d characters.", l.limit)
+		}
+	}
+	if s.Directory {
+		if _, err := directory.New(s.DirectorySettings(), slog.New(slog.DiscardHandler)); err != nil {
+			return err
+		}
+	}
 	for _, c := range []struct {
 		name               string
 		value, least, most int
@@ -2031,6 +2134,14 @@ var labels = map[string]string{
 	"mail.smtp_password":                "The password",
 	"mail.smtp_timeout":                 "The wait for the mail server",
 	"mail.keep_trying":                  "How long to keep trying",
+	"signin.directory":                  "Whether staff sign in with the directory",
+	"signin.directory_servers":          "The directory's servers",
+	"signin.directory_ca":               "The directory's certificate",
+	"signin.bind_dn":                    "The bind DN",
+	"signin.bind_password":              "The bind password",
+	"signin.base_dn":                    "The base DN",
+	"signin.user_filter":                "The user filter",
+	"signin.directory_groups":           "The directory's groups",
 	"signin.password_length":            "The least length",
 	"signin.refuse_common":              "Whether common passwords are refused",
 	"signin.lock_tries":                 "The wrong tries before a lock",
