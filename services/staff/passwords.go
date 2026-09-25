@@ -134,6 +134,9 @@ func (s *Service) ChangePassword(ctx context.Context, p *Principal, current, nex
 	if p.Staff.MustChoosePassword() {
 		return nil, apierr.PasswordChangeRequired("Choose your own password first.")
 	}
+	if p.Staff.Source == models.SourceDirectory {
+		return nil, apierr.Conflict("Your password is the directory's: change it where you change your computer's sign-in.")
+	}
 	checked, err := s.checkOwn(ctx, p, current, client, "current_password")
 	if err != nil {
 		return nil, err

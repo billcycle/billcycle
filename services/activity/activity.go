@@ -110,6 +110,12 @@ var actions = map[string]string{
 	staff.ActionSignedOutOthers: AreaSignIns,
 	staff.ActionProfileChanged:  AreaSignIns,
 
+	// The directory's people join the team, get their role from their
+	// groups, and are turned away for having none, as they sign in.
+	staff.ActionJoined:         AreaSignIns,
+	staff.ActionRoleFromGroups: AreaSignIns,
+	staff.ActionNoGroup:        AreaSignIns,
+
 	// A customer's contact choosing how they get into the portal, and staff
 	// sending them a way in: the invitation, or a sign-in link.
 	portal.ActionPasswordSet:     AreaSignIns,

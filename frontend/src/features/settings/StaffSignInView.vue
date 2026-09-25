@@ -12,6 +12,7 @@ import DirectorySection from "@/features/settings/components/DirectorySection.vu
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
+import { useDirectoryWords } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -78,6 +79,7 @@ const ids = { common: useId(), local: useId() };
 onMounted(() => void form.load());
 
 const canChange = computed(() => session.can("settings.team"));
+const { serversNamed } = useDirectoryWords();
 const lengthWords = useLengthWords("hours");
 const minutesSaid = (n: number): string => lengthWords(`${n}m`);
 
@@ -180,7 +182,12 @@ async function submit(): Promise<void> {
   }
   if (await form.save()) {
     refills.forEach((r) => r());
-    toasts.success(t("settings.save.saved"));
+    const answered = form.answered.value;
+    toasts.success(
+      answered.length
+        ? t("signinSettings.savedAnswered", { servers: serversNamed(answered) })
+        : t("settings.save.saved"),
+    );
     // The pages that say the rules take them from the session, which is read again to have them as saved.
     void session.reread().catch(() => undefined);
   }

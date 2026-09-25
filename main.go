@@ -729,7 +729,7 @@ func runContext(ctx context.Context) error {
 
 	// From here on, a change to the settings, made through this instance or
 	// another, reaches whatever goes by it.
-	watchSettings(store, logLevel, configureMail, providerKeys)
+	watchSettings(store, logLevel, configureMail, providerKeys, staffService)
 	workers.Go(func() { store.Run(workCtx) })
 	workers.Go(func() { staffService.Run(workCtx) })
 	workers.Go(func() { mailer.Run(workCtx) })
@@ -756,7 +756,7 @@ func runContext(ctx context.Context) error {
 // section that something is built from has its hook here, beside the others,
 // so what a change to it reaches can be read in one place.
 func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMail func(settings.Values),
-	providerKeys *connect.Service) {
+	providerKeys *connect.Service, staffService *staff.Service) {
 	store.OnChange(settings.SectionServer, func(v settings.Values) {
 		logLevel.Set(v.Server.Level())
 	})
@@ -768,6 +768,8 @@ func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMa
 	// taken away.
 	store.OnChange(settings.SectionStripe, providerKeys.Apply)
 	store.OnChange(settings.SectionPayPal, providerKeys.ApplyPayPal)
+	// The directory turned off ends its people's sessions.
+	store.OnChange(settings.SectionSignIn, staffService.SignInChanged)
 }
 
 // newEngine builds the Gin engine.

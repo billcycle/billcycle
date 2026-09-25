@@ -77,6 +77,9 @@ export interface SettingsForm {
   pictures: ComputedRef<Pictures | null>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
+  // answered are the directory's servers that answered the last save, which tried them first (Settings › Staff
+  // sign-in); empty for a save that tried none.
+  answered: Ref<string[]>;
   busy: Ref<boolean>;
   // refused is what the server refused at the last save: the setting it named ("" for none), and why, and for a setting
   // with an item on each line, such as the directory's servers, the line counted from 1 (0 for none).
@@ -99,6 +102,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   const loadError = ref("");
   const values = reactive<Record<string, Value | null>>({});
   const cleared = ref<string[]>([]);
+  const answered = ref<string[]>([]);
   const busy = ref(false);
   const refused = reactive({ setting: "", message: "", line: 0 });
   const withRecent = useRecent();
@@ -172,6 +176,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
         },
       };
       cleared.value = saved.cleared;
+      answered.value = saved.answered ?? [];
       fill();
       // The business's name and how to reach it are General's, and the feet of pages show them.
       if (section === "general") {
@@ -210,6 +215,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     lateFeeFigures: computed(() => view.value?.late_fee_figures ?? null),
     pictures: computed(() => view.value?.pictures ?? null),
     cleared,
+    answered,
     busy,
     refused,
     load,

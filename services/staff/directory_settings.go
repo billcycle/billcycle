@@ -1,0 +1,106 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package staff
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/directory"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// CheckSignIn is asked before Settings › Staff sign-in is saved by p, with
+// the settings before and after the change, and refuses a change that
+// would lock staff out:
+//
+//   - the directory is turned on only while a local account is an Admin,
+//     the way in when the directory is down;
+//   - a change to the directory while it is on is tried first: each server
+//     is asked whether it answers, takes the bind account and has the base
+//     DN, and the change is saved only when one does all three;
+//   - a directory Admin saving it stays one: they are looked up under the
+//     new settings, as their next sign-in would find them.
+//
+// Turning the directory off, and a change to anything else, is saved at
+// once. It returns the servers that answered, for the answer to name.
+func (s *Service) CheckSignIn(ctx context.Context, p *Principal, before, after settings.SignIn) ([]string, error) {
+	if !after.Directory || before.Directory && directoryOf(before) == directoryOf(after) {
+		return nil, nil
+	}
+	if !before.Directory {
+		var admins int64
+		if err := s.db.WithContext(ctx).Model(&models.Staff{}).
+			Where("role = ? AND disabled = ? AND source = ?", models.RoleAdmin, false, models.SourceLocal).
+			Count(&admins).Error; err != nil {
+			return nil, fmt.Errorf("count the local Admins: %w", err)
+		}
+		if admins == 0 {
+			return nil, apierr.Conflict("Keep an Admin with a local account before turning the directory on: it is the " +
+				"way in when the directory is down.").WithDetails(map[string]any{"setting": "directory"})
+		}
+	}
+	d, err := directory.New(after.DirectorySettings(), s.log)
+	if err != nil {
+		return nil, err
+	}
+	trial, _ := d.Try(ctx, "", "")
+	if step, stopped := trial.Stopped(); stopped {
+		return nil, notSaved(step, after.DirectorySettings().Servers)
+	}
+	if p.Staff.Source == models.SourceDirectory {
+		person, err := d.Find(ctx, p.Staff.Username)
+		if err != nil || p.Staff.Subject == nil || person.Key() != *p.Staff.Subject || person.Role != models.RoleAdmin {
+			return nil, apierr.Conflict("You would not be an Admin with these settings: your directory account has to be " +
+				"in a group that gives Admin. Nothing was saved.").WithDetails(map[string]any{"setting": "directory_groups"})
+		}
+	}
+	return trial.Answered(), nil
+}
+
+// directoryOf is the directory's part of Staff sign-in, for telling whether
+// a change changes it.
+func directoryOf(s settings.SignIn) [7]string {
+	return [7]string{s.DirectoryServers, s.DirectoryCA, s.BindDN, s.BindPassword, s.BaseDN, s.UserFilter, s.DirectoryGroups}
+}
+
+// notSaved is the answer to settings the directory did not answer for: the
+// step that stopped it, named by the setting to look at, and by the line of
+// the server that said so.
+func notSaved(step directory.Step, servers []string) error {
+	line := slices.Index(servers, step.Server) + 1
+	at := map[string]any{"setting": "directory_servers", "line": line}
+	switch {
+	case step.Why == directory.NotAnswering:
+		return apierr.Unavailable("%s is not answering: %s. Nothing was saved.", step.Server, step.Detail).WithDetails(at)
+	case step.Why == directory.NotTrusted:
+		return apierr.Validation("%s showed a certificate that is not trusted here: %s. Give the authority that "+
+			"signed it as the certificate. Nothing was saved.", step.Server, step.Detail).
+			WithDetails(map[string]any{"setting": "directory_ca"})
+	case step.Why == directory.NotEncrypted:
+		return apierr.Validation("%s would not encrypt: %s. Nothing was saved.", step.Server, step.Detail).WithDetails(at)
+	case step.Name == "bind" && step.Why == directory.Refused:
+		return apierr.Validation("The directory refused the bind account: %s. Check the bind DN and its password. "+
+			"Nothing was saved.", step.Detail).WithDetails(map[string]any{"setting": "bind_password"})
+	case step.Name == "bind":
+		return apierr.Validation("The directory did not take the bind account: %s. Nothing was saved.", step.Detail).
+			WithDetails(map[string]any{"setting": "bind_dn"})
+	default:
+		return apierr.Validation("The directory has nothing at the base DN: %s. Check it. Nothing was saved.", step.Detail).
+			WithDetails(map[string]any{"setting": "base_dn"})
+	}
+}

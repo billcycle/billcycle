@@ -634,6 +634,47 @@ describe("Settings › Staff sign-in", () => {
     expect(titles(w)[1]).toBe("Usernames");
   });
 
+  it("says which servers answered a save that tried them first, and where it was refused", async () => {
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [SAVE]: () =>
+        json({
+          changed: ["directory_servers"],
+          cleared: [],
+          answered: ["ldaps://dc1.example.com:636", "ldap://10.0.4.12"],
+          settings: onDirectory({
+            directory_servers: { value: "ldaps://dc1.example.com:636\nldap://10.0.4.12", changed: now },
+          }),
+        }),
+    });
+    await row(w, "Servers").get("button").trigger("click");
+    await box(w, "Backup server").setValue("ldap://10.0.4.12");
+    await row(w, "Bind account").get(".input-group button").trigger("click");
+    await row(w, "Bind account").get("input[type=password]").setValue("looks people up");
+    await save(w);
+    expect(toasts()).toEqual(["Saved: the directory answered from dc1 and 10.0.4.12."]);
+    expect(box(w, "Backup server").element.value).toBe("ldap://10.0.4.12");
+
+    // A refusal of turning it on is said at its switch.
+    w.unmount();
+    const off = await open({
+      [SAVE]: () =>
+        json(
+          {
+            error: "Keep an Admin with a local account before turning the directory on.",
+            code: "conflict",
+            details: { setting: "directory" },
+          },
+          409,
+        ),
+    });
+    await row(off, "Sign in with the directory").get("input[role=switch]").setValue(true);
+    await save(off);
+    expect(row(off, "Sign in with the directory").get(".invalid-feedback").text()).toBe(
+      "Keep an Admin with a local account before turning the directory on.",
+    );
+  });
+
   it("reads a certificate chosen as a file, and puts the public authorities back", async () => {
     const w = await open({ "GET /admin/settings": onDirectory({ directory_ca: {} }) });
     const pem = "-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n";

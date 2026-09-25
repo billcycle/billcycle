@@ -52,6 +52,9 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (
 		if err != nil {
 			return err
 		}
+		if a.Source == models.SourceDirectory && (a.Name != name || a.Email != email) {
+			return apierr.Conflict("Your name and email are the directory's, and are changed there.")
+		}
 		var changes []map[string]any
 		if a.Name != name {
 			changes = append(changes, map[string]any{"field": "name", "before": a.Name, "after": name})

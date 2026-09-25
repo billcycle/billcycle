@@ -407,7 +407,10 @@ type savedResponse struct {
 	Changed []string `json:"changed"`
 	// Cleared are the secrets removed because the server they were typed
 	// for changed, for admin to say so.
-	Cleared  []string         `json:"cleared"`
+	Cleared []string `json:"cleared"`
+	// Answered are the directory's servers that answered a save of Staff
+	// sign-in that tried them, for admin to say which.
+	Answered []string         `json:"answered,omitempty"`
 	Settings settingsResponse `json:"settings"`
 }
 
@@ -629,19 +632,38 @@ func (h *Handler) values() settingsResponse {
 // save saves the changes to section the request sends, the settings by their
 // own names, and answers what changed. A setting left out stays as it is.
 func (h *Handler) save(c *gin.Context, section string) {
+	h.saveChecked(c, section, nil)
+}
+
+// checker is asked about a change before it is saved by p, with the
+// settings before and after it, and refuses it, or names what it tried
+// that answered, for the answer to say.
+type checker func(ctx context.Context, p *staff.Principal, before, after settingsvc.Values) ([]string, error)
+
+// saveChecked is save, with check asked first when there is one.
+func (h *Handler) saveChecked(c *gin.Context, section string, check checker) {
 	var values map[string]json.RawMessage
 	if !response.Bind(c, &values) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	saved, err := h.settings.Save(c.Request.Context(), settingsvc.Edit{
-		Section: section, Actor: p.Actor(), Values: values, Recent: h.staff.RequireRecent(p) == nil,
-	})
+	edit := settingsvc.Edit{Section: section, Actor: p.Actor(), Values: values, Recent: h.staff.RequireRecent(p) == nil}
+	var answered []string
+	if check != nil {
+		edit.Check = func(ctx context.Context, before, after settingsvc.Values) error {
+			var err error
+			answered, err = check(ctx, p, before, after)
+			return err
+		}
+	}
+	saved, err := h.settings.Save(c.Request.Context(), edit)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: h.afterSave(c)})
+	response.OK(c, savedResponse{
+		Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Answered: answered, Settings: h.afterSave(c),
+	})
 }
 
 // orEmpty is list, or an empty one for none, which JSON writes as [] rather

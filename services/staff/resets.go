@@ -93,6 +93,8 @@ func cannotReset(a *models.Staff) string {
 		return "nobody has the username"
 	case a.Disabled:
 		return "the account is turned off"
+	case a.Source == models.SourceDirectory:
+		return "the account signs in with the directory"
 	case a.Email == "":
 		return "the account has no email address"
 	}
@@ -114,6 +116,8 @@ func (s *Service) SendReset(ctx context.Context, p *Principal, id uint64) (*mode
 		return nil, fmt.Errorf("read the account: %w", err)
 	}
 	switch {
+	case a.Source == models.SourceDirectory:
+		return nil, FromTheDirectory(&a, "Their password is the directory's, so it is reset there.")
 	case a.Disabled:
 		return nil, apierr.Conflict("%s is turned off. Turn them on first.", a.Name)
 	case a.Email == "":

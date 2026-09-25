@@ -35,7 +35,9 @@ type SignedIn struct {
 	Token string
 }
 
-// SignIn checks a username and password and starts a session.
+// SignIn checks a username and password and starts a session. A username
+// with a local account is checked here; any other is the directory's while
+// it is on (signInWithDirectory).
 //
 // A wrong password counts towards the account's lock; so does one for a
 // username nobody has, towards a lock kept in memory, after a password check
@@ -55,8 +57,8 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	if err != nil {
 		return nil, err
 	}
-	if a == nil {
-		return nil, s.refuseUnknown(ctx, username, plain, client, now)
+	if a == nil || a.Source == models.SourceDirectory {
+		return s.signInWithDirectory(ctx, a, username, plain, client, now)
 	}
 	if l := lockoutOf(a); l.Locked(now) {
 		return nil, s.accountLocked(l.LockedUntil)
@@ -132,7 +134,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", cur.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("note the sign-in: %w", err)
 		}
-		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts)
+		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts, models.SourceLocal)
 		if err != nil {
 			return err
 		}
@@ -172,6 +174,12 @@ func (s *Service) refuseUnknown(ctx context.Context, username, plain string, cli
 	if err := s.check(ctx, plain, ""); !errors.Is(err, password.ErrMismatch) {
 		return fmt.Errorf("check a password: %w", err)
 	}
+	return s.unknownFailed(username, client, now)
+}
+
+// unknownFailed counts a wrong password for a username with no account here
+// towards that username's lock, and returns the answer.
+func (s *Service) unknownFailed(username string, client Client, now time.Time) error {
 	s.countFrom(client)
 	s.log.Warn("admin sign-in refused", "username", username, "known", false)
 	if l, lockedNow := s.unknown.Fail(username, now, s.lock()); lockedNow {

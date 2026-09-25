@@ -221,6 +221,8 @@ export interface InUse {
 export interface Saved {
   changed: string[];
   cleared: string[];
+  // The directory's servers that answered a save of Staff sign-in that tried them first.
+  answered?: string[];
   settings: Omit<Settings, "health" | "in_use" | "expiring" | "late_fee_figures" | "pictures"> & {
     health: Settings["health"] | null;
     in_use: InUse | null;

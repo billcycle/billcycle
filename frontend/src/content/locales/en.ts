@@ -9075,6 +9075,12 @@ export const en = {
         unlocked: "unlocked {name}’s account",
         turned_off: "turned off {name}’s account",
         turned_on: "turned {name}’s account back on",
+        // Somebody in a group that gives a role, signing in for the first time.
+        joined: "joined the team from the directory",
+        // BillCycle, giving a directory account the role its groups give at a sign-in.
+        role_from_groups: "changed {name}’s role from {before} to {after}, as their directory groups give",
+        role_from_groupsNone: "gave {name} the role {after}, as their directory groups give",
+        no_group: "turned away {name}, who is in none of the directory groups that give a role",
       },
       settings: {
         changed: "changed the {settings}",
@@ -9359,6 +9365,8 @@ export const en = {
       sentBy: "Sent by {name}",
       to: "To {to}",
       role: "As {role}",
+      // The directory group that gave a directory account its role, by its name.
+      group: "From the directory group {group}",
       // Under staff's look at a customer's portal, whom they saw it as: "As Jamie Cole sees it".
       seenAs: "As {name} sees it",
       server: "On the server",
@@ -9820,6 +9828,8 @@ export const en = {
     directoryIdle: "Saving tries the directory first, so a change cannot lock you out.",
     directoryTried: "the directory is tried again first",
     directoryMustAnswer: "the directory must answer first",
+    // A save that tried the directory first, by the servers that answered: "dc1", "dc1 and dc2".
+    savedAnswered: "Saved: the directory answered from {servers}.",
     // The Directory section: Active Directory, or another LDAP directory, that staff sign in with.
     directory: {
       title: "Directory (AD/LDAP)",

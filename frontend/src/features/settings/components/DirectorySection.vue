@@ -7,6 +7,7 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import type { Setting, Value } from "@/features/settings/api";
 import SecretField from "@/features/settings/components/SecretField.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
+import { groupName, useDirectoryWords } from "@/features/settings/composables/useDirectoryWords";
 import type { SettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { roles, type Role } from "@/stores/adminSession";
 import { shortDay } from "@/utils/dates";
@@ -107,26 +108,7 @@ function serverRefused(i: number): boolean {
   const typed = boxes.value.flatMap((b, at) => (b.trim() !== "" ? [at] : []));
   return refused.line > 0 ? typed[refused.line - 1] === i : i === 0;
 }
-// A server goes by the first part of its name, "dc1" of ldaps://dc1.example.com:636, and by its whole address when it
-// is given as one.
-function serverName(address: string): string {
-  let host = address;
-  try {
-    host = new URL(address).hostname || address;
-  } catch {
-    // As typed.
-  }
-  return /^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[") ? host : (host.split(".")[0] ?? host);
-}
-function serversSaid(v: Value | null | undefined): string {
-  const [a, b] = linesOf(v).map(serverName);
-  if (a === undefined) {
-    return t("signinSettings.directory.none");
-  }
-  return b === undefined
-    ? t("signinSettings.directory.serversOne", { a })
-    : t("signinSettings.directory.serversTwo", { a, b });
-}
+const { serversSaid } = useDirectoryWords();
 
 // The certificate: chosen as a file, read here, and sent as its text. Until it is saved it goes by the file's name.
 const chosenFile = ref("");
@@ -237,12 +219,6 @@ async function addGroup(): Promise<void> {
   groupsTable.value?.querySelector<HTMLInputElement>(`input[data-group="${key}"]`)?.focus();
 }
 const isRole = (role: string): boolean => roles.includes(role as Role);
-// A group goes by its DN's first value: "BillCycle Admins" of CN=BillCycle Admins,OU=Groups,DC=example,DC=com.
-function groupName(dn: string): string {
-  const first = dn.split(/(?<!\\),/)[0] ?? "";
-  const at = first.indexOf("=");
-  return (at < 0 ? first : first.slice(at + 1)).replace(/\\(.)/g, "$1").trim() || dn;
-}
 // groupRefused says whether the server refused a row: the line it named, counted among the rows that hold a DN.
 function groupRefused(row: GroupRow): boolean {
   return refused.setting === "directory_groups" && counted(groupRows.value)[refused.line - 1]?.key === row.key;
@@ -269,7 +245,7 @@ const adminsSaid = computed(() => {
 const useRow = computed(() =>
   rowOf(["directory"], (v) => (v("directory") === true ? t("signinSettings.on") : t("signinSettings.off"))),
 );
-const serversRow = computed(() => rowOf(["directory_servers"], (v) => serversSaid(v("directory_servers"))));
+const serversRow = computed(() => rowOf(["directory_servers"], (v) => serversSaid(linesOf(v("directory_servers")))));
 const certificateRow = computed(() => rowOf(["directory_ca"], (v) => certificateSaid(v("directory_ca"))));
 const bindRow = computed(() =>
   rowOf(["bind_dn", "bind_password"], (v) =>
