@@ -17,14 +17,14 @@ import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 // filled in from the sign-in page, when one was typed there, and goes back to it.
 //
 // The drawing's line under the title is the business's name, its foot the business and the version, and under the card
-// a link to the customers' sign-in, as on the sign-in page. What it says of an account in the work network's directory
-// joins with directory sign-in.
+// a link to the customers' sign-in, as on the sign-in page. While the directory is on, what is sent also says that a
+// work network password is changed where it always is, whatever was typed, so that it says nothing of who signs in how.
 const route = useRoute();
 const { t } = useI18n();
 const ids = { username: useId(), error: useId() };
 
 const username = ref(typeof route.query.username === "string" ? route.query.username : "");
-const sent = ref<{ username: string; minutes: number } | null>(null);
+const sent = ref<{ username: string; minutes: number; directory: boolean } | null>(null);
 // How long the link sent works, in words, as Settings › Staff sign-in has it: "15 minutes", "an hour".
 const lengthWords = useLengthWords("hours", { inSentence: true });
 const busy = ref(false);
@@ -37,8 +37,8 @@ async function send(): Promise<void> {
   busy.value = true;
   problem.value = null;
   try {
-    const { minutes } = await requestReset(asked);
-    sent.value = { username: asked, minutes };
+    const { minutes, directory } = await requestReset(asked);
+    sent.value = { username: asked, minutes, directory: directory === true };
   } catch (e) {
     problem.value = { field: refusedField(e), message: errorMessage(e) };
   } finally {
@@ -65,6 +65,7 @@ const back = computed(() => ({
             <div class="flex-grow-1 min-w-0">
               <b>{{ t("forgot.sentLead", { username: sent.username }) }}</b>
               {{ t("forgot.sentRest", { length: lengthWords(`${sent.minutes}m`) }) }}
+              <template v-if="sent.directory">{{ t("forgot.sentDirectory") }}</template>
             </div>
           </div>
           <div

@@ -47,7 +47,10 @@ async function signOutOf(end: () => Promise<unknown>): Promise<void> {
 </script>
 
 <template>
-  <PageHead :title="t('profile.title')" :sub="t('profile.sub')" />
+  <PageHead
+    :title="t('profile.title')"
+    :sub="session.me?.source === 'directory' ? t('profile.subDirectory') : t('profile.sub')"
+  />
   <div v-if="session.me" class="row g-4">
     <div class="col-xl-7 d-grid gap-4 align-content-start">
       <ProfileIdentity :me="session.me" />

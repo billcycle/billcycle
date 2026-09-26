@@ -27,6 +27,42 @@ async function open(me: Staff) {
 }
 
 describe("Your profile", () => {
+  it("says what the directory keeps of a directory account, and changes none of it here", async () => {
+    const w = await open({
+      ...sam,
+      role: "billing",
+      source: "directory",
+      directory_group: "CN=Accounting,OU=Groups,DC=example,DC=com",
+    });
+    expect(w.get("h1 + p, .bc-sub").text()).toBe("Signed in with the directory");
+    expect(w.findAll(".bc-chips .badge").map((c) => c.text())).toEqual(["Billing", "Directory account"]);
+    expect(w.text()).toContain(
+      "Your role comes from the directory group Accounting, checked each time you sign in, so it cannot be changed in BillCycle.",
+    );
+    const field = (label: string) =>
+      w.get<HTMLInputElement>(
+        `#${w
+          .findAll("label")
+          .find((l) => l.text() === label)!
+          .attributes("for")}`,
+      );
+    expect([field("Name").element.readOnly, field("Email").element.readOnly]).toEqual([true, true]);
+    expect(w.findAll(".form-text").map((h) => h.text())).toEqual([
+      "From the directory",
+      "Your directory username, which you sign in with",
+      "From the directory",
+    ]);
+    expect(w.text()).toContain(
+      "Name and email are set in the directory. A change there shows here at your next sign-in.",
+    );
+    await field("Name").setValue("Someone Else");
+    expect(w.get<HTMLButtonElement>("form.card button[type=submit]").element.disabled).toBe(true);
+    expect(w.get(".alert-info[role=note]").text()).toBe(
+      "Your password is managed by the directory. BillCycle checks it with the directory and never keeps it. Change it where you change your computer sign-in, or ask whoever looks after the directory.",
+    );
+    expect(w.find('input[type="password"]').exists()).toBe(false);
+  });
+
   it("shows Emails to you to the Admins and Billing that are emailed", async () => {
     for (const me of [sam, { ...lee, role: "billing" as const, must_choose_password: false }]) {
       const w = await open(me);

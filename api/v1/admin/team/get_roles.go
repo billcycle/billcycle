@@ -21,7 +21,8 @@ import (
 )
 
 // getRoles is what each role allows, for the Roles page to draw from the
-// rules the server keeps rather than a copy of them.
+// rules the server keeps rather than a copy of them, and the directory's
+// groups that give each.
 func (h *Handler) getRoles(c *gin.Context) {
 	out := rolesResponse{}
 	for _, role := range staff.Roles {
@@ -29,6 +30,11 @@ func (h *Handler) getRoles(c *gin.Context) {
 	}
 	for _, a := range staff.Areas {
 		out.Areas = append(out.Areas, areaResponse{Area: a.Name, Permissions: permissionNames(a.Permissions)})
+	}
+	joining := h.staff.Joining()
+	out.Directory = joiningResponse{On: joining.On, Groups: []groupResponse{}}
+	for _, g := range joining.Groups {
+		out.Directory.Groups = append(out.Directory.Groups, groupResponse{DN: g.DN, Role: g.Role})
 	}
 	response.OK(c, out)
 }

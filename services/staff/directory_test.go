@@ -853,3 +853,17 @@ func TestTheDirectorysMembersByGroup(t *testing.T) {
 		t.Fatalf("DirectoryMembers = %v, %v", members, err)
 	}
 }
+
+// Team and Roles say whether people join from the directory, and the
+// groups that give each role, as Staff sign-in has them.
+func TestJoiningFromTheDirectory(t *testing.T) {
+	s, _, _, p := withDirectory(t, company(t, nil, nil, nil))
+	want := []directory.Group{{Role: models.RoleAdmin, DN: adminsDN}, {Role: models.RoleBilling, DN: billingDN}}
+	if got := s.Joining(); !got.On || !slices.Equal(got.Groups, want) {
+		t.Fatalf("Joining = %+v", got)
+	}
+	p.set(func(in *settings.SignIn) { in.Directory = false })
+	if got := s.Joining(); got.On || !slices.Equal(got.Groups, want) {
+		t.Fatalf("Joining with the directory off = %+v", got)
+	}
+}

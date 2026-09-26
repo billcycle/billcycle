@@ -94,11 +94,59 @@ func TestSigningInWithTheDirectory(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if me := decode[struct {
 		Staff struct {
-			Username string `json:"username"`
-			Role     string `json:"role"`
+			Username       string  `json:"username"`
+			Role           string  `json:"role"`
+			Source         string  `json:"source"`
+			DirectoryGroup *string `json:"directory_group"`
 		} `json:"staff"`
-	}](t, rec); me.Staff.Username != "farah" || me.Staff.Role != models.RoleAdmin {
+	}](t, rec); me.Staff.Username != "farah" || me.Staff.Role != models.RoleAdmin ||
+		me.Staff.Source != models.SourceDirectory || me.Staff.DirectoryGroup == nil ||
+		*me.Staff.DirectoryGroup != dirAdmins {
 		t.Fatalf("signed in as %s", rec.Body)
+	}
+
+	// Team says how each person signs in, and the group that gave a
+	// directory account its role; Roles, the groups that give each role.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/team", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	type member struct {
+		Username       string  `json:"username"`
+		Source         string  `json:"source"`
+		DirectoryGroup *string `json:"directory_group"`
+	}
+	team := decode[struct {
+		Items []member `json:"items"`
+	}](t, rec).Items
+	for _, m := range team {
+		if m.Username == "farah" && (m.Source != models.SourceDirectory || m.DirectoryGroup == nil) ||
+			m.Username == "sortiz" && (m.Source != models.SourceLocal || m.DirectoryGroup != nil) {
+			t.Fatalf("team %s", rec.Body)
+		}
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/roles", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	type group struct {
+		DN   string `json:"dn"`
+		Role string `json:"role"`
+	}
+	if got := decode[struct {
+		Directory struct {
+			On     bool    `json:"on"`
+			Groups []group `json:"groups"`
+		} `json:"directory"`
+	}](t, rec); !got.Directory.On || !slices.Equal(got.Directory.Groups, []group{{dirAdmins, models.RoleAdmin}}) {
+		t.Fatalf("roles %s", rec.Body)
+	}
+
+	// Forgot your password says that a directory password is changed in
+	// the directory, whoever asked.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets",
+		body: map[string]any{"username": "farah"}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Directory bool `json:"directory"`
+	}](t, rec); !got.Directory {
+		t.Fatalf("reset asked: %s", rec.Body)
 	}
 
 	// Turned off, the directory's sessions end.

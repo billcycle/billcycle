@@ -463,6 +463,9 @@ export const en = {
     again: "Send it again",
     sentLead: "If {username} has a password kept in BillCycle, a reset link is on its way",
     sentRest: "to the email address on that account. It works once, within {length}.",
+    // While the directory is on, whatever was typed.
+    sentDirectory:
+      "If you sign in with your work network account, change your password where you change it for your computer: BillCycle never keeps it.",
     back: "Back to sign-in",
   },
   // The page a reset link opens.
@@ -6713,15 +6716,27 @@ export const en = {
   profile: {
     title: "Your profile",
     sub: "Signed in with a BillCycle password",
+    subDirectory: "Signed in with the directory",
     localAccount: "Local account",
+    directoryAccount: "Directory account",
+    roleFromGroup:
+      "Your role comes from the directory group {group}, checked each time you sign in, so it cannot be changed in BillCycle.",
     details: "Details",
     save: "Save changes",
     saved: "Saved.",
     name: "Name",
     username: "Username",
     usernameHelp: "You sign in with it",
+    usernameHelpDirectory: "Your directory username, which you sign in with",
     email: "Email",
     emailHelp: "Where your notices and password resets go",
+    fromDirectory: "From the directory",
+    setInDirectory: "Name and email are set in the directory. A change there shows here at your next sign-in.",
+    // A directory account's password card.
+    directoryPassword: {
+      lead: "Your password is managed by the directory.",
+      rest: "BillCycle checks it with the directory and never keeps it. Change it where you change your computer sign-in, or ask whoever looks after the directory.",
+    },
     password: "Password",
     changedOn: "Changed {day}",
     changedJustNow: "Changed just now",
@@ -10905,6 +10920,11 @@ export const en = {
     role: "Role",
     you: "(you)",
     localAccount: "Local account",
+    directoryAccount: "Directory",
+    // Under a directory account's role: "from the directory group Accounting".
+    fromGroup: "from the directory group {group}",
+    noGroup: "No group",
+    inNoGroup: "in none of the groups that give a role",
     lastSignedIn: "last signed in {when}",
     notSignedIn: "not signed in yet",
     hasTemporary: "has a temporary password to sign in with",
@@ -10938,6 +10958,32 @@ export const en = {
     },
     roleHelp: "Only an Admin can choose Admin.",
     roleHelpLink: "What each role can do",
+    // How a person added signs in, asked while the directory is on.
+    signsInWith: "Signs in with",
+    via: {
+      local: "A local account",
+      localHelp: "BillCycle makes a temporary password for you to give them.",
+      directory: "The directory",
+      directoryHelp: "Add them to a mapped group instead; they join at their first sign-in.",
+    },
+    // "Staff sign-in" is a link to Settings › Staff sign-in.
+    viaDirectory:
+      "There is nothing to add here: once they are in a group mapped on {signin}, they join the team at their first sign-in, with the role that group gives.",
+    signin: "Staff sign-in",
+    // How people join from the directory, under the team.
+    directory: {
+      title: "From the directory",
+      joining: "Joining",
+      joiningHelp:
+        "People in a group mapped on {signin} join the team at their first sign-in, with the role the group gives. Their role, their access and their password are changed in the directory.",
+      offHelp:
+        "The directory is off on {signin}, so the people who sign in with it cannot sign in. Their accounts stay, and they sign in again once it is back on.",
+      off: "Off",
+      // A group and the role it gives: "Accounting → Billing", the role in bold.
+      gives: "{group} → {role}",
+      noGroups: "No groups are mapped yet",
+      source: "Set on Staff sign-in",
+    },
     addSubmit: "Add and make a temporary password",
     // The temporary password, shown once.
     temporaryTitle: "{name}'s temporary password",
@@ -10954,7 +11000,10 @@ export const en = {
     sub: "What Admins, Billing, Staff and Viewers can do, and who holds each role.",
     team: "Team",
     fourRoles: "The four roles",
-    fourRolesAbout: "Fixed: each person holds one. An Admin gives each person their role on Team.",
+    fourRolesAbout:
+      "Fixed: each person holds one. An Admin gives a local account its role on Team; a directory account's role always comes from its directory group, at sign-in.",
+    // A directory group mapped on Staff sign-in, beside the role it gives.
+    group: "Group: {group}",
     noOne: "No one",
     whatEachCanDo: "What each can do",
     what: "What",

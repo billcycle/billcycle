@@ -16,9 +16,11 @@ export function checkFirstPassword(password: string, signal?: AbortSignal): Prom
 }
 
 // ResetRequested is the answer to a reset link asked for, which is the same whether one was sent or not: how long a link
-// works, for the page to say (resetRequestedResponse).
+// works, for the page to say, and, while the directory is on, that it is, for the page to say also where a directory
+// password is changed (resetRequestedResponse).
 export interface ResetRequested {
   minutes: number;
+  directory?: boolean;
 }
 
 export function requestReset(username: string): Promise<ResetRequested> {

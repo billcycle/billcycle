@@ -22,6 +22,8 @@ const member = (more: Partial<Member> = {}): Member => ({
   name: lee.name,
   email: lee.email,
   role: "staff",
+  source: "local",
+  directory_group: null,
   disabled: false,
   locked_until: null,
   temporary: null,
@@ -78,5 +80,27 @@ describe("a person on Team", () => {
     ["for somebody who may not reset passwords", member(), teamOnly],
   ])("offers no reset link to somebody %s", (_, m, me) => {
     expect(actions(open(m, me))).not.toContain("Reset password");
+  });
+
+  it("shows a directory account's role as its group gave it, with nothing to do but unlock", () => {
+    const accounting = "CN=Accounting,OU=Groups,DC=example,DC=com";
+    const how = (w: ReturnType<typeof open>) => w.get(".small.text-body-secondary:not(.text-truncate)").text();
+    const role = (w: ReturnType<typeof open>) =>
+      w
+        .get(".bc-set-role")
+        .findAll(":scope > div")
+        .map((d) => d.text());
+    let w = open(member({ source: "directory", role: "billing", directory_group: accounting }));
+    expect(how(w)).toMatch(/^Directory · last signed in /);
+    expect(w.find(".bi-diagram-3").exists()).toBe(true);
+    expect(actions(w)).toEqual([]);
+    expect(w.find("select").exists()).toBe(false);
+    expect(role(w)).toEqual(["Billing", "from the directory group Accounting"]);
+    w.unmount();
+
+    w = open(member({ source: "directory", role: "", directory_group: null, locked_until: "2999-01-01T00:00:00Z" }));
+    expect(actions(w)).toEqual(["Unlock"]);
+    expect(w.get(".bc-set-role .badge").classes()).toContain("bg-warning-subtle");
+    expect(role(w)).toEqual(["No group", "in none of the groups that give a role"]);
   });
 });

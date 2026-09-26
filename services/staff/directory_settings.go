@@ -171,3 +171,17 @@ func (s *Service) DirectoryMembers(ctx context.Context) (map[string][]string, er
 	}
 	return members, nil
 }
+
+// Joining is how people join the team from the directory, for Settings ›
+// Team and Roles: whether the directory is on, and the groups that give a
+// role, in the order the settings give them.
+type Joining struct {
+	On     bool
+	Groups []directory.Group
+}
+
+// Joining is how people join from the directory now.
+func (s *Service) Joining() Joining {
+	p := s.policy()
+	return Joining{On: p.Directory, Groups: p.DirectorySettings().Groups}
+}

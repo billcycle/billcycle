@@ -15,6 +15,7 @@ import { shortDay } from "@/utils/dates";
 // and the browser says so of an empty one before anything is sent.
 //
 // The new password's help says the rules as Settings › Staff sign-in sets them, and leads there for whoever may open it.
+// A directory account has no password here: the card says that the directory keeps it, and where it is changed.
 const props = defineProps<{ me: Staff }>();
 const emit = defineEmits<{ changed: [signedOut: Session[]] }>();
 const session = useAdminSessionStore();
@@ -70,7 +71,22 @@ async function change(): Promise<void> {
 </script>
 
 <template>
-  <form class="card" @submit.prevent="change">
+  <div v-if="me.source === 'directory'" class="card">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2>{{ t("profile.password") }}</h2>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="alert alert-info d-flex gap-2 align-items-start mb-0" role="note">
+        <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">
+          <b>{{ t("profile.directoryPassword.lead") }}</b> {{ t("profile.directoryPassword.rest") }}
+        </div>
+      </div>
+    </div>
+  </div>
+  <form v-else class="card" @submit.prevent="change">
     <div class="card-header">
       <div class="min-w-0">
         <h2>{{ t("profile.password") }}</h2>

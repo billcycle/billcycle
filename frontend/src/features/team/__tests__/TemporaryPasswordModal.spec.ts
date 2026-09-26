@@ -26,6 +26,8 @@ const given: WithTemporary = {
     name: "Jordan Okafor",
     email: "jordan@example.com",
     role: "billing",
+    source: "local",
+    directory_group: null,
     disabled: false,
     locked_until: null,
     last_sign_in_at: null,
