@@ -138,6 +138,25 @@ func TestSigningInWithTheDirectory(t *testing.T) {
 		t.Fatalf("roles %s", rec.Body)
 	}
 
+	// Whatever a directory account does says that it signed in with the
+	// directory, as its sign-in did; what a local account does says
+	// nothing of the kind.
+	a.signIn("farah", farahPW, computerUA)
+	a.signIn("sortiz", samPassword, phoneUA)
+	expect(t, a.do(request{method: http.MethodDelete, path: "/api/v1/admin/profile/sessions", cookie: farah}),
+		http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodDelete, path: "/api/v1/admin/profile/sessions", cookie: sam}),
+		http.StatusOK, "")
+	said := map[string]any{}
+	for _, e := range a.activity(sam, "?limit=10").Items {
+		if e.Action == "staff.signed_out_elsewhere" {
+			said[e.ActorName] = e.Details["via"]
+		}
+	}
+	if len(said) != 2 || said["Farah Nasser"] != models.SourceDirectory || said["Sam Ortiz"] != nil {
+		t.Fatalf("signing out elsewhere said %v", said)
+	}
+
 	// Forgot your password says that a directory password is changed in
 	// the directory, whoever asked.
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets",

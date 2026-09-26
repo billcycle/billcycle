@@ -9659,6 +9659,8 @@ export const en = {
       when: "When",
       where: "Where",
       from: "From",
+      // After the address, for whatever a member of staff who signed in with the directory did.
+      withDirectory: "signed in with the directory",
       change: "The change",
       setting: "Setting",
       what: "What",
