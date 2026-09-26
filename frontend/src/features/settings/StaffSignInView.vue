@@ -175,9 +175,11 @@ const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setti
 // While the directory is on, the bar says that saving tries it first; turning it off saves at once.
 const directoryOn = computed(() => values.directory === true);
 const directoryTried = computed(() => directoryOn.value && DIRECTORY.some((n) => form.isDirty(n)));
+// A Test that a server did not answer as a sign-in needs holds Save while the settings stay as tested.
+const directoryBlocked = ref(false);
 
 async function submit(): Promise<void> {
-  if (!canChange.value || form.busy.value || changes.value === 0) {
+  if (!canChange.value || form.busy.value || changes.value === 0 || directoryBlocked.value) {
     return;
   }
   if (await form.save()) {
@@ -199,7 +201,7 @@ async function submit(): Promise<void> {
     <div v-if="form.loadError.value" class="alert alert-danger" role="alert">{{ form.loadError.value }}</div>
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
-        <DirectorySection :form="form" />
+        <DirectorySection v-model:blocked="directoryBlocked" :form="form" />
         <SettingsSection :title="t('signinSettings.local')" :sub="t('signinSettings.localSub')" recent>
           <SettingRow :title="t('signinSettings.usernames')" :help="t('signinSettings.usernamesHelp')">
             <span class="d-inline-flex align-items-center gap-2">
@@ -403,6 +405,7 @@ async function submit(): Promise<void> {
             :read-only="!canChange"
             :idle="directoryOn ? t('signinSettings.directoryIdle') : ''"
             :why="directoryTried ? t('signinSettings.directoryTried') : ''"
+            :blocked="directoryBlocked ? t('signinSettings.directoryMustAnswer') : ''"
             @discard="form.discard"
           />
         </SettingsSection>

@@ -9855,6 +9855,10 @@ export const en = {
       publicOnly: "The public authorities",
       // A certificate that was saved, before the server says whose it is.
       ownCertificate: "A certificate of your own",
+      // A saved certificate by whom it is for and when it stops working: "Fjord Works Root CA · until Dec 1, 2036". A
+      // bundle is named by its first, and the one that stops working first.
+      certificateSaid: "{subject} · until {date}",
+      certificatesSaid: "{subject} and {n} more · until {date}",
       replace: "Replace",
       addCertificate: "Add a certificate",
       chooseCertificate: "Choose the authority's certificate, in PEM",
@@ -9886,6 +9890,9 @@ export const en = {
         "Each group gives a role, Admin included. A directory user's role always comes from their groups, checked at every sign-in, so it is changed in the directory, never here. Members of none of these groups cannot sign in; someone in two gets the role that can do more.",
       group: "Directory group",
       role: "Role",
+      // Who signed in with the role a group gives, beside it.
+      signedIn: "Signed in",
+      noOneYet: "No one yet",
       roleFor: "Role for {group}",
       groupDN: "Group DN",
       groupPlaceholder: "cn=billcycle-admins,ou=groups,dc=example,dc=com",
@@ -9900,6 +9907,80 @@ export const en = {
       adminsWarning:
         "Members of {groups} are Admins here, so whoever can change that group's members in the directory decides who is an Admin. Keep it to people who already are. | Members of {groups} are Admins here, so whoever can change those groups' members in the directory decides who is an Admin. Keep it to people who already are.",
       and: "{a} and {b}",
+    },
+    // Test with my account, at the foot of the Directory section, and what came of it: a lead in bold, and the rest.
+    test: {
+      title: "Test with my account",
+      sub: "Signs in to the directory as you, with the settings above as typed. Nothing is saved, and the password is not kept.",
+      username: "Your directory username",
+      password: "Password",
+      button: "Test with my account",
+      // "The directory answered in 84 ms, from dc1 and from dc2."
+      answered: { lead: "The directory answered in {took}", rest: ", {servers}." },
+      fromServer: "from {server}",
+      // "Found Alex Rivera (arivera, alex@example.com) in BillCycle Admins, so you would sign in as an Admin."
+      found: "Found {name} ({who}) in {group}, so you would sign in as {role}.",
+      foundUnnamed: "Found {who} in {group}, so you would sign in as {role}.",
+      as: { admin: "an Admin", billing: "Billing", staff: "Staff", viewer: "a Viewer" },
+      localStays: "Your local account stays as it is.",
+      // A server that did not answer as a sign-in needs, which a sign-in would go past.
+      passedOver: "{server} was passed over: {detail}.",
+      // The backup, which failed where the first server did not, or where every server was passed over.
+      backupFailed: "The backup server, {server}, failed the test: {detail}.",
+      local: {
+        lead: "A local account has the username {username},",
+        rest: "so signing in as {username} uses it, and never reaches the directory.",
+      },
+      notAnswering: {
+        lead: "{server} is not answering:",
+        rest: "{detail}. Check the server and its port. Nothing was saved.",
+      },
+      notTrusted: {
+        lead: "{server}'s certificate is not trusted:",
+        rest: "{detail}. Check the certificate, and that the server's name is the one on its own. Nothing was saved.",
+      },
+      notEncrypted: {
+        lead: "{server} would not encrypt the connection:",
+        rest: "{detail}. Use ldaps://, or a server that takes StartTLS. Nothing was saved.",
+      },
+      bindRefused: {
+        lead: "The directory refused the bind account:",
+        rest: "{detail}. Check the bind DN and its password. Nothing was saved.",
+      },
+      bindOther: {
+        lead: "{server} would not take the bind account:",
+        rest: "{detail}. Check the bind DN. Nothing was saved.",
+      },
+      base: {
+        lead: "{server} could not search the base DN:",
+        rest: "{detail}. Check the base DN, and that the bind account may read it. Nothing was saved.",
+      },
+      nobody: {
+        lead: "The directory has nobody with the username {username}.",
+        rest: "It looked for {detail}. Check the username, the base DN and the user filter.",
+      },
+      several: {
+        lead: "Several people in the directory have the username {username},",
+        rest: "so nobody could sign in with it. It looked for {detail}. Have the user filter find one.",
+      },
+      personOther: { lead: "The directory could not look for {username}:", rest: "{detail}." },
+      wrongPassword: { lead: "The directory refused your password:", rest: "{detail}." },
+      keptOut: { lead: "The directory keeps you out:", rest: "{detail}." },
+      noGroup: {
+        lead: "You are in none of the groups above,",
+        rest: "so you could not sign in. Add yourself to one of them in the directory, or add one of your groups here.",
+      },
+      groupsOther: { lead: "The directory could not say which groups you are in:", rest: "{detail}." },
+      // Groups above that the directory does not have, after why someone could not sign in.
+      missing: "Of the groups above, {detail}.",
+      // Under the setting that a server's answer points to, while the settings are as tested.
+      at: {
+        notAnswering: "Not answering",
+        notTrusted: "Not trusted",
+        notEncrypted: "Would not encrypt",
+        refused: "Refused: {detail}",
+        base: "Could not search it",
+      },
     },
   },
   // Settings › Server.

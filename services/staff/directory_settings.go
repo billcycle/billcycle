@@ -104,3 +104,70 @@ func notSaved(step directory.Step, servers []string) error {
 			WithDetails(map[string]any{"setting": "base_dn"})
 	}
 }
+
+// DirectoryTest is what Test with my account came to.
+type DirectoryTest struct {
+	Trial directory.Trial
+	// Person is who the directory found, and the role their groups give;
+	// nobody where it found nobody.
+	Person directory.Person
+	// LocalHasUsername is that a local account has the username the
+	// directory found, so that the person could not sign in with it.
+	LocalHasUsername bool
+}
+
+// TestDirectory signs in to the directory as somebody, with Staff sign-in
+// as the page holds it, unsaved, for Test with my account: each server is
+// asked what a save asks, and the person is looked for, checked and sorted
+// into their groups where a sign-in would ask. Nothing is kept, and the
+// password goes to the directory alone. A wrong one counts towards the
+// address's limit, as at sign-in, so the Test is no way around it.
+func (s *Service) TestDirectory(ctx context.Context, v settings.SignIn, username, plain string, client Client,
+) (*DirectoryTest, error) {
+	username = NormalizeUsername(username)
+	switch {
+	case username == "":
+		return nil, apierr.Validation("Type your directory username.").WithDetails(map[string]any{"field": "username"})
+	case plain == "":
+		return nil, apierr.Validation("Type your directory password.").WithDetails(map[string]any{"field": "password"})
+	}
+	if err := s.tooManyFrom(client); err != nil {
+		return nil, err
+	}
+	d, err := directory.New(v.DirectorySettings(), s.log)
+	if err != nil {
+		return nil, err
+	}
+	trial, person := d.Try(ctx, username, plain)
+	if slices.ContainsFunc(trial, func(step directory.Step) bool {
+		return step.Name == "password" && step.Why == directory.Refused
+	}) {
+		s.countFrom(client)
+	}
+	out := &DirectoryTest{Trial: trial, Person: person}
+	if person.Username != "" {
+		var locals int64
+		if err := s.db.WithContext(ctx).Model(&models.Staff{}).
+			Where("username = ? AND source = ?", person.Username, models.SourceLocal).Count(&locals).Error; err != nil {
+			return nil, fmt.Errorf("look for a local account with the username: %w", err)
+		}
+		out.LocalHasUsername = locals > 0
+	}
+	return out, nil
+}
+
+// DirectoryMembers are the names of the directory accounts that may sign
+// in, by the group that gave each its role, for the Signed in column of
+// Settings › Staff sign-in.
+func (s *Service) DirectoryMembers(ctx context.Context) (map[string][]string, error) {
+	var rows []models.Staff
+	if err := s.db.WithContext(ctx).Where("source = ? AND role <> ? AND directory_group IS NOT NULL",
+		models.SourceDirectory, "").Order("name").Order("id").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read the directory accounts: %w", err)
+	}
+	members := map[string][]string{}
+	for _, a := range rows {
+		members[*a.DirectoryGroup] = append(members[*a.DirectoryGroup], a.Name)
+	}
+	return members, nil
+}

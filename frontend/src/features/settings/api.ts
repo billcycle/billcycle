@@ -430,3 +430,57 @@ export function getServer(): Promise<ServerReport> {
 export function testMail(to: string, settings: Changes): Promise<MailTest> {
   return call<MailTest>("POST", "/admin/settings/mail/tests", { to, settings });
 }
+
+// A step of Test with my account (Settings › Staff sign-in): each server's (reach, bind, base), then the person's
+// (person, password, groups), with how it went, why it failed, as the server names the reasons, and what the directory
+// said.
+export interface DirectoryStep {
+  name: "reach" | "bind" | "base" | "person" | "password" | "groups";
+  server: string;
+  state: "not_reached" | "passed" | "failed";
+  why:
+    | ""
+    | "not_answering"
+    | "not_trusted"
+    | "not_encrypted"
+    | "refused"
+    | "kept_out"
+    | "nobody"
+    | "several"
+    | "no_group"
+    | "otherwise";
+  detail: string;
+  took_ms: number;
+}
+
+// DirectoryTest is how far a Test came: the step a sign-in would not get past, or null; the servers that answered all
+// they were asked; and who was found, with the role their groups give ("" for none) and the DN of the group that gave
+// it. local_has_username is that a local account has the username found, so that they could not sign in with the
+// directory, and you_are_local that whoever tested signs in with a local account, which stays as it is.
+export interface DirectoryTest {
+  steps: DirectoryStep[];
+  stopped: DirectoryStep | null;
+  answered: string[];
+  took_ms: number;
+  person: { username: string; name: string; email: string; role: string; group: string } | null;
+  local_has_username: boolean;
+  you_are_local: boolean;
+}
+
+// testDirectory signs in to the directory as the person testing, with Staff sign-in as typed: settings are the
+// section's, unsaved, a bind password kept as saved sent as null. Nothing is saved, and whatever the directory said is
+// an answer, not an error.
+export function testDirectory(username: string, password: string, settings: Changes): Promise<DirectoryTest> {
+  return call<DirectoryTest>("POST", "/admin/settings/signin/directory-tests", { username, password, settings });
+}
+
+// SignInFacts are what Settings › Staff sign-in says beside the directory's settings: the certificates saved, by whom
+// each is for and when it expires, and the names of those who signed in with each group's role, by the group's DN.
+export interface SignInFacts {
+  certificates: { subject: string; expires_at: string }[];
+  signed_in: Record<string, string[]>;
+}
+
+export function getSignInFacts(signal?: AbortSignal): Promise<SignInFacts> {
+  return call<SignInFacts>("GET", "/admin/settings/signin/facts", undefined, signal);
+}

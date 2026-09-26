@@ -28,8 +28,8 @@ import "github.com/gin-gonic/gin"
 // decides where every email, a password reset link among them, goes, and the
 // payment providers' keys, which decide where the money goes, and try either
 // before saving; team may change how staff sign in (Settings › Staff
-// sign-in), as it may change who they are; server may change how the server
-// logs (Settings › Server).
+// sign-in), as it may change who they are, and test the directory before
+// saving; server may change how the server logs (Settings › Server).
 // revoke, billing with the password typed lately, may stop every link sent
 // to customers at once (Customer portal's Revoke every link), which cannot
 // be undone. A section's path is its name as an address writes it, with
@@ -37,6 +37,7 @@ import "github.com/gin-gonic/gin"
 func RegisterRoutes(see, billing, revoke, payments, providers, team, server *gin.RouterGroup, h *Handler) {
 	see.GET("/settings", h.getSettings)
 	see.GET("/settings/portal/facts", h.getPortalFacts)
+	see.GET("/settings/signin/facts", h.getSignInFacts)
 	billing.PATCH("/settings/general", h.patchGeneral)
 	billing.PATCH("/settings/branding", h.patchBranding)
 	billing.POST("/settings/branding/files", h.postBrandingFiles)
@@ -54,5 +55,6 @@ func RegisterRoutes(see, billing, revoke, payments, providers, team, server *gin
 	providers.PATCH("/settings/paypal", h.patchPayPal)
 	providers.POST("/settings/paypal/checks", h.postPayPalChecks)
 	team.PATCH("/settings/signin", h.patchSignIn)
+	team.POST("/settings/signin/directory-tests", h.postSignInDirectoryTests)
 	server.PATCH("/settings/server", h.patchServer)
 }

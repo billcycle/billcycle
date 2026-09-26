@@ -88,7 +88,12 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
 }
 
 const SAVE = "PATCH /admin/settings/signin";
-const answers = (more: Answers = {}): Answers => ({ "GET /admin/settings": settings(), ...more });
+const FACTS = "GET /admin/settings/signin/facts";
+const answers = (more: Answers = {}): Answers => ({
+  "GET /admin/settings": settings(),
+  [FACTS]: { certificates: [], signed_in: {} },
+  ...more,
+});
 // saved answers a save with the settings as they then stand.
 const saved = (values: Record<string, Value>) =>
   json({
@@ -687,6 +692,291 @@ describe("Settings › Staff sign-in", () => {
     expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ directory_ca: pem });
+  });
+
+  it("names the saved certificate, and who signed in with each group's role", async () => {
+    const admins = "CN=BillCycle Admins,OU=Groups,DC=example,DC=com";
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [FACTS]: {
+        certificates: [{ subject: "Example Root CA", expires_at: "2036-12-01T12:00:00Z" }],
+        signed_in: { [admins]: ["Alex Rivera", "Sam Ortiz"] },
+      },
+    });
+    expect(certificate(w)).toEqual(["Example Root CA · until Dec 1, 2036", "Replace"]);
+    expect(
+      row(w, "Groups and roles")
+        .findAll("thead th")
+        .map((th) => th.text()),
+    ).toEqual(["Directory group", "Role", "Signed in", "Remove"]);
+    expect(
+      row(w, "Groups and roles")
+        .findAll("tbody td:nth-child(3)")
+        .map((td) => td.text()),
+    ).toEqual(["Alex Rivera, Sam Ortiz", "No one yet"]);
+
+    // A bundle goes by its first certificate, and the soonest to stop working.
+    w.unmount();
+    const bundle = await open({
+      "GET /admin/settings": onDirectory(),
+      [FACTS]: {
+        certificates: [
+          { subject: "Example Root CA", expires_at: "2036-12-01T12:00:00Z" },
+          { subject: "Example Issuing CA", expires_at: "2031-06-30T12:00:00Z" },
+        ],
+        signed_in: {},
+      },
+    });
+    expect(certificate(bundle)).toEqual(["Example Root CA and 1 more · until Jun 30, 2031", "Replace"]);
+  });
+
+  // TESTS is where Test with my account goes; tested answers it.
+  const TESTS = "POST /admin/settings/signin/directory-tests";
+  const dc1 = "ldaps://dc1.example.com:636";
+  const dc2 = "ldaps://dc2.example.com:636";
+  const step = (name: string, server: string, more: Record<string, unknown> = {}) => ({
+    name,
+    server,
+    state: "passed",
+    why: "",
+    detail: "",
+    took_ms: 12,
+    ...more,
+  });
+  const alexFound = {
+    username: "arivera",
+    name: "Alex Rivera",
+    email: "alex@example.com",
+    role: "admin",
+    group: "CN=BillCycle Admins,OU=Groups,DC=example,DC=com",
+  };
+  const tested = (more: Record<string, unknown> = {}) => ({
+    steps: [step("reach", dc1), step("bind", dc1), step("base", dc1)],
+    stopped: null,
+    answered: [dc1],
+    took_ms: 84,
+    person: alexFound,
+    local_has_username: false,
+    you_are_local: true,
+    ...more,
+  });
+  // testAs types a username and a password into the Test, and tests.
+  async function testAs(w: VueWrapper, username = "arivera", password = "correct-horse"): Promise<void> {
+    const fields = w.findAll<HTMLInputElement>("[data-test=directory-try] input");
+    await fields[0]!.setValue(username);
+    await fields[1]!.setValue(password);
+    await w.get("[data-test=directory-try] button").trigger("click");
+    await flushPromises();
+  }
+  const note = (w: VueWrapper) => w.get("[data-test=directory-test] .alert");
+
+  it("tests with my account as typed, and says what the directory answered, as drawn", async () => {
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [TESTS]: tested({
+        steps: [step("reach", dc1), step("bind", dc1), step("base", dc1), step("reach", dc2), step("bind", dc2)],
+        answered: [dc1, dc2],
+      }),
+    });
+    expect(w.get("[data-test=directory-try] h3").text()).toBe("Test with my account");
+    expect(w.get("[data-test=directory-try] p").text()).toBe(
+      "Signs in to the directory as you, with the settings above as typed. Nothing is saved, and the password is not kept.",
+    );
+    expect(w.findAll("[data-test=directory-try] label").map((l) => l.text())).toEqual([
+      "Your directory username",
+      "Password",
+    ]);
+
+    await row(w, "Servers").get("button").trigger("click");
+    await box(w, "Backup server").setValue(dc2);
+    await row(w, "Bind account").get(".input-group button").trigger("click");
+    await row(w, "Bind account").get("input[type=password]").setValue("looks people up");
+    await testAs(w);
+    expect(sent(fetchMock, TESTS)).toEqual({
+      username: "arivera",
+      password: "correct-horse",
+      settings: { directory_servers: `${dc1}\n${dc2}`, bind_password: "looks people up" },
+    });
+    expect(note(w).classes()).toContain("alert-success");
+    expect(note(w).text()).toBe(
+      "The directory answered in 84 ms, from dc1 and from dc2. Found Alex Rivera (arivera, alex@example.com) in BillCycle Admins, so you would sign in as an Admin. Your local account stays as it is.",
+    );
+    expect(bar(w)).toBe("2 unsaved changes · the directory is tried again first");
+
+    // What it said stands while the settings it tried are what is typed.
+    await box(w, "Base DN").setValue("OU=Staff,DC=example,DC=com");
+    expect(w.find("[data-test=directory-test]").exists()).toBe(false);
+  });
+
+  it("holds Save while the directory refuses the bind account, as drawn", async () => {
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      // Both servers refuse it, and only the first is said: a sign-in that is refused there never asks the backup.
+      [TESTS]: tested({
+        steps: [
+          step("reach", dc1),
+          step("bind", dc1, { state: "failed", why: "refused", detail: "invalid credentials (LDAP 49)" }),
+          step("base", dc1, { state: "not_reached" }),
+          step("reach", dc2),
+          step("bind", dc2, { state: "failed", why: "refused", detail: "invalid credentials (LDAP 49)" }),
+          step("base", dc2, { state: "not_reached" }),
+        ],
+        stopped: step("bind", dc1, { state: "failed", why: "refused", detail: "invalid credentials (LDAP 49)" }),
+        answered: [],
+        person: null,
+      }),
+    });
+    await row(w, "Bind account").get(".input-group button").trigger("click");
+    await row(w, "Bind account").get("input[type=password]").setValue("wrong-password");
+    await testAs(w);
+    expect(note(w).classes()).toContain("alert-danger");
+    expect(note(w).text()).toBe(
+      "The directory refused the bind account: invalid credentials (LDAP 49). Check the bind DN and its password. Nothing was saved.",
+    );
+    expect(row(w, "Bind account").get(".invalid-feedback").text()).toBe("Refused: invalid credentials");
+    expect(row(w, "Bind account").get("input[type=password]").classes()).toContain("is-invalid");
+    expect(bar(w)).toBe("1 unsaved change · the directory must answer first");
+    expect(w.get<HTMLButtonElement>(".bc-savebar button[type=submit]").element.disabled).toBe(true);
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toBeUndefined();
+
+    // Another password is another question: Save may try it.
+    await row(w, "Bind account").get("input[type=password]").setValue("the right one");
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+    expect(row(w, "Bind account").find(".invalid-feedback").exists()).toBe(false);
+  });
+
+  it("has words for each answer the directory gives", async () => {
+    const cases: [string, Record<string, unknown>, string, string][] = [
+      [
+        "a server passed over",
+        {
+          steps: [
+            step("reach", dc1, {
+              state: "failed",
+              why: "not_answering",
+              detail: "nothing came back on port 636 in 10 seconds",
+            }),
+            step("reach", dc2),
+            step("bind", dc2),
+            step("base", dc2),
+          ],
+          answered: [dc2],
+        },
+        "alert-success",
+        "The directory answered in 84 ms, from dc2. Found Alex Rivera (arivera, alex@example.com) in BillCycle Admins, so you would sign in as an Admin. Your local account stays as it is. dc1 was passed over: nothing came back on port 636 in 10 seconds.",
+      ],
+      [
+        "a backup that fails",
+        {
+          steps: [
+            step("reach", dc1),
+            step("bind", dc1),
+            step("base", dc1),
+            step("reach", dc2, {
+              state: "failed",
+              why: "not_answering",
+              detail: "nothing came back on port 636 in 10 seconds",
+            }),
+          ],
+        },
+        "alert-success",
+        "The directory answered in 84 ms, from dc1. Found Alex Rivera (arivera, alex@example.com) in BillCycle Admins, so you would sign in as an Admin. Your local account stays as it is. The backup server, dc2, failed the test: nothing came back on port 636 in 10 seconds.",
+      ],
+      [
+        "every server passed over",
+        {
+          steps: [
+            step("reach", dc1, { state: "failed", why: "not_answering", detail: "connection refused" }),
+            step("reach", dc2, { state: "failed", why: "not_answering", detail: "connection refused" }),
+          ],
+          stopped: step("reach", dc1, { state: "failed", why: "not_answering", detail: "connection refused" }),
+          answered: [],
+          person: null,
+        },
+        "alert-danger",
+        "dc1 is not answering: connection refused. Check the server and its port. Nothing was saved. The backup server, dc2, failed the test: connection refused.",
+      ],
+      [
+        "nobody",
+        {
+          stopped: step("person", dc1, { state: "failed", why: "nobody", detail: "(sAMAccountName=arivera)" }),
+          person: null,
+        },
+        "alert-danger",
+        "The directory has nobody with the username arivera. It looked for (sAMAccountName=arivera). Check the username, the base DN and the user filter.",
+      ],
+      [
+        "a wrong password",
+        {
+          stopped: step("password", dc1, { state: "failed", why: "refused", detail: "invalid credentials (LDAP 49)" }),
+        },
+        "alert-danger",
+        "The directory refused your password: invalid credentials (LDAP 49).",
+      ],
+      [
+        "in no group",
+        {
+          stopped: step("groups", dc1, {
+            state: "failed",
+            why: "no_group",
+            detail: "the directory has no CN=Accounting,OU=Groups,DC=example,DC=com",
+          }),
+          person: { ...alexFound, role: "", group: "" },
+        },
+        "alert-danger",
+        "You are in none of the groups above, so you could not sign in. Add yourself to one of them in the directory, or add one of your groups here. Of the groups above, the directory has no CN=Accounting,OU=Groups,DC=example,DC=com.",
+      ],
+      [
+        "a certificate refused",
+        {
+          stopped: step("reach", dc1, {
+            state: "failed",
+            why: "not_trusted",
+            detail: "x509: certificate signed by unknown authority",
+          }),
+          answered: [],
+          person: null,
+        },
+        "alert-danger",
+        "dc1's certificate is not trusted: x509: certificate signed by unknown authority. Check the certificate, and that the server's name is the one on its own. Nothing was saved.",
+      ],
+      [
+        "a local account with that username",
+        { local_has_username: true },
+        "alert-warning",
+        "A local account has the username arivera, so signing in as arivera uses it, and never reaches the directory.",
+      ],
+    ];
+    for (const [name, answer_, tone, words] of cases) {
+      const w = await open({ "GET /admin/settings": onDirectory(), [TESTS]: tested(answer_) });
+      await testAs(w);
+      expect(note(w).classes(), name).toContain(tone);
+      expect(note(w).text().replace(/\s+/g, " "), name).toBe(words);
+      w.unmount();
+    }
+  });
+
+  it("says a refusal of the settings as sent at the row it names, and holds nothing", async () => {
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [TESTS]: () =>
+        json(
+          {
+            error: '"ldap//dc2" is not a server.',
+            code: "validation_failed",
+            details: { setting: "directory_servers", line: 2 },
+          },
+          422,
+        ),
+    });
+    await row(w, "Servers").get("button").trigger("click");
+    await box(w, "Backup server").setValue("ldap//dc2");
+    await testAs(w);
+    expect(note(w).text()).toBe('"ldap//dc2" is not a server.');
+    expect(box(w, "Backup server").classes()).toContain("is-invalid");
+    expect(row(w, "Servers").get(".invalid-feedback").text()).toBe('"ldap//dc2" is not a server.');
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
   });
 
   it("says why it could not read the settings", async () => {

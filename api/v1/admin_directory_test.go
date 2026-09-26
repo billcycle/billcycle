@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/testsupport/ldapserver"
 )
 
@@ -105,4 +106,113 @@ func TestSigningInWithTheDirectory(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: farah}), http.StatusUnauthorized,
 		"unauthorized")
+}
+
+// Test with my account signs in to the directory as typed, before it is
+// saved, and says how far it came; nothing is saved, and Billing may not
+// test. Saved, the page names the certificate and who signed in with each
+// group's role.
+func TestTestingTheDirectoryWithMyAccount(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	server := companyDirectory(t)
+	path := "/api/v1/admin/settings/signin/directory-tests"
+	typed := map[string]any{
+		"directory": true, "directory_servers": server.Address(), "directory_ca": server.Authority(),
+		"bind_dn": dirAccount, "bind_password": dirBindPW, "base_dn": dirPeople, "directory_groups": "admin: " + dirAdmins,
+	}
+	type step struct {
+		Name, Server, State, Why, Detail string
+	}
+	type tested struct {
+		Steps    []step   `json:"steps"`
+		Stopped  *step    `json:"stopped"`
+		Answered []string `json:"answered"`
+		Person   *struct {
+			Username, Name, Email, Role, Group string
+		} `json:"person"`
+		LocalHasUsername bool `json:"local_has_username"`
+		YouAreLocal      bool `json:"you_are_local"`
+	}
+
+	rec := a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
+		"username": "Farah", "password": farahPW, "settings": typed,
+	}})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[tested](t, rec)
+	var names []string
+	for _, s := range got.Steps {
+		names = append(names, s.Name)
+	}
+	if got.Stopped != nil || !slices.Equal(got.Answered, []string{server.Address()}) || !got.YouAreLocal ||
+		got.LocalHasUsername || got.Person == nil || got.Person.Username != "farah" || got.Person.Role != models.RoleAdmin ||
+		got.Person.Group != dirAdmins || got.Person.Email != "farah@example.net" ||
+		!slices.Equal(names, []string{"reach", "bind", "base", "person", "password", "groups"}) {
+		t.Fatalf("tested: %s", rec.Body)
+	}
+	if a.settings.Current().SignIn.Directory {
+		t.Fatal("a test saved the directory")
+	}
+
+	typed["bind_password"] = "wrong"
+	rec = a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
+		"username": "farah", "password": farahPW, "settings": typed,
+	}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[tested](t, rec); got.Stopped == nil || got.Stopped.Name != "bind" || got.Stopped.Why != "refused" ||
+		got.Person != nil || len(got.Answered) != 0 {
+		t.Fatalf("tested: %s", rec.Body)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
+		"username": "farah", "password": "", "settings": typed,
+	}}), http.StatusUnprocessableEntity, "validation_failed")
+	// What is not an object of a username, a password and settings is
+	// refused as a whole, and settings that a save would refuse are refused
+	// at the setting, before the directory is asked anything.
+	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: sam, body: "farah"}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
+		"username": "farah", "password": farahPW, "settings": map[string]any{"directory": "yes"},
+	}}), http.StatusUnprocessableEntity, "validation_failed")
+	rec = a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
+		"username": "farah", "password": farahPW, "settings": map[string]any{"directory_servers": "ldap//dc2"},
+	}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[struct {
+		Details struct {
+			Setting string `json:"setting"`
+		} `json:"details"`
+	}](t, rec); got.Details.Setting != "directory_servers" {
+		t.Fatalf("refused: %s", rec.Body)
+	}
+	lee := a.signIn("lchen", leePassword, phoneUA)
+	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: lee, body: map[string]any{
+		"username": "farah", "password": farahPW, "settings": typed,
+	}}), http.StatusForbidden, "forbidden")
+
+	typed["bind_password"] = dirBindPW
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/signin", cookie: sam, body: typed}),
+		http.StatusOK, "")
+	a.signIn("farah", farahPW, phoneUA)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings/signin/facts", cookie: lee})
+	expect(t, rec, http.StatusOK, "")
+	facts := decode[struct {
+		Certificates []struct {
+			Subject string `json:"subject"`
+		} `json:"certificates"`
+		SignedIn map[string][]string `json:"signed_in"`
+	}](t, rec)
+	if len(facts.Certificates) != 1 || facts.Certificates[0].Subject == "" ||
+		!slices.Equal(facts.SignedIn[dirAdmins], []string{"Farah Nasser"}) {
+		t.Fatalf("facts: %s", rec.Body)
+	}
+
+	// The facts are read from the team, and a team that cannot be read is
+	// said as the server's own failure. The first read of the team is whose
+	// session it is.
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1})
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings/signin/facts", cookie: lee}),
+		http.StatusInternalServerError, "internal_error")
 }

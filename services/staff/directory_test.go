@@ -772,3 +772,84 @@ func TestSavingTheDirectorySaysWhatTheServerSaid(t *testing.T) {
 		t.Fatalf("CheckSignIn = %v", err)
 	}
 }
+
+// Test with my account goes the way of a sign-in with the settings as
+// typed, and keeps nothing: it says who was found, and whether a local
+// account has their username; a wrong password counts towards the
+// address's limit, and what cannot be tried is refused before anything is
+// asked.
+func TestTestingTheDirectory(t *testing.T) {
+	server := company(t, []dirPerson{farah, ben}, []dirPerson{farah}, nil)
+	s, gdb, c, p := withDirectory(t, server)
+	v := p.Current().SignIn
+
+	got, err := s.TestDirectory(t.Context(), v, " Farah ", farahPW, laptop)
+	if err != nil || got.Person.Username != "farah" || got.Person.Role != models.RoleAdmin || got.LocalHasUsername {
+		t.Fatalf("TestDirectory = %+v, %v", got, err)
+	}
+	if _, stopped := got.Trial.Stopped(); stopped {
+		t.Fatalf("stopped: %+v", got.Trial)
+	}
+	var accounts int64
+	gdb.Model(&models.Staff{}).Count(&accounts)
+	if accounts != 0 || len(actions(t, gdb)) != 0 {
+		t.Fatal("a test kept something")
+	}
+
+	addStaff(t, gdb, c, "farah", "Farah (local)", models.RoleAdmin, leePassword)
+	if got, err := s.TestDirectory(t.Context(), v, "farah", farahPW, laptop); err != nil || !got.LocalHasUsername {
+		t.Fatalf("TestDirectory = %+v, %v", got, err)
+	}
+	got, err = s.TestDirectory(t.Context(), v, "ben", "wrong", laptop)
+	if step, stopped := got.Trial.Stopped(); err != nil || !stopped || step.Name != "password" {
+		t.Fatalf("TestDirectory = %+v, %v", got, err)
+	}
+	if !s.limits.Full(addressKey(laptop), 1, failureWindow) {
+		t.Fatal("the wrong password was not counted")
+	}
+
+	broken := v
+	broken.BaseDN = ""
+	for name, call := range map[string]func() error{
+		"no username": func() error { _, err := s.TestDirectory(t.Context(), v, " ", farahPW, laptop); return err },
+		"no password": func() error { _, err := s.TestDirectory(t.Context(), v, "farah", "", laptop); return err },
+		"settings that cannot work": func() error {
+			_, err := s.TestDirectory(t.Context(), broken, "farah", farahPW, laptop)
+			return err
+		},
+	} {
+		if err := call(); codeOf(err) != apierr.CodeValidation {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for range failuresPerAddress {
+		s.countFrom(phone)
+	}
+	_, err = s.TestDirectory(t.Context(), v, "farah", farahPW, phone)
+	wantCode(t, err, apierr.CodeRateLimited)
+
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "staff"})
+	if _, err := s.TestDirectory(t.Context(), v, "farah", farahPW, laptop); err == nil || codeOf(err) != "" {
+		t.Fatalf("TestDirectory = %v", err)
+	}
+	if _, err := s.DirectoryMembers(t.Context()); err == nil {
+		t.Fatal("DirectoryMembers read through a fault")
+	}
+}
+
+// The directory's members are named by the group that gave each their
+// role, but for those no group gives one now.
+func TestTheDirectorysMembersByGroup(t *testing.T) {
+	server := company(t, []dirPerson{farah, ben}, []dirPerson{farah}, []dirPerson{ben})
+	s, _, _, p := withDirectory(t, server)
+	signIn(t, s, "farah", farahPW, laptop)
+	signIn(t, s, "ben", benPW, laptop)
+	p.set(at(company(t, []dirPerson{farah, ben}, []dirPerson{farah}, nil)))
+	_, err := s.SignIn(t.Context(), "ben", benPW, laptop)
+	wantCode(t, err, apierr.CodeForbidden)
+
+	members, err := s.DirectoryMembers(t.Context())
+	if err != nil || len(members) != 1 || !slices.Equal(members[adminsDN], []string{"Farah Nasser"}) {
+		t.Fatalf("DirectoryMembers = %v, %v", members, err)
+	}
+}

@@ -4,7 +4,9 @@ import { computed, nextTick, ref, useId, watch, type WritableComputedRef } from 
 import { useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
-import type { Setting, Value } from "@/features/settings/api";
+import { useLoad } from "@/composables/useLoad";
+import { getSignInFacts, type Setting, type Value } from "@/features/settings/api";
+import DirectoryTest, { type TestRefusal } from "@/features/settings/components/DirectoryTest.vue";
 import SecretField from "@/features/settings/components/SecretField.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { groupName, useDirectoryWords } from "@/features/settings/composables/useDirectoryWords";
@@ -23,11 +25,26 @@ import { shortDay } from "@/utils/dates";
 // here is typed as its DN. A refusal that names a line of either is shown at its box, or its group.
 //
 // The certificate is the authority's, in PEM, chosen as a file and read here, in the browser; the bind password is a
-// secret, sealed on the server once saved, as the mail server's is.
+// secret, sealed on the server once saved, as the mail server's is. Once saved the certificate goes by whom it is for
+// and when it stops working, and each group by who signed in with the role it gives, which are read apart (facts).
+//
+// Test with my account, at the foot, tries the settings as typed. What a server answered it is said at the setting it
+// points to, and holds the page's Save (blocked) while the settings stay as tested.
 const props = defineProps<{ form: SettingsForm }>();
+const blocked = defineModel<boolean>("blocked", { default: false });
 const { t } = useI18n();
 const { values, settings, refused } = props.form;
 const ids = { use: useId(), certificate: useId() };
+const DIRECTORY = [
+  "directory",
+  "directory_servers",
+  "directory_ca",
+  "bind_dn",
+  "bind_password",
+  "base_dn",
+  "user_filter",
+  "directory_groups",
+];
 
 const text = (name: string): string => String(values[name] ?? "");
 const linesOf = (v: Value | null | undefined): string[] =>
@@ -40,6 +57,35 @@ const on = computed({
   get: () => values.directory === true,
   set: (v: boolean) => (values.directory = v),
 });
+
+// The last Test, by the settings it tried: what it refused in them stands while they are what is typed.
+const typed = computed(() => JSON.stringify(DIRECTORY.map((n) => values[n] ?? null)));
+const lastTest = ref<{ typed: string; refusal: TestRefusal | null } | null>(null);
+const testRefused = computed(() => (lastTest.value?.typed === typed.value ? lastTest.value.refusal : null));
+const tested = (refusal: TestRefusal | null, at: string): void => {
+  lastTest.value = { typed: at, refusal };
+};
+watch(
+  () => on.value && !!testRefused.value?.blocks,
+  (b) => (blocked.value = b),
+  { immediate: true },
+);
+// errorAt is what to say under a setting: what the server refused in it at the last save, or in the last Test.
+function errorAt(names: string[]): string {
+  if (names.includes(refused.setting)) {
+    return refused.message;
+  }
+  const r = testRefused.value;
+  return r && names.includes(r.setting) ? r.message : "";
+}
+const refusedAt = (name: string): boolean => refused.setting === name || testRefused.value?.setting === name;
+
+const facts = useLoad(() => getSignInFacts());
+watch(
+  () => [settings.value.directory_ca?.value, settings.value.directory_groups?.value],
+  () => void facts.load(),
+  { immediate: true },
+);
 
 // rowOf is what a row shows of its settings, as the page's rows do: where their values came from, whether one is
 // changed and not saved, and what the server refused in them.
@@ -57,7 +103,7 @@ function rowOf(names: string[], said: (v: Get) => string) {
     dirty: names.some((n) => props.form.isDirty(n)),
     was: said((n) => settings.value[n]?.value),
     byDefault: said((n) => settings.value[n]?.default),
-    error: names.includes(refused.setting) ? refused.message : "",
+    error: errorAt(names),
   };
 }
 const orNone = (v: Value | null | undefined): string => String(v ?? "").trim() || t("signinSettings.directory.none");
@@ -99,14 +145,15 @@ async function addBackup(): Promise<void> {
   await nextTick();
   backupField.value?.focus();
 }
-// serverRefused says whether the server refused the box at i: the line it named, counted among the boxes that hold
-// something, or the first box for the servers as a whole.
+// serverRefused says whether the server, or the last Test, refused the box at i: the line it named, counted among the
+// boxes that hold something, or the first box for the servers as a whole.
 function serverRefused(i: number): boolean {
-  if (refused.setting !== "directory_servers") {
+  const r = refused.setting === "directory_servers" ? refused : testRefused.value;
+  if (r?.setting !== "directory_servers") {
     return false;
   }
-  const typed = boxes.value.flatMap((b, at) => (b.trim() !== "" ? [at] : []));
-  return refused.line > 0 ? typed[refused.line - 1] === i : i === 0;
+  const held = boxes.value.flatMap((b, at) => (b.trim() !== "" ? [at] : []));
+  return r.line > 0 ? held[r.line - 1] === i : i === 0;
 }
 const { serversSaid } = useDirectoryWords();
 
@@ -127,9 +174,21 @@ const certificateName = computed(() => {
   if (!hasCertificate.value) {
     return t("signinSettings.directory.publicOnly");
   }
-  return props.form.isDirty("directory_ca") && chosenFile.value
-    ? chosenFile.value
-    : t("signinSettings.directory.ownCertificate");
+  if (props.form.isDirty("directory_ca")) {
+    return chosenFile.value || t("signinSettings.directory.ownCertificate");
+  }
+  return savedCertificate.value || t("signinSettings.directory.ownCertificate");
+});
+// The saved certificate by whom it is for and when it stops working; a bundle by its first, and the soonest to stop.
+const savedCertificate = computed(() => {
+  const [first, ...others] = facts.data.value?.certificates ?? [];
+  if (!first) {
+    return "";
+  }
+  const date = shortDay([first, ...others].map((c) => c.expires_at).sort()[0] ?? first.expires_at);
+  return others.length
+    ? t("signinSettings.directory.certificatesSaid", { subject: first.subject, n: others.length, date })
+    : t("signinSettings.directory.certificateSaid", { subject: first.subject, date });
 });
 const certificateSaid = (v: Value | null | undefined): string =>
   String(v ?? "").trim()
@@ -219,6 +278,8 @@ async function addGroup(): Promise<void> {
   groupsTable.value?.querySelector<HTMLInputElement>(`input[data-group="${key}"]`)?.focus();
 }
 const isRole = (role: string): boolean => roles.includes(role as Role);
+// signedIn are those who signed in with the role a group gives, by name.
+const signedIn = (r: GroupRow): string => (facts.data.value?.signed_in[r.dn.trim()] ?? []).join(", ");
 // groupRefused says whether the server refused a row: the line it named, counted among the rows that hold a DN.
 function groupRefused(row: GroupRow): boolean {
   return refused.setting === "directory_groups" && counted(groupRows.value)[refused.line - 1]?.key === row.key;
@@ -340,9 +401,11 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
       >
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <i class="bi bi-file-earmark-text text-body-secondary" aria-hidden="true"></i>
-          <span class="small" :class="{ 'font-monospace': hasCertificate, 'text-danger': c.invalid }">{{
-            certificateName
-          }}</span>
+          <span
+            class="small"
+            :class="{ 'font-monospace': hasCertificate, 'text-danger': c.invalid || refusedAt('directory_ca') }"
+            >{{ certificateName }}</span
+          >
           <input
             :id="ids.certificate"
             ref="certificateField"
@@ -368,7 +431,7 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
             <textarea
               v-model="bindDN"
               class="form-control font-monospace"
-              :class="{ 'is-invalid': refused.setting === 'bind_dn' }"
+              :class="{ 'is-invalid': refusedAt('bind_dn') }"
               rows="2"
               :placeholder="t('signinSettings.directory.bindDNPlaceholder')"
               :aria-label="t('signinSettings.directory.bindDN')"
@@ -380,7 +443,7 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
               v-model="bindPassword"
               :set="!!settings.bind_password?.set"
               :placeholder="t('signinSettings.directory.bindPassword')"
-              :invalid="refused.setting === 'bind_password' || passwordAgain"
+              :invalid="refusedAt('bind_password') || passwordAgain"
               :describedby="c.describedby"
             />
             <div v-if="sealedSaid" class="src">
@@ -404,7 +467,7 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
           <input
             v-model="baseDN"
             class="form-control font-monospace"
-            :class="{ 'is-invalid': refused.setting === 'base_dn' }"
+            :class="{ 'is-invalid': refusedAt('base_dn') }"
             :placeholder="t('signinSettings.directory.baseDNPlaceholder')"
             :aria-label="t('signinSettings.directory.baseDN')"
             :aria-describedby="c.describedby"
@@ -437,6 +500,7 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
               <tr>
                 <th scope="col">{{ t("signinSettings.directory.group") }}</th>
                 <th scope="col">{{ t("signinSettings.directory.role") }}</th>
+                <th scope="col" class="d-none d-md-table-cell">{{ t("signinSettings.directory.signedIn") }}</th>
                 <th scope="col">
                   <span class="visually-hidden">{{ t("signinSettings.directory.remove") }}</span>
                 </th>
@@ -481,6 +545,10 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
                     </select>
                   </div>
                 </td>
+                <td class="d-none d-md-table-cell small">
+                  <template v-if="signedIn(g)">{{ signedIn(g) }}</template>
+                  <span v-else class="text-body-secondary">{{ t("signinSettings.directory.noOneYet") }}</span>
+                </td>
                 <td class="text-end">
                   <button
                     type="button"
@@ -509,6 +577,7 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
           <div class="flex-grow-1 min-w-0">{{ adminsSaid }}</div>
         </div>
       </div>
+      <DirectoryTest :form="props.form" :names="DIRECTORY" :typed="typed" @tested="tested" />
     </template>
   </SettingsSection>
 </template>
