@@ -13,8 +13,8 @@ import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
 
 // Setup's last page: what was set, read back from the server as the home page reads it, so that it says what was
 // saved rather than what was typed, and what can wait until later: the import from another system, first as the
-// drawing has it, and adding the team, each for the Admin setup made, who may take both; directory sign-in joins them as
-// BillCycle comes to do it. The account is signed in by now, so Open BillCycle goes straight in.
+// drawing has it, adding the team, and directory sign-in, each for the Admin setup made, who may take all three. The
+// account is signed in by now, so Open BillCycle goes straight in.
 //
 // Payments name each provider set up: Stripe as the home page says it, and PayPal from its settings, connected once
 // PayPal named the app's webhook for this server, or with its keys saved and its payment events left to add, as setup
@@ -56,6 +56,7 @@ function paymentsSaid(step: Step): string {
 const { from } = useDatabase(() => props.database);
 const importTitle = useId();
 const teamTitle = useId();
+const directoryTitle = useId();
 
 // Line is one thing setup set: done, or left for later.
 interface Line {
@@ -155,6 +156,19 @@ onMounted(async () => {
         :to="{ name: 'admin-settings-team' }"
         class="btn btn-outline-secondary btn-sm"
         :aria-describedby="teamTitle"
+      >
+        {{ t("setup.open") }}
+      </RouterLink>
+    </li>
+    <li class="list-group-item d-flex align-items-center gap-3">
+      <div class="flex-grow-1 min-w-0">
+        <div :id="directoryTitle" class="fw-semibold">{{ t("setup.directory") }}</div>
+        <div class="small text-body-secondary">{{ t("setup.directoryDetail") }}</div>
+      </div>
+      <RouterLink
+        :to="{ name: 'admin-settings-signin' }"
+        class="btn btn-outline-secondary btn-sm"
+        :aria-describedby="directoryTitle"
       >
         {{ t("setup.open") }}
       </RouterLink>

@@ -202,6 +202,7 @@ function makeRouter(): Router {
       { path: "/", name: "admin-home", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/data/import", name: "admin-settings-data-import", component: Blank },
+      { path: "/settings/signin", name: "admin-settings-signin", component: Blank },
     ],
   });
   return router;
@@ -476,13 +477,15 @@ describe("setting BillCycle up", () => {
     expect(links).toEqual([
       ["Open", "/settings/data/import"],
       ["Open", "/settings/team"],
+      ["Open", "/settings/signin"],
       ["Open BillCycle", "/"],
     ]);
     // The import comes first of what can wait, each Open described by what it opens.
     const later = w.findAll("h2 + .list-group .list-group-item");
     expect(later.map((li) => [li.get(".fw-semibold").text(), li.get(".small").text()])).toEqual([
       ["Import from another system", "Customers, invoices, quotes and payments, with their numbers"],
-      ["Add your team", "Each with a temporary password"],
+      ["Add your team", "Each with a temporary password, or from the directory"],
+      ["Turn on directory sign-in", "AD or LDAP, with groups for roles"],
     ]);
     for (const li of later) {
       expect(w.get(`[id="${li.get("a.btn").attributes("aria-describedby")}"]`).text()).toBe(

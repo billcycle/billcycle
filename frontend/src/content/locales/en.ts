@@ -2366,7 +2366,9 @@ export const en = {
     import: "Import from another system",
     importDetail: "Customers, invoices, quotes and payments, with their numbers",
     team: "Add your team",
-    teamDetail: "Each with a temporary password",
+    teamDetail: "Each with a temporary password, or from the directory",
+    directory: "Turn on directory sign-in",
+    directoryDetail: "AD or LDAP, with groups for roles",
     open: "Open",
     openBillCycle: "Open BillCycle",
     // Once the thirty minutes are up, with no Admin made.
@@ -2428,7 +2430,7 @@ export const en = {
       customersGo: "Import",
       team: "Add your team",
       teamDone: "{count} people can sign in",
-      teamTodo: "Each with a temporary password",
+      teamTodo: "Each with a temporary password, or from the directory",
       teamGo: "Add",
     },
     // The four figures, at nothing before anything is billed.
