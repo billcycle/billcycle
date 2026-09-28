@@ -504,7 +504,10 @@
 .bc-sidenav h6:first-child {
   margin-top: 0;
 }
+// Each link holds what it says for those who cannot see its dot, which a narrow screen's strip of links would
+// otherwise let out past its end, making the whole page as wide as the strip.
 .bc-sidenav a {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
