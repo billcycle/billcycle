@@ -62,6 +62,7 @@ func (s *Service) CheckSignIn(ctx context.Context, p *Principal, before, after s
 	if step, stopped := trial.Stopped(); stopped {
 		return nil, notSaved(step, after.DirectorySettings().Servers)
 	}
+	s.toldHealth(after, trial)
 	if p.Staff.Source == models.SourceDirectory {
 		person, err := d.Find(ctx, p.Staff.Username)
 		if err != nil || p.Staff.Subject == nil || person.Key() != *p.Staff.Subject || person.Role != models.RoleAdmin {

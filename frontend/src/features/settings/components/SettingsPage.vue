@@ -16,7 +16,9 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // needs, but Import & export, which only those who may change the server's settings see (settings.server): Admins.
 //
 // A section that reports on something has a dot beside it saying how it stands (health): Sending mail warns while
-// email has nowhere to go and fails while the mail server does, and Server takes the worse of mail and its workers. A
+// email has nowhere to go and fails while the mail server does; Staff sign-in, while the directory is on, warns while
+// a backup server answers in the first one's place and fails while none does; and Server takes the worst of these and
+// its workers. A
 // page that reads the settings itself passes what it read, and keeps it current as it saves; on any other the side nav
 // reads it, and says nothing of it if it cannot.
 const props = withDefaults(defineProps<{ title: string; sub?: string; health?: Record<string, Health> | null }>(), {
@@ -102,6 +104,10 @@ const session = useAdminSessionStore();
       </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-signin' }">
         <i class="bi bi-shield-lock" aria-hidden="true"></i><span>{{ t("settings.signin") }}</span>
+        <span v-if="dots.signin" class="bc-dot" :class="dots.signin"></span>
+        <span v-if="dots.signin && dots.signin !== 'ok'" class="visually-hidden">
+          {{ t(`settings.health.${dots.signin}`) }}
+        </span>
       </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-team' }">
         <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("settings.team") }}</span>

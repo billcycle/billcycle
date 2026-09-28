@@ -11,9 +11,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package server is Settings › Server's report: whether the database and
-// mail answer, how each worker last fared, and what the server's environment
-// set. The log level, the one setting the page holds, is saved with the rest
+// Package server is Settings › Server's report: whether the database, mail
+// and the directory answer, how each worker last fared, and what the
+// server's environment set. The log level, the one setting the page holds, is saved with the rest
 // of the settings (api/v1/admin/settings).
 package server
 
@@ -53,6 +53,9 @@ type serverResponse struct {
 	FailedEvents int64               `json:"failed_events"`
 	Workers      []workerResponse    `json:"workers"`
 	Environment  environmentResponse `json:"environment"`
+	// Directory is how the directory that staff sign in with does, for its
+	// row of Health; null while it is off.
+	Directory *directoryResponse `json:"directory"`
 	// Health are the dots in the settings' side nav as of this report, by
 	// section, as the settings answer has them.
 	Health map[string]string `json:"health"`
@@ -105,6 +108,40 @@ type eventsResponse struct {
 	// none.
 	CatchUpFailingSince *time.Time `json:"catch_up_failing_since"`
 	CatchUpProblem      string     `json:"catch_up_problem"`
+}
+
+// directoryResponse is how the directory does, asked as a sign-in asks it:
+// its servers in turn, until one answers, takes the bind account and has the
+// base DN.
+type directoryResponse struct {
+	// State is "ok" while the first server answers, "warn" while a backup
+	// answers in its place, and "danger" while none does.
+	State string `json:"state"`
+	// Server is the one that answered, as the settings give it, and TookMS
+	// how long it took to; "" and 0 when none did.
+	Server string `json:"server"`
+	TookMS int64  `json:"took_ms"`
+	// Failed are the steps that failed, one for each server that did not
+	// answer, in the order asked, as Test with my account names them.
+	Failed []directoryStepResponse `json:"failed"`
+	// Unusable is why the saved settings cannot be used at all; "" while
+	// they can.
+	Unusable string `json:"unusable"`
+	// AskedAt is when the directory was asked, and NextAt when it is asked
+	// again at the soonest: a minute later, or 15 minutes after it refused
+	// the bind account.
+	AskedAt time.Time `json:"asked_at"`
+	NextAt  time.Time `json:"next_at"`
+}
+
+// directoryStepResponse is one step that failed: reach, bind or base, at a
+// server, why ("not_answering", "not_trusted", "not_encrypted", "refused"
+// or "otherwise"), and what the directory said, or why it said nothing.
+type directoryStepResponse struct {
+	Name   string `json:"name"`
+	Server string `json:"server"`
+	Why    string `json:"why"`
+	Detail string `json:"detail"`
 }
 
 // workerResponse is how one worker last fared. Name is the worker's, which
@@ -178,7 +215,25 @@ func toResponse(r status.Report) serverResponse {
 			DatabaseDriver: e.DatabaseDriver, Database: e.Database, SecretKeySet: e.SecretKeySet,
 			TrustedProxies: orEmpty(e.TrustedProxies), MailSender: e.MailSender, BillingProvider: e.BillingProvider,
 		},
-		Health: r.Health,
+		Directory: directoryOf(r.Directory),
+		Health:    r.Health,
+	}
+}
+
+// directoryOf is how the directory does, or nil while it is off.
+func directoryOf(d *status.DirectoryReport) *directoryResponse {
+	if d == nil {
+		return nil
+	}
+	failed := make([]directoryStepResponse, 0, len(d.Failed))
+	for _, step := range d.Failed {
+		failed = append(failed, directoryStepResponse{
+			Name: step.Name, Server: step.Server, Why: string(step.Why), Detail: step.Detail,
+		})
+	}
+	return &directoryResponse{
+		State: d.State, Server: d.Server, TookMS: d.Took.Milliseconds(), Failed: failed, Unusable: d.Unusable,
+		AskedAt: d.AskedAt, NextAt: d.Next,
 	}
 }
 

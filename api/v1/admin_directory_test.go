@@ -16,7 +16,10 @@ package v1_test
 import (
 	"net/http"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
@@ -36,7 +39,11 @@ const (
 
 func companyDirectory(t *testing.T) *ldapserver.Server {
 	t.Helper()
-	return ldapserver.Start(t, ldapserver.Config{StartTLS: true, Entries: []ldapserver.Entry{
+	return ldapserver.Start(t, companyConfig())
+}
+
+func companyConfig() ldapserver.Config {
+	return ldapserver.Config{StartTLS: true, Entries: []ldapserver.Entry{
 		{DN: "dc=example,dc=net"},
 		{DN: dirPeople},
 		{DN: dirAccount, Password: dirBindPW},
@@ -49,7 +56,7 @@ func companyDirectory(t *testing.T) *ldapserver.Server {
 			Hidden: map[string][]string{"entryUUID": {"5f0c2b1a-6e6b-103f-9d3c-c5b2d4a1e0f7"}},
 		},
 		{DN: dirAdmins, Attributes: map[string][]string{"objectClass": {"groupOfNames"}, "member": {farahDN}}},
-	}})
+	}}
 }
 
 // An Admin turns the directory on, and its people sign in on the same form.
@@ -87,6 +94,23 @@ func TestSigningInWithTheDirectory(t *testing.T) {
 	}](t, rec)
 	if !slices.Equal(saved.Answered, []string{server.Address()}) || !slices.Contains(saved.Changed, "directory") {
 		t.Fatalf("saved %s", rec.Body)
+	}
+
+	// While it is on, the directory has a dot beside Staff sign-in and a
+	// row of Health on Settings › Server, which the save's own check gave.
+	type health struct {
+		Directory *struct {
+			State  string `json:"state"`
+			Server string `json:"server"`
+			Failed []any  `json:"failed"`
+		} `json:"directory"`
+		Health map[string]string `json:"health"`
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/server", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[health](t, rec); got.Directory == nil || got.Directory.State != "ok" ||
+		got.Directory.Server != server.Address() || len(got.Directory.Failed) != 0 || got.Health["signin"] != "ok" {
+		t.Fatalf("server %s", rec.Body)
 	}
 
 	farah := a.signIn("farah", farahPW, phoneUA)
@@ -168,11 +192,17 @@ func TestSigningInWithTheDirectory(t *testing.T) {
 		t.Fatalf("reset asked: %s", rec.Body)
 	}
 
-	// Turned off, the directory's sessions end.
+	// Turned off, the directory's sessions end, and it has neither a dot
+	// nor a row.
 	rec = a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: map[string]any{"directory": false}})
 	expect(t, rec, http.StatusOK, "")
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: farah}), http.StatusUnauthorized,
 		"unauthorized")
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/server", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[health](t, rec); got.Directory != nil || got.Health["signin"] != "" {
+		t.Fatalf("server %s", rec.Body)
+	}
 }
 
 // Test with my account signs in to the directory as typed, before it is
@@ -282,4 +312,50 @@ func TestTestingTheDirectoryWithMyAccount(t *testing.T) {
 	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1})
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings/signin/facts", cookie: lee}),
 		http.StatusInternalServerError, "internal_error")
+}
+
+// A directory that stops taking the bind account once it was saved is
+// failing on Settings › Server as soon as the page asks again, which names
+// the server and what it said, and so are the dots beside Staff sign-in and
+// Server.
+func TestTheDirectoryFailingOnTheServerPage(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	var refusing atomic.Bool
+	config := companyConfig()
+	config.Instead = func(request string) (ldapserver.Result, bool) {
+		return ldapserver.Result{Code: 49}, refusing.Load() && strings.HasPrefix(request, "bind "+dirAccount)
+	}
+	server := ldapserver.Start(t, config)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/signin", cookie: sam, body: map[string]any{
+		"directory": true, "directory_servers": server.Address(), "directory_ca": server.Authority(),
+		"bind_dn": dirAccount, "bind_password": dirBindPW, "base_dn": dirPeople, "directory_groups": "admin: " + dirAdmins,
+	}}), http.StatusOK, "")
+
+	refusing.Store(true)
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/server", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	type step struct {
+		Name   string `json:"name"`
+		Server string `json:"server"`
+		Why    string `json:"why"`
+		Detail string `json:"detail"`
+	}
+	got := decode[struct {
+		Directory struct {
+			State   string    `json:"state"`
+			Server  string    `json:"server"`
+			Failed  []step    `json:"failed"`
+			AskedAt time.Time `json:"asked_at"`
+			NextAt  time.Time `json:"next_at"`
+		} `json:"directory"`
+		Health map[string]string `json:"health"`
+	}](t, rec)
+	d := got.Directory
+	if d.State != "danger" || d.Server != "" ||
+		!slices.Equal(d.Failed, []step{{"bind", server.Address(), "refused", "invalid credentials (LDAP 49)"}}) ||
+		d.NextAt.Sub(d.AskedAt) != 15*time.Minute || got.Health["signin"] != "danger" || got.Health["server"] != "danger" {
+		t.Fatalf("server %s", rec.Body)
+	}
 }

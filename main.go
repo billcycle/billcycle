@@ -555,9 +555,10 @@ func runContext(ctx context.Context) error {
 
 	// How the server stands, for Settings › Server: the database, mail, the
 	// events of each provider the payments take payments through, the
-	// workers' runs, and the environment main has read.
+	// directory staff sign in with, the workers' runs, and the environment
+	// main has read.
 	serverStatus := status.New(gdb, runs, mailService, status.Options{
-		Config: cfg, Providers: paymentService, StartedAt: started,
+		Config: cfg, Providers: paymentService, Directory: staffService, StartedAt: started,
 	})
 
 	// The invoices, whose totals take each customer's rates from the tax engine

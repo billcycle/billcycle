@@ -13,6 +13,16 @@ export function serverName(address: string): string {
   return /^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[") ? host : (host.split(".")[0] ?? host);
 }
 
+// serverHost is a directory's server by its whole name, as Settings › Server says it: "dc1.example.com" of
+// ldaps://dc1.example.com:636, and the address as given when it is not one.
+export function serverHost(address: string): string {
+  try {
+    return new URL(address).hostname || address;
+  } catch {
+    return address;
+  }
+}
+
 // groupName is what a directory's group goes by: its DN's first value, "BillCycle Admins" of
 // CN=BillCycle Admins,OU=Groups,DC=example,DC=com.
 export function groupName(dn: string): string {

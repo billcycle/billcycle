@@ -12,8 +12,8 @@
 // limitations under the License.
 
 // Package status says how the server stands, for Settings › Server: whether
-// the database and mail answer, how each worker last fared, and what the
-// environment set before the database could be read.
+// the database, mail and the directory answer, how each worker last fared,
+// and what the environment set before the database could be read.
 //
 // Each report asks again, as the page's Check now promises: the database is
 // pinged and its tables looked for every time. The side nav's dots read only
@@ -106,6 +106,14 @@ type Providers interface {
 	CatchUpJob(name string) string
 }
 
+// Directory says how the directory that staff sign in with does
+// (staff.Service).
+type Directory interface {
+	// DirectoryHealth is how it does, and false while it is off. Fresh
+	// asks it again, as Check now promises, unless it is being left alone.
+	DirectoryHealth(ctx context.Context, fresh bool) (staff.DirectoryHealth, bool)
+}
+
 // Options configure the service.
 type Options struct {
 	// Config is the environment, as main read it.
@@ -113,6 +121,9 @@ type Options struct {
 	// Providers are the payment providers the server takes payments
 	// through; nil means none, and Health has no row for one.
 	Providers Providers
+	// Directory is the directory that staff sign in with; nil means none,
+	// and neither Health nor the side nav says anything of one.
+	Directory Directory
 	// StartedAt is when this server started.
 	StartedAt time.Time
 	// Now is the clock; nil means db.Now.
@@ -156,9 +167,21 @@ type Report struct {
 	FailedEvents int64
 	Workers      []Worker
 	Environment  Environment
+	// Directory is how the directory that staff sign in with does, for its
+	// row of Health; nil while it is off.
+	Directory *DirectoryReport
 	// Health are the side nav's dots as of this report (Dots), for the page
 	// to keep them as current as itself.
 	Health map[string]string
+}
+
+// DirectoryReport is how the directory does.
+type DirectoryReport struct {
+	// State is fine while the first of its servers answers, needs a look
+	// while a backup answers in its place, and is failing while none does,
+	// as nobody can then sign in with it.
+	State string
+	staff.DirectoryHealth
 }
 
 // Database is how the database answered.
@@ -283,18 +306,20 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 	}
 	now := s.now()
 	workers := s.workers(runs, now, failed)
+	d := s.directory(ctx, true)
 	return Report{
 		Version: s.opts.Config.App.Version, StartedAt: s.opts.StartedAt, CheckedAt: now,
 		Database: database, Mail: m, Events: events, FailedEvents: failed, Workers: workers,
-		Environment: s.environment(), Health: dots(m.State, events, workers),
+		Environment: s.environment(), Directory: d, Health: dots(m.State, events, workers, d),
 	}, nil
 }
 
 // Dots are how the settings sections that report on something stand, for
 // the dot beside each in the side nav, by section: Sending mail by mail
-// alone, and Server by mail, each provider's payment events and every
-// worker. The database is left to the page, as asking it costs more than a
-// dot is worth.
+// alone; Staff sign-in, while the directory is on, by the directory; and
+// Server by all of these, each provider's payment events and every worker.
+// The database is left to the page, as asking it costs more than a dot is
+// worth; the directory is asked at most once a minute (staff.HealthEvery).
 func (s *Service) Dots(ctx context.Context) (map[string]string, error) {
 	runs, err := s.runs.All(ctx)
 	if err != nil {
@@ -304,12 +329,14 @@ func (s *Service) Dots(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return dots(mailState(s.mail.Held(), runs[jobs.Mail]), events, s.workers(runs, s.now(), failed)), nil
+	return dots(mailState(s.mail.Held(), runs[jobs.Mail]), events, s.workers(runs, s.now(), failed),
+		s.directory(ctx, false)), nil
 }
 
 // dots are the side nav's dots, from how mail and each provider's payment
-// events stand and how each worker last fared.
-func dots(mail string, events []Events, workers []Worker) map[string]string {
+// events stand, how each worker last fared, and how the directory does,
+// which has no dot while it is off (nil).
+func dots(mail string, events []Events, workers []Worker, d *DirectoryReport) map[string]string {
 	server := mail
 	for _, e := range events {
 		server = worse(server, e.State)
@@ -317,7 +344,33 @@ func dots(mail string, events []Events, workers []Worker) map[string]string {
 	for _, w := range workers {
 		server = worse(server, w.State)
 	}
-	return map[string]string{settings.SectionMail: mail, settings.SectionServer: server}
+	out := map[string]string{settings.SectionMail: mail}
+	if d != nil {
+		out[settings.SectionSignIn] = d.State
+		server = worse(server, d.State)
+	}
+	out[settings.SectionServer] = server
+	return out
+}
+
+// directory is how the directory does, nil while it is off or while the
+// server has none to ask.
+func (s *Service) directory(ctx context.Context, fresh bool) *DirectoryReport {
+	if s.opts.Directory == nil {
+		return nil
+	}
+	h, on := s.opts.Directory.DirectoryHealth(ctx, fresh)
+	if !on {
+		return nil
+	}
+	state := OK
+	switch {
+	case h.Unusable != "" || h.Server == "":
+		state = Danger
+	case len(h.Failed) > 0:
+		state = Warn
+	}
+	return &DirectoryReport{State: state, DirectoryHealth: h}
 }
 
 // eventsReport is how each provider's payment events stand (Events), from
