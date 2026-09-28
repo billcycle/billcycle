@@ -14,6 +14,7 @@ running: the proxy in front, backups, upgrades and monitoring.
 - [Under systemd](#under-systemd), or [in Docker](#in-docker)
 - [Behind a proxy](#behind-a-proxy): [nginx](#nginx), [Caddy](#caddy), [HAProxy](#haproxy)
 - [The first start](#the-first-start), and [what to set first](#what-to-set-first)
+- [Directory sign-in](#directory-sign-in), for staff with Active Directory or another LDAP directory
 - [Moving in from another system](#moving-in-from-another-system)
 - [Time zones](#time-zones)
 - [Backups](#backups), [upgrading](#upgrading), [health and monitoring](#health-and-monitoring)
@@ -1194,6 +1195,87 @@ change from time to time.
    says which events it lacks; all being well, it says the app sends
    them all. Save PayPal's answer.
 
+## Directory sign-in
+
+Staff can sign in with their account in the company's directory, Active
+Directory or another LDAP directory, on the same form as everybody else.
+BillCycle checks the password with the directory and never keeps it, and
+the person's groups give their role. **Settings › Staff sign-in** turns
+it on; each of its settings asks for your password again when you have
+not typed it in the last 15 minutes.
+
+1. **A bind account.** BillCycle looks a person up with an account of
+   its own before their password is tried. Give it a long password that
+   does not expire, and let it read, under the base DN, people's
+   usernames (`sAMAccountName` or `uid`), their names (`displayName`,
+   `cn`, `givenName`, `sn`), `mail`, `memberOf` and their lasting ID
+   (`objectGUID`, `entryUUID` or `nsUniqueId`), and the members of the
+   groups that give a role. On Active Directory any domain user may read
+   all of these.
+2. **Servers.** Write a server as `ldaps://dc1.example.com` (port 636
+   unless written), or as `ldap://dc1.example.com` (389), which BillCycle
+   always makes private with StartTLS before anything is said: plain
+   LDAP is never used. A second server is a backup, asked when the first
+   does not answer; each is given 10 seconds.
+3. **The certificate.** A server must show a certificate for the name in
+   its address, signed by an authority BillCycle trusts: one of the
+   public ones, or the one added here, in PEM, which a company's own
+   authority needs, as Active Directory Certificate Services is. A bundle
+   of several is fine. A certificate for another name is never taken.
+4. **Base DN and user filter.** People are looked for under the base DN,
+   by the filter, with `{username}` standing for what they type. Left
+   empty, the filter is
+   `(&(objectClass=person)(|(sAMAccountName={username})(userPrincipalName={username})(uid={username})))`,
+   which suits Active Directory and OpenLDAP alike. A filter that finds
+   two people signs neither in.
+5. **Groups and roles.** Each group, by its DN, gives its members a
+   role. Somebody in groups that give two roles has the one that can do
+   more: Admin, then Billing, then Staff, then Viewer. On Active
+   Directory, the members of a group's own groups count too, however deep
+   they go. Elsewhere a group counts where the person's `memberOf` lists
+   it, or where it lists them in `member` or `uniqueMember`, or their
+   `uid` in `memberUid`. A primary group, mostly Domain Users, never
+   counts. Somebody in none of them is turned away once the directory has
+   taken their password: "Your directory account is in no group that can
+   use BillCycle."
+6. **Test with my account.** It signs in to the directory as you, with
+   the settings as typed, and says how far it came: each server, the bind
+   account and the base DN, then you, your password and your groups, and
+   the role you would have. Nothing is saved, and the password is not
+   kept.
+
+Saving asks the directory first: a change is saved only when a server
+answers, takes the bind account and has the base DN, and the answer
+names it. The bind password is cleared when the servers or the bind DN
+change, so that it is typed again for them. The directory cannot be
+turned on unless a local account is an Admin, and the last local Admin
+cannot be turned off or given another role: a local Admin is the way in
+while the directory is down. Saving refuses settings that would leave
+whoever saves them without Admin.
+
+People in the directory join the team at their first sign-in, with the
+directory's name, email and role for them, which are read again at each
+sign-in, and kept under the directory's lasting ID for them, so that a
+renamed person stays who they are. A username that a local account has
+is that account's, and never reaches the directory; the Test says so. A
+wrong directory password counts towards BillCycle's lock on the account,
+as a local one does, and Settings › Team's **Unlock** lifts it; the
+directory's own lock is the directory's. Active Directory's reasons for
+keeping somebody out, such as a password that has expired, are said only
+to whoever typed the right password. Directory passwords are changed in
+the directory, as **Forgot your password?** says.
+
+While the directory is on, Settings › Server has a **Directory** row and
+Staff sign-in a dot beside it in the side nav. BillCycle asks the
+directory how it is as a sign-in would, at most once a minute, and again
+at **Check now**; after it refused the bind account, not for 15 minutes,
+so that the account is not locked out. A backup answering in the first
+server's place needs a look. No server answering is failing, which turns
+Server's dot red too, and then everybody without a local account is told
+"The directory is not answering. Try again in a while." Turning the
+directory off ends its people's sessions at once; their accounts stay,
+and sign in again once it is back on.
+
 ## Moving in from another system
 
 A business moving to BillCycle brings its records in one file, a
@@ -1531,7 +1613,7 @@ database, stop them all, start one on the new version, then the others.
   line is a JSON object whose `level` is `DEBUG`, `INFO`, `WARN` or
   `ERROR`. The level is Settings › Server's (info unless changed), or
   `LOG_LEVEL`'s where it is set.
-- **Settings › Server** says whether BillCycle, the database and mail are
-  working, when each of BillCycle's own jobs last ran and whether it is
-  late, and what the environment set. Emails lists what failed to send,
+- **Settings › Server** says whether BillCycle, the database, mail and,
+  while it is on, the directory are working, when each of BillCycle's
+  own jobs last ran and whether it is late, and what the environment set. Emails lists what failed to send,
   and Settings › Payments when each provider's last event came.
