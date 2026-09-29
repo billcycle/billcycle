@@ -20,7 +20,12 @@
 //     keys when they come), so the settings table can be read, backed up and
 //     copied without giving them up;
 //   - mail parameters: AES-256-GCM over what a queued email needs until it is
-//     sent, such as a password reset link.
+//     sent, such as a password reset link;
+//   - two-step keys: AES-256-GCM over the key each member of staff's
+//     authenticator app makes codes from, bound to their account, and over a
+//     set-up begun until it is finished;
+//   - and keyed hashes of the codes BillCycle checks without keeping them:
+//     support codes, and staff's backup codes.
 //
 // The secret is expanded with HKDF into one key per purpose, so no key is ever
 // used for two things. Changing SECRET_KEY makes every sealed setting
@@ -49,8 +54,10 @@ const MinKeySize = 32
 type Secrets struct {
 	setting cipher.AEAD
 	mail    cipher.AEAD
+	twoStep cipher.AEAD
 	links   []byte
 	codes   []byte
+	backup  []byte
 }
 
 // New derives the purpose keys from key.
@@ -74,7 +81,15 @@ func New(key []byte) (*Secrets, error) {
 	if err != nil {
 		return nil, fmt.Errorf("derive the key for support codes: %w", err)
 	}
-	return &Secrets{setting: setting, mail: mail, links: links, codes: codes}, nil
+	twoStep, err := derive(key, "two-step keys")
+	if err != nil {
+		return nil, err
+	}
+	backup, err := hkdf.Key(sha256.New, key, nil, "billcycle backup codes v1", 32)
+	if err != nil {
+		return nil, fmt.Errorf("derive the key for backup codes: %w", err)
+	}
+	return &Secrets{setting: setting, mail: mail, twoStep: twoStep, links: links, codes: codes, backup: backup}, nil
 }
 
 // derive is the cipher for one purpose. The purpose and a version are the
@@ -162,6 +177,53 @@ func (s *Secrets) SignLink(what string) []byte {
 func (s *Secrets) HashCode(customer uint64, code string) string {
 	mac := hmac.New(sha256.New, s.codes)
 	_, _ = fmt.Fprintf(mac, "%d:%s", customer, code)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// SealTwoStep seals the key a member of staff's authenticator app makes
+// codes from, for the account whose ID is staff.
+//
+// The account is bound in as additional data, so a key copied onto another
+// account's row does not open there: whoever can write to the database
+// cannot give one account the codes of another's phone.
+func (s *Secrets) SealTwoStep(key []byte, staff uint64) (string, error) {
+	return seal(s.twoStep, key, fmt.Sprintf("two-step:%d", staff))
+}
+
+// OpenTwoStep opens what SealTwoStep sealed for staff.
+func (s *Secrets) OpenTwoStep(sealed string, staff uint64) ([]byte, error) {
+	b, err := open(s.twoStep, sealed, fmt.Sprintf("two-step:%d", staff))
+	if err != nil {
+		return nil, fmt.Errorf("open the two-step key of staff %d: %w", staff, err)
+	}
+	return b, nil
+}
+
+// SealSetUp seals two-step sign-in being set up, a new key and the backup
+// codes that go with it, for the browser to hold until the code the app
+// shows finishes it: for the account whose ID is staff, in the session
+// whose ID is session alone, so that nothing else can finish it.
+func (s *Secrets) SealSetUp(plain []byte, staff, session uint64) (string, error) {
+	return seal(s.twoStep, plain, fmt.Sprintf("two-step-setup:%d:%d", staff, session))
+}
+
+// OpenSetUp opens what SealSetUp sealed for staff and session.
+func (s *Secrets) OpenSetUp(sealed string, staff, session uint64) ([]byte, error) {
+	b, err := open(s.twoStep, sealed, fmt.Sprintf("two-step-setup:%d:%d", staff, session))
+	if err != nil {
+		return nil, fmt.Errorf("open a two-step set-up: %w", err)
+	}
+	return b, nil
+}
+
+// HashBackupCode is what a backup code of the member of staff whose ID is
+// staff is kept as: an HMAC with a key of its own over the account and the
+// code, as ReadBackupCode reads it, in hex, as a support code is kept
+// (HashCode). The database alone cannot tell which code a row holds, and
+// one account's code never matches another's.
+func (s *Secrets) HashBackupCode(staff uint64, code string) string {
+	mac := hmac.New(sha256.New, s.backup)
+	_, _ = fmt.Fprintf(mac, "%d:%s", staff, code)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
