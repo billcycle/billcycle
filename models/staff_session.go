@@ -42,6 +42,11 @@ type StaffSession struct {
 	// Via is how it was opened, SourceLocal or SourceDirectory, for the
 	// trail to say who signed in with the directory.
 	Via string `gorm:"column:via;size:16;not null;default:'local'"`
+	// NeedsTwoStep is a session opened with the password alone while
+	// two-step sign-in is on: until the code is typed, or two-step is set
+	// up, it may do nothing else, as a session opened with a temporary
+	// password may do nothing but choose a password.
+	NeedsTwoStep bool `gorm:"column:needs_two_step;not null;default:false"`
 }
 
 // TableName is the staff sessions table.

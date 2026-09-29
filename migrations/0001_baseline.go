@@ -42,6 +42,9 @@ func baselineTables() []any {
 		&models.StaffSession{},
 		// Links emailed to choose a new password (services/staff).
 		&models.PasswordReset{},
+		// The backup codes that let staff in when their authenticator app is not
+		// at hand, each used once (services/staff).
+		&models.BackupCode{},
 		// Every email sent, from the outbox to the mail server, and each try
 		// (services/mail).
 		&models.Email{},
