@@ -405,6 +405,19 @@ type SettingView struct {
 	Changed *Stamp
 }
 
+// Stamp is who changed the setting whose whole name is whole from its
+// default, and when, as View gives it: false while it is at its default or
+// pinned, and for a name that is no setting. It is for the pages beyond
+// Settings that say since when something is on, such as the sign-in page
+// of two-step sign-in.
+func (s *Service) Stamp(whole string) (Stamp, bool) {
+	s.mu.RLock()
+	stamps := s.stamps
+	s.mu.RUnlock()
+	st, ok := stamps[whole]
+	return st, ok
+}
+
 // View is the settings as admin shows them.
 func (s *Service) View() View {
 	s.mu.RLock()

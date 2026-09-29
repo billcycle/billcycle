@@ -501,11 +501,13 @@ export function testDirectory(username: string, password: string, settings: Chan
   return call<DirectoryTest>("POST", "/admin/settings/signin/directory-tests", { username, password, settings });
 }
 
-// SignInFacts are what Settings › Staff sign-in says beside the directory's settings: the certificates saved, by whom
-// each is for and when it expires, and the names of those who signed in with each group's role, by the group's DN.
+// SignInFacts are what Settings › Staff sign-in says beside its settings: the certificates saved, by whom each is for and
+// when it expires, the names of those who signed in with each group's role, by the group's DN, and how many of the
+// staff who can sign in have set two-step sign-in up, of how many.
 export interface SignInFacts {
   certificates: { subject: string; expires_at: string }[];
   signed_in: Record<string, string[]>;
+  two_step: { set_up: number; of: number };
 }
 
 export function getSignInFacts(signal?: AbortSignal): Promise<SignInFacts> {

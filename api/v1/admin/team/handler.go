@@ -62,9 +62,12 @@ type MemberResponse struct {
 	LockedUntil *time.Time `json:"locked_until"`
 	// Temporary is the temporary password waiting to be replaced, if there
 	// is one: never the password, only who set it and how it stands.
-	Temporary    *TemporaryResponse `json:"temporary"`
-	LastSignInAt *time.Time         `json:"last_sign_in_at"`
-	CreatedAt    time.Time          `json:"created_at"`
+	Temporary *TemporaryResponse `json:"temporary"`
+	// TwoStep is whether they have set two-step sign-in up, which Team
+	// shows while it is on.
+	TwoStep      bool       `json:"two_step"`
+	LastSignInAt *time.Time `json:"last_sign_in_at"`
+	CreatedAt    time.Time  `json:"created_at"`
 }
 
 // TemporaryResponse is how a temporary password stands.
@@ -79,7 +82,8 @@ type TemporaryResponse struct {
 func newMemberResponse(a *models.Staff, now time.Time) MemberResponse {
 	out := MemberResponse{
 		ID: a.ID, Username: a.Username, Name: a.Name, Email: a.Email, Role: a.Role, Source: a.Source,
-		DirectoryGroup: a.DirectoryGroup, Disabled: a.Disabled, LastSignInAt: a.LastSignInAt, CreatedAt: a.CreatedAt,
+		DirectoryGroup: a.DirectoryGroup, Disabled: a.Disabled, TwoStep: a.HasTwoStep(), LastSignInAt: a.LastSignInAt,
+		CreatedAt: a.CreatedAt,
 	}
 	if a.LockedAt(now) {
 		out.LockedUntil = a.LockedUntil
@@ -99,6 +103,13 @@ type withTemporaryResponse struct {
 	TemporaryPassword string         `json:"temporary_password"`
 	// SignedOut is how many sessions they had, which ended.
 	SignedOut int `json:"signed_out"`
+}
+
+// twoStepResetResponse is somebody whose two-step sign-in was reset, and
+// how many sessions they had, which ended.
+type twoStepResetResponse struct {
+	Member    MemberResponse `json:"member"`
+	SignedOut int            `json:"signed_out"`
 }
 
 // resetSentResponse is somebody a reset link was queued for, the address it

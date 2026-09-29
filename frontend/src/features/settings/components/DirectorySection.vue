@@ -4,8 +4,7 @@ import { computed, nextTick, ref, useId, watch, type WritableComputedRef } from 
 import { useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
-import { useLoad } from "@/composables/useLoad";
-import { getSignInFacts, type Setting, type Value } from "@/features/settings/api";
+import type { Setting, SignInFacts, Value } from "@/features/settings/api";
 import DirectoryTest, { type TestRefusal } from "@/features/settings/components/DirectoryTest.vue";
 import SecretField from "@/features/settings/components/SecretField.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
@@ -26,11 +25,12 @@ import { shortDay } from "@/utils/dates";
 //
 // The certificate is the authority's, in PEM, chosen as a file and read here, in the browser; the bind password is a
 // secret, sealed on the server once saved, as the mail server's is. Once saved the certificate goes by whom it is for
-// and when it stops working, and each group by who signed in with the role it gives, which are read apart (facts).
+// and when it stops working, and each group by who signed in with the role it gives, which the page reads apart
+// (facts), as its Two-step section says from them how many have set two-step sign-in up.
 //
 // Test with my account, at the foot, tries the settings as typed. What a server answered it is said at the setting it
 // points to, and holds the page's Save (blocked) while the settings stay as tested.
-const props = defineProps<{ form: SettingsForm }>();
+const props = defineProps<{ form: SettingsForm; facts: SignInFacts | null }>();
 const blocked = defineModel<boolean>("blocked", { default: false });
 const { t } = useI18n();
 const { values, settings, refused } = props.form;
@@ -79,13 +79,6 @@ function errorAt(names: string[]): string {
   return r && names.includes(r.setting) ? r.message : "";
 }
 const refusedAt = (name: string): boolean => refused.setting === name || testRefused.value?.setting === name;
-
-const facts = useLoad(() => getSignInFacts());
-watch(
-  () => [settings.value.directory_ca?.value, settings.value.directory_groups?.value],
-  () => void facts.load(),
-  { immediate: true },
-);
 
 // rowOf is what a row shows of its settings, as the page's rows do: where their values came from, whether one is
 // changed and not saved, and what the server refused in them.
@@ -181,7 +174,7 @@ const certificateName = computed(() => {
 });
 // The saved certificate by whom it is for and when it stops working; a bundle by its first, and the soonest to stop.
 const savedCertificate = computed(() => {
-  const [first, ...others] = facts.data.value?.certificates ?? [];
+  const [first, ...others] = props.facts?.certificates ?? [];
   if (!first) {
     return "";
   }
@@ -279,7 +272,7 @@ async function addGroup(): Promise<void> {
 }
 const isRole = (role: string): boolean => roles.includes(role as Role);
 // signedIn are those who signed in with the role a group gives, by name.
-const signedIn = (r: GroupRow): string => (facts.data.value?.signed_in[r.dn.trim()] ?? []).join(", ");
+const signedIn = (r: GroupRow): string => (props.facts?.signed_in[r.dn.trim()] ?? []).join(", ");
 // groupRefused says whether the server refused a row: the line it named, counted among the rows that hold a DN.
 function groupRefused(row: GroupRow): boolean {
   return refused.setting === "directory_groups" && counted(groupRows.value)[refused.line - 1]?.key === row.key;

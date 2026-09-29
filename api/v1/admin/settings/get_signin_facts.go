@@ -20,18 +20,25 @@ import (
 	"github.com/billcycle/billcycle/services/directory"
 )
 
-// getSignInFacts is what Settings › Staff sign-in says beside the
-// directory's settings: the certificate saved, by whom it is for and when it
-// expires, and who signed in with the role each group gives. They are read
-// apart from the settings, which every settings page shares, as only this
-// page shows them.
+// getSignInFacts is what Settings › Staff sign-in says beside its settings:
+// the directory's certificate saved, by whom it is for and when it expires,
+// who signed in with the role each group gives, and how many of the staff
+// have set two-step sign-in up. They are read apart from the settings,
+// which every settings page shares, as only this page shows them.
 func (h *Handler) getSignInFacts(c *gin.Context) {
 	members, err := h.staff.DirectoryMembers(c.Request.Context())
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	out := signInFactsResponse{Certificates: []certificateResponse{}, SignedIn: members}
+	setUp, of, err := h.staff.TwoStepCount(c.Request.Context())
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	out := signInFactsResponse{
+		Certificates: []certificateResponse{}, SignedIn: members, TwoStep: twoStepCountResponse{SetUp: setUp, Of: of},
+	}
 	for _, cert := range directory.Certificates(h.settings.Current().SignIn.DirectoryCA) {
 		out.Certificates = append(out.Certificates, certificateResponse{Subject: cert.Subject, ExpiresAt: cert.ExpiresAt})
 	}

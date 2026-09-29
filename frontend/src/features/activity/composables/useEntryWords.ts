@@ -45,6 +45,7 @@ const TEAM = new Set([
   "staff.turned_off",
   "staff.turned_on",
   "staff.reset_sent",
+  "staff.two_step_reset",
 ]);
 
 // What is done to time logged, which is on a project or on none.
@@ -89,6 +90,8 @@ const TONES: Record<string, string> = {
   "staff.signed_in": "accent",
   "staff.joined": "ok",
   "staff.no_group": "warn",
+  "staff.two_step_set_up": "ok",
+  "staff.two_step_reset": "warn",
   "quotes.draft_deleted": "warn",
   "quotes.sent": "accent",
   "quotes.sent_again": "accent",
@@ -158,6 +161,11 @@ export function entryTone(e: { action: string; details: Record<string, unknown> 
   if (e.action === "invoices.reminded") {
     return e.details.step === "after" ? "warn" : "";
   }
+  // Two-step sign-in turned on for all staff is blue, as drawn, as a sign-in is; turned off, amber.
+  const turned = twoStepTurned(e);
+  if (turned !== null) {
+    return turned ? "accent" : "warn";
+  }
   if (e.action === "payments.dispute_reversed" && e.details.settled === false) {
     return "warn";
   }
@@ -186,6 +194,23 @@ const objects = (v: unknown): Record<string, unknown>[] =>
     : [];
 const object = (v: unknown): Record<string, unknown> | null =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+
+// twoStepTurned is whether a change to the settings turned two-step sign-in on (true) or off (false), and nothing else
+// with it; null for any other entry.
+function twoStepTurned(e: { action: string; details: Record<string, unknown> }): boolean | null {
+  const [only, ...more] = objects(e.details.changes);
+  if (
+    e.action !== "settings.changed" ||
+    !only ||
+    more.length > 0 ||
+    text(only.setting) !== "two_step" ||
+    typeof only.after !== "boolean" ||
+    strings(e.details.cleared).length > 0
+  ) {
+    return null;
+  }
+  return only.after;
+}
 
 // useEntryWords says what Activity shows of an entry, from what its action recorded: what was done, written to follow
 // the name of whoever did it ("changed the time zone and date format"); the quiet line under it; the area it is in;
@@ -258,6 +283,14 @@ export function useEntryWords() {
     // A directory account that had no role, for being in none of the groups, is given one rather than changed.
     if (e.action === "staff.role_from_groups" && !text(e.details.before)) {
       return "activity.entries.staff.role_from_groupsNone";
+    }
+    if (e.action === "staff.two_step_set_up" && e.details.new_phone === true) {
+      return "activity.entries.staff.two_step_set_upNewPhone";
+    }
+    // Two-step sign-in turned on or off, with nothing else in the same save, is said as drawn: for all staff.
+    const turned = twoStepTurned(e);
+    if (turned !== null) {
+      return turned ? "activity.entries.settings.changedTwoStepOn" : "activity.entries.settings.changedTwoStepOff";
     }
     if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
       return "activity.entries.payments.charged";
@@ -418,6 +451,9 @@ export function useEntryWords() {
         if (d.temporary === true) {
           parts.push(t("activity.detail.temporary"));
         }
+        if (d.two_step === "backup_code" && whole(d.backup_codes_left)) {
+          parts.push(t("activity.detail.backupCode", d.backup_codes_left));
+        }
         break;
       case "staff.locked":
         if (text(d.until)) {
@@ -432,6 +468,7 @@ export function useEntryWords() {
         break;
       case "staff.password_changed":
       case "staff.temporary_password_set":
+      case "staff.two_step_reset":
         signedOut(count(d.signed_out));
         break;
       case "staff.signed_out_elsewhere":

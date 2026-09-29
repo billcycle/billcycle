@@ -6,8 +6,9 @@ import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
+import { useLoad } from "@/composables/useLoad";
 import { useStaffLengths } from "@/composables/useStaffLengths";
-import type { Setting, Value } from "@/features/settings/api";
+import { getSignInFacts, type Setting, type Value } from "@/features/settings/api";
 import DirectorySection from "@/features/settings/components/DirectorySection.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
@@ -21,9 +22,11 @@ import { useToastsStore } from "@/stores/toasts";
 // whose people sign in with its passwords, their groups giving their role (DirectorySection). Local accounts are the
 // passwords BillCycle keeps: the fewest characters a new one may have, whether a common one is refused, the lock wrong
 // ones put on an account, and how long a reset link works; they always work, so admin can be reached when the directory
-// is down. Sessions are how long a sign-in lasts, unused and at the most. Every setting asks for the password typed
-// lately, which each section says once, beside its title, as drawn. Admins change them (settings.team), as they change
-// who is on the team; the other roles that may see settings see them.
+// is down. Two-step sign-in asks every member of staff, or none, for a code from an authenticator app after the
+// password, with how many have set it up, counted from the team. Sessions are how long a sign-in lasts, unused and at
+// the most. Every setting asks for the password typed lately, which each section says once, beside its title, as
+// drawn. Admins change them (settings.team), as they change who is on the team; the other roles that may see settings
+// see them.
 //
 // While the directory is on, saving a change to it tries the directory first, and saves only when it answers, which
 // the bar says.
@@ -37,8 +40,12 @@ import { useToastsStore } from "@/stores/toasts";
 // lengths are chosen from those the server offers, said in hours at the most, as drawn ("24 hours"). Wrong passwords is
 // one row of two settings, the tries and the minutes, changed when either is.
 //
-// The drawing's link to the sign-in form under Usernames is left out: it would lead whoever follows it, signed in,
-// straight back to Home.
+// The drawing's links to the sign-in form, under Usernames and Ask for a code, are left out: they would lead whoever
+// follows them, signed in, straight back to Home.
+//
+// What the page says beside its settings is read apart, once, and again when a save changes the directory's
+// certificate or its groups (facts): the Directory section's certificate and who signed in with each group's role, and
+// Two-step sign-in's count.
 const LOCK = ["lock_tries", "lock_minutes"];
 // The directory's settings, which a save tries the directory with while it is on. The bind account is one row, and so
 // is where people are.
@@ -64,6 +71,7 @@ const ROWS = [
   "refuse_common",
   ...LOCK,
   "reset_link_lasts",
+  "two_step",
   "idle_after",
   "session_lasts",
 ];
@@ -75,7 +83,7 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const form = useSettingsForm("signin");
 const { values, settings, refused } = form;
-const ids = { common: useId(), local: useId() };
+const ids = { common: useId(), local: useId(), twoStep: useId() };
 onMounted(() => void form.load());
 
 const canChange = computed(() => session.can("settings.team"));
@@ -87,6 +95,19 @@ const refuseCommon = computed({
   get: () => values.refuse_common === true,
   set: (on: boolean) => (values.refuse_common = on),
 });
+const twoStep = computed({
+  get: () => values.two_step === true,
+  set: (on: boolean) => (values.two_step = on),
+});
+
+const facts = useLoad(() => getSignInFacts());
+watch(
+  () => [settings.value.directory_ca?.value, settings.value.directory_groups?.value],
+  () => void facts.load(),
+  { immediate: true },
+);
+// The staff who can sign in, and how many of them have set two-step sign-in up: nothing until the facts are read.
+const twoStepCount = computed(() => facts.data.value?.two_step ?? null);
 // lengthOf is a length's setting as its select holds it.
 function lengthOf(name: string): WritableComputedRef<string> {
   return computed({
@@ -159,6 +180,7 @@ function rowOf(names: string[], said: (v: Get) => string) {
 }
 const lengthRow = computed(() => rowOf(["password_length"], (v) => charactersSaid(v("password_length"))));
 const commonRow = computed(() => rowOf(["refuse_common"], (v) => onOff(v("refuse_common"))));
+const twoStepRow = computed(() => rowOf(["two_step"], (v) => onOff(v("two_step"))));
 const lockRow = computed(() => rowOf(LOCK, lockSaid));
 const lengthsRow = (name: string) => computed(() => rowOf([name], (v) => lengthSaid(v(name))));
 const resetLinksRow = lengthsRow("reset_link_lasts");
@@ -201,7 +223,7 @@ async function submit(): Promise<void> {
     <div v-if="form.loadError.value" class="alert alert-danger" role="alert">{{ form.loadError.value }}</div>
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
-        <DirectorySection v-model:blocked="directoryBlocked" :form="form" />
+        <DirectorySection v-model:blocked="directoryBlocked" :form="form" :facts="facts.data.value" />
         <SettingsSection :title="t('signinSettings.local')" :sub="t('signinSettings.localSub')" recent>
           <SettingRow :title="t('signinSettings.usernames')" :help="t('signinSettings.usernamesHelp')">
             <span class="d-inline-flex align-items-center gap-2">
@@ -349,6 +371,62 @@ async function submit(): Promise<void> {
             </span>
             <template #source>
               <span>{{ t("signinSettings.alwaysSource") }}</span>
+            </template>
+          </SettingRow>
+        </SettingsSection>
+
+        <SettingsSection :title="t('signinSettings.twoStep.title')" :sub="t('signinSettings.twoStep.sub')" recent>
+          <SettingRow
+            v-slot="c"
+            v-bind="twoStepRow"
+            :title="t('signinSettings.twoStep.ask')"
+            :help="t('signinSettings.twoStep.askHelp')"
+            @reset="form.reset('two_step')"
+          >
+            <div class="form-check form-switch">
+              <input
+                :id="ids.twoStep"
+                v-model="twoStep"
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+                :aria-describedby="c.describedby"
+              />
+              <label class="form-check-label" :for="ids.twoStep">{{ t("signinSettings.twoStep.switch") }}</label>
+            </div>
+          </SettingRow>
+          <SettingRow :title="t('signinSettings.twoStep.setUp')">
+            <template #help>
+              <I18nT keypath="signinSettings.twoStep.setUpHelp" scope="global">
+                <template #profile>
+                  <RouterLink :to="{ name: 'admin-profile' }">{{ t("signinSettings.twoStep.profile") }}</RouterLink>
+                </template>
+              </I18nT>
+            </template>
+            <span v-if="twoStepCount">
+              <I18nT keypath="signinSettings.twoStep.count" scope="global">
+                <template #counted>
+                  <span class="fw-semibold">{{
+                    t("signinSettings.twoStep.counted", { setUp: twoStepCount.set_up, of: twoStepCount.of })
+                  }}</span>
+                </template>
+              </I18nT>
+              <span class="text-body-secondary">
+                ·
+                <RouterLink :to="{ name: 'admin-settings-team' }">{{ t("signinSettings.team") }}</RouterLink>
+              </span>
+            </span>
+            <template #source>
+              <span>{{ t("signinSettings.twoStep.countedFrom") }}</span>
+            </template>
+          </SettingRow>
+          <SettingRow :title="t('signinSettings.twoStep.lost')" :help="t('signinSettings.twoStep.lostHelp')">
+            <span class="d-inline-flex align-items-center gap-2">
+              <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i
+              >{{ t("signinSettings.twoStep.byAdmin") }}
+            </span>
+            <template #source>
+              <span>{{ t("signinSettings.always") }}</span>
             </template>
           </SettingRow>
         </SettingsSection>

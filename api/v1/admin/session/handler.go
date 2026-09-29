@@ -13,7 +13,9 @@
 
 // Package session is signing in to admin and out of it: the session, the
 // password asked for again, the password chosen in place of a temporary
-// one, and a forgotten one chosen again with a link sent by email.
+// one, a forgotten one chosen again with a link sent by email, and two-step
+// sign-in: the code typed after the password, or a backup code, setting it
+// up, at sign-in or on a new phone, and new backup codes.
 package session
 
 import (
@@ -22,6 +24,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/staff"
 )
@@ -44,6 +47,36 @@ type signInRequest struct {
 
 type confirmationRequest struct {
 	Password string `json:"password"`
+}
+
+// codeRequest is a code typed after the password: six digits from the
+// authenticator app, with a space or without, or a backup code.
+type codeRequest struct {
+	Code string `json:"code"`
+}
+
+// finishRequest is the set-up begun, as its answer sealed it, and the code
+// the app shows for its key.
+type finishRequest struct {
+	SetUp string `json:"set_up"`
+	Code  string `json:"code"`
+}
+
+// setUpResponse is two-step sign-in being set up: the key for the
+// authenticator app, in groups of four, and the QR code that holds it, as
+// SVG; the ten backup codes that work once it is finished, shown this once;
+// and the set-up, sealed, for the page to send back with the code. It is
+// never kept: every answer of the API is marked not to be.
+type setUpResponse struct {
+	Key         string   `json:"key"`
+	QRCode      string   `json:"qr_code"`
+	BackupCodes []string `json:"backup_codes"`
+	SetUp       string   `json:"set_up"`
+}
+
+// backupCodesResponse is ten new backup codes, shown this once.
+type backupCodesResponse struct {
+	BackupCodes []string `json:"backup_codes"`
 }
 
 type firstPasswordRequest struct {
@@ -137,6 +170,22 @@ type StaffResponse struct {
 	// TemporarySetBy is who set that temporary password, for the page that
 	// asks for a new one; empty when it was set on the server.
 	TemporarySetBy string `json:"temporary_set_by,omitempty"`
+	// TwoStep is two-step sign-in as it stands for them.
+	TwoStep twoStepResponse `json:"two_step"`
+}
+
+// twoStepResponse is two-step sign-in as it stands for whoever is signed
+// in: whether it is on for all staff, since when and who turned it on;
+// whether they have set it up, and how many backup codes they have left;
+// and what this session has yet to do before anything else (needs): type
+// the code, "code", or set two-step up, "set_up", or "" for nothing.
+type twoStepResponse struct {
+	On              bool       `json:"on"`
+	Since           *time.Time `json:"since"`
+	By              string     `json:"by"`
+	SetUp           bool       `json:"set_up"`
+	BackupCodesLeft int        `json:"backup_codes_left"`
+	Needs           string     `json:"needs"`
 }
 
 // rulesResponse is how staff sign in, as the server goes by it now, for the
@@ -169,14 +218,20 @@ type sessionResponse struct {
 	Rules rulesResponse `json:"rules"`
 }
 
-// newSessionResponse maps a signed-in member of staff, and how staff sign
-// in as rules have it.
-func newSessionResponse(p *staff.Principal, rules staff.Rules, now time.Time) sessionResponse {
+// newSessionResponse maps a signed-in member of staff, two-step sign-in as
+// it stands for them, and how staff sign in as rules have it.
+func newSessionResponse(p *staff.Principal, two staff.TwoStep, rules staff.Rules, now time.Time) sessionResponse {
 	perms := p.Permissions()
 	out := StaffResponse{
 		ID: p.Staff.ID, Username: p.Staff.Username, Name: p.Staff.Name, Email: p.Staff.Email, Role: p.Staff.Role,
 		Permissions: make([]string, 0, len(perms)), Source: p.Staff.Source, DirectoryGroup: p.Staff.DirectoryGroup,
 		PasswordChangedAt: p.Staff.PasswordChangedAt, MustChoosePassword: p.Staff.MustChoosePassword(),
+		TwoStep: twoStepResponse{
+			On: two.On, By: two.By, SetUp: two.SetUp, BackupCodesLeft: two.BackupCodesLeft, Needs: p.Needs(),
+		},
+	}
+	if !two.Since.IsZero() {
+		out.TwoStep.Since = &two.Since
 	}
 	for _, perm := range perms {
 		out.Permissions = append(out.Permissions, string(perm))
@@ -188,6 +243,19 @@ func newSessionResponse(p *staff.Principal, rules staff.Rules, now time.Time) se
 		out.RecentUntil = &until
 	}
 	return sessionResponse{Staff: out, Rules: newRulesResponse(rules)}
+}
+
+// answer is the session as a step of signing in leaves it, to answer with:
+// who is signed in, what they may do, two-step sign-in as it stands for
+// them, and how staff sign in. It answers the failure itself, and says so,
+// when two-step sign-in cannot be read.
+func (h *Handler) answer(c *gin.Context, p *staff.Principal) (sessionResponse, bool) {
+	two, err := h.staff.TwoStepOf(c.Request.Context(), p)
+	if err != nil {
+		response.Fail(c, err)
+		return sessionResponse{}, false
+	}
+	return newSessionResponse(p, two, h.staff.Rules(), time.Now()), true
 }
 
 // client is the browser asking, as the service records it.

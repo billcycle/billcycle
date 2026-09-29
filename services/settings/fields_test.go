@@ -78,8 +78,8 @@ func TestTheSettings(t *testing.T) {
 		"signin.bind_dn text", "signin.bind_password text", "signin.base_dn text", "signin.user_filter text",
 		"signin.directory_groups text",
 		"signin.password_length integer", "signin.refuse_common boolean", "signin.lock_tries integer",
-		"signin.lock_minutes integer", "signin.reset_link_lasts duration", "signin.idle_after duration",
-		"signin.session_lasts duration",
+		"signin.lock_minutes integer", "signin.reset_link_lasts duration", "signin.two_step boolean",
+		"signin.idle_after duration", "signin.session_lasts duration",
 		"server.log_level text", "server.debug_for text",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -184,7 +184,7 @@ func TestSecretAndRecentSettings(t *testing.T) {
 		"signin.directory", "signin.directory_servers", "signin.directory_ca", "signin.bind_dn",
 		"signin.bind_password", "signin.base_dn", "signin.user_filter", "signin.directory_groups",
 		"signin.password_length", "signin.refuse_common", "signin.lock_tries", "signin.lock_minutes",
-		"signin.reset_link_lasts", "signin.idle_after", "signin.session_lasts",
+		"signin.reset_link_lasts", "signin.two_step", "signin.idle_after", "signin.session_lasts",
 	}; !reflect.DeepEqual(recent, want) {
 		t.Fatalf("recent = %q, want %q", recent, want)
 	}

@@ -116,6 +116,11 @@ var actions = map[string]string{
 	staff.ActionRoleFromGroups: AreaSignIns,
 	staff.ActionNoGroup:        AreaSignIns,
 
+	// Somebody setting their own two-step sign-in up, at a sign-in or on a
+	// new phone, and making themselves new backup codes.
+	staff.ActionTwoStepSetUp:    AreaSignIns,
+	staff.ActionBackupCodesMade: AreaSignIns,
+
 	// A customer's contact choosing how they get into the portal, and staff
 	// sending them a way in: the invitation, or a sign-in link.
 	portal.ActionPasswordSet:     AreaSignIns,
@@ -132,6 +137,7 @@ var actions = map[string]string{
 	staff.ActionUnlocked:     AreaSettings,
 	staff.ActionTurnedOff:    AreaSettings,
 	staff.ActionTurnedOn:     AreaSettings,
+	staff.ActionTwoStepReset: AreaSettings,
 	settings.ActionChanged:   AreaSettings,
 	mail.ActionTested:        AreaSettings,
 

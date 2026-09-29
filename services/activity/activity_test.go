@@ -508,6 +508,8 @@ func TestAreaOf(t *testing.T) {
 		{staff.ActionSignedIn, activity.AreaSignIns},
 		{staff.ActionProfileChanged, activity.AreaSignIns},
 		{staff.ActionRoleChanged, activity.AreaSettings},
+		{staff.ActionTwoStepSetUp, activity.AreaSignIns},
+		{staff.ActionTwoStepReset, activity.AreaSettings},
 		{settings.ActionChanged, activity.AreaSettings},
 		{customers.ActionNotePinned, activity.AreaCustomers},
 		{invoices.ActionDraftDeleted, activity.AreaInvoices},

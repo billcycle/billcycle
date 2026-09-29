@@ -39,6 +39,7 @@ func TestWhatStaffSignInAllows(t *testing.T) {
 			s.ResetLinkLasts, s.IdleAfter, s.SessionLasts = time.Hour, 4*time.Hour, 24*time.Hour
 		}, "", ""},
 		{"common passwords allowed", func(s *SignIn) { s.RefuseCommon = false }, "", ""},
+		{"two-step sign-in on", func(s *SignIn) { s.TwoStep = true }, "", ""},
 		{"passwords of eleven", func(s *SignIn) { s.PasswordLength = 11 }, "password_length",
 			"The least length must be a whole number from 12 to 64."},
 		{"passwords of 65", func(s *SignIn) { s.PasswordLength = 65 }, "password_length",
@@ -105,7 +106,7 @@ func TestStaffSignInAsFirstStartLeavesIt(t *testing.T) {
 	s := newService(t, openDB(t), Options{})
 	for _, change := range []map[string]any{
 		{"password_length": 16}, {"refuse_common": false}, {"lock_tries": 3}, {"lock_minutes": 60},
-		{"reset_link_lasts": "1h"}, {"idle_after": "30m"}, {"session_lasts": "8h"},
+		{"reset_link_lasts": "1h"}, {"two_step": true}, {"idle_after": "30m"}, {"session_lasts": "8h"},
 	} {
 		_, err := s.Save(t.Context(), edit(SectionSignIn, change))
 		if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeRecentSignInRequired {
@@ -117,12 +118,13 @@ func TestStaffSignInAsFirstStartLeavesIt(t *testing.T) {
 	}
 	if got, want := s.Current().SignIn, (SignIn{
 		PasswordLength: 16, LockTries: 3, LockMinutes: 60,
-		ResetLinkLasts: time.Hour, IdleAfter: 30 * time.Minute, SessionLasts: 8 * time.Hour,
+		ResetLinkLasts: time.Hour, TwoStep: true, IdleAfter: 30 * time.Minute, SessionLasts: 8 * time.Hour,
 	}); got != want {
 		t.Errorf("saved = %+v, want %+v", got, want)
 	}
 	for _, name := range []string{
-		"password_length", "refuse_common", "lock_tries", "lock_minutes", "reset_link_lasts", "idle_after", "session_lasts",
+		"password_length", "refuse_common", "lock_tries", "lock_minutes", "reset_link_lasts", "two_step", "idle_after",
+		"session_lasts",
 	} {
 		if !viewOf(t, s, SectionSignIn, name).Recent {
 			t.Errorf("%s is not marked as asking for the password", name)
@@ -144,5 +146,30 @@ func TestStaffSignInKinds(t *testing.T) {
 				t.Errorf("saving %v = %v, want %s refused", change, err, name)
 			}
 		}
+	}
+}
+
+// Two-step sign-in turned on says who turned it on, and when, for the pages
+// beyond Settings that say since when it is on; turned off, back at its
+// default, it says nobody did. A name that is no setting has no stamp.
+func TestWhoTurnedTwoStepOn(t *testing.T) {
+	s := newService(t, openDB(t), Options{})
+	if st, ok := s.Stamp("signin.two_step"); ok {
+		t.Fatalf("as first start leaves it, Stamp = %+v, want none", st)
+	}
+	if _, err := s.Save(t.Context(), recent(edit(SectionSignIn, map[string]any{"two_step": true}))); err != nil {
+		t.Fatal(err)
+	}
+	if st, ok := s.Stamp("signin.two_step"); !ok || st.By != sam.Name || !st.At.Equal(at) {
+		t.Fatalf("turned on, Stamp = %+v, %v, want %s at %v", st, ok, sam.Name, at)
+	}
+	if _, err := s.Save(t.Context(), recent(edit(SectionSignIn, map[string]any{"two_step": false}))); err != nil {
+		t.Fatal(err)
+	}
+	if st, ok := s.Stamp("signin.two_step"); ok {
+		t.Fatalf("turned off again, Stamp = %+v, want none", st)
+	}
+	if st, ok := s.Stamp("signin.two_steps"); ok {
+		t.Fatalf("Stamp of a setting there is not = %+v", st)
 	}
 }

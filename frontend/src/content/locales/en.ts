@@ -9098,9 +9098,18 @@ export const en = {
         role_from_groups: "changed {name}’s role from {before} to {after}, as their directory groups give",
         role_from_groupsNone: "gave {name} the role {after}, as their directory groups give",
         no_group: "turned away {name}, who is in none of the directory groups that give a role",
+        // Two-step sign-in set up at a sign-in, or on a new phone from Your profile, and backup codes made there.
+        two_step_set_up: "set up two-step sign-in",
+        two_step_set_upNewPhone: "set up two-step sign-in on a new phone",
+        backup_codes_made: "made new backup codes",
+        // An Admin resetting somebody's two-step sign-in on Team, for a lost phone.
+        two_step_reset: "reset {name}’s two-step sign-in",
       },
       settings: {
         changed: "changed the {settings}",
+        // Two-step sign-in turned on or off, with nothing else changed, as drawn.
+        changedTwoStepOn: "turned on two-step sign-in for all staff",
+        changedTwoStepOff: "turned off two-step sign-in for all staff",
         // A custom field is named as it was saved: "added the custom field “PO number”".
         field_added: "added the custom field “{name}”",
         field_changed: "changed the custom field “{name}”",
@@ -9377,6 +9386,8 @@ export const en = {
       // Under a quote's start moved, the run it was to start with.
       startWas: "It was to start {day}",
       temporary: "With a temporary password",
+      // Under a sign-in with a backup code in place of a code from the app, how many of the person's are left.
+      backupCode: "With a backup code, the last one | With a backup code, one left | With a backup code, {n} left",
       until: "Until {time}",
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",
       sentBy: "Sent by {name}",
@@ -9583,6 +9594,7 @@ export const en = {
       lock_tries: "wrong tries before a lock",
       lock_minutes: "time an account is locked",
       reset_link_lasts: "length of reset links",
+      two_step: "two-step sign-in",
       idle_after: "time a session may go unused",
       session_lasts: "longest time a session lasts",
       tax_by: "way tax is charged",
@@ -9789,7 +9801,7 @@ export const en = {
   // rules here, and locked after wrong ones; Sessions say how long a sign-in lasts. Each section's settings ask for the
   // password typed lately. A row of how BillCycle always works says so under it.
   signinSettings: {
-    sub: "How staff sign in: local accounts, the directory and its groups, and how long a session lasts.",
+    sub: "How staff sign in: local accounts, the directory and its groups, two-step sign-in, and how long a session lasts.",
     local: "Local accounts",
     localSub:
       "A password kept by BillCycle. At least one Admin keeps one, so admin can be reached when the directory is down.",
@@ -9835,6 +9847,25 @@ export const en = {
     temporaryHelp: "Set by an Admin on {team}. They work once, within {length}, and must be changed at sign-in.",
     alwaysOn: "Always on",
     alwaysSource: "Always",
+    // The Two-step sign-in section: a code from an authenticator app after the password, for all staff or none.
+    twoStep: {
+      title: "Two-step sign-in",
+      sub: "After the password, a 6-digit code from an authenticator app on the staff member's phone.",
+      ask: "Ask for a code",
+      askHelp: "For every staff member, local and directory alike.",
+      switch: "Two-step sign-in for all staff",
+      setUp: "Set up",
+      // "Your profile" is a link to the profile.
+      setUpHelp: "Each person sets it up at their first sign-in after it is turned on, on {profile}.",
+      profile: "Your profile",
+      // How many of the staff who can sign in have set it up, the count in bold: "4 of 4 staff".
+      count: "{counted} staff",
+      counted: "{setUp} of {of}",
+      countedFrom: "Counted from the team",
+      lost: "A lost phone",
+      lostHelp: "An Admin resets that person's two-step on Team, and they set it up again at their next sign-in.",
+      byAdmin: "Reset by an Admin",
+    },
     sessions: "Sessions",
     idle: "Sign out when unused for",
     longest: "Sign out at the latest after",

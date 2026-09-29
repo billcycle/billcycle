@@ -83,9 +83,10 @@ const (
 )
 
 // Settings is where the service reads Settings › Staff sign-in, as it
-// stands at each use.
+// stands at each use, and who changed a setting of it, and when.
 type Settings interface {
 	Current() settings.Values
+	Stamp(whole string) (settings.Stamp, bool)
 }
 
 // Options configure the service.
@@ -113,6 +114,12 @@ type Options struct {
 	// longer work, so that Settings › Server has one clean-up to show. Nil
 	// is nothing more.
 	AlsoSweep func(context.Context) error
+	// Keys seal each member of staff's two-step key, and the set-ups
+	// begun, and hash their backup codes (services/secrets). Nil makes
+	// keys for the service alone, which no other server shares and which
+	// end with it: enough for a test, and for the command line, which
+	// seals nothing.
+	Keys Keys
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
@@ -136,6 +143,7 @@ type Service struct {
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
 	hasher   *password.Hasher
+	keys     Keys
 	// watch is the directory's health, as last asked (DirectoryHealth).
 	watch watch
 	// setupUntil is when the setup page stops making the first Admin: a
@@ -162,11 +170,15 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if rules == nil {
 		rules = firstStart{}
 	}
+	keys := opts.Keys
+	if keys == nil {
+		keys = ownKeys()
+	}
 	return &Service{
 		db: gdb, settings: rules, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs,
 		more: opts.AlsoSweep, now: now,
 		log:     log.With("component", "staff"),
-		unknown: password.NewUnknownLocks(), hasher: hasher,
+		unknown: password.NewUnknownLocks(), hasher: hasher, keys: keys,
 		setupUntil: now().Add(SetupWindow),
 	}
 }
@@ -176,6 +188,9 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 type firstStart struct{}
 
 func (firstStart) Current() settings.Values { return settings.FromConfig(config.Config{}) }
+
+// Stamp is nobody's: first start has changed no setting.
+func (firstStart) Stamp(string) (settings.Stamp, bool) { return settings.Stamp{}, false }
 
 // policy is Settings › Staff sign-in as it stands now.
 func (s *Service) policy() settings.SignIn { return s.settings.Current().SignIn }

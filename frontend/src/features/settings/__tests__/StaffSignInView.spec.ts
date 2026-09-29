@@ -52,7 +52,7 @@ const secret = (name: string): Setting => setting(name, "", { kind: "text", valu
 
 // settings are Settings › Staff sign-in as first start leaves them: the directory off, with nothing typed for it,
 // passwords of 12 characters at least, common ones refused, a lock for 15 minutes after 5 wrong ones, reset links for
-// 15 minutes, and a session ended after an hour unused and 12 hours at most.
+// 15 minutes, two-step sign-in off, and a session ended after an hour unused and 12 hours at most.
 function settings(change: Record<string, Partial<Setting>> = {}): Settings {
   const signin = [
     setting("directory", false),
@@ -68,6 +68,7 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
     setting("lock_tries", 5),
     setting("lock_minutes", 15),
     setting("reset_link_lasts", "15m", { choices: ["15m", "30m", "1h"] }),
+    setting("two_step", false),
     setting("idle_after", "1h", { choices: ["30m", "1h", "4h"] }),
     setting("session_lasts", "12h", { choices: ["8h", "12h", "24h"] }),
   ].map((s) => ({ ...s, ...change[s.name] }));
@@ -91,7 +92,7 @@ const SAVE = "PATCH /admin/settings/signin";
 const FACTS = "GET /admin/settings/signin/facts";
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/settings": settings(),
-  [FACTS]: { certificates: [], signed_in: {} },
+  [FACTS]: { certificates: [], signed_in: {}, two_step: { set_up: 3, of: 4 } },
   ...more,
 });
 // saved answers a save with the settings as they then stand.
@@ -126,6 +127,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: Blank },
+      { path: "/profile", name: "admin-profile", component: Blank },
     ],
   });
   await router.push("/settings/signin");
@@ -164,19 +166,21 @@ async function save(w: VueWrapper): Promise<void> {
 }
 
 describe("Settings › Staff sign-in", () => {
-  it("shows local accounts and sessions as drawn, each section asking for the password", async () => {
+  it("shows local accounts, two-step sign-in and sessions as drawn, each section asking for the password", async () => {
     const w = await open();
     expect(w.get(".bc-sub").text()).toBe(
-      "How staff sign in: local accounts, the directory and its groups, and how long a session lasts.",
+      "How staff sign in: local accounts, the directory and its groups, two-step sign-in, and how long a session lasts.",
     );
     expect(w.findAll("section.card .bc-sec-head h2").map((h) => h.text())).toEqual([
       "Directory (AD/LDAP) Asks you to sign in again",
       "Local accounts Asks you to sign in again",
+      "Two-step sign-in Asks you to sign in again",
       "Sessions Asks you to sign in again",
     ]);
-    expect(w.findAll("section.card .bc-sec-head h2 .bc-recent i.bi-shield-lock")).toHaveLength(3);
+    expect(w.findAll("section.card .bc-sec-head h2 .bc-recent i.bi-shield-lock")).toHaveLength(4);
     expect(w.findAll("section.card .bc-sec-head p").map((p) => p.text())).toEqual([
       "A password kept by BillCycle. At least one Admin keeps one, so admin can be reached when the directory is down.",
+      "After the password, a 6-digit code from an authenticator app on the staff member's phone.",
     ]);
     // The chip is the section's, said once, and on none of the rows.
     expect(w.findAll(".bc-set .bc-recent")).toHaveLength(0);
@@ -190,6 +194,9 @@ describe("Settings › Staff sign-in", () => {
       "Reset links last",
       "Resetting a password",
       "Temporary passwords",
+      "Ask for a code",
+      "Set up",
+      "A lost phone",
       "Sign out when unused for",
       "Sign out at the latest after",
       "Sign in again for a sensitive change",
@@ -276,6 +283,29 @@ describe("Settings › Staff sign-in", () => {
     expect(control(w, "Temporary passwords")).toBe("Always on");
     expect(source(w, "Temporary passwords")).toBe("Always");
 
+    // Two-step sign-in, off as first start leaves it, with how many of the staff who can sign in have set it up, and
+    // what an Admin does for a lost phone. The drawing's link to the sign-in page is left out, as the one under
+    // Usernames is.
+    expect(help(w, "Ask for a code")).toBe("For every staff member, local and directory alike.");
+    expect(row(w, "Ask for a code").find("p a").exists()).toBe(false);
+    expect(row(w, "Ask for a code").get<HTMLInputElement>("input[role=switch]").element.checked).toBe(false);
+    expect(row(w, "Ask for a code").get("label").text()).toBe("Two-step sign-in for all staff");
+    expect(source(w, "Ask for a code")).toBe("Default: off");
+    expect(help(w, "Set up")).toBe(
+      "Each person sets it up at their first sign-in after it is turned on, on Your profile.",
+    );
+    expect(row(w, "Set up").get("p a").attributes("href")).toBe("/profile");
+    expect(control(w, "Set up")).toBe("3 of 4 staff · Team");
+    expect(row(w, "Set up").get(".fw-semibold").text()).toBe("3 of 4");
+    expect(row(w, "Set up").get(".text-body-secondary a").attributes("href")).toBe("/settings/team");
+    expect(source(w, "Set up")).toBe("Counted from the team");
+    expect(help(w, "A lost phone")).toBe(
+      "An Admin resets that person's two-step on Team, and they set it up again at their next sign-in.",
+    );
+    expect(control(w, "A lost phone")).toBe("Reset by an Admin");
+    expect(row(w, "A lost phone").find("i.bi-check-circle-fill.text-success").exists()).toBe(true);
+    expect(source(w, "A lost phone")).toBe("How BillCycle always works");
+
     expect(row(w, "Sign out when unused for").find("h3 + p").exists()).toBe(false);
     expect(choose(w, "Sign out when unused for").element.value).toBe("1h");
     expect(
@@ -299,9 +329,34 @@ describe("Settings › Staff sign-in", () => {
     expect(source(w, "Sign in again for a sensitive change")).toBe("Always");
 
     // The bar is the Sessions section's, at the foot of the page.
-    expect(w.findAll("section.card")[2]!.find(".bc-savebar").exists()).toBe(true);
+    expect(w.findAll("section.card")[3]!.find(".bc-savebar").exists()).toBe(true);
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
-    expect(w.text()).not.toMatch(/two-step/i);
+  });
+
+  it("turns two-step sign-in on for all staff, saying who did and since when", async () => {
+    const w = await open({
+      [SAVE]: () => saved({ two_step: true }),
+      "GET /admin/session": { staff: admin, rules: FIRST_RULES },
+    });
+    await row(w, "Ask for a code").get("input[role=switch]").setValue(true);
+    expect(source(w, "Ask for a code")).toBe("Not saved yet · was off");
+    expect(bar(w)).toBe("1 unsaved change");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ two_step: true });
+    expect(toasts()).toEqual(["Saved."]);
+    expect(source(w, "Ask for a code")).toBe("Changed by Sam Ortiz, Dec 24 · default off Reset");
+    // Turning it off again is a change to save, as any is.
+    await row(w, "Ask for a code").get(".src button").trigger("click");
+    expect(row(w, "Ask for a code").get<HTMLInputElement>("input[role=switch]").element.checked).toBe(false);
+    expect(bar(w)).toBe("1 unsaved change");
+  });
+
+  it("says nothing of how many have set two-step sign-in up until it is read", async () => {
+    const w = await open({
+      [FACTS]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(control(w, "Set up")).toBe("");
+    expect(source(w, "Set up")).toBe("Counted from the team");
   });
 
   it("says how long a temporary password works and a typed one counts as the server does", async () => {

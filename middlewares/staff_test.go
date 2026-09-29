@@ -35,6 +35,8 @@ func TestStaffGuardsFailClosed(t *testing.T) {
 		guard gin.HandlerFunc
 	}{
 		{"RequireChosenPassword", middlewares.RequireChosenPassword()},
+		{"RequireTypedCode", middlewares.RequireTypedCode()},
+		{"RequireTwoStep", middlewares.RequireTwoStep()},
 		{"RequirePermission", middlewares.RequirePermission(staff.SeeSettings)},
 		{"RequireRecent", middlewares.RequireRecent(svc)},
 	}

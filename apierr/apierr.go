@@ -54,6 +54,8 @@ const (
 	CodePasswordChangeRequired Code = "password_change_required" //nolint:gosec // an error code, not a credential
 	CodeResetLinkExpired       Code = "reset_link_expired"
 	CodeSignInLinkExpired      Code = "sign_in_link_expired"
+	CodeTwoStepRequired        Code = "two_step_required"
+	CodeTwoStepCodeWrong       Code = "two_step_code_wrong"
 
 	// Setting BillCycle up on its first start.
 	CodeSetupClosed Code = "setup_closed"
@@ -267,6 +269,23 @@ func RecentSignInRequired(format string, args ...any) *Error {
 // may do nothing until its own password is chosen.
 func PasswordChangeRequired(format string, args ...any) *Error {
 	return &Error{Code: CodePasswordChangeRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+}
+
+// TwoStepRequired is a session opened with the password alone while
+// two-step sign-in is on, which may do nothing until it takes that step:
+// type the code from its authenticator app, or set two-step up. Its details
+// say which (needs: code or set_up), for the interface to open that page.
+func TwoStepRequired(format string, args ...any) *Error {
+	return &Error{Code: CodeTwoStepRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+}
+
+// TwoStepCodeWrong is a code from an authenticator app, or a backup code,
+// that is not right, typed after the password. It counts towards the
+// account's lock, as a wrong password does, and its details say the lock
+// (tries and minutes), for the page to say. It ends no session: the code can
+// be typed again.
+func TwoStepCodeWrong(format string, args ...any) *Error {
+	return &Error{Code: CodeTwoStepCodeWrong, Status: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...)}
 }
 
 // ResetLinkExpired is a link to choose a new password that no longer works:
