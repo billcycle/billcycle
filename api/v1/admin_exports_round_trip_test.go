@@ -260,11 +260,16 @@ var unkept = map[string]bool{"id": true, "import_id": true, "updated_at": true}
 // workedOut are the columns of each table that the import file has no
 // place for, which the import works out again, as for any file: when a
 // custom field was added and an earlier link kept, which is when the
-// import brings them, and the moment credit was applied, of which the
-// file keeps the day.
+// import brings them; the moment credit was applied, of which the file
+// keeps the day; and when a quote's customer was last reminded that it
+// runs out, which the import sets to its own time for a quote still
+// waiting whose reminder's day has come, and leaves empty for one
+// answered. So once a sample quote's reminder day has come, the first
+// import marks it reminded, the test approves it, and the second import,
+// of an approved quote, leaves it empty.
 var workedOut = map[string][]string{
 	"custom_fields": {"created_at"}, "earlier_links": {"created_at"}, "payment_allocations": {"applied_at"},
-	"credit_note_allocations": {"applied_at"},
+	"credit_note_allocations": {"applied_at"}, "quotes": {"reminded_at"},
 }
 
 // sums are what the records of each kind come to, currency by currency.

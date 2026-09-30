@@ -821,10 +821,12 @@ test("a customer whose processing fees staff waive in Edit customer pays with Pa
   await expect(feeLines).toHaveCount(0);
 
   // The receipt emailed, and the receipt it leads to, say nothing of a fee.
+  // A fee is a word of its own: the link's token and PayPal's capture
+  // reference are random letters and digits, which spell "fee" now and then.
   const receipt = await email("Receipt for your payment");
   expect(receipt.text).toContain("Method: PayPal");
   expect(receipt.text).toContain("$950.00");
-  expect(receipt.text).not.toMatch(/fee/i);
+  expect(receipt.text.replace(/https?:\/\/\S+/g, "")).not.toMatch(/\bfees?\b/i);
   const token = /\/r\/([A-Za-z0-9_-]+)/.exec(receipt.text)?.[1];
   expect(token, `a link to the receipt in the email:\n${receipt.text}`).toBeTruthy();
   const links = await request.newContext({ baseURL: server!.address });
@@ -833,6 +835,6 @@ test("a customer whose processing fees staff waive in Edit customer pays with Pa
   const said = pdfText(await pdf.body());
   expect(said).toContain("from the PayPal account payer@paypal.example.");
   expect(said).toContain("$950.00");
-  expect(said).not.toMatch(/fee/i);
+  expect(said).not.toMatch(/\bfees?\b/i);
   await links.dispose();
 });
