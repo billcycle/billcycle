@@ -136,6 +136,8 @@ type Service struct {
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
 	hasher   *password.Hasher
+	// watch is the directory's health, as last asked (DirectoryHealth).
+	watch watch
 	// setupUntil is when the setup page stops making the first Admin: a
 	// window from when the server started, as it builds the service once at
 	// its start (SetupWindow).

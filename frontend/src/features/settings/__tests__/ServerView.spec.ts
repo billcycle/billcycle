@@ -4,7 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json, sam } from "@/__tests__/staff";
-import type { ServerEvents, ServerReport, ServerWorker, Setting, Settings } from "@/features/settings/api";
+import type {
+  Health,
+  ServerDirectory,
+  ServerDirectoryStep,
+  ServerEvents,
+  ServerReport,
+  ServerWorker,
+  Setting,
+  Settings,
+} from "@/features/settings/api";
 import ServerView from "@/features/settings/ServerView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
@@ -170,6 +179,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       mail_sender: "smtp",
       billing_provider: "stripe",
     },
+    directory: null,
     health: { mail: "ok", server: "ok" },
     ...more,
   };
@@ -320,6 +330,70 @@ describe("Settings › Server", () => {
     expect(dot(w, "Server").classes()).toContain("danger");
     expect(dot(w, "Sending mail").classes()).toContain("danger");
     expect(w.findAll(".bc-sidenav .visually-hidden").map((s) => s.text())).toEqual(["Failing", "Failing"]);
+  });
+
+  it("says how the directory does while it is on, and that it is left alone after it refused the bind account", async () => {
+    const step = (more: Partial<ServerDirectoryStep>): ServerDirectoryStep => ({
+      name: "reach",
+      server: "ldaps://dc1.harborpine.example",
+      why: "not_answering",
+      detail: "connection refused",
+      ...more,
+    });
+    const directory = (more: Partial<ServerDirectory>): ServerDirectory => ({
+      state: "ok",
+      server: "ldaps://dc1.harborpine.example:636",
+      took_ms: 84,
+      failed: [],
+      unusable: "",
+      asked_at: at(7, 16, 59),
+      next_at: at(7, 17, 0),
+      ...more,
+    });
+    const said = async (d: ServerDirectory, health: Health) => {
+      wrapper?.unmount();
+      const w = await open(admin, report({ directory: d, health: { mail: "ok", signin: health, server: health } }));
+      return [items(w, "Health").at(-1), dot(w, "Staff sign-in").classes(health)];
+    };
+    expect(await said(directory({}), "ok")).toEqual([
+      "Directory | dc1.harborpine.example answered in 84 ms. | Running",
+      true,
+    ]);
+    expect(
+      await said(
+        directory({ state: "warn", server: "ldap://dc2.harborpine.example", took_ms: 0, failed: [step({})] }),
+        "warn",
+      ),
+    ).toEqual([
+      "Directory | dc1.harborpine.example is not answering: connection refused. dc2.harborpine.example answered in " +
+        "under 1 ms. | Needs a look",
+      true,
+    ]);
+    const refused = step({ name: "bind", why: "refused", detail: "invalid credentials (LDAP 49)" });
+    expect(
+      await said(directory({ state: "danger", server: "", failed: [refused], next_at: at(7, 17, 14) }), "danger"),
+    ).toEqual([
+      "Directory | dc1.harborpine.example refused the bind account: invalid credentials (LDAP 49). It is asked again at " +
+        "5:14 PM, not sooner, so that the directory does not lock the account out. | Failing",
+      true,
+    ]);
+    const others: [Partial<ServerDirectoryStep>, string][] = [
+      [{ why: "not_trusted", detail: "x509: unknown authority" }, "showed a certificate that is not trusted here"],
+      [{ why: "not_encrypted", detail: "StartTLS refused" }, "would not encrypt the connection"],
+      [{ name: "bind", why: "otherwise", detail: "busy" }, "would not take the bind account"],
+      [{ name: "base", why: "otherwise", detail: "no such object (LDAP 32)" }, "could not search the base DN"],
+    ];
+    for (const [more, words] of others) {
+      const s = step(more);
+      expect((await said(directory({ state: "danger", server: "", failed: [s] }), "danger"))[0]).toBe(
+        `Directory | dc1.harborpine.example ${words}: ${s.detail}. | Failing`,
+      );
+    }
+    expect(
+      (
+        await said(directory({ state: "danger", server: "", unusable: "Give the bind account's password." }), "danger")
+      )[0],
+    ).toBe("Directory | The saved settings cannot be used: Give the bind account's password. | Failing");
   });
 
   it("says a worker that is late, and what went wrong for one in trouble", async () => {

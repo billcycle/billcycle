@@ -14,8 +14,8 @@
 // Package settings is the settings admin's Settings pages change while the
 // server runs, a section at a time: each page reads every setting, and saves
 // its own section's together. A setting the environment decides is shown
-// locked, with the variable that does. Sending mail can also be tried, as
-// typed, before it is saved.
+// locked, with the variable that does. Sending mail, and the directory staff
+// sign in with, can also be tried, as typed, before they are saved.
 package settings
 
 import (
@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/directory"
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
@@ -407,8 +408,85 @@ type savedResponse struct {
 	Changed []string `json:"changed"`
 	// Cleared are the secrets removed because the server they were typed
 	// for changed, for admin to say so.
-	Cleared  []string         `json:"cleared"`
+	Cleared []string `json:"cleared"`
+	// Answered are the directory's servers that answered a save of Staff
+	// sign-in that tried them, for admin to say which.
+	Answered []string         `json:"answered,omitempty"`
 	Settings settingsResponse `json:"settings"`
+}
+
+// directoryTestRequest is Test with my account as Settings › Staff sign-in
+// holds it: the directory username and password of whoever tests, and the
+// section's settings, unsaved, by their own names. A setting left out is as
+// saved, and so is the bind password sent as null, which goes only to the
+// servers it was saved for.
+type directoryTestRequest struct {
+	Username string                     `json:"username"`
+	Password string                     `json:"password"`
+	Settings map[string]json.RawMessage `json:"settings"`
+}
+
+// directoryTestResponse is how far a Test came, step by step: each server's
+// steps (reach, bind, base), then the person's (person, password, groups);
+// the step a sign-in would not get past, or null for none; the servers
+// that answered all they were asked; and who was found.
+type directoryTestResponse struct {
+	Steps    []directoryStepResponse  `json:"steps"`
+	Stopped  *directoryStepResponse   `json:"stopped"`
+	Answered []string                 `json:"answered"`
+	TookMS   int64                    `json:"took_ms"`
+	Person   *directoryPersonResponse `json:"person"`
+	// LocalHasUsername is that a local account has the username the
+	// directory found, so the person could not sign in with the directory.
+	LocalHasUsername bool `json:"local_has_username"`
+	// YouAreLocal is that whoever tested signs in with a local account,
+	// which stays as it is whatever the Test found.
+	YouAreLocal bool `json:"you_are_local"`
+}
+
+// directoryStepResponse is one step of a Test: its name, the server asked,
+// how it went (not_reached, passed, failed), why it failed, as
+// services/directory names the reasons, and what the directory said.
+type directoryStepResponse struct {
+	Name   string `json:"name"`
+	Server string `json:"server"`
+	State  string `json:"state"`
+	Why    string `json:"why"`
+	Detail string `json:"detail"`
+	TookMS int64  `json:"took_ms"`
+}
+
+func stepResponse(s directory.Step) directoryStepResponse {
+	return directoryStepResponse{
+		Name: s.Name, Server: s.Server, State: string(s.State), Why: string(s.Why), Detail: s.Detail,
+		TookMS: s.Took.Milliseconds(),
+	}
+}
+
+// directoryPersonResponse is who a Test found: the directory's username for
+// them, their name and email, the role their groups give ("" for none) and
+// the DN of the group that gave it.
+type directoryPersonResponse struct {
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Role     string `json:"role"`
+	Group    string `json:"group"`
+}
+
+// signInFactsResponse is what Settings › Staff sign-in says beside the
+// directory's settings: the certificates saved, and the names of those who
+// signed in with the role each group gives, by the group's DN.
+type signInFactsResponse struct {
+	Certificates []certificateResponse `json:"certificates"`
+	SignedIn     map[string][]string   `json:"signed_in"`
+}
+
+// certificateResponse is a certificate by whom it is for, and when it
+// expires.
+type certificateResponse struct {
+	Subject   string    `json:"subject"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // mailTestRequest is a test of Sending mail as the page holds it: the address
@@ -629,19 +707,38 @@ func (h *Handler) values() settingsResponse {
 // save saves the changes to section the request sends, the settings by their
 // own names, and answers what changed. A setting left out stays as it is.
 func (h *Handler) save(c *gin.Context, section string) {
+	h.saveChecked(c, section, nil)
+}
+
+// checker is asked about a change before it is saved by p, with the
+// settings before and after it, and refuses it, or names what it tried
+// that answered, for the answer to say.
+type checker func(ctx context.Context, p *staff.Principal, before, after settingsvc.Values) ([]string, error)
+
+// saveChecked is save, with check asked first when there is one.
+func (h *Handler) saveChecked(c *gin.Context, section string, check checker) {
 	var values map[string]json.RawMessage
 	if !response.Bind(c, &values) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	saved, err := h.settings.Save(c.Request.Context(), settingsvc.Edit{
-		Section: section, Actor: p.Actor(), Values: values, Recent: h.staff.RequireRecent(p) == nil,
-	})
+	edit := settingsvc.Edit{Section: section, Actor: p.Actor(), Values: values, Recent: h.staff.RequireRecent(p) == nil}
+	var answered []string
+	if check != nil {
+		edit.Check = func(ctx context.Context, before, after settingsvc.Values) error {
+			var err error
+			answered, err = check(ctx, p, before, after)
+			return err
+		}
+	}
+	saved, err := h.settings.Save(c.Request.Context(), edit)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: h.afterSave(c)})
+	response.OK(c, savedResponse{
+		Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Answered: answered, Settings: h.afterSave(c),
+	})
 }
 
 // orEmpty is list, or an empty one for none, which JSON writes as [] rather

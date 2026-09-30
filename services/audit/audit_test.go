@@ -97,6 +97,45 @@ func TestRecord(t *testing.T) {
 	}
 }
 
+// An entry by a member of staff who signed in with the directory says so,
+// whichever service records it; one by anybody else made during their
+// request, or one that already says how it was done, does not.
+func TestRecordSaysHowStaffSignedIn(t *testing.T) {
+	gdb := openDB(t)
+	directory := audit.WithSession(t.Context(), 7, models.SourceDirectory)
+	local := audit.WithSession(t.Context(), 7, models.SourceLocal)
+	kept := map[string]any{"section": "server"}
+
+	tests := []struct {
+		name    string
+		ctx     context.Context
+		event   audit.Event
+		details string
+	}{
+		{"by them, with the directory", directory, audit.Event{Actor: audit.Staff(7, "Sam Ortiz"), Action: "settings.changed", Details: kept}, `{"section":"server","via":"directory"}`},
+		{"by them, with no details", directory, audit.Event{Actor: audit.Staff(7, "Sam Ortiz"), Action: "staff.signed_out"}, `{"via":"directory"}`},
+		{"already saying how", directory, audit.Event{Actor: audit.Staff(7, "Sam Ortiz"), Action: "staff.added", Details: map[string]any{"via": "setup"}}, `{"via":"setup"}`},
+		{"by somebody else", directory, audit.Event{Actor: audit.Staff(8, "Lee Park"), Action: "settings.changed"}, "{}"},
+		{"by the system", directory, audit.Event{Actor: audit.System, Action: "settings.changed"}, "{}"},
+		{"with a BillCycle password", local, audit.Event{Actor: audit.Staff(7, "Sam Ortiz"), Action: "settings.changed"}, "{}"},
+		{"outside a session", t.Context(), audit.Event{Actor: audit.Staff(7, "Sam Ortiz"), Action: "settings.changed"}, "{}"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := audit.Record(tt.ctx, gdb, time.Now(), tt.event); err != nil {
+				t.Fatal(err)
+			}
+			rows := entries(t, gdb)
+			if got := rows[len(rows)-1].Details; got != tt.details {
+				t.Fatalf("details = %s, want %s", got, tt.details)
+			}
+		})
+	}
+	if len(kept) != 1 {
+		t.Fatalf("the caller's details were changed: %v", kept)
+	}
+}
+
 // An entry is part of the change it describes: a change that is rolled back
 // leaves no entry behind.
 func TestAnEntryIsRolledBackWithItsChange(t *testing.T) {

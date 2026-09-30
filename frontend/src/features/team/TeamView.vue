@@ -1,12 +1,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
-import { getTeam, type Member, type WithTemporary } from "@/features/team/api";
+import { groupName } from "@/features/settings/composables/useDirectoryWords";
+import { getRoles, getTeam, type Member, type WithTemporary } from "@/features/team/api";
 import AddPersonModal from "@/features/team/components/AddPersonModal.vue";
 import TeamMember from "@/features/team/components/TeamMember.vue";
 import TemporaryPasswordModal from "@/features/team/components/TemporaryPasswordModal.vue";
@@ -16,13 +19,24 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // changes it (Add a person, a role, turning somebody off or on, unlocking), and only an Admin sets a temporary password,
 // which is shown once.
 //
-// The drawing's section on joining from the directory joins with directory sign-in.
+// Under the team, From the directory says how people join from the directory: the groups mapped on Staff sign-in and
+// the role each gives. While the directory is off, it is there only for those who signed in with it, to say that they
+// cannot sign in until it is on again. Add a person offers the directory only while it is on.
 const session = useAdminSessionStore();
 const { t } = useI18n();
 
 const team = useLoad(() => getTeam());
-onMounted(team.load);
+const joining = useLoad(() => getRoles());
+onMounted(() => {
+  void team.load();
+  void joining.load();
+});
 const people = computed(() => team.data.value ?? []);
+const directoryOn = computed(() => joining.data.value?.directory.on ?? false);
+const groups = computed(() => joining.data.value?.directory.groups ?? []);
+const fromDirectory = computed(
+  () => !!joining.data.value && (directoryOn.value || people.value.some((m) => m.source === "directory")),
+);
 
 const adding = ref(false);
 const showing = ref(false);
@@ -76,7 +90,33 @@ function onGiven(answer: WithTemporary): void {
         <TeamMember v-for="m in people" :key="m.id" :member="m" @changed="changed" @given="onGiven" />
       </ul>
     </SettingsSection>
+    <SettingsSection v-if="team.data.value && fromDirectory" :title="t('team.directory.title')">
+      <SettingRow :title="t('team.directory.joining')">
+        <template #help>
+          <I18nT :keypath="directoryOn ? 'team.directory.joiningHelp' : 'team.directory.offHelp'" scope="global">
+            <template #signin>
+              <RouterLink :to="{ name: 'admin-settings-signin' }">{{ t("team.signin") }}</RouterLink>
+            </template>
+          </I18nT>
+        </template>
+        <div v-if="!directoryOn" class="small text-body-secondary">{{ t("team.directory.off") }}</div>
+        <div v-else-if="groups.length" class="small">
+          <div v-for="g in groups" :key="g.dn">
+            <I18nT keypath="team.directory.gives" scope="global">
+              <template #group>{{ groupName(g.dn) }}</template>
+              <template #role>
+                <b>{{ t(`roles.${g.role}`) }}</b>
+              </template>
+            </I18nT>
+          </div>
+        </div>
+        <div v-else class="small text-body-secondary">{{ t("team.directory.noGroups") }}</div>
+        <template #source>
+          <span>{{ t("team.directory.source") }}</span>
+        </template>
+      </SettingRow>
+    </SettingsSection>
   </SettingsPage>
-  <AddPersonModal v-model:open="adding" @added="onAdded" />
+  <AddPersonModal v-model:open="adding" :directory="directoryOn" @added="onAdded" />
   <TemporaryPasswordModal v-model:open="showing" :given="given" :added="added" />
 </template>

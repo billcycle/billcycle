@@ -151,6 +151,38 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "somebody joining from the directory",
+      entry(1, "staff.joined", {
+        details: { name: "Farah Nasser", role: "admin", group: "CN=BillCycle Admins,OU=Groups,DC=example,DC=com" },
+      }),
+      "joined the team from the directory",
+      "As Admin · From the directory group BillCycle Admins",
+    ],
+    [
+      "a role the directory's groups gave",
+      entry(1, "staff.role_from_groups", {
+        ...bySystem,
+        details: { name: "Farah Nasser", before: "billing", after: "admin", group: "CN=Admins,DC=example,DC=com" },
+      }),
+      "changed Farah Nasser’s role from Billing to Admin, as their directory groups give",
+      "From the directory group Admins",
+    ],
+    [
+      "a role the directory's groups gave somebody who had none",
+      entry(1, "staff.role_from_groups", {
+        ...bySystem,
+        details: { name: "Farah Nasser", before: "", after: "staff" },
+      }),
+      "gave Farah Nasser the role Staff, as their directory groups give",
+      "",
+    ],
+    [
+      "somebody in none of the directory's groups",
+      entry(1, "staff.no_group", { ...bySystem, details: { name: "Ben Ito", username: "ben" } }),
+      "turned away Ben Ito, who is in none of the directory groups that give a role",
+      "",
+    ],
+    [
       "a temporary password",
       entry(1, "staff.temporary_password_set", { details: { name: "Lee Chen", signed_out: 2 } }),
       "gave Lee Chen a temporary password",
@@ -2828,6 +2860,9 @@ describe("what a change changed", () => {
     ]);
     expect(w.changes(entry(1, "staff.role_changed", { details: { before: "viewer", after: "billing" } }))).toEqual([
       { what: "Role", before: "Viewer", after: "Billing" },
+    ]);
+    expect(w.changes(entry(1, "staff.role_from_groups", { details: { before: "", after: "admin" } }))).toEqual([
+      { what: "Role", before: "—", after: "Admin" },
     ]);
     expect(w.changes(entry(1, "staff.signed_in"))).toEqual([]);
   });

@@ -10,7 +10,8 @@ import { useEntryWords } from "@/features/activity/composables/useEntryWords";
 import { fullDay, timeOfDay } from "@/utils/dates";
 
 // One entry, opened beside the list: who did it, with their role as it is now; when, written out; the page it was done
-// on, a link for whoever may open it; the address it came from; and, for a change, each value before and after, the
+// on, a link for whoever may open it; the address it came from, and whether whoever did it signed in with the
+// directory; and, for a change, each value before and after, the
 // after in bold. Under them, what else the entry says, and that no entry is ever changed.
 const props = defineProps<{ entry: Entry }>();
 const { t, te } = useI18n();
@@ -55,6 +56,7 @@ const detail = computed(() => {
       <dd>
         <span v-if="entry.ip_address" class="bc-mono">{{ from }}</span>
         <template v-else>{{ from }}</template>
+        <template v-if="entry.details.via === 'directory'"> · {{ t("activity.panel.withDirectory") }}</template>
       </dd>
     </template>
   </dl>

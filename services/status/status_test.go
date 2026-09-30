@@ -31,7 +31,9 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/directory"
 	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -416,6 +418,79 @@ func TestDots(t *testing.T) {
 			}
 			if !maps.Equal(r.Health, dots) {
 				t.Fatalf("the report's dots %v, the side nav's %v", r.Health, dots)
+			}
+		})
+	}
+}
+
+// directoryAt is a directory that does as h says, or is off; it remembers
+// whether it was last asked afresh.
+type directoryAt struct {
+	h     *staff.DirectoryHealth
+	fresh bool
+}
+
+func (d *directoryAt) DirectoryHealth(_ context.Context, fresh bool) (staff.DirectoryHealth, bool) {
+	d.fresh = fresh
+	if d.h == nil {
+		return staff.DirectoryHealth{}, false
+	}
+	return *d.h, true
+}
+
+// The directory, while it is on, has a dot beside Staff sign-in and a row
+// of Health, and Server's dot takes it too: fine while the first server
+// answers, a look needed while a backup answers in its place, failing while
+// none does or the settings cannot be used. The side nav takes what the
+// directory last said; Check now asks it afresh.
+func TestTheDirectorysDot(t *testing.T) {
+	answered := directory.Health{Server: "ldaps://dc1.example.com", Took: 84 * time.Millisecond}
+	gone := directory.Step{Name: "reach", Server: "ldaps://dc1.example.com", State: directory.Failed,
+		Why: directory.NotAnswering, Detail: "connection refused"}
+	tests := []struct {
+		name  string
+		h     *staff.DirectoryHealth
+		state string
+	}{
+		{"off", nil, ""},
+		{"answering", &staff.DirectoryHealth{Health: answered}, OK},
+		{"a backup answering", &staff.DirectoryHealth{Health: directory.Health{
+			Server: "ldaps://dc2.example.com", Took: time.Millisecond, Failed: directory.Trial{gone},
+		}}, Warn},
+		{"none answering", &staff.DirectoryHealth{Health: directory.Health{Failed: directory.Trial{gone}}}, Danger},
+		{"settings that cannot work", &staff.DirectoryHealth{Unusable: "no server"}, Danger},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newService(openDB(t), false, started.Add(time.Minute))
+			d := &directoryAt{h: tt.h}
+			s.opts.Directory = d
+			dots, err := s.Dots(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := OK
+			if tt.state != "" {
+				server = tt.state
+			}
+			if dots["signin"] != tt.state || dots["server"] != server || d.fresh {
+				t.Fatalf("dots %v, asked afresh %v", dots, d.fresh)
+			}
+			r, err := s.Report(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !d.fresh || !maps.Equal(r.Health, dots) {
+				t.Fatalf("the report's dots %v, asked afresh %v", r.Health, d.fresh)
+			}
+			if tt.h == nil {
+				if r.Directory != nil {
+					t.Fatalf("a directory that is off has a row: %+v", r.Directory)
+				}
+				return
+			}
+			if r.Directory == nil || r.Directory.State != tt.state || r.Directory.Server != tt.h.Server {
+				t.Fatalf("the directory's row %+v", r.Directory)
 			}
 		})
 	}

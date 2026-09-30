@@ -113,7 +113,8 @@ func (s *Service) Add(ctx context.Context, p *Principal, in NewMember) (*WithTem
 }
 
 // SetRole changes somebody's role. Nobody changes their own, only an Admin
-// makes or unmakes an Admin, and the last Admin stays one.
+// makes or unmakes an Admin, and the last local Admin stays one. A directory
+// account's role is its groups' (FromTheDirectory).
 func (s *Service) SetRole(ctx context.Context, p *Principal, id uint64, role string) (*models.Staff, error) {
 	if !IsRole(role) {
 		return nil, apierr.Validation("There is no such role.").WithDetails(map[string]any{"field": "role"})
@@ -122,6 +123,9 @@ func (s *Service) SetRole(ctx context.Context, p *Principal, id uint64, role str
 		return nil, apierr.Forbidden("Nobody changes their own role: ask another Admin.")
 	}
 	return s.change(ctx, p.Actor(), id, func(tx *gorm.DB, a *models.Staff) (string, map[string]any, error) {
+		if a.Source == models.SourceDirectory {
+			return "", nil, FromTheDirectory(a, "Their role comes from their directory groups, so it is changed in the directory.")
+		}
 		if a.Role == role {
 			return "", nil, nil
 		}
@@ -154,6 +158,9 @@ func (s *Service) SetTemporaryPassword(ctx context.Context, p *Principal, id uin
 	}
 	var signedOut int
 	a, err := s.change(ctx, p.Actor(), id, func(tx *gorm.DB, a *models.Staff) (string, map[string]any, error) {
+		if a.Source == models.SourceDirectory {
+			return "", nil, FromTheDirectory(a, "Their password is the directory's, so it is reset there.")
+		}
 		ended, err := endOthers(ctx, tx, a.ID, 0)
 		if err != nil {
 			return "", nil, err
@@ -183,12 +190,16 @@ func (s *Service) Unlock(ctx context.Context, p *Principal, id uint64) (*models.
 
 // TurnOff stops somebody signing in, and signs them out everywhere. The
 // account is kept, for the trail and for turning on again. Nobody turns
-// themselves off, and the last Admin stays on.
+// themselves off, and the last local Admin stays on. A directory account is
+// kept out by its groups instead.
 func (s *Service) TurnOff(ctx context.Context, p *Principal, id uint64) (*models.Staff, error) {
 	if id == p.Staff.ID {
 		return nil, apierr.Forbidden("Nobody turns themselves off: ask another Admin.")
 	}
 	return s.change(ctx, p.Actor(), id, func(tx *gorm.DB, a *models.Staff) (string, map[string]any, error) {
+		if a.Source == models.SourceDirectory {
+			return "", nil, FromTheDirectory(a, "To keep them out, take them out of the directory groups that give a role.")
+		}
 		if a.Disabled {
 			return "", nil, nil
 		}
@@ -260,21 +271,32 @@ func (s *Service) change(ctx context.Context, actor audit.Actor, id uint64,
 	return out, nil
 }
 
-// keepAnAdmin refuses a change that would leave no Admin able to sign in. The
-// Admins are read locked, so that two Admins taking each other's role at
-// once cannot both succeed.
+// keepAnAdmin refuses a change that would leave no Admin able to sign in
+// with a local account, the way in when the directory is down; an Admin
+// whose role is the directory's could lose it there at any time. The Admins
+// are read locked, so that two Admins taking each other's role at once
+// cannot both succeed.
 func keepAnAdmin(ctx context.Context, tx *gorm.DB, leaving uint64) error {
+	n, err := localAdmins(ctx, tx, leaving)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return apierr.Conflict("The last Admin with a local account stays an Admin: make another local account an Admin first.")
+	}
+	return nil
+}
+
+// localAdmins counts the local accounts that are Admins and turned on, but
+// for one (but, 0 for none), read locked.
+func localAdmins(ctx context.Context, tx *gorm.DB, but uint64) (int, error) {
 	var admins []models.Staff
-	if err := db.LockForUpdate(tx.WithContext(ctx)).Where("role = ? AND disabled = ?", models.RoleAdmin, false).
+	if err := db.LockForUpdate(tx.WithContext(ctx)).
+		Where("role = ? AND disabled = ? AND source = ? AND id <> ?", models.RoleAdmin, false, models.SourceLocal, but).
 		Find(&admins).Error; err != nil {
-		return fmt.Errorf("read the Admins: %w", err)
+		return 0, fmt.Errorf("read the Admins: %w", err)
 	}
-	for _, a := range admins {
-		if a.ID != leaving {
-			return nil
-		}
-	}
-	return apierr.Conflict("The last Admin stays an Admin: make somebody else an Admin first.")
+	return len(admins), nil
 }
 
 // temporaryPassword is a temporary password's hash and who set it, ready to

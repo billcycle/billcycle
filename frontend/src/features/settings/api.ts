@@ -221,6 +221,8 @@ export interface InUse {
 export interface Saved {
   changed: string[];
   cleared: string[];
+  // The directory's servers that answered a save of Staff sign-in that tried them first.
+  answered?: string[];
   settings: Omit<Settings, "health" | "in_use" | "expiring" | "late_fee_figures" | "pictures"> & {
     health: Settings["health"] | null;
     in_use: InUse | null;
@@ -333,8 +335,35 @@ export interface ServerReport {
     // stripe, or dev for the development stand-in for Stripe.
     billing_provider: string;
   };
+  // How the directory that staff sign in with does, for its row of Health; null while it is off.
+  directory: ServerDirectory | null;
   // The side nav's dots as of this report, as the settings answer has them.
   health: Record<string, Health>;
+}
+
+// ServerDirectory is how the directory does, asked as a sign-in asks it: its servers in turn, until one answers, takes
+// the bind account and has the base DN (directoryResponse).
+export interface ServerDirectory {
+  // ok while the first server answers, warn while a backup answers in its place, danger while none does.
+  state: Health;
+  // The server that answered, as the settings give it, and how long it took; "" and 0 when none did.
+  server: string;
+  took_ms: number;
+  // The steps that failed, one for each server that did not answer, in the order asked.
+  failed: ServerDirectoryStep[];
+  // Why the saved settings cannot be used at all; "" while they can.
+  unusable: string;
+  // When it was asked, and when it is asked again at the soonest.
+  asked_at: string;
+  next_at: string;
+}
+
+// ServerDirectoryStep is a step that failed: reach, bind or base, at a server, and why (directoryStepResponse).
+export interface ServerDirectoryStep {
+  name: "reach" | "bind" | "base";
+  server: string;
+  why: "not_answering" | "not_trusted" | "not_encrypted" | "refused" | "otherwise";
+  detail: string;
 }
 
 // ServerEvents is how one payment provider's events stand, for its row of Health (eventsResponse).
@@ -427,4 +456,58 @@ export function getServer(): Promise<ServerReport> {
 // would send them.
 export function testMail(to: string, settings: Changes): Promise<MailTest> {
   return call<MailTest>("POST", "/admin/settings/mail/tests", { to, settings });
+}
+
+// A step of Test with my account (Settings › Staff sign-in): each server's (reach, bind, base), then the person's
+// (person, password, groups), with how it went, why it failed, as the server names the reasons, and what the directory
+// said.
+export interface DirectoryStep {
+  name: "reach" | "bind" | "base" | "person" | "password" | "groups";
+  server: string;
+  state: "not_reached" | "passed" | "failed";
+  why:
+    | ""
+    | "not_answering"
+    | "not_trusted"
+    | "not_encrypted"
+    | "refused"
+    | "kept_out"
+    | "nobody"
+    | "several"
+    | "no_group"
+    | "otherwise";
+  detail: string;
+  took_ms: number;
+}
+
+// DirectoryTest is how far a Test came: the step a sign-in would not get past, or null; the servers that answered all
+// they were asked; and who was found, with the role their groups give ("" for none) and the DN of the group that gave
+// it. local_has_username is that a local account has the username found, so that they could not sign in with the
+// directory, and you_are_local that whoever tested signs in with a local account, which stays as it is.
+export interface DirectoryTest {
+  steps: DirectoryStep[];
+  stopped: DirectoryStep | null;
+  answered: string[];
+  took_ms: number;
+  person: { username: string; name: string; email: string; role: string; group: string } | null;
+  local_has_username: boolean;
+  you_are_local: boolean;
+}
+
+// testDirectory signs in to the directory as the person testing, with Staff sign-in as typed: settings are the
+// section's, unsaved, a bind password kept as saved sent as null. Nothing is saved, and whatever the directory said is
+// an answer, not an error.
+export function testDirectory(username: string, password: string, settings: Changes): Promise<DirectoryTest> {
+  return call<DirectoryTest>("POST", "/admin/settings/signin/directory-tests", { username, password, settings });
+}
+
+// SignInFacts are what Settings › Staff sign-in says beside the directory's settings: the certificates saved, by whom
+// each is for and when it expires, and the names of those who signed in with each group's role, by the group's DN.
+export interface SignInFacts {
+  certificates: { subject: string; expires_at: string }[];
+  signed_in: Record<string, string[]>;
+}
+
+export function getSignInFacts(signal?: AbortSignal): Promise<SignInFacts> {
+  return call<SignInFacts>("GET", "/admin/settings/signin/facts", undefined, signal);
 }

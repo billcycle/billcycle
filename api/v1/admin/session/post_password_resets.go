@@ -34,5 +34,7 @@ func (h *Handler) postPasswordResets(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, resetRequestedResponse{Minutes: int(h.staff.Rules().ResetFor / time.Minute)})
+	response.OK(c, resetRequestedResponse{
+		Minutes: int(h.staff.Rules().ResetFor / time.Minute), Directory: h.staff.Joining().On,
+	})
 }

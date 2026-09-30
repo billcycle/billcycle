@@ -8,18 +8,25 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
 import { useStaffLengths } from "@/composables/useStaffLengths";
 import type { Setting, Value } from "@/features/settings/api";
+import DirectorySection from "@/features/settings/components/DirectorySection.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
+import { useDirectoryWords } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-// Settings › Staff sign-in: how staff sign in to admin. Local accounts are the passwords BillCycle keeps: the fewest
-// characters a new one may have, whether a common one is refused, the lock wrong ones put on an account, and how long a
-// reset link works. Sessions are how long a sign-in lasts, unused and at the most. Every setting asks for the password
-// typed lately, which each section says once, beside its title, as drawn. Admins change them (settings.team), as they
-// change who is on the team; the other roles that may see settings see them.
+// Settings › Staff sign-in: how staff sign in to admin. The directory is Active Directory, or another LDAP directory,
+// whose people sign in with its passwords, their groups giving their role (DirectorySection). Local accounts are the
+// passwords BillCycle keeps: the fewest characters a new one may have, whether a common one is refused, the lock wrong
+// ones put on an account, and how long a reset link works; they always work, so admin can be reached when the directory
+// is down. Sessions are how long a sign-in lasts, unused and at the most. Every setting asks for the password typed
+// lately, which each section says once, beside its title, as drawn. Admins change them (settings.team), as they change
+// who is on the team; the other roles that may see settings see them.
+//
+// While the directory is on, saving a change to it tries the directory first, and saves only when it answers, which
+// the bar says.
 //
 // The rows of how BillCycle always works are words, as drawn: one form for everyone, a password reset by an emailed link,
 // temporary passwords, and the password asked for again before a sensitive change. How long a temporary password works
@@ -33,8 +40,33 @@ import { useToastsStore } from "@/stores/toasts";
 // The drawing's link to the sign-in form under Usernames is left out: it would lead whoever follows it, signed in,
 // straight back to Home.
 const LOCK = ["lock_tries", "lock_minutes"];
+// The directory's settings, which a save tries the directory with while it is on. The bind account is one row, and so
+// is where people are.
+const DIRECTORY = [
+  "directory",
+  "directory_servers",
+  "directory_ca",
+  "bind_dn",
+  "bind_password",
+  "base_dn",
+  "user_filter",
+  "directory_groups",
+];
+const ONE_ROW: Record<string, string> = {
+  lock_minutes: "lock_tries",
+  bind_password: "bind_dn",
+  user_filter: "base_dn",
+};
 // The settings with a row here; a refusal that names another is said above the bar.
-const ROWS = ["password_length", "refuse_common", ...LOCK, "reset_link_lasts", "idle_after", "session_lasts"];
+const ROWS = [
+  ...DIRECTORY,
+  "password_length",
+  "refuse_common",
+  ...LOCK,
+  "reset_link_lasts",
+  "idle_after",
+  "session_lasts",
+];
 
 type Get = (name: string) => Value | null | undefined;
 
@@ -43,10 +75,11 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const form = useSettingsForm("signin");
 const { values, settings, refused } = form;
-const ids = { common: useId() };
+const ids = { common: useId(), local: useId() };
 onMounted(() => void form.load());
 
 const canChange = computed(() => session.can("settings.team"));
+const { serversNamed } = useDirectoryWords();
 const lengthWords = useLengthWords("hours");
 const minutesSaid = (n: number): string => lengthWords(`${n}m`);
 
@@ -137,16 +170,26 @@ const resetAll = (names: string[]): void => names.forEach((n) => form.reset(n));
 const { temporaryFor, recentFor } = useStaffLengths();
 
 // What the bar counts is rows, as the person changed them: the lock's tries and minutes are one change.
-const changes = computed(() => new Set(form.dirty.value.map((n) => (LOCK.includes(n) ? LOCK[0] : n))).size);
+const changes = computed(() => new Set(form.dirty.value.map((n) => ONE_ROW[n] ?? n)).size);
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
+// While the directory is on, the bar says that saving tries it first; turning it off saves at once.
+const directoryOn = computed(() => values.directory === true);
+const directoryTried = computed(() => directoryOn.value && DIRECTORY.some((n) => form.isDirty(n)));
+// A Test that a server did not answer as a sign-in needs holds Save while the settings stay as tested.
+const directoryBlocked = ref(false);
 
 async function submit(): Promise<void> {
-  if (!canChange.value || form.busy.value || changes.value === 0) {
+  if (!canChange.value || form.busy.value || changes.value === 0 || directoryBlocked.value) {
     return;
   }
   if (await form.save()) {
     refills.forEach((r) => r());
-    toasts.success(t("settings.save.saved"));
+    const answered = form.answered.value;
+    toasts.success(
+      answered.length
+        ? t("signinSettings.savedAnswered", { servers: serversNamed(answered) })
+        : t("settings.save.saved"),
+    );
     // The pages that say the rules take them from the session, which is read again to have them as saved.
     void session.reread().catch(() => undefined);
   }
@@ -158,6 +201,7 @@ async function submit(): Promise<void> {
     <div v-if="form.loadError.value" class="alert alert-danger" role="alert">{{ form.loadError.value }}</div>
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
+        <DirectorySection v-model:blocked="directoryBlocked" :form="form" />
         <SettingsSection :title="t('signinSettings.local')" :sub="t('signinSettings.localSub')" recent>
           <SettingRow :title="t('signinSettings.usernames')" :help="t('signinSettings.usernamesHelp')">
             <span class="d-inline-flex align-items-center gap-2">
@@ -165,6 +209,15 @@ async function submit(): Promise<void> {
             </span>
             <template #source>
               <span>{{ t("signinSettings.always") }}</span>
+            </template>
+          </SettingRow>
+          <SettingRow :title="t('signinSettings.allowLocal')">
+            <div class="form-check form-switch">
+              <input :id="ids.local" class="form-check-input" type="checkbox" role="switch" checked disabled />
+              <label class="form-check-label" :for="ids.local">{{ t("signinSettings.localSwitch") }}</label>
+            </div>
+            <template #source>
+              <span>{{ t("signinSettings.localAlways") }}</span>
             </template>
           </SettingRow>
           <SettingRow
@@ -346,7 +399,15 @@ async function submit(): Promise<void> {
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>
           </div>
-          <SaveBar :count="changes" :busy="form.busy.value" :read-only="!canChange" @discard="form.discard" />
+          <SaveBar
+            :count="changes"
+            :busy="form.busy.value"
+            :read-only="!canChange"
+            :idle="directoryOn ? t('signinSettings.directoryIdle') : ''"
+            :why="directoryTried ? t('signinSettings.directoryTried') : ''"
+            :blocked="directoryBlocked ? t('signinSettings.directoryMustAnswer') : ''"
+            @discard="form.discard"
+          />
         </SettingsSection>
       </fieldset>
     </form>

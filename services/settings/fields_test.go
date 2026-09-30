@@ -74,6 +74,9 @@ func TestTheSettings(t *testing.T) {
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
 		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",
+		"signin.directory boolean", "signin.directory_servers text", "signin.directory_ca text",
+		"signin.bind_dn text", "signin.bind_password text", "signin.base_dn text", "signin.user_filter text",
+		"signin.directory_groups text",
 		"signin.password_length integer", "signin.refuse_common boolean", "signin.lock_tries integer",
 		"signin.lock_minutes integer", "signin.reset_link_lasts duration", "signin.idle_after duration",
 		"signin.session_lasts duration",
@@ -103,11 +106,11 @@ func TestTheSettings(t *testing.T) {
 			t.Errorf("choices for %s, which is not a setting or has none", whole)
 		}
 	}
-	// Each secret bound to a server, and the setting that names the server,
-	// is one there is: apply finds them by name, and a name that found
+	// Each secret bound to a server, and each setting that names where it
+	// goes, is one there is: apply finds them by name, and a name that found
 	// nothing would keep the secret from following a new server in name only.
-	for secret, server := range addresses {
-		for _, whole := range []string{secret, server} {
+	for secret, servers := range addresses {
+		for _, whole := range append([]string{secret}, servers...) {
 			if _, ok := findWhole(whole); !ok {
 				t.Errorf("addresses names %s, which is not a setting", whole)
 			}
@@ -169,6 +172,7 @@ func TestSecretAndRecentSettings(t *testing.T) {
 	}
 	if want := []string{
 		"stripe.stripe_secret_key", "stripe.stripe_webhook_secret", "paypal.paypal_secret", "mail.smtp_password",
+		"signin.bind_password",
 	}; !reflect.DeepEqual(secret, want) {
 		t.Fatalf("secret = %q, want %q", secret, want)
 	}
@@ -177,18 +181,23 @@ func TestSecretAndRecentSettings(t *testing.T) {
 		"paypal.paypal_client_id", "paypal.paypal_secret",
 		"portal.link_for", "portal.stay_for", "portal.links_for",
 		"mail.smtp_host", "mail.smtp_password",
+		"signin.directory", "signin.directory_servers", "signin.directory_ca", "signin.bind_dn",
+		"signin.bind_password", "signin.base_dn", "signin.user_filter", "signin.directory_groups",
 		"signin.password_length", "signin.refuse_common", "signin.lock_tries", "signin.lock_minutes",
 		"signin.reset_link_lasts", "signin.idle_after", "signin.session_lasts",
 	}; !reflect.DeepEqual(recent, want) {
 		t.Fatalf("recent = %q, want %q", recent, want)
 	}
-	// Each secret bound to a server is a secret, and the server a setting of
-	// its section, so that both are in the one edit that changes them.
-	for secret, address := range addresses {
+	// Each secret bound to a server is a secret, and each setting it is
+	// bound to a setting of its section, so that both are in the one edit
+	// that changes them.
+	for secret, servers := range addresses {
 		sf, ok := findWhole(secret)
-		af, found := findWhole(address)
-		if !ok || !found || !sf.secret || sf.section != af.section {
-			t.Errorf("%s is bound to %s", secret, address)
+		for _, address := range servers {
+			af, found := findWhole(address)
+			if !ok || !found || !sf.secret || sf.section != af.section {
+				t.Errorf("%s is bound to %s", secret, address)
+			}
 		}
 	}
 }

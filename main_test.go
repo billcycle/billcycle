@@ -47,6 +47,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -490,8 +491,9 @@ func TestRunContextLogsAtTheSavedLevel(t *testing.T) {
 	}
 }
 
-// The log level follows Settings › Server while the server runs, and
-// payments online follow Stripe's keys, and PayPal's.
+// The log level follows Settings › Server while the server runs, payments
+// online follow Stripe's keys, and PayPal's, and the directory's sessions end
+// while it is off.
 func TestTheServerFollowsTheSettings(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
 	if err := migrations.Run(gdb); err != nil {
@@ -511,7 +513,7 @@ func TestTheServerFollowsTheSettings(t *testing.T) {
 	online := provider.NewSwitch(config.ProviderStripe, nil)
 	payPal := provider.NewSwitch(paypal.Name, nil)
 	watchSettings(store, level, func(settings.Values) {}, connect.New(online, payPal, "https://billing.example.com",
-		connect.Options{}, testsupport.Logger()))
+		connect.Options{}, testsupport.Logger()), staff.New(gdb, staff.Options{Settings: store}, testsupport.Logger()))
 
 	for _, want := range []slog.Level{slog.LevelDebug, slog.LevelError} {
 		name, _ := json.Marshal(strings.ToLower(want.String()))
@@ -552,6 +554,31 @@ func TestTheServerFollowsTheSettings(t *testing.T) {
 	}
 	if !payPal.Ready() {
 		t.Fatal("PayPal's keys were saved, and PayPal is not ready")
+	}
+
+	subject := strings.Repeat("ab", 32)
+	person := models.Staff{
+		Username: "farah", Name: "Farah Nasser", Role: models.RoleAdmin, Source: models.SourceDirectory,
+		Subject: &subject, CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := gdb.Create(&person).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Create(&models.StaffSession{
+		StaffID: person.ID, TokenHash: strings.Repeat("cd", 32), Via: models.SourceDirectory,
+		CreatedAt: time.Now(), LastSeenAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), RecentAuthAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Save(t.Context(), settings.Edit{
+		Section: settings.SectionSignIn, Actor: audit.Staff(7, "Sam Ortiz"), Recent: true,
+		Values: map[string]json.RawMessage{"password_length": json.RawMessage(`14`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var open int64
+	if err := gdb.Model(&models.StaffSession{}).Count(&open).Error; err != nil || open != 0 {
+		t.Fatalf("%d sessions with the directory off (%v)", open, err)
 	}
 }
 

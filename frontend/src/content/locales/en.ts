@@ -463,6 +463,9 @@ export const en = {
     again: "Send it again",
     sentLead: "If {username} has a password kept in BillCycle, a reset link is on its way",
     sentRest: "to the email address on that account. It works once, within {length}.",
+    // While the directory is on, whatever was typed.
+    sentDirectory:
+      "If you sign in with your work network account, change your password where you change it for your computer: BillCycle never keeps it.",
     back: "Back to sign-in",
   },
   // The page a reset link opens.
@@ -2363,7 +2366,9 @@ export const en = {
     import: "Import from another system",
     importDetail: "Customers, invoices, quotes and payments, with their numbers",
     team: "Add your team",
-    teamDetail: "Each with a temporary password",
+    teamDetail: "Each with a temporary password, or from the directory",
+    directory: "Turn on directory sign-in",
+    directoryDetail: "AD or LDAP, with groups for roles",
     open: "Open",
     openBillCycle: "Open BillCycle",
     // Once the thirty minutes are up, with no Admin made.
@@ -2425,7 +2430,7 @@ export const en = {
       customersGo: "Import",
       team: "Add your team",
       teamDone: "{count} people can sign in",
-      teamTodo: "Each with a temporary password",
+      teamTodo: "Each with a temporary password, or from the directory",
       teamGo: "Add",
     },
     // The four figures, at nothing before anything is billed.
@@ -6713,15 +6718,27 @@ export const en = {
   profile: {
     title: "Your profile",
     sub: "Signed in with a BillCycle password",
+    subDirectory: "Signed in with the directory",
     localAccount: "Local account",
+    directoryAccount: "Directory account",
+    roleFromGroup:
+      "Your role comes from the directory group {group}, checked each time you sign in, so it cannot be changed in BillCycle.",
     details: "Details",
     save: "Save changes",
     saved: "Saved.",
     name: "Name",
     username: "Username",
     usernameHelp: "You sign in with it",
+    usernameHelpDirectory: "Your directory username, which you sign in with",
     email: "Email",
     emailHelp: "Where your notices and password resets go",
+    fromDirectory: "From the directory",
+    setInDirectory: "Name and email are set in the directory. A change there shows here at your next sign-in.",
+    // A directory account's password card.
+    directoryPassword: {
+      lead: "Your password is managed by the directory.",
+      rest: "BillCycle checks it with the directory and never keeps it. Change it where you change your computer sign-in, or ask whoever looks after the directory.",
+    },
     password: "Password",
     changedOn: "Changed {day}",
     changedJustNow: "Changed just now",
@@ -9075,6 +9092,12 @@ export const en = {
         unlocked: "unlocked {name}’s account",
         turned_off: "turned off {name}’s account",
         turned_on: "turned {name}’s account back on",
+        // Somebody in a group that gives a role, signing in for the first time.
+        joined: "joined the team from the directory",
+        // BillCycle, giving a directory account the role its groups give at a sign-in.
+        role_from_groups: "changed {name}’s role from {before} to {after}, as their directory groups give",
+        role_from_groupsNone: "gave {name} the role {after}, as their directory groups give",
+        no_group: "turned away {name}, who is in none of the directory groups that give a role",
       },
       settings: {
         changed: "changed the {settings}",
@@ -9359,6 +9382,8 @@ export const en = {
       sentBy: "Sent by {name}",
       to: "To {to}",
       role: "As {role}",
+      // The directory group that gave a directory account its role, by its name.
+      group: "From the directory group {group}",
       // Under staff's look at a customer's portal, whom they saw it as: "As Jamie Cole sees it".
       seenAs: "As {name} sees it",
       server: "On the server",
@@ -9545,6 +9570,14 @@ export const en = {
       keep_trying: "time emails are tried for",
       log_level: "log level",
       debug_for: "length of debug logging",
+      directory: "directory sign-in",
+      directory_servers: "directory’s servers",
+      directory_ca: "directory’s certificate",
+      bind_dn: "bind DN",
+      bind_password: "bind password",
+      base_dn: "base DN",
+      user_filter: "user filter",
+      directory_groups: "directory’s groups",
       password_length: "least length of a staff password",
       refuse_common: "refusal of common passwords",
       lock_tries: "wrong tries before a lock",
@@ -9628,6 +9661,8 @@ export const en = {
       when: "When",
       where: "Where",
       from: "From",
+      // After the address, for whatever a member of staff who signed in with the directory did.
+      withDirectory: "signed in with the directory",
       change: "The change",
       setting: "Setting",
       what: "What",
@@ -9754,13 +9789,18 @@ export const en = {
   // rules here, and locked after wrong ones; Sessions say how long a sign-in lasts. Each section's settings ask for the
   // password typed lately. A row of how BillCycle always works says so under it.
   signinSettings: {
-    sub: "How staff sign in: local accounts, and how long a session lasts.",
+    sub: "How staff sign in: local accounts, the directory and its groups, and how long a session lasts.",
     local: "Local accounts",
-    localSub: "A password kept by BillCycle.",
+    localSub:
+      "A password kept by BillCycle. At least one Admin keeps one, so admin can be reached when the directory is down.",
     usernames: "Usernames",
-    usernamesHelp: "Everyone signs in with a username and a password, on one form.",
+    usernamesHelp:
+      "Everyone signs in with a username and a password, on one form. BillCycle works out whether the account is local or in the directory.",
     oneForm: "One form for everyone",
     always: "How BillCycle always works",
+    allowLocal: "Allow local accounts",
+    localSwitch: "Local accounts",
+    localAlways: "Always: the way in when the directory is down",
     length: "Passwords are at least",
     lengthLabel: "Least length",
     characters: "characters",
@@ -9787,7 +9827,7 @@ export const en = {
     resetting: "Resetting a password",
     // "Team" is a link to Settings › Team.
     resettingHelp:
-      "A local account can reset its own, with a link emailed to it. An Admin can send that link, or set a temporary password, on {team}.",
+      "A local account can reset its own, with a link emailed to it. An Admin can send that link, or set a temporary password, on {team}. A directory password is reset in the directory.",
     team: "Team",
     emailedLink: "With an emailed link",
     temporary: "Temporary passwords",
@@ -9802,6 +9842,165 @@ export const en = {
     // How long a typed password counts, as the server says: "15 minutes".
     sensitiveHelp:
       "Keys, passwords, the team and these settings ask for the password when it was not typed in the last {length}.",
+    // Saving while the directory is on: the bar's words with nothing changed, and after the count with a change to the
+    // directory, or with a Test that the directory did not answer for the settings as typed.
+    directoryIdle: "Saving tries the directory first, so a change cannot lock you out.",
+    directoryTried: "the directory is tried again first",
+    directoryMustAnswer: "the directory must answer first",
+    // A save that tried the directory first, by the servers that answered: "dc1", "dc1 and dc2".
+    savedAnswered: "Saved: the directory answered from {servers}.",
+    // The Directory section: Active Directory, or another LDAP directory, that staff sign in with.
+    directory: {
+      title: "Directory (AD/LDAP)",
+      sub: "Staff sign in with their directory username and password, and their groups give their role.",
+      use: "Sign in with the directory",
+      useHelp:
+        "Staff sign in with their directory account, and their groups give their role. Off: local accounts only.",
+      useSwitch: "Use the directory",
+      servers: "Servers",
+      serversHelp: "Tried in order. LDAPS, or StartTLS on port 389.",
+      server: "Server",
+      backup: "Backup server",
+      addBackup: "Add a backup server",
+      serverPlaceholder: "ldaps://dc1.example.com",
+      // The servers, as a source line says them, by the first part of each one's name: "dc1 only", "dc1 and dc2".
+      serversOne: "{a} only",
+      serversTwo: "{a} and {b}",
+      none: "none",
+      certificate: "Certificate",
+      certificateHelp: "The authority that signed the directory's certificate, when it is your own.",
+      // Without a certificate of the business's own, the directory's is checked against these alone.
+      publicAuthorities: "the public authorities",
+      publicOnly: "The public authorities",
+      // A certificate that was saved, before the server says whose it is.
+      ownCertificate: "A certificate of your own",
+      // A saved certificate by whom it is for and when it stops working: "Fjord Works Root CA · until Dec 1, 2036". A
+      // bundle is named by its first, and the one that stops working first.
+      certificateSaid: "{subject} · until {date}",
+      certificatesSaid: "{subject} and {n} more · until {date}",
+      replace: "Replace",
+      addCertificate: "Add a certificate",
+      chooseCertificate: "Choose the authority's certificate, in PEM",
+      bind: "Bind account",
+      bindHelp: "A service account that may read users and groups, and nothing more.",
+      bindDN: "Bind DN",
+      bindDNPlaceholder: "cn=billcycle,ou=service,dc=example,dc=com",
+      bindPassword: "Bind password",
+      // The bind password, as a source line says it.
+      sealedPassword: "the sealed password",
+      // Under the bind password kept sealed: who saved it, and when.
+      sealed: "Sealed and write-only",
+      sealedBy: "Sealed and write-only · saved by {who}, {when}",
+      // The bind password goes only to the servers and the bind account it was typed for.
+      passwordAgain: "type the bind password again for the new server or account",
+      cleared:
+        "The bind password was removed: it was typed for the servers and the bind account before they changed. Type it again before turning the directory on.",
+      where: "Where people are",
+      whereHelp: "The base DN to search under, and how a username is found.",
+      baseDN: "Base DN",
+      baseDNPlaceholder: "dc=example,dc=com",
+      userFilter: "User filter",
+      // The braces are written as vue-i18n writes a brace that is not a variable's.
+      userFilterPlaceholder: "(&(objectClass=user)(sAMAccountName={'{'}username{'}'}))",
+      // An empty user filter finds people by the names Active Directory and OpenLDAP know them by.
+      usualFilter: "the usual filter",
+      groups: "Groups and roles",
+      groupsHelp:
+        "Each group gives a role, Admin included. A directory user's role always comes from their groups, checked at every sign-in, so it is changed in the directory, never here. Members of none of these groups cannot sign in; someone in two gets the role that can do more.",
+      group: "Directory group",
+      role: "Role",
+      // Who signed in with the role a group gives, beside it.
+      signedIn: "Signed in",
+      noOneYet: "No one yet",
+      roleFor: "Role for {group}",
+      groupDN: "Group DN",
+      groupPlaceholder: "cn=billcycle-admins,ou=groups,dc=example,dc=com",
+      addGroup: "Add a group",
+      remove: "Remove",
+      removeGroup: "Remove {group}",
+      newGroup: "the new group",
+      noGroups: "no groups",
+      // "1 group", as a source line says the groups.
+      groupsSaid: "{n} group | {n} groups",
+      // The groups that make Admins, by name: "BillCycle Admins", "BillCycle Admins and Owners".
+      adminsWarning:
+        "Members of {groups} are Admins here, so whoever can change that group's members in the directory decides who is an Admin. Keep it to people who already are. | Members of {groups} are Admins here, so whoever can change those groups' members in the directory decides who is an Admin. Keep it to people who already are.",
+      and: "{a} and {b}",
+    },
+    // Test with my account, at the foot of the Directory section, and what came of it: a lead in bold, and the rest.
+    test: {
+      title: "Test with my account",
+      sub: "Signs in to the directory as you, with the settings above as typed. Nothing is saved, and the password is not kept.",
+      username: "Your directory username",
+      password: "Password",
+      button: "Test with my account",
+      // "The directory answered in 84 ms, from dc1 and from dc2."
+      answered: { lead: "The directory answered in {took}", rest: ", {servers}." },
+      fromServer: "from {server}",
+      // "Found Alex Rivera (arivera, alex@example.com) in BillCycle Admins, so you would sign in as an Admin."
+      found: "Found {name} ({who}) in {group}, so you would sign in as {role}.",
+      foundUnnamed: "Found {who} in {group}, so you would sign in as {role}.",
+      as: { admin: "an Admin", billing: "Billing", staff: "Staff", viewer: "a Viewer" },
+      localStays: "Your local account stays as it is.",
+      // A server that did not answer as a sign-in needs, which a sign-in would go past.
+      passedOver: "{server} was passed over: {detail}.",
+      // The backup, which failed where the first server did not, or where every server was passed over.
+      backupFailed: "The backup server, {server}, failed the test: {detail}.",
+      local: {
+        lead: "A local account has the username {username},",
+        rest: "so signing in as {username} uses it, and never reaches the directory.",
+      },
+      notAnswering: {
+        lead: "{server} is not answering:",
+        rest: "{detail}. Check the server and its port. Nothing was saved.",
+      },
+      notTrusted: {
+        lead: "{server}'s certificate is not trusted:",
+        rest: "{detail}. Check the certificate, and that the server's name is the one on its own. Nothing was saved.",
+      },
+      notEncrypted: {
+        lead: "{server} would not encrypt the connection:",
+        rest: "{detail}. Use ldaps://, or a server that takes StartTLS. Nothing was saved.",
+      },
+      bindRefused: {
+        lead: "The directory refused the bind account:",
+        rest: "{detail}. Check the bind DN and its password. Nothing was saved.",
+      },
+      bindOther: {
+        lead: "{server} would not take the bind account:",
+        rest: "{detail}. Check the bind DN. Nothing was saved.",
+      },
+      base: {
+        lead: "{server} could not search the base DN:",
+        rest: "{detail}. Check the base DN, and that the bind account may read it. Nothing was saved.",
+      },
+      nobody: {
+        lead: "The directory has nobody with the username {username}.",
+        rest: "It looked for {detail}. Check the username, the base DN and the user filter.",
+      },
+      several: {
+        lead: "Several people in the directory have the username {username},",
+        rest: "so nobody could sign in with it. It looked for {detail}. Have the user filter find one.",
+      },
+      personOther: { lead: "The directory could not look for {username}:", rest: "{detail}." },
+      wrongPassword: { lead: "The directory refused your password:", rest: "{detail}." },
+      keptOut: { lead: "The directory keeps you out:", rest: "{detail}." },
+      noGroup: {
+        lead: "You are in none of the groups above,",
+        rest: "so you could not sign in. Add yourself to one of them in the directory, or add one of your groups here.",
+      },
+      groupsOther: { lead: "The directory could not say which groups you are in:", rest: "{detail}." },
+      // Groups above that the directory does not have, after why someone could not sign in.
+      missing: "Of the groups above, {detail}.",
+      // Under the setting that a server's answer points to, while the settings are as tested.
+      at: {
+        notAnswering: "Not answering",
+        notTrusted: "Not trusted",
+        notEncrypted: "Would not encrypt",
+        refused: "Refused: {detail}",
+        base: "Could not search it",
+      },
+    },
   },
   // Settings › Server.
   server: {
@@ -9851,6 +10050,19 @@ export const en = {
       paypal: "PayPal",
       dev_paypal: "PayPal stand-in",
     },
+    // The directory's row, while it is on: "dc1.example.com answered in 84 ms.", after each server that did not answer.
+    directory: "Directory",
+    directoryAnswered: "{server} answered in {took}.",
+    directoryFailed: {
+      notAnswering: "{server} is not answering: {detail}.",
+      notTrusted: "{server} showed a certificate that is not trusted here: {detail}.",
+      notEncrypted: "{server} would not encrypt the connection: {detail}.",
+      bindRefused: "{server} refused the bind account: {detail}.",
+      bindOther: "{server} would not take the bind account: {detail}.",
+      base: "{server} could not search the base DN: {detail}.",
+    },
+    directoryLeftAlone: "It is asked again at {when}, not sooner, so that the directory does not lock the account out.",
+    directoryUnusable: "The saved settings cannot be used: {problem}",
     lastEvent: "Last payment event {when}.",
     noEvent: "Last payment event none yet.",
     eventsFailed: "{n} event failed to process. | {n} events failed to process.",
@@ -10725,6 +10937,11 @@ export const en = {
     role: "Role",
     you: "(you)",
     localAccount: "Local account",
+    directoryAccount: "Directory",
+    // Under a directory account's role: "from the directory group Accounting".
+    fromGroup: "from the directory group {group}",
+    noGroup: "No group",
+    inNoGroup: "in none of the groups that give a role",
     lastSignedIn: "last signed in {when}",
     notSignedIn: "not signed in yet",
     hasTemporary: "has a temporary password to sign in with",
@@ -10758,6 +10975,32 @@ export const en = {
     },
     roleHelp: "Only an Admin can choose Admin.",
     roleHelpLink: "What each role can do",
+    // How a person added signs in, asked while the directory is on.
+    signsInWith: "Signs in with",
+    via: {
+      local: "A local account",
+      localHelp: "BillCycle makes a temporary password for you to give them.",
+      directory: "The directory",
+      directoryHelp: "Add them to a mapped group instead; they join at their first sign-in.",
+    },
+    // "Staff sign-in" is a link to Settings › Staff sign-in.
+    viaDirectory:
+      "There is nothing to add here: once they are in a group mapped on {signin}, they join the team at their first sign-in, with the role that group gives.",
+    signin: "Staff sign-in",
+    // How people join from the directory, under the team.
+    directory: {
+      title: "From the directory",
+      joining: "Joining",
+      joiningHelp:
+        "People in a group mapped on {signin} join the team at their first sign-in, with the role the group gives. Their role, their access and their password are changed in the directory.",
+      offHelp:
+        "The directory is off on {signin}, so the people who sign in with it cannot sign in. Their accounts stay, and they sign in again once it is back on.",
+      off: "Off",
+      // A group and the role it gives: "Accounting → Billing", the role in bold.
+      gives: "{group} → {role}",
+      noGroups: "No groups are mapped yet",
+      source: "Set on Staff sign-in",
+    },
     addSubmit: "Add and make a temporary password",
     // The temporary password, shown once.
     temporaryTitle: "{name}'s temporary password",
@@ -10774,7 +11017,10 @@ export const en = {
     sub: "What Admins, Billing, Staff and Viewers can do, and who holds each role.",
     team: "Team",
     fourRoles: "The four roles",
-    fourRolesAbout: "Fixed: each person holds one. An Admin gives each person their role on Team.",
+    fourRolesAbout:
+      "Fixed: each person holds one. An Admin gives a local account its role on Team; a directory account's role always comes from its directory group, at sign-in.",
+    // A directory group mapped on Staff sign-in, beside the role it gives.
+    group: "Group: {group}",
     noOne: "No one",
     whatEachCanDo: "What each can do",
     what: "What",

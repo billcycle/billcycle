@@ -6,6 +6,7 @@ import { useLengthWords } from "@/composables/useLengthWords";
 import type { Entry } from "@/features/activity/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { groupName } from "@/features/settings/composables/useDirectoryWords";
 import { APPROVE } from "@/features/payments/composables/useTriesWords";
 import { units, type Unit } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
@@ -86,6 +87,8 @@ const TONES: Record<string, string> = {
   "staff.turned_on": "ok",
   "staff.turned_off": "warn",
   "staff.signed_in": "accent",
+  "staff.joined": "ok",
+  "staff.no_group": "warn",
   "quotes.draft_deleted": "warn",
   "quotes.sent": "accent",
   "quotes.sent_again": "accent",
@@ -251,6 +254,10 @@ export function useEntryWords() {
   function keypath(e: Entry): string {
     if (e.action === "staff.added" && e.details.via === "setup") {
       return "activity.entries.setup";
+    }
+    // A directory account that had no role, for being in none of the groups, is given one rather than changed.
+    if (e.action === "staff.role_from_groups" && !text(e.details.before)) {
+      return "activity.entries.staff.role_from_groupsNone";
     }
     if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
       return "activity.entries.payments.charged";
@@ -468,8 +475,17 @@ export function useEntryWords() {
         }
         break;
       case "staff.added":
+      case "staff.joined":
         if (text(d.role)) {
           parts.push(t("activity.detail.role", { role: role(d.role) }));
+        }
+        if (text(d.group)) {
+          parts.push(t("activity.detail.group", { group: groupName(text(d.group)) }));
+        }
+        break;
+      case "staff.role_from_groups":
+        if (text(d.group)) {
+          parts.push(t("activity.detail.group", { group: groupName(text(d.group)) }));
         }
         break;
       case "settings.changed":
@@ -1176,7 +1192,10 @@ export function useEntryWords() {
           after: shown(c.after),
         }));
       case "staff.role_changed":
-        return [{ what: t("activity.panel.role"), before: role(e.details.before), after: role(e.details.after) }];
+      case "staff.role_from_groups":
+        return [
+          { what: t("activity.panel.role"), before: shown(role(e.details.before)), after: role(e.details.after) },
+        ];
       case "taxes.region_rate_changed":
         return [{ what: t("activity.panel.rate"), before: rate(e.details.before), after: rate(e.details.after) }];
       case "products.changed": {

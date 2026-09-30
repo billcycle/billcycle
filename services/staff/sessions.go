@@ -29,8 +29,10 @@ import (
 )
 
 // startSession begins a session for an account, in tx, to last at the most
-// lasts, and returns it with the token for its cookie.
+// lasts, opened via a local password or the directory's, and returns it
+// with the token for its cookie.
 func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Client, now time.Time, lasts time.Duration,
+	via string,
 ) (models.StaffSession, string, error) {
 	token := utils.NewToken()
 	sess := models.StaffSession{
@@ -38,7 +40,7 @@ func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Clien
 		// Set here rather than left to GORM, which would take the wall
 		// clock: the session's age is measured against it.
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(lasts), RecentAuthAt: now,
-		IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255),
+		IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255), Via: via,
 	}
 	if err := tx.WithContext(ctx).Create(&sess).Error; err != nil {
 		return models.StaffSession{}, "", fmt.Errorf("start the session: %w", err)
@@ -48,7 +50,9 @@ func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Clien
 
 // Authenticate finds who a session cookie belongs to. A session ends at the
 // longest it may last, or once it has gone unused as long as Settings › Staff
-// sign-in allows, and with the account that is turned off.
+// sign-in allows, and with the account that is turned off. A directory
+// account's ends while the directory is off, and once its groups give it no
+// role.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
 	signIn := apierr.Unauthorized("Sign in to go on.")
 	if token == "" {
@@ -76,7 +80,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 		}
 		return nil, fmt.Errorf("read the account: %w", err)
 	}
-	if a.Disabled {
+	if a.Disabled || a.Source == models.SourceDirectory && (!p.Directory || a.Role == "") {
 		if err := s.db.WithContext(ctx).Where("staff_id = ?", a.ID).Delete(&models.StaffSession{}).Error; err != nil {
 			s.log.Warn("could not end a turned-off account's sessions", "error", err)
 		}
@@ -209,8 +213,12 @@ func endOthers(ctx context.Context, tx *gorm.DB, staffID, keep uint64) ([]models
 // ConfirmPassword takes p's password again, so the session may for the next
 // RecentWindow make the changes that ask for it. A wrong one counts towards
 // the account's lock like any other: a session left open must not be a way
-// to guess the password behind it.
+// to guess the password behind it. A directory account's is the directory's
+// to take, which checks its role again as well.
 func (s *Service) ConfirmPassword(ctx context.Context, p *Principal, plain string, client Client) (*Principal, error) {
+	if p.Staff.Source == models.SourceDirectory {
+		return s.confirmWithDirectory(ctx, p, plain, client)
+	}
 	if _, err := s.checkOwn(ctx, p, plain, client, "password"); err != nil {
 		return nil, err
 	}

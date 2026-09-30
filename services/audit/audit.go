@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -153,17 +154,55 @@ func WithRequest(ctx context.Context, id, ip string) context.Context {
 	return context.WithValue(ctx, requestKey{}, request{id: id, ip: ip})
 }
 
+type sessionKey struct{}
+
+// session is how the member of staff making a request signed in.
+type session struct {
+	staffID uint64
+	via     string
+}
+
+// WithSession returns ctx carrying how the member of staff with staffID
+// opened the session the request came with: models.SourceLocal or
+// models.SourceDirectory. Every entry they record under it, whichever
+// service records it, says in its details' "via" that they signed in with
+// the directory, which the page's "From" reads out; a BillCycle password
+// is the usual way, and goes unsaid.
+func WithSession(ctx context.Context, staffID uint64, via string) context.Context {
+	return context.WithValue(ctx, sessionKey{}, session{staffID: staffID, via: via})
+}
+
+// how is e's details with how its actor signed in added, when ctx says they
+// did so with the directory. Details that already say how something was
+// done keep what they say, and so does an entry by anybody else made during
+// the request.
+func how(ctx context.Context, e Event) map[string]any {
+	s, ok := ctx.Value(sessionKey{}).(session)
+	if !ok || s.via != models.SourceDirectory || e.Actor.Kind != models.ActorStaff ||
+		e.Actor.ID == nil || *e.Actor.ID != s.staffID {
+		return e.Details
+	}
+	if _, said := e.Details["via"]; said {
+		return e.Details
+	}
+	// A copy, since the caller's map may be recorded again, or read.
+	details := make(map[string]any, len(e.Details)+1)
+	maps.Copy(details, e.Details)
+	details["via"] = s.via
+	return details
+}
+
 // Record writes e through tx, which is the transaction making the change.
 func Record(ctx context.Context, tx *gorm.DB, now time.Time, e Event) error {
 	details := "{}"
-	if len(e.Details) > 0 {
+	if said := how(ctx, e); len(said) > 0 {
 		// Written as typed, "Harbor & Pine" and not "Harbor \u0026 Pine":
 		// the details are read as JSON, never put in a page as they are,
 		// and someone reading the table should see what was said.
 		var b strings.Builder
 		enc := json.NewEncoder(&b)
 		enc.SetEscapeHTML(false)
-		if err := enc.Encode(e.Details); err != nil {
+		if err := enc.Encode(said); err != nil {
 			return fmt.Errorf("encode the details of %s: %w", e.Action, err)
 		}
 		details = strings.TrimSuffix(b.String(), "\n")

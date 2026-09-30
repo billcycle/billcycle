@@ -64,9 +64,11 @@ type resetRequest struct {
 
 // resetRequestedResponse is the answer to a reset link asked for, which is
 // the same whether one was sent or not: how long a link works, for the page
-// to say.
+// to say, and, while the directory is on, that it is, for the page to say
+// also that a directory password is changed in the directory.
 type resetRequestedResponse struct {
-	Minutes int `json:"minutes"`
+	Minutes   int  `json:"minutes"`
+	Directory bool `json:"directory,omitempty"`
 }
 
 // resetUseRequest is a reset link's token, from after the "#" in its
@@ -117,6 +119,11 @@ type StaffResponse struct {
 	Email       string   `json:"email"`
 	Role        string   `json:"role"`
 	Permissions []string `json:"permissions"`
+	// Source is how they sign in, local or directory, and DirectoryGroup
+	// the DN of the group that gave a directory account its role, for the
+	// profile to say; null for a local account.
+	Source         string  `json:"source"`
+	DirectoryGroup *string `json:"directory_group"`
 	// PasswordChangedAt is when they last chose a password, for the
 	// profile; null before they have.
 	PasswordChangedAt *time.Time `json:"password_changed_at"`
@@ -168,8 +175,8 @@ func newSessionResponse(p *staff.Principal, rules staff.Rules, now time.Time) se
 	perms := p.Permissions()
 	out := StaffResponse{
 		ID: p.Staff.ID, Username: p.Staff.Username, Name: p.Staff.Name, Email: p.Staff.Email, Role: p.Staff.Role,
-		Permissions: make([]string, 0, len(perms)), PasswordChangedAt: p.Staff.PasswordChangedAt,
-		MustChoosePassword: p.Staff.MustChoosePassword(),
+		Permissions: make([]string, 0, len(perms)), Source: p.Staff.Source, DirectoryGroup: p.Staff.DirectoryGroup,
+		PasswordChangedAt: p.Staff.PasswordChangedAt, MustChoosePassword: p.Staff.MustChoosePassword(),
 	}
 	for _, perm := range perms {
 		out.Permissions = append(out.Permissions, string(perm))

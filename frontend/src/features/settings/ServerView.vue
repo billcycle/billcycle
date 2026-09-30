@@ -9,6 +9,8 @@ import { useLoad } from "@/composables/useLoad";
 import {
   getServer,
   type Health,
+  type ServerDirectory,
+  type ServerDirectoryStep,
   type ServerEvents,
   type ServerReport,
   type ServerWorker,
@@ -17,6 +19,7 @@ import {
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
+import { serverHost } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -30,11 +33,11 @@ import { startSentence } from "@/utils/words";
 // settings are read again too unless a change is being made. The report keeps the side nav's dots as current as
 // itself. Debug logging goes back to info on its own after the time chosen, which the page says once it is saved.
 //
-// Health and Workers have what is built: the directory, and the other workers, join them when they are, as admin's
-// own address joins the environment with its listener (ADMIN_ADDR). Each payment provider's row, Stripe's and
-// PayPal's, or the development stand-ins', says how its events stand, and the trouble the hourly catch-up on them is
-// in, which has no row of its own. The milestones' run, which drafts the invoices of the day's dated milestones, has
-// a row the drawing has not, beside the subscriptions' runs, which run at the same hour.
+// Health and Workers have what is built: the other workers join them when they are, as admin's own address joins the
+// environment with its listener (ADMIN_ADDR). The directory has a row while it is on. Each payment provider's row,
+// Stripe's and PayPal's, or the development stand-ins', says how its events stand, and the trouble the hourly catch-up
+// on them is in, which has no row of its own. The milestones' run, which drafts the invoices of the day's dated
+// milestones, has a row the drawing has not, beside the subscriptions' runs, which run at the same hour.
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
 const JOBS = [
@@ -163,6 +166,41 @@ function eventsSaid(e: ServerEvents): string {
   }
   return said.join(" ");
 }
+// directorySaid is the directory's row, as the drawing words it ("dc1.example.com answered in 84 ms."): each server
+// that did not answer, by its name and what it said, before the one that did; and, after one refused the bind account,
+// when it is asked again, which is not sooner, so that the directory does not lock the account out.
+function directorySaid(d: ServerDirectory): string {
+  if (d.unusable) {
+    return t("server.directoryUnusable", { problem: d.unusable });
+  }
+  const said = d.failed.map((step) =>
+    t(`server.directoryFailed.${failedKey(step)}`, { server: serverHost(step.server), detail: step.detail }),
+  );
+  if (d.server) {
+    const took = d.took_ms < 1 ? t("server.tookUnder") : t("server.took", { n: d.took_ms });
+    said.push(t("server.directoryAnswered", { server: serverHost(d.server), took }));
+  }
+  if (d.failed.some((step) => step.name === "bind" && step.why === "refused")) {
+    said.push(t("server.directoryLeftAlone", { when: moment(d.next_at) }));
+  }
+  return said.join(" ");
+}
+// failedKey is the words for a step that failed: a server not answering as it should, by why; one that answered, by
+// the step.
+function failedKey(step: ServerDirectoryStep): string {
+  switch (step.why) {
+    case "not_answering":
+      return "notAnswering";
+    case "not_trusted":
+      return "notTrusted";
+    case "not_encrypted":
+      return "notEncrypted";
+  }
+  if (step.name === "bind") {
+    return step.why === "refused" ? "bindRefused" : "bindOther";
+  }
+  return "base";
+}
 const parts = computed<Part[]>(() => {
   const r = data.value;
   if (!r) {
@@ -183,6 +221,16 @@ const parts = computed<Part[]>(() => {
       state: e.state,
     })),
     { key: "mail", title: t("server.mail"), detail: mailSaid(r), state: r.mail.state },
+    ...(r.directory
+      ? [
+          {
+            key: "directory",
+            title: t("server.directory"),
+            detail: directorySaid(r.directory),
+            state: r.directory.state,
+          },
+        ]
+      : []),
   ];
 });
 const stateClass = (state: Health): string =>

@@ -11,19 +11,32 @@ import { useToastsStore } from "@/stores/toasts";
 // Your name and email, which you change here, and the username you sign in with, which is shown and not changed. Save
 // waits for a change. What the server refuses is said under the field it names.
 //
+// A directory account's name and email are the directory's, brought here at each sign-in: they are shown, and not
+// changed, here.
+//
 // The drawing's language and time zone join when the interface has more than one of each to offer.
 const props = defineProps<{ me: Staff }>();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
-const ids = { name: useId(), username: useId(), usernameHelp: useId(), email: useId(), emailHelp: useId() };
+const ids = {
+  name: useId(),
+  nameHelp: useId(),
+  username: useId(),
+  usernameHelp: useId(),
+  email: useId(),
+  emailHelp: useId(),
+};
 
 const form = reactive({ name: props.me.name, email: props.me.email });
 watch(
   () => [props.me.name, props.me.email],
   ([name, email]) => Object.assign(form, { name, email }),
 );
-const dirty = computed(() => form.name.trim() !== props.me.name || form.email.trim() !== props.me.email);
+const directory = computed(() => props.me.source === "directory");
+const dirty = computed(
+  () => !directory.value && (form.name.trim() !== props.me.name || form.email.trim() !== props.me.email),
+);
 
 const busy = ref(false);
 const error = reactive({ field: "", message: "" });
@@ -61,11 +74,14 @@ async function save(): Promise<void> {
             :id="ids.name"
             v-model="form.name"
             class="form-control"
-            :class="{ 'is-invalid': error.field === 'name' }"
+            :class="{ 'is-invalid': error.field === 'name', 'bg-body-tertiary': directory }"
             autocomplete="name"
+            :readonly="directory"
+            :aria-describedby="directory ? ids.nameHelp : undefined"
             required
           />
           <div v-if="error.field === 'name'" class="invalid-feedback">{{ error.message }}</div>
+          <div v-if="directory" :id="ids.nameHelp" class="form-text">{{ t("profile.fromDirectory") }}</div>
         </div>
         <div class="col-md-6">
           <label class="form-label" :for="ids.username">{{ t("profile.username") }}</label>
@@ -76,7 +92,9 @@ async function save(): Promise<void> {
             readonly
             :aria-describedby="ids.usernameHelp"
           />
-          <div :id="ids.usernameHelp" class="form-text">{{ t("profile.usernameHelp") }}</div>
+          <div :id="ids.usernameHelp" class="form-text">
+            {{ directory ? t("profile.usernameHelpDirectory") : t("profile.usernameHelp") }}
+          </div>
         </div>
         <div class="col-md-6">
           <label class="form-label" :for="ids.email">{{ t("profile.email") }}</label>
@@ -85,15 +103,19 @@ async function save(): Promise<void> {
             v-model="form.email"
             type="email"
             class="form-control"
-            :class="{ 'is-invalid': error.field === 'email' }"
+            :class="{ 'is-invalid': error.field === 'email', 'bg-body-tertiary': directory }"
             autocomplete="email"
+            :readonly="directory"
             :aria-describedby="ids.emailHelp"
             required
           />
           <div v-if="error.field === 'email'" class="invalid-feedback">{{ error.message }}</div>
-          <div :id="ids.emailHelp" class="form-text">{{ t("profile.emailHelp") }}</div>
+          <div :id="ids.emailHelp" class="form-text">
+            {{ directory ? t("profile.fromDirectory") : t("profile.emailHelp") }}
+          </div>
         </div>
       </div>
+      <p v-if="directory" class="small text-body-secondary mt-3 mb-0">{{ t("profile.setInDirectory") }}</p>
       <div
         v-if="error.message && !['name', 'email'].includes(error.field)"
         class="alert alert-danger mt-3 mb-0"

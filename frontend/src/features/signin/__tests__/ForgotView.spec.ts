@@ -67,6 +67,16 @@ describe("Forgot your password?", () => {
     expect(w.get('a[href^="/sign-in"]').attributes("href")).toBe("/sign-in?username=sortiz");
   });
 
+  it("says where a work network password is changed while the directory is on, whatever was typed", async () => {
+    const w = await open("/forgot?username=farah");
+    fetchMock.mockResolvedValue(json({ minutes: 15, directory: true }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get('[role="status"]').text()).toBe(
+      "If farah has a password kept in BillCycle, a reset link is on its way to the email address on that account. It works once, within 15 minutes. If you sign in with your work network account, change your password where you change it for your computer: BillCycle never keeps it.",
+    );
+  });
+
   it("says how long the link works as Staff sign-in sets it, an hour as a sentence says it", async () => {
     const w = await open("/forgot?username=lchen");
     fetchMock.mockResolvedValue(json({ minutes: 60 }));

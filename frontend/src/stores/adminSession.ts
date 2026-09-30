@@ -52,6 +52,9 @@ export interface Staff {
   email: string;
   role: Role;
   permissions: Permission[];
+  // How they sign in, and the DN of the directory group that gave a directory account its role; null for a local one.
+  source: "local" | "directory";
+  directory_group: string | null;
   password_changed_at: string | null;
   // Until when a change that asks for the password can be made without typing it again.
   recent_until: string | null;

@@ -20,6 +20,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/staff"
 )
 
@@ -55,9 +56,16 @@ func RequireStaff(s *staff.Service, k Cookies) gin.HandlerFunc {
 			response.Fail(c, err)
 			return
 		}
-		c.Set(staffKey, p)
+		signedIn(c, p)
 		c.Next()
 	}
+}
+
+// signedIn puts p on the context for Staff to read, and on the request's
+// context how p signed in, which every entry p records says (audit).
+func signedIn(c *gin.Context, p *staff.Principal) {
+	c.Set(staffKey, p)
+	c.Request = c.Request.WithContext(audit.WithSession(c.Request.Context(), p.Staff.ID, p.Session.Via))
 }
 
 // OptionalStaff reads an admin session when there is one, and lets the
@@ -66,7 +74,7 @@ func OptionalStaff(s *staff.Service, k Cookies) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if token, _ := c.Cookie(k.Name(staffCookie)); token != "" {
 			if p, err := s.Authenticate(c.Request.Context(), token); err == nil {
-				c.Set(staffKey, p)
+				signedIn(c, p)
 			}
 		}
 		c.Next()

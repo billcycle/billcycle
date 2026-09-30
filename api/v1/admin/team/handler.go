@@ -51,7 +51,12 @@ type MemberResponse struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Role     string `json:"role"`
-	Disabled bool   `json:"disabled"`
+	// Source is how they sign in, local or directory. DirectoryGroup is the
+	// DN of the group that gave a directory account its role: null for a
+	// local account, and for one in none of the groups, whose role is "".
+	Source         string  `json:"source"`
+	DirectoryGroup *string `json:"directory_group"`
+	Disabled       bool    `json:"disabled"`
 	// LockedUntil is when a lock wrong passwords put on the account
 	// ends; null when it is not locked.
 	LockedUntil *time.Time `json:"locked_until"`
@@ -73,8 +78,8 @@ type TemporaryResponse struct {
 
 func newMemberResponse(a *models.Staff, now time.Time) MemberResponse {
 	out := MemberResponse{
-		ID: a.ID, Username: a.Username, Name: a.Name, Email: a.Email, Role: a.Role, Disabled: a.Disabled,
-		LastSignInAt: a.LastSignInAt, CreatedAt: a.CreatedAt,
+		ID: a.ID, Username: a.Username, Name: a.Name, Email: a.Email, Role: a.Role, Source: a.Source,
+		DirectoryGroup: a.DirectoryGroup, Disabled: a.Disabled, LastSignInAt: a.LastSignInAt, CreatedAt: a.CreatedAt,
 	}
 	if a.LockedAt(now) {
 		out.LockedUntil = a.LockedUntil
@@ -105,10 +110,24 @@ type resetSentResponse struct {
 }
 
 // rolesResponse is Settings › Roles: each role and what it allows, and the
-// page's areas, each with its permissions in order.
+// page's areas, each with its permissions in order; and how people join
+// from the directory, for Roles and Team to say which group gives each role.
 type rolesResponse struct {
-	Roles []roleResponse `json:"roles"`
-	Areas []areaResponse `json:"areas"`
+	Roles     []roleResponse  `json:"roles"`
+	Areas     []areaResponse  `json:"areas"`
+	Directory joiningResponse `json:"directory"`
+}
+
+// joiningResponse is whether the directory is on, and each group that gives
+// a role, in the order Settings › Staff sign-in lists them.
+type joiningResponse struct {
+	On     bool            `json:"on"`
+	Groups []groupResponse `json:"groups"`
+}
+
+type groupResponse struct {
+	DN   string `json:"dn"`
+	Role string `json:"role"`
 }
 
 type roleResponse struct {

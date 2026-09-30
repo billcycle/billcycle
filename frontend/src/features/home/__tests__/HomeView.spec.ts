@@ -153,7 +153,7 @@ describe("admin's home, on the first day", () => {
       "Take payments online | Connect Stripe for cards and US bank accounts, or PayPal | Connect",
       "Sending mail | Your mail server, and the address email is from | Set up",
       "Bring your customers | Import them from another system, or add the first by hand | Import",
-      "Add your team | Each with a temporary password | Add",
+      "Add your team | Each with a temporary password, or from the directory | Add",
     ]);
     expect(w.findAll(".list-group-item .btn").map((b) => b.attributes("href"))).toEqual([
       "/settings/general",
@@ -194,7 +194,7 @@ describe("admin's home, on the first day", () => {
       "Take payments online | Stripe connected, live mode · PayPal can be added too | Done",
       "Sending mail | From billing@harborpine.example, test sent | Done",
       "Bring your customers | Import them from another system, or add the first by hand | Import",
-      "Add your team | Each with a temporary password | Add",
+      "Add your team | Each with a temporary password, or from the directory | Add",
     ]);
     expect(w.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("60");
     expect(w.text()).toContain("3 of 5 done");

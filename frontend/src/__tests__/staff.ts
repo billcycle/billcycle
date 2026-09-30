@@ -13,6 +13,8 @@ export const sam: Staff = {
   permissions: ["settings.read", "settings.team", "staff.reset_passwords", "staff.make_admins"],
   password_changed_at: "2026-11-02T14:00:00Z",
   recent_until: "2026-12-07T15:15:00Z",
+  source: "local",
+  directory_group: null,
   must_choose_password: false,
 };
 
@@ -26,6 +28,8 @@ export const lee: Staff = {
   permissions: ["customers.read"],
   password_changed_at: null,
   recent_until: "2026-12-07T15:15:00Z",
+  source: "local",
+  directory_group: null,
   must_choose_password: true,
   temporary_set_by: "Sam Ortiz",
 };

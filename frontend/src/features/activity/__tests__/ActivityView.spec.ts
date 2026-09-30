@@ -466,6 +466,15 @@ describe("Activity", () => {
     expect(router.currentRoute.value.fullPath).toBe("/activity");
   });
 
+  it("says that whoever did it signed in with the directory", async () => {
+    const byDirectory = entry(9, "staff.signed_out_elsewhere", { details: { signed_out: 1, via: "directory" } });
+    serve(page([byDirectory]), everyone, { 9: byDirectory });
+    await open("/activity?entry=9");
+    vi.advanceTimersByTime(10);
+    expect(facts().find(([fact]) => fact === "From")).toEqual(["From", "198.51.100.17 · signed in with the directory"]);
+    expect(panel().querySelector("dd .bc-mono")!.textContent).toBe("198.51.100.17");
+  });
+
   it("shows a secret as replaced, and a person who has left without a role", async () => {
     const secret = entry(8, "settings.changed", {
       actor_username: "",

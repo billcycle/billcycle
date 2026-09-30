@@ -20,7 +20,12 @@ export interface Member {
   username: string;
   name: string;
   email: string;
-  role: Role;
+  // "" for a directory account in none of the groups that give a role.
+  role: Role | "";
+  // How they sign in, and the DN of the group that gave a directory account its role: null for a local account, and
+  // for a directory account in none of the groups.
+  source: "local" | "directory";
+  directory_group: string | null;
   disabled: boolean;
   locked_until: string | null;
   temporary?: Temporary | null;
@@ -39,10 +44,13 @@ export interface WithTemporary {
 // The areas the permissions are grouped in, by the names the API gives them.
 export type Area = "customers" | "documents" | "money" | "work" | "records" | "settings";
 
-// Roles is what each role may do, and the areas that group what may be done (rolesResponse).
+// Roles is what each role may do, and the areas that group what may be done (rolesResponse); and how people join from
+// the directory (joiningResponse): whether it is on, and each group that gives a role, by its DN, in the order Settings ›
+// Staff sign-in lists them.
 export interface Roles {
   roles: { role: Role; permissions: Permission[] }[];
   areas: { area: Area; permissions: Permission[] }[];
+  directory: { on: boolean; groups: { dn: string; role: Role }[] };
 }
 
 // NewMember is somebody being added.

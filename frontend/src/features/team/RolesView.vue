@@ -5,16 +5,18 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
+import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLoad } from "@/composables/useLoad";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
+import { groupName } from "@/features/settings/composables/useDirectoryWords";
 import { getRoles, getTeam } from "@/features/team/api";
 import { roles, type Permission, type Role } from "@/stores/adminSession";
 
 // What each of the four roles can do, and who holds each. The roles are fixed, and so is what each may do: the server
 // sends both (services/staff/roles.go), so this page cannot say other than what the server holds to.
 //
-// The drawing's directory group beside each role joins with directory sign-in.
+// While the directory is on, each group mapped on Staff sign-in stands beside the role it gives, a chip each.
 const { t } = useI18n();
 
 const granted = useLoad(() => getRoles());
@@ -26,6 +28,10 @@ onMounted(() => {
 
 const holders = (role: Role) => (team.data.value ?? []).filter((m) => m.role === role);
 const grants = (role: Role): Permission[] => granted.data.value?.roles.find((r) => r.role === role)?.permissions ?? [];
+const groupsGiving = (role: Role): string[] => {
+  const d = granted.data.value?.directory;
+  return d?.on ? d.groups.filter((g) => g.role === role).map((g) => groupName(g.dn)) : [];
+};
 
 // Seeing settings is read-only for a role that may change none of them.
 const settingsChanges = computed(
@@ -65,6 +71,9 @@ function cell(role: Role, permission: Permission): "yes" | "no" | "readOnly" {
               <StaffAvatar :name="m.name" />{{ m.name }}
             </span>
             <span v-if="holders(role).length === 0" class="small text-body-secondary">{{ t("rolesPage.noOne") }}</span>
+            <BaseChip v-for="g in groupsGiving(role)" :key="g" icon="diagram-3">{{
+              t("rolesPage.group", { group: g })
+            }}</BaseChip>
           </div>
         </li>
       </ul>

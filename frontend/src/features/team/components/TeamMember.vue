@@ -9,6 +9,7 @@ import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
 import { useRecent } from "@/composables/useRecent";
+import { groupName } from "@/features/settings/composables/useDirectoryWords";
 import {
   sendReset,
   setDisabled,
@@ -30,6 +31,9 @@ import { dayAndTime, timeOfDay } from "@/utils/dates";
 // said in a notice, and the role goes back to what it was. Reset password emails a link to choose a new password, to
 // somebody turned on with an address to send it to; the notice says where it went. The drawing's two-step column and
 // Reset two-step join with two-step sign-in.
+//
+// A directory account's password, role and access are the directory's, so it gets none of those actions, only Unlock,
+// and its role shows as the group that gave it, or as no group when it is in none of the groups that give one.
 const props = defineProps<{ member: Member }>();
 const emit = defineEmits<{ changed: [member: Member]; given: [given: WithTemporary] }>();
 const session = useAdminSessionStore();
@@ -40,6 +44,7 @@ const { t } = useI18n();
 const lengthWords = useLengthWords("hours", { inSentence: true });
 
 const me = computed(() => props.member.id === session.me?.id);
+const directory = computed(() => props.member.source === "directory");
 const first = computed(() => props.member.name.split(/\s+/)[0] ?? "");
 const locked = computed(() => !!props.member.locked_until && new Date(props.member.locked_until) > new Date());
 
@@ -55,10 +60,12 @@ const standing = computed(() => {
     : t("team.notSignedIn");
 });
 
-const chosen = ref<Role>(props.member.role);
+// The role chosen in the select, which only a local account has: a directory account's role, "" for one in none of
+// the groups, is shown rather than chosen.
+const chosen = ref(props.member.role as Role);
 watch(
   () => props.member.role,
-  (role) => (chosen.value = role),
+  (role) => (chosen.value = role as Role),
 );
 
 const busy = ref(false);
@@ -67,7 +74,7 @@ async function act<T>(change: () => Promise<T>, done: (answer: T) => void): Prom
   try {
     done(await withRecent(change));
   } catch (e) {
-    chosen.value = props.member.role;
+    chosen.value = props.member.role as Role;
     toasts.error(errorMessage(e));
   } finally {
     busy.value = false;
@@ -116,7 +123,8 @@ const reset = (): Promise<void> =>
           </div>
           <div class="small text-body-secondary text-truncate">{{ member.email }}</div>
           <div class="small text-body-secondary">
-            <i class="bi bi-key" aria-hidden="true"></i> {{ t("team.localAccount") }} ·
+            <i class="bi" :class="directory ? 'bi-diagram-3' : 'bi-key'" aria-hidden="true"></i>
+            {{ directory ? t("team.directoryAccount") : t("team.localAccount") }} ·
             <span class="text-nowrap">{{ standing }}</span>
           </div>
           <div v-if="locked || member.disabled" class="bc-chips mt-1">
@@ -135,7 +143,7 @@ const reset = (): Promise<void> =>
             }}</RouterLink>
             <template v-else>
               <button
-                v-if="session.can('staff.reset_passwords') && member.email && !member.disabled"
+                v-if="!directory && session.can('staff.reset_passwords') && member.email && !member.disabled"
                 type="button"
                 class="btn btn-link btn-sm p-0"
                 :disabled="busy"
@@ -144,7 +152,7 @@ const reset = (): Promise<void> =>
                 {{ t("team.actions.reset") }}
               </button>
               <button
-                v-if="session.can('staff.reset_passwords')"
+                v-if="!directory && session.can('staff.reset_passwords')"
                 type="button"
                 class="btn btn-link btn-sm p-0"
                 :disabled="busy"
@@ -161,7 +169,7 @@ const reset = (): Promise<void> =>
               >
                 {{ t("team.actions.unlock") }}
               </button>
-              <template v-if="session.can('settings.team')">
+              <template v-if="!directory && session.can('settings.team')">
                 <button
                   v-if="member.disabled"
                   type="button"
@@ -191,7 +199,22 @@ const reset = (): Promise<void> =>
         <span class="font-monospace">{{ member.username }}</span>
       </div>
       <div class="bc-set-role">
+        <template v-if="directory">
+          <div>
+            <BaseChip :tone="member.role ? 'primary' : 'warning'">{{
+              member.role ? t(`roles.${member.role}`) : t("team.noGroup")
+            }}</BaseChip>
+          </div>
+          <div class="small text-body-secondary mt-1">
+            {{
+              member.directory_group
+                ? t("team.fromGroup", { group: groupName(member.directory_group) })
+                : t("team.inNoGroup")
+            }}
+          </div>
+        </template>
         <select
+          v-else
           v-model="chosen"
           class="form-select form-select-sm"
           :aria-label="t('team.roleFor', { name: member.name })"
