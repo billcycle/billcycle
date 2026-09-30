@@ -42,6 +42,7 @@ async function open(answers: Answers): Promise<VueWrapper> {
         "custom-fields",
         "portal",
         "mail",
+        "signin",
         "team",
         "roles",
         "server",

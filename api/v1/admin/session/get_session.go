@@ -22,8 +22,8 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getSession says who is signed in, and what they may do.
+// getSession says who is signed in, what they may do, and how staff sign in.
 func (h *Handler) getSession(c *gin.Context) {
 	p, _ := middlewares.Staff(c)
-	response.OK(c, newSessionResponse(p, time.Now()))
+	response.OK(c, newSessionResponse(p, h.staff.Rules(), time.Now()))
 }

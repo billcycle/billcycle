@@ -22,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/staff"
 )
 
@@ -76,13 +77,28 @@ type resetUseRequest struct {
 }
 
 // resetCheckResponse is whose password a reset link chooses, until when it
-// works, and whether the password typed so far is a common one.
+// works, the rules the new one is held to, and whether the password typed so
+// far is a common one.
 type resetCheckResponse struct {
 	Name      string    `json:"name"`
 	Username  string    `json:"username"`
 	Role      string    `json:"role"`
 	ExpiresAt time.Time `json:"expires_at"`
-	IsCommon  bool      `json:"is_common"`
+	passwordRulesResponse
+	IsCommon bool `json:"is_common"`
+}
+
+// passwordRulesResponse is what a password chosen now is held to, for the
+// pages that tick the rules off as it is typed: the fewest characters it may
+// have, and whether a common one is refused.
+type passwordRulesResponse struct {
+	PasswordLength int  `json:"password_length"`
+	RefuseCommon   bool `json:"refuse_common"`
+}
+
+// newPasswordRulesResponse maps the rules for a new password.
+func newPasswordRulesResponse(r password.Rules) passwordRulesResponse {
+	return passwordRulesResponse{PasswordLength: r.MinLength, RefuseCommon: r.RefuseCommon}
 }
 
 // resetDoneResponse is the username a password was chosen for, for the
@@ -116,12 +132,39 @@ type StaffResponse struct {
 	TemporarySetBy string `json:"temporary_set_by,omitempty"`
 }
 
-type sessionResponse struct {
-	Staff StaffResponse `json:"staff"`
+// rulesResponse is how staff sign in, as the server goes by it now, for the
+// pages that say so: the interface repeats none of these numbers itself.
+// Lengths of time are in minutes.
+type rulesResponse struct {
+	passwordRulesResponse
+	// IdleMinutes ends a session left unused this long, and SessionMinutes
+	// one this long after it began.
+	IdleMinutes    int `json:"idle_minutes"`
+	SessionMinutes int `json:"session_minutes"`
+	// RecentMinutes is how long a typed password counts as typed lately,
+	// for the changes that ask for it again.
+	RecentMinutes int `json:"recent_minutes"`
+	// TemporaryMinutes is how long a temporary password works, once.
+	TemporaryMinutes int `json:"temporary_minutes"`
 }
 
-// newSessionResponse maps a signed-in member of staff.
-func newSessionResponse(p *staff.Principal, now time.Time) sessionResponse {
+// newRulesResponse maps how staff sign in.
+func newRulesResponse(r staff.Rules) rulesResponse {
+	return rulesResponse{
+		passwordRulesResponse: newPasswordRulesResponse(r.Passwords),
+		IdleMinutes:           int(r.IdleFor / time.Minute), SessionMinutes: int(r.SessionFor / time.Minute),
+		RecentMinutes: int(r.RecentFor / time.Minute), TemporaryMinutes: int(r.TemporaryFor / time.Minute),
+	}
+}
+
+type sessionResponse struct {
+	Staff StaffResponse `json:"staff"`
+	Rules rulesResponse `json:"rules"`
+}
+
+// newSessionResponse maps a signed-in member of staff, and how staff sign
+// in as rules have it.
+func newSessionResponse(p *staff.Principal, rules staff.Rules, now time.Time) sessionResponse {
 	perms := p.Permissions()
 	out := StaffResponse{
 		ID: p.Staff.ID, Username: p.Staff.Username, Name: p.Staff.Name, Email: p.Staff.Email, Role: p.Staff.Role,
@@ -137,7 +180,7 @@ func newSessionResponse(p *staff.Principal, now time.Time) sessionResponse {
 	if until := p.RecentUntil(); now.Before(until) {
 		out.RecentUntil = &until
 	}
-	return sessionResponse{Staff: out}
+	return sessionResponse{Staff: out, Rules: newRulesResponse(rules)}
 }
 
 // client is the browser asking, as the service records it.

@@ -598,6 +598,7 @@ var Kinds = []Kind{
 			v("staff.name", "Their name: Sam Ortiz."),
 			v("staff.username", "The username they sign in with: sam."),
 			v("reset.by", "The Admin who sent it, or nothing when they asked for it."),
+			v("reset.length", "How long the link works for, in words: an hour."),
 			v("reset.minutes", "How many minutes the link works for: 60."),
 			v("reset.url", "The link to choose a new password with."),
 		},

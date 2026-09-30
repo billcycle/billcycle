@@ -246,6 +246,7 @@ func TestRouteTable(t *testing.T) {
 		"PATCH /api/v1/admin/settings/paypal",
 		"PATCH /api/v1/admin/settings/portal",
 		"PATCH /api/v1/admin/settings/server",
+		"PATCH /api/v1/admin/settings/signin",
 		"PATCH /api/v1/admin/settings/stripe",
 		"PATCH /api/v1/admin/settings/taxes",
 		"PATCH /api/v1/admin/team/:id",

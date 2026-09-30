@@ -15,15 +15,18 @@
 // rules for their passwords and their accounts.
 //
 // Staff sign in with a username and a password kept here, hashed
-// (services/password). Five wrong passwords in a row lock an account
-// for fifteen minutes, and a username nobody has locks the same way, so that
-// the answers never say who has an account. An Admin who sets a temporary
-// password replaces the password with it; the session the temporary password
-// opens may do nothing but choose a new one.
+// (services/password), and chosen to the rules Settings › Staff sign-in
+// sets (Options.Settings). Wrong passwords in a row lock an account, as many
+// and for as long as the settings say, and a username nobody has locks the
+// same way, so that the answers never say who has an account. An Admin who
+// sets a temporary password replaces the password with it; the session the
+// temporary password opens may do nothing but choose a new one.
 //
-// The limits the drawings give are fixed here until Settings › Staff sign-in
-// is built: a session ends after an hour unused and after twelve hours at
-// most, and a password counts as typed lately for fifteen minutes.
+// A session ends once it has gone unused for as long as the settings say,
+// and at the latest as long after it began as they say; a reset link works
+// for as long as they said when it was sent. A temporary password works for
+// a day, and a typed password counts as typed lately for fifteen minutes,
+// whatever the settings.
 package staff
 
 import (
@@ -34,32 +37,24 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
-// The limits on sessions and sign-ins.
+// The limits on sessions and sign-ins that no setting changes.
 const (
-	// SessionMaxAge is the longest a session lasts, however busy.
-	SessionMaxAge = 12 * time.Hour
-	// IdleTimeout ends a session left unused this long.
-	IdleTimeout = time.Hour
 	// RecentWindow is how long a typed password counts as recent, for the
 	// changes that ask for it again.
 	RecentWindow = 15 * time.Minute
 	// TemporaryLifetime is how long a temporary password works, once.
 	TemporaryLifetime = 24 * time.Hour
 
-	// failuresToLock wrong passwords in a row lock an account for lockFor,
-	// as the sign-in page says, and as they lock a customer
-	// (services/password).
-	failuresToLock    = password.FailuresToLock
-	lockFor           = password.LockFor
-	failuresForgotten = password.FailuresForgotten
 	// failuresPerAddress wrong passwords from one address in failureWindow
 	// refuse the next unchecked, whatever username it is for: the lock
 	// guards one account, and this one address trying many.
@@ -67,7 +62,8 @@ const (
 	failureWindow      = 15 * time.Minute
 
 	// touchEvery bounds how often a busy session's last-seen time is written:
-	// once a minute is plenty for an idle timeout of an hour.
+	// once a minute is plenty for an idle timeout of half an hour at the
+	// least.
 	touchEvery = time.Minute
 	// SweepEvery is how often sessions that ended unseen, and reset links
 	// that ran out, are deleted: what Settings › Server says of the clean-up.
@@ -86,8 +82,17 @@ const (
 	ActionPasswordReset   = "staff.password_reset" //nolint:gosec // an action's name, not a credential
 )
 
+// Settings is where the service reads Settings › Staff sign-in, as it
+// stands at each use.
+type Settings interface {
+	Current() settings.Values
+}
+
 // Options configure the service.
 type Options struct {
+	// Settings are the business's rules for staff sign-in. Nil keeps them
+	// as first start leaves them.
+	Settings Settings
 	// Limits counts wrong passwords by address. Nil makes one for the
 	// service alone.
 	Limits *ratelimit.Memory
@@ -121,6 +126,7 @@ type Runs interface {
 // Service signs staff in and keeps their accounts.
 type Service struct {
 	db       *gorm.DB
+	settings Settings
 	limits   *ratelimit.Memory
 	mailer   Mailer
 	resetURL string
@@ -150,11 +156,64 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if hasher == nil {
 		hasher = password.NewHasher(password.HashesAtOnce)
 	}
+	rules := opts.Settings
+	if rules == nil {
+		rules = firstStart{}
+	}
 	return &Service{
-		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs, more: opts.AlsoSweep, now: now,
+		db: gdb, settings: rules, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs,
+		more: opts.AlsoSweep, now: now,
 		log:     log.With("component", "staff"),
 		unknown: password.NewUnknownLocks(), hasher: hasher,
 		setupUntil: now().Add(SetupWindow),
+	}
+}
+
+// firstStart is the settings as first start leaves them, for a service given
+// none.
+type firstStart struct{}
+
+func (firstStart) Current() settings.Values { return settings.FromConfig(config.Config{}) }
+
+// policy is Settings › Staff sign-in as it stands now.
+func (s *Service) policy() settings.SignIn { return s.settings.Current().SignIn }
+
+// lock is how wrong passwords lock an account now.
+func (s *Service) lock() password.Lock {
+	p := s.policy()
+	return password.Lock{Tries: p.LockTries, For: time.Duration(p.LockMinutes) * time.Minute}
+}
+
+// passwordRules are what a password chosen now is held to.
+func (s *Service) passwordRules() password.Rules {
+	p := s.policy()
+	return password.Rules{MinLength: p.PasswordLength, RefuseCommon: p.RefuseCommon}
+}
+
+// Rules are how staff sign in now, for the pages that say so: the interface
+// repeats none of these numbers itself.
+type Rules struct {
+	// Passwords are what a password chosen now is held to.
+	Passwords password.Rules
+	// IdleFor ends a session left unused this long, and SessionFor one this
+	// long after it began.
+	IdleFor    time.Duration
+	SessionFor time.Duration
+	// ResetFor is how long a reset link sent now works, once.
+	ResetFor time.Duration
+	// RecentFor is how long a typed password counts as typed lately, for
+	// the changes that ask for it again.
+	RecentFor time.Duration
+	// TemporaryFor is how long a temporary password works, once.
+	TemporaryFor time.Duration
+}
+
+// Rules are how staff sign in now.
+func (s *Service) Rules() Rules {
+	p := s.policy()
+	return Rules{
+		Passwords: s.passwordRules(), IdleFor: p.IdleAfter, SessionFor: p.SessionLasts, ResetFor: p.ResetLinkLasts,
+		RecentFor: RecentWindow, TemporaryFor: TemporaryLifetime,
 	}
 }
 

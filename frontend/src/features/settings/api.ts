@@ -243,6 +243,7 @@ export type SectionName =
   | "late_fees"
   | "portal"
   | "mail"
+  | "signin"
   | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.

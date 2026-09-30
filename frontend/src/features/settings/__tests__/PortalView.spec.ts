@@ -143,6 +143,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
         "late-fees",
         "custom-fields",
         "mail",
+        "signin",
         "team",
         "roles",
         "server",

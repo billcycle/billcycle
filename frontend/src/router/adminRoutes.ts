@@ -617,6 +617,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/signin",
+        name: "admin-settings-signin",
+        component: () => import("@/features/settings/StaffSignInView.vue"),
+        meta: {
+          title: "settings.signin",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/team",
         name: "admin-settings-team",
         component: () => import("@/features/team/TeamView.vue"),

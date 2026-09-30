@@ -40,7 +40,7 @@ func NewHasher(atOnce int) *Hasher { return &Hasher{turns: make(chan struct{}, a
 // turns, for a test that hands them out itself, or takes them all first.
 func HasherOn(turns chan struct{}) *Hasher { return &Hasher{turns: turns} }
 
-// Hash hashes a new password, which must pass Validate, in its turn.
+// Hash hashes a new password, which its rules have passed, in its turn.
 func (h *Hasher) Hash(ctx context.Context, plain string) (string, error) {
 	release, err := h.turn(ctx)
 	if err != nil {

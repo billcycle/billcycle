@@ -8,6 +8,7 @@ import { acceptHMRUpdate, defineStore } from "pinia";
 import { computed, onScopeDispose, ref } from "vue";
 
 import { ApiError, call, onUnauthorized } from "@/api/http";
+import { app } from "@/content/app";
 
 // The four roles, by the names the API gives them (services/staff/roles.go), in the order the pages list them.
 export const roles = ["admin", "billing", "staff", "viewer"] as const;
@@ -60,8 +61,35 @@ export interface Staff {
   temporary_set_by?: string;
 }
 
+// Rules are how staff sign in, as the server goes by it now (api/v1/admin/session, rulesResponse), for the pages that
+// say so: no page repeats one of these numbers of its own. Lengths of time are in minutes.
+export interface Rules {
+  // The fewest characters a new password may have, and whether a common one is refused (Settings › Staff sign-in).
+  password_length: number;
+  refuse_common: boolean;
+  // How long a session may go unused, and how long it lasts at the most, from when it began (the same page).
+  idle_minutes: number;
+  session_minutes: number;
+  // How long a typed password counts as typed lately, for the changes that ask for it again.
+  recent_minutes: number;
+  // How long a temporary password works, once.
+  temporary_minutes: number;
+}
+
+// FIRST_RULES are how staff sign in as BillCycle starts, which the pages say until the server has said otherwise.
+export const FIRST_RULES: Readonly<Rules> = {
+  password_length: app.minPasswordLength,
+  refuse_common: true,
+  idle_minutes: 60,
+  session_minutes: 12 * 60,
+  recent_minutes: 15,
+  temporary_minutes: 24 * 60,
+};
+
 interface SessionBody {
   staff: Staff;
+  // A server that sends no rules, as a test's may not, leaves them as they were.
+  rules?: Rules;
 }
 
 // SetupState is how setting BillCycle up stands, as the server says (api/v1/admin/setup, setupResponse).
@@ -88,6 +116,8 @@ export interface NewAdmin {
 export const useAdminSessionStore = defineStore("adminSession", () => {
   // me is who is signed in, and null for nobody.
   const me = ref<Staff | null>(null);
+  // rules are how staff sign in, as the server last said.
+  const rules = ref<Rules>({ ...FIRST_RULES });
   // known is false until the server has been asked.
   const known = ref(false);
   // ended is set when the server ended the session (a 401 from any call), rather than the person signing out, so that
@@ -104,7 +134,9 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     }
     asking ??= (async () => {
       try {
-        me.value = (await call<SessionBody>("GET", "/admin/session")).staff;
+        const body = await call<SessionBody>("GET", "/admin/session");
+        me.value = body.staff;
+        rules.value = body.rules ?? rules.value;
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 401) {
           throw e;
@@ -120,9 +152,16 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
 
   function keep(body: SessionBody): Staff {
     me.value = body.staff;
+    rules.value = body.rules ?? rules.value;
     known.value = true;
     ended.value = false;
     return body.staff;
+  }
+
+  // reread asks the server again who is signed in and how staff sign in, after a page here changed how, as Settings ›
+  // Staff sign-in does when it is saved.
+  async function reread(): Promise<void> {
+    keep(await call<SessionBody>("GET", "/admin/session"));
   }
 
   async function signIn(username: string, password: string): Promise<Staff> {
@@ -226,9 +265,11 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
 
   return {
     me,
+    rules,
     known,
     ended,
     whoami,
+    reread,
     signIn,
     choosePassword,
     confirm,

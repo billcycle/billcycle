@@ -107,12 +107,13 @@ func (s *Service) RemovePassword(ctx context.Context, p *Principal) error {
 	})
 }
 
-// checkNew holds a new password to the rules every password is held to, and
+// checkNew holds a new password to the rules a customer's password is always
+// held to (password.Standard: Settings › Staff sign-in is staff's alone), and
 // to one only the portal knows: it is not the address the person signs in
 // with, which anybody who has had an email from them knows.
 func checkNew(plain, email string) error {
 	var p *password.Problem
-	if err := password.Validate(plain); errors.As(err, &p) {
+	if err := password.Standard.Validate(plain); errors.As(err, &p) {
 		return refused(p.Rule, p.Message)
 	}
 	if strings.EqualFold(strings.TrimSpace(plain), strings.TrimSpace(email)) {

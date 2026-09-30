@@ -35,7 +35,7 @@ func (s *Service) ChoosePassword(ctx context.Context, p *Principal, plain string
 	if !p.Staff.MustChoosePassword() {
 		return nil, apierr.Conflict("You have a password already. Change it on your profile.")
 	}
-	if err := checkNew(plain, "password"); err != nil {
+	if err := checkNew(s.passwordRules(), plain, "password"); err != nil {
 		return nil, err
 	}
 	switch err := s.verify(ctx, plain, p.Staff.TemporaryHash); {
@@ -96,7 +96,8 @@ func (s *Service) ChoosePassword(ctx context.Context, p *Principal, plain string
 type FirstPasswordCheck struct {
 	// Temporary is set when the password is the temporary one itself.
 	Temporary bool
-	// Common is set when it is on the list of common and leaked passwords.
+	// Common is set when it is on the list of common and leaked passwords,
+	// while common passwords are refused.
 	Common bool
 }
 
@@ -106,8 +107,8 @@ type FirstPasswordCheck struct {
 // ChoosePassword checks every rule again.
 //
 // Its length is counted by the page. A password too short or too long to be
-// chosen is neither: the common list holds none, a temporary password is
-// longer, and it is not worth a hash.
+// chosen by any rules is neither: the common list holds none, a temporary
+// password is longer, and it is not worth a hash.
 func (s *Service) CheckFirstPassword(ctx context.Context, p *Principal, plain string) (FirstPasswordCheck, error) {
 	if !p.Staff.MustChoosePassword() {
 		return FirstPasswordCheck{}, apierr.Conflict("You have a password already. Change it on your profile.")
@@ -116,7 +117,7 @@ func (s *Service) CheckFirstPassword(ctx context.Context, p *Principal, plain st
 	if utf8.RuneCountInString(plain) < password.MinLength || len(plain) > password.MaxLength {
 		return out, nil
 	}
-	out.Common = password.IsCommon(plain)
+	out.Common = s.passwordRules().RefuseCommon && password.IsCommon(plain)
 	switch err := s.verify(ctx, plain, p.Staff.TemporaryHash); {
 	case err == nil:
 		out.Temporary = true
@@ -137,7 +138,7 @@ func (s *Service) ChangePassword(ctx context.Context, p *Principal, current, nex
 	if err != nil {
 		return nil, err
 	}
-	if err := checkNew(next, "new_password"); err != nil {
+	if err := checkNew(s.passwordRules(), next, "new_password"); err != nil {
 		return nil, err
 	}
 	hash, err := s.hash(ctx, next)
@@ -199,10 +200,10 @@ func (s *Service) checkOwn(ctx context.Context, p *Principal, plain string, clie
 		return "", fmt.Errorf("read the account: %w", err)
 	}
 	if l := lockoutOf(&a); l.Locked(s.now()) {
-		return "", accountLocked(l.LockedUntil)
+		return "", s.accountLocked(l.LockedUntil)
 	}
 	if l := s.unknown.Get(a.Username); l.Locked(s.now()) {
-		return "", accountLocked(l.LockedUntil)
+		return "", s.accountLocked(l.LockedUntil)
 	}
 	switch err := s.check(ctx, plain, a.PasswordHash); {
 	case errors.Is(err, password.ErrMismatch):
@@ -223,10 +224,11 @@ func isWrongPassword(err error) bool {
 	return ok && e.Code == apierr.CodeInvalidCredentials
 }
 
-// checkNew holds a new password to the rules.
-func checkNew(plain, field string) error {
+// checkNew holds a new password to rules: Settings › Staff sign-in's, or for
+// the first Admin, chosen before anybody could change them, BillCycle's own.
+func checkNew(rules password.Rules, plain, field string) error {
 	var p *password.Problem
-	if err := password.Validate(plain); errors.As(err, &p) {
+	if err := rules.Validate(plain); errors.As(err, &p) {
 		return problem(p, field)
 	}
 	return nil

@@ -11,7 +11,8 @@ export const app = {
   // The key admin's search box keeps what was opened lately under in the browser, followed by the staff member's ID, so
   // that two people sharing a browser each have their own.
   openedKey: "billcycle-opened",
-  // The fewest characters a password may have, which the server holds every new password to (services/staff/password,
-  // MinLength): a page counts them as they are typed, and says the rule.
+  // The fewest characters any password may have (services/password, MinLength), which a customer's and the first
+  // Admin's are held to: a page counts them as they are typed, and says the rule. Staff's follow Settings › Staff
+  // sign-in, as the session says it (stores/adminSession, rules).
   minPasswordLength: 12,
 } as const;

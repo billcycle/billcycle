@@ -93,24 +93,36 @@ func TestNeedsRehash(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
+	longer := Rules{MinLength: 16, RefuseCommon: true}
+	allowCommon := Rules{MinLength: MinLength}
 	tests := []struct {
 		name  string
+		rules Rules
 		plain string
 		rule  string // "" when it may be used
+		// hashed is set when Hash takes it, whatever the rules say: it is
+		// long enough for any.
+		hashed bool
 	}{
-		{"twelve characters", "harbor-26-ok", ""},
-		{"eleven", "harbor-26-o", RuleLength},
-		{"eight", "harbor26", RuleLength},
-		{"twelve characters, counted as characters", "éééééééééééé", ""},
-		{"only spaces", strings.Repeat(" ", 20), RuleBlank},
-		{"at the limit", strings.Repeat("ab", MaxLength/2), ""},
-		{"over it", strings.Repeat("ab", MaxLength/2) + "c", RuleTooLong},
-		{"common", "qwertyuiop12", RuleCommon},
-		{"common, in another case", "QwertyUIOP12", RuleCommon},
+		{"twelve characters", Standard, "harbor-26-ok", "", true},
+		{"eleven", Standard, "harbor-26-o", RuleLength, false},
+		{"eight", Standard, "harbor26", RuleLength, false},
+		{"twelve characters, counted as characters", Standard, "éééééééééééé", "", true},
+		{"only spaces", Standard, strings.Repeat(" ", 20), RuleBlank, false},
+		{"at the limit", Standard, strings.Repeat("ab", MaxLength/2), "", true},
+		{"over it", Standard, strings.Repeat("ab", MaxLength/2) + "c", RuleTooLong, false},
+		{"common", Standard, "qwertyuiop12", RuleCommon, true},
+		{"common, in another case", Standard, "QwertyUIOP12", RuleCommon, true},
+		{"twelve, where sixteen are asked for", longer, "harbor-26-ok", RuleLength, true},
+		{"sixteen, where sixteen are asked for", longer, "harbor-26-ok-fig", "", true},
+		{"common, where common ones are allowed", allowCommon, "qwertyuiop12", "", true},
+		{"eleven, where common ones are allowed", allowCommon, "harbor-26-o", RuleLength, false},
+		{"eleven, where fewer are asked for", Rules{MinLength: 8}, "harbor-26-o", RuleLength, false},
+		{"eleven, with no rules given", Rules{}, "harbor-26-o", RuleLength, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := Validate(tt.plain)
+			err := tt.rules.Validate(tt.plain)
 			var p *Problem
 			if tt.rule == "" {
 				if err != nil {
@@ -120,10 +132,23 @@ func TestValidate(t *testing.T) {
 				// The error's text is the message, wherever it is shown.
 				t.Fatalf("Validate = %v, want the %s rule", err, tt.rule)
 			}
-			if _, herr := Hash(tt.plain); (herr == nil) != (tt.rule == "") {
-				t.Fatalf("Hash = %v, want ok %v", herr, tt.rule == "")
+			if _, herr := Hash(tt.plain); (herr == nil) != tt.hashed {
+				t.Fatalf("Hash = %v, want ok %v", herr, tt.hashed)
 			}
 		})
+	}
+	// The least length a refusal names is the rules', and never fewer than
+	// any rules allow.
+	for _, tt := range []struct {
+		rules Rules
+		want  string
+	}{
+		{longer, "A password needs at least 16 characters."},
+		{Rules{MinLength: 8}, "A password needs at least 12 characters."},
+	} {
+		if err := tt.rules.Validate("short"); err == nil || err.Error() != tt.want {
+			t.Errorf("Validate under %+v = %v, want %q", tt.rules, err, tt.want)
+		}
 	}
 }
 
@@ -162,17 +187,36 @@ func TestTemporary(t *testing.T) {
 	form := regexp.MustCompile(`^[a-z]{3,8}-[a-z]{3,8}-[1-9][0-9]-[a-z]{3,8}$`)
 	seen := map[string]bool{}
 	for range 200 {
-		p, err := Temporary()
+		p, err := Temporary(MinLength)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !form.MatchString(p) || Validate(p) != nil {
+		if !form.MatchString(p) || Standard.Validate(p) != nil {
 			t.Fatalf("temporary password %q", p)
 		}
 		seen[p] = true
 	}
 	if len(seen) < 195 {
 		t.Fatalf("200 temporary passwords had %d different ones", len(seen))
+	}
+}
+
+// Where passwords must be longer than three words and a number come to, a
+// temporary password takes more words, and is as long as asked, at least.
+func TestALongerTemporary(t *testing.T) {
+	longer := regexp.MustCompile(`^[a-z]{3,8}-[a-z]{3,8}-[1-9][0-9]-[a-z]{3,8}(-[a-z]{3,8})+$`)
+	for _, least := range []int{30, 64} {
+		t.Run(fmt.Sprint(least), func(t *testing.T) {
+			for range 20 {
+				p, err := Temporary(least)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !longer.MatchString(p) || (Rules{MinLength: least, RefuseCommon: true}).Validate(p) != nil {
+					t.Fatalf("temporary password %q, for %d characters at least", p, least)
+				}
+			}
+		})
 	}
 }
 
@@ -199,14 +243,15 @@ func (r *fewRandomBytes) Read(p []byte) (int, error) {
 func TestTemporaryWithoutRandomness(t *testing.T) {
 	// A word takes one byte to pick, as there are 256 of them, and so does
 	// the number: the first read is for the first word, the third for the
-	// number between the words.
-	for _, left := range []int{0, 2} {
-		t.Run(fmt.Sprintf("after %d bytes", left), func(t *testing.T) {
+	// number between the words, and the fifth for a word added to make a
+	// longer one long enough.
+	for _, tt := range []struct{ left, least int }{{0, MinLength}, {2, MinLength}, {4, 64}} {
+		t.Run(fmt.Sprintf("after %d bytes, for %d characters", tt.left, tt.least), func(t *testing.T) {
 			// Swapped as testing/cryptotest swaps it, and put back before
 			// anything else can read it.
 			saved := rand.Reader
-			rand.Reader = &fewRandomBytes{left: left}
-			p, err := Temporary()
+			rand.Reader = &fewRandomBytes{left: tt.left}
+			p, err := Temporary(tt.least)
 			rand.Reader = saved
 			if !errors.Is(err, errNoRandomness) || p != "" || !strings.HasPrefix(err.Error(), "pick a temporary password: ") {
 				t.Fatalf("Temporary = %q, %v, want the randomness failing", p, err)
@@ -228,7 +273,7 @@ func TestDummy(t *testing.T) {
 // A phrase the rules refuse stops the server as the dummy is made, rather
 // than leave a dummy no check can read.
 func TestADummyTheRulesRefuse(t *testing.T) {
-	want := "password: make the dummy hash: " + Validate("too short").Error()
+	want := "password: make the dummy hash: " + Standard.Validate("too short").Error()
 	defer func() {
 		if got := recover(); fmt.Sprint(got) != want {
 			t.Fatalf("made the dummy hash of a short phrase: %v, want the panic %q", got, want)

@@ -37,6 +37,7 @@ type session struct {
 		MustChoosePassword bool       `json:"must_choose_password"`
 		TemporarySetBy     string     `json:"temporary_set_by"`
 	} `json:"staff"`
+	Rules map[string]any `json:"rules"`
 }
 
 func TestSignInAndOut(t *testing.T) {
@@ -67,6 +68,15 @@ func TestSignInAndOut(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if decode[session](t, rec).Staff.Username != "sortiz" {
 		t.Fatalf("session %s", rec.Body)
+	}
+	// With who is signed in, how staff sign in, for the pages that say it:
+	// what a new password is held to, how long a session lasts, unused and
+	// at the most, how long a typed password counts, and a temporary one
+	// works.
+	if rules := decode[session](t, rec).Rules; rules["password_length"] != float64(12) || rules["refuse_common"] != true ||
+		rules["idle_minutes"] != float64(60) || rules["session_minutes"] != float64(12*60) ||
+		rules["recent_minutes"] != float64(15) || rules["temporary_minutes"] != float64(24*60) {
+		t.Fatalf("rules %v", rules)
 	}
 
 	rec = a.do(request{method: http.MethodDelete, path: "/api/v1/admin/sessions/current", cookie: cookie})

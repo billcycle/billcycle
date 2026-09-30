@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"unicode/utf8"
 )
 
 // words are what temporary passwords are made of: short, everyday words that
@@ -45,8 +46,10 @@ aurora avocado basil beetle bison blanket breeze bronze button cabbage canvas ca
 // Temporary is a new temporary password, in the form the drawings show it
 // ("maple-orbit-73-lantern"): three words and a number between them, about
 // 30 bits of chance. That is plenty for what it guards, since it works once,
-// for a day, at an account that locks after five wrong tries.
-func Temporary() (string, error) {
+// for a day, at an account that locks after a few wrong tries. Where a
+// password must be longer than that, least characters at the fewest, it
+// takes more words, one at a time, until it is long enough.
+func Temporary(least int) (string, error) {
 	pick := func(n int) (int, error) {
 		v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
 		if err != nil {
@@ -54,8 +57,16 @@ func Temporary() (string, error) {
 		}
 		return int(v.Int64()), nil
 	}
+	word := func() (string, error) {
+		w, err := pick(len(words))
+		if err != nil {
+			return "", err
+		}
+		return words[w], nil
+	}
+	rules := Rules{MinLength: least, RefuseCommon: true}
 	for {
-		var parts [4]string
+		parts := make([]string, 4)
 		for i := range parts {
 			if i == 2 {
 				n, err := pick(90)
@@ -65,15 +76,22 @@ func Temporary() (string, error) {
 				parts[i] = fmt.Sprint(10 + n)
 				continue
 			}
-			w, err := pick(len(words))
+			w, err := word()
 			if err != nil {
 				return "", err
 			}
-			parts[i] = words[w]
+			parts[i] = w
+		}
+		for utf8.RuneCountInString(strings.Join(parts, "-")) < rules.least() {
+			w, err := word()
+			if err != nil {
+				return "", err
+			}
+			parts = append(parts, w)
 		}
 		// Never met in practice, but a temporary password is a password, and
 		// is held to the same rules.
-		if plain := strings.Join(parts[:], "-"); Validate(plain) == nil {
+		if plain := strings.Join(parts, "-"); rules.Validate(plain) == nil {
 			return plain, nil
 		}
 	}

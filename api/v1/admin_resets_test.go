@@ -81,14 +81,16 @@ func TestForgettingAPassword(t *testing.T) {
 		body: map[string]string{"token": token, "password": "qwertyuiop12"}})
 	expect(t, rec, http.StatusOK, "")
 	check := decode[struct {
-		Name      string    `json:"name"`
-		Username  string    `json:"username"`
-		Role      string    `json:"role"`
-		ExpiresAt time.Time `json:"expires_at"`
-		IsCommon  bool      `json:"is_common"`
+		Name           string    `json:"name"`
+		Username       string    `json:"username"`
+		Role           string    `json:"role"`
+		ExpiresAt      time.Time `json:"expires_at"`
+		PasswordLength int       `json:"password_length"`
+		RefuseCommon   bool      `json:"refuse_common"`
+		IsCommon       bool      `json:"is_common"`
 	}](t, rec)
 	if check.Name != "Lee Chen" || check.Username != "lchen" || check.Role != models.RoleBilling ||
-		!check.ExpiresAt.Equal(*email.ExpiresAt) || !check.IsCommon {
+		!check.ExpiresAt.Equal(*email.ExpiresAt) || check.PasswordLength != 12 || !check.RefuseCommon || !check.IsCommon {
 		t.Fatalf("checked: %s", rec.Body)
 	}
 

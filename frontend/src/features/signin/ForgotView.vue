@@ -6,6 +6,7 @@ import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
+import { useLengthWords } from "@/composables/useLengthWords";
 import { requestReset } from "@/features/signin/api";
 import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
@@ -24,6 +25,8 @@ const ids = { username: useId(), error: useId() };
 
 const username = ref(typeof route.query.username === "string" ? route.query.username : "");
 const sent = ref<{ username: string; minutes: number } | null>(null);
+// How long the link sent works, in words, as Settings › Staff sign-in has it: "15 minutes", "an hour".
+const lengthWords = useLengthWords("hours", { inSentence: true });
 const busy = ref(false);
 // What the server refused: under the field when it was the username, above the form when it was anything else, such as
 // too many links asked for at once.
@@ -61,7 +64,7 @@ const back = computed(() => ({
             <i class="bi bi-envelope flex-none mt-1" aria-hidden="true"></i>
             <div class="flex-grow-1 min-w-0">
               <b>{{ t("forgot.sentLead", { username: sent.username }) }}</b>
-              {{ t("forgot.sentRest", { minutes: sent.minutes }) }}
+              {{ t("forgot.sentRest", { length: lengthWords(`${sent.minutes}m`) }) }}
             </div>
           </div>
           <div

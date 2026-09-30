@@ -77,8 +77,8 @@ func TestSessionsEnd(t *testing.T) {
 		// use is how often the session is used until it is checked at the end.
 		use, end time.Duration
 	}{
-		{"left unused for an hour", 0, IdleTimeout},
-		{"used every half hour for twelve hours", 30 * time.Minute, SessionMaxAge},
+		{"left unused for an hour", 0, idleAfter},
+		{"used every half hour for twelve hours", 30 * time.Minute, sessionLasts},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -117,18 +117,18 @@ func TestEnded(t *testing.T) {
 		expires  time.Duration
 		want     bool
 	}{
-		{"just begun", 0, 0, SessionMaxAge, false},
-		{"a second short of the idle timeout", 0, IdleTimeout - time.Second, SessionMaxAge, false},
-		{"at the idle timeout", 0, IdleTimeout, SessionMaxAge, true},
-		{"busy, a second short of the most", SessionMaxAge - time.Minute, SessionMaxAge - time.Second, SessionMaxAge, false},
-		{"busy, at the most", SessionMaxAge - time.Minute, SessionMaxAge, SessionMaxAge, true},
+		{"just begun", 0, 0, sessionLasts, false},
+		{"a second short of the idle timeout", 0, idleAfter - time.Second, sessionLasts, false},
+		{"at the idle timeout", 0, idleAfter, sessionLasts, true},
+		{"busy, a second short of the most", sessionLasts - time.Minute, sessionLasts - time.Second, sessionLasts, false},
+		{"busy, at the most", sessionLasts - time.Minute, sessionLasts, sessionLasts, true},
 		// Begun under a longer limit than today's: today's applies.
-		{"begun under a longer limit", SessionMaxAge - time.Minute, SessionMaxAge, 2 * SessionMaxAge, true},
+		{"begun under a longer limit", sessionLasts - time.Minute, sessionLasts, 2 * sessionLasts, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			sess := models.StaffSession{CreatedAt: start, LastSeenAt: start.Add(tt.lastSeen), ExpiresAt: start.Add(tt.expires)}
-			if got := ended(sess, start.Add(tt.at)); got != tt.want {
+			if got := ended(sess, sessionLasts, idleAfter, start.Add(tt.at)); got != tt.want {
 				t.Fatalf("ended = %v, want %v", got, tt.want)
 			}
 		})
@@ -307,7 +307,7 @@ func TestEndedSessionsAreSwept(t *testing.T) {
 	s := newService(gdb, c)
 	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
 	signIn(t, s, "lchen", leePassword, phone)
-	c.advance(IdleTimeout - time.Minute)
+	c.advance(idleAfter - time.Minute)
 	live := signIn(t, s, "lchen", leePassword, laptop)
 	c.advance(time.Minute)
 
@@ -522,7 +522,7 @@ func TestEndedSessionsThatCannotBeDeleted(t *testing.T) {
 		end  func(t *testing.T, gdb *gorm.DB, c *clock, a *models.Staff)
 		said string
 	}{
-		{"left unused", func(_ *testing.T, _ *gorm.DB, c *clock, _ *models.Staff) { c.advance(IdleTimeout) },
+		{"left unused", func(_ *testing.T, _ *gorm.DB, c *clock, _ *models.Staff) { c.advance(idleAfter) },
 			"could not delete an ended session"},
 		{"of an account turned off", func(t *testing.T, gdb *gorm.DB, _ *clock, a *models.Staff) {
 			if err := gdb.Model(a).Update("disabled", true).Error; err != nil {

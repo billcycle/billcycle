@@ -58,6 +58,7 @@ async function open(answers: Answers, me: Staff = admin): Promise<VueWrapper> {
         "portal",
         "templates",
         "mail",
+        "signin",
         "team",
         "roles",
         "server",

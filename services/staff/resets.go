@@ -33,9 +33,6 @@ import (
 )
 
 const (
-	// ResetFor is how long a reset link works: long enough to find the
-	// email, short enough that one left lying in an inbox is soon no use.
-	ResetFor = 15 * time.Minute
 	// A person who did not get the link asks again, and nobody needs more
 	// than a few in a quarter of an hour. The bounds keep "Forgot your
 	// password?" from being a way to fill somebody's inbox, or to try many
@@ -136,8 +133,10 @@ func (s *Service) sendReset(ctx context.Context, a *models.Staff, actor audit.Ac
 		return errors.New("send a reset link: the service has no mailer")
 	}
 	token := utils.NewToken()
-	now := s.now()
-	expires := now.Add(ResetFor)
+	// A link keeps the time it was sent with, whatever the settings say
+	// after: the email says when it stops working.
+	now, lasts := s.now(), s.policy().ResetLinkLasts
+	expires := now.Add(lasts)
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		if err := tx.WithContext(ctx).Create(&models.PasswordReset{
 			StaffID: a.ID, TokenHash: utils.HashToken(token), SentBy: by, CreatedAt: now, ExpiresAt: expires,
@@ -153,7 +152,7 @@ func (s *Service) sendReset(ctx context.Context, a *models.Staff, actor audit.Ac
 			StaffID:  &a.ID,
 			Params: map[string]any{
 				"name": a.Name, "username": a.Username, "link": s.resetURL + "#" + token,
-				"minutes": int(ResetFor / time.Minute), "by": by,
+				"minutes": int(lasts / time.Minute), "by": by,
 			},
 			Expires: &expires,
 		}); err != nil {
@@ -170,30 +169,34 @@ func (s *Service) sendReset(ctx context.Context, a *models.Staff, actor audit.Ac
 	return nil
 }
 
-// ResetCheck is who a reset link is for, until when it works, and what
-// CheckReset found of the password typed so far.
+// ResetCheck is who a reset link is for, until when it works, what the new
+// password is held to, and what CheckReset found of the password typed so
+// far.
 type ResetCheck struct {
 	Staff     models.Staff
 	ExpiresAt time.Time
+	Rules     password.Rules
 	// Common is set when the password is on the list of common and leaked
-	// passwords.
+	// passwords, while common passwords are refused.
 	Common bool
 }
 
 // CheckReset reads the link token came in, for the page it opens to say
-// whose password it chooses, or that the link no longer works; and says
-// whether plain, as typed so far, is a common password, for the page to
-// tick the rules off as it goes. Reset checks every rule again.
+// whose password it chooses and the rules it is held to, or that the link no
+// longer works; and says whether plain, as typed so far, is a common
+// password, for the page to tick the rules off as it goes. Reset checks
+// every rule again.
 func (s *Service) CheckReset(ctx context.Context, token, plain string, client Client) (ResetCheck, error) {
 	r, a, err := s.resetFor(ctx, s.db, token, client, false)
 	if err != nil {
 		return ResetCheck{}, err
 	}
-	out := ResetCheck{Staff: *a, ExpiresAt: r.ExpiresAt}
+	rules := s.passwordRules()
+	out := ResetCheck{Staff: *a, ExpiresAt: r.ExpiresAt, Rules: rules}
 	// Counted by the page, like a first password's: one too short or too
-	// long to be chosen is on no list.
+	// long to be chosen by any rules is on no list.
 	if utf8.RuneCountInString(plain) >= password.MinLength && len(plain) <= password.MaxLength {
-		out.Common = password.IsCommon(plain)
+		out.Common = rules.RefuseCommon && password.IsCommon(plain)
 	}
 	return out, nil
 }
@@ -209,7 +212,7 @@ func (s *Service) Reset(ctx context.Context, token, plain string, client Client)
 	if _, _, err := s.resetFor(ctx, s.db, token, client, false); err != nil {
 		return nil, err
 	}
-	if err := checkNew(plain, "password"); err != nil {
+	if err := checkNew(s.passwordRules(), plain, "password"); err != nil {
 		return nil, err
 	}
 	hash, err := s.hash(ctx, plain)
@@ -276,7 +279,7 @@ func (s *Service) resetFor(ctx context.Context, q *gorm.DB, token string, client
 		return nil, nil, err
 	}
 	if token == "" || len(token) > maxToken {
-		return nil, nil, resetExpired()
+		return nil, nil, s.resetExpired()
 	}
 	read := q.WithContext(ctx)
 	if lock {
@@ -287,7 +290,7 @@ func (s *Service) resetFor(ctx context.Context, q *gorm.DB, token string, client
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		s.countFrom(client)
-		return nil, nil, resetExpired()
+		return nil, nil, s.resetExpired()
 	case err != nil:
 		return nil, nil, fmt.Errorf("read the reset link: %w", err)
 	}
@@ -302,7 +305,7 @@ func (s *Service) resetFor(ctx context.Context, q *gorm.DB, token string, client
 		return nil, nil, fmt.Errorf("read the account of a reset link: %w", err)
 	}
 	if r.UsedAt != nil || !s.now().Before(r.ExpiresAt) || a.Disabled || changedSince(a, r.CreatedAt) {
-		return nil, nil, resetExpired()
+		return nil, nil, s.resetExpired()
 	}
 	return &r, a, nil
 }
@@ -315,8 +318,21 @@ func changedSince(a *models.Staff, t time.Time) bool {
 }
 
 // resetExpired is the answer to a link that no longer works, however it came
-// to be so.
-func resetExpired() error {
-	return apierr.ResetLinkExpired("This link no longer works. A reset link works once, within %d minutes, "+
-		"and not after the password has changed.", int(ResetFor/time.Minute))
+// to be so, saying how long one sent now works.
+func (s *Service) resetExpired() error {
+	return apierr.ResetLinkExpired("This link no longer works. A reset link works once, within %s, "+
+		"and not after the password has changed.", lengthSaid(s.policy().ResetLinkLasts))
+}
+
+// lengthSaid is how long a reset link works, as a sentence says it and as
+// the pages and the email do: whole hours in hours, one of them as "an
+// hour", and anything else in minutes.
+func lengthSaid(d time.Duration) string {
+	switch {
+	case d == time.Hour:
+		return "an hour"
+	case d%time.Hour == 0:
+		return fmt.Sprintf("%d hours", d/time.Hour)
+	}
+	return fmt.Sprintf("%d minutes", d/time.Minute)
 }

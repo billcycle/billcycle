@@ -234,7 +234,7 @@ func (s *Service) refuseUnknown(ctx context.Context, key, plain string, client C
 	}
 	s.countFrom(client)
 	s.log.Warn("portal sign-in refused", "email", key, "known", false)
-	if l, lockedNow := s.unknown.Fail(key, now); lockedNow {
+	if l, lockedNow := s.unknown.Fail(key, now, password.StandardLock); lockedNow {
 		return passwordLocked(l.LockedUntil)
 	}
 	return wrongPassword()
@@ -261,7 +261,7 @@ func (s *Service) failed(ctx context.Context, id uint64, key string, client Clie
 			answer = wrongPassword()
 			return nil
 		}
-		l, lockedNow := lockoutOf(p).Fail(now)
+		l, lockedNow := lockoutOf(p).Fail(now, password.StandardLock)
 		if err := tx.WithContext(ctx).Model(&models.Person{}).Where("id = ?", p.ID).Updates(lockoutColumns(l)).Error; err != nil {
 			return fmt.Errorf("count a wrong password: %w", err)
 		}
@@ -277,7 +277,7 @@ func (s *Service) failed(ctx context.Context, id uint64, key string, client Clie
 	})
 	if err != nil {
 		s.log.Error("could not count a wrong password, so it is counted in memory", "email", key, "error", err)
-		if l, lockedNow := s.unknown.Fail(key, now); lockedNow {
+		if l, lockedNow := s.unknown.Fail(key, now, password.StandardLock); lockedNow {
 			return passwordLocked(l.LockedUntil)
 		}
 		return wrongPassword()

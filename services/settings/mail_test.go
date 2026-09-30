@@ -27,19 +27,19 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
-// password is the mail server's, as Fjord Works's Admin types it.
-const password = "correct horse battery"
+// smtpPassword is the mail server's, as Fjord Works's Admin types it.
+const smtpPassword = "correct horse battery"
 
 // fjordMail is Settings › Sending mail with Fjord Works's server set.
 func fjordMail() Mail {
 	m := defaults().Mail
-	m.SMTPHost, m.SMTPUsername, m.SMTPPassword = "mail.fjord.example", "billing@fjord.example", password
+	m.SMTPHost, m.SMTPUsername, m.SMTPPassword = "mail.fjord.example", "billing@fjord.example", smtpPassword
 	return m
 }
 
 // server is the edit that sets Fjord Works's server.
 func server() map[string]any {
-	return map[string]any{"smtp_host": "mail.fjord.example", "smtp_username": "billing@fjord.example", "smtp_password": password}
+	return map[string]any{"smtp_host": "mail.fjord.example", "smtp_username": "billing@fjord.example", "smtp_password": smtpPassword}
 }
 
 // recent is e made with the password typed lately.
@@ -177,17 +177,17 @@ func TestSecretsAreSealed(t *testing.T) {
 
 	// The server goes by the password as typed, which the table keeps sealed
 	// for its own row.
-	if got := s.Current().Mail.SMTPPassword; got != password {
+	if got := s.Current().Mail.SMTPPassword; got != smtpPassword {
 		t.Fatalf("the password gone by is %q", got)
 	}
 	r := rows(t, gdb)["mail.smtp_password"]
-	if r.Value == "" || strings.Contains(r.Value, password) || r.UpdatedBy != "Sam Ortiz" {
+	if r.Value == "" || strings.Contains(r.Value, smtpPassword) || r.UpdatedBy != "Sam Ortiz" {
 		t.Fatalf("row = %+v", r)
 	}
-	if opened, err := keys(t).OpenSetting(r.Value, "mail.smtp_password"); err != nil || opened != password {
+	if opened, err := keys(t).OpenSetting(r.Value, "mail.smtp_password"); err != nil || opened != smtpPassword {
 		t.Fatalf("the row opens to %q, %v", opened, err)
 	}
-	if other := newService(t, gdb, Options{}); other.Current().Mail.SMTPPassword != password {
+	if other := newService(t, gdb, Options{}); other.Current().Mail.SMTPPassword != smtpPassword {
 		t.Fatal("another instance could not open the password")
 	}
 
@@ -198,7 +198,7 @@ func TestSecretsAreSealed(t *testing.T) {
 		t.Fatalf("view = %+v", pw)
 	}
 	log := entries(t, gdb)
-	if len(log) != 1 || strings.Contains(log[0].Details, password) ||
+	if len(log) != 1 || strings.Contains(log[0].Details, smtpPassword) ||
 		!strings.Contains(log[0].Details, `{"secret":"typed","setting":"smtp_password"}`) {
 		t.Fatalf("activity = %+v", log)
 	}
@@ -207,7 +207,7 @@ func TestSecretsAreSealed(t *testing.T) {
 	saved, err := s.Save(ctx, recent(edit(SectionMail, map[string]any{
 		"smtp_password": nil, "smtp_port": 465, "smtp_security": "tls",
 	})))
-	if err != nil || strings.Join(saved.Changed, ",") != "smtp_port,smtp_security" || s.Current().Mail.SMTPPassword != password {
+	if err != nil || strings.Join(saved.Changed, ",") != "smtp_port,smtp_security" || s.Current().Mail.SMTPPassword != smtpPassword {
 		t.Fatalf("Save = %+v, %v", saved, err)
 	}
 
@@ -261,7 +261,7 @@ func TestASecretThatCannotBeOpenedIsLeftOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed, err := other.SealSetting(password, "mail.smtp_password")
+	sealed, err := other.SealSetting(smtpPassword, "mail.smtp_password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestASecretThatCannotBeOpenedIsLeftOut(t *testing.T) {
 	if _, err := s.Save(t.Context(), recent(edit(SectionMail, server()))); err != nil {
 		t.Fatal(err)
 	}
-	if m := s.Current().Mail; m.SMTPPassword != password || m.SMTPHost != "mail.fjord.example" {
+	if m := s.Current().Mail; m.SMTPPassword != smtpPassword || m.SMTPHost != "mail.fjord.example" {
 		t.Fatalf("mail gone by: %+v", m)
 	}
 }
@@ -311,7 +311,7 @@ func TestAKeptPasswordGoesOnlyToItsServer(t *testing.T) {
 
 	// The same server, written another way, is the same server.
 	saved, err := s.Save(ctx, recent(edit(SectionMail, map[string]any{"smtp_host": " Mail.Fjord.example. "})))
-	if err != nil || len(saved.Changed) != 0 || s.Current().Mail.SMTPPassword != password {
+	if err != nil || len(saved.Changed) != 0 || s.Current().Mail.SMTPPassword != smtpPassword {
 		t.Fatalf("Save = %+v, %v", saved, err)
 	}
 

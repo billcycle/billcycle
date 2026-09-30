@@ -37,6 +37,7 @@ var pages = map[string]string{
 	SectionLateFees:  "settings/LateFeesView.vue",
 	SectionPortal:    "settings/PortalView.vue",
 	SectionMail:      "settings/MailView.vue",
+	SectionSignIn:    "settings/StaffSignInView.vue",
 	SectionServer:    "settings/ServerView.vue",
 }
 

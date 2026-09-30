@@ -116,6 +116,7 @@ async function open(me: Staff = admin, settings = view()) {
       { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
       { path: "/settings/templates", name: "admin-settings-templates", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: MailView },
+      { path: "/settings/signin", name: "admin-settings-signin", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: Blank },

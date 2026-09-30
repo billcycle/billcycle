@@ -35,5 +35,5 @@ func (h *Handler) postConfirmations(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newSessionResponse(out, time.Now()))
+	response.Created(c, newSessionResponse(out, h.staff.Rules(), time.Now()))
 }

@@ -21,6 +21,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/staff"
@@ -118,8 +120,12 @@ func runAddAdmin(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return 1
 	}
 	defer closeDB()
-	added, err := staff.New(gdb, staff.Options{}, quiet()).
-		AddAdminFromServer(ctx, staff.NewMember{Name: *name, Username: args[0], Email: *email})
+	people, err := staffWithSettings(ctx, cfg, gdb)
+	if err != nil {
+		printf(stderr, "billcycle: %v\n", err)
+		return 1
+	}
+	added, err := people.AddAdminFromServer(ctx, staff.NewMember{Name: *name, Username: args[0], Email: *email})
 	if err != nil {
 		printf(stderr, "billcycle: %s\n", failure(err))
 		return 1
@@ -144,7 +150,12 @@ func runTemporaryPassword(ctx context.Context, args []string, stdout, stderr io.
 		return 1
 	}
 	defer closeDB()
-	set, err := staff.New(gdb, staff.Options{}, quiet()).TemporaryPasswordFromServer(ctx, args[0])
+	people, err := staffWithSettings(ctx, cfg, gdb)
+	if err != nil {
+		printf(stderr, "billcycle: %v\n", err)
+		return 1
+	}
+	set, err := people.TemporaryPasswordFromServer(ctx, args[0])
 	if err != nil {
 		printf(stderr, "billcycle: %s\n", failure(err))
 		return 1
@@ -159,6 +170,17 @@ func runTemporaryPassword(ctx context.Context, args []string, stdout, stderr io.
 	printf(stdout, "\n")
 	sayTemporary(stdout, cfg, set)
 	return 0
+}
+
+// staffWithSettings is the staff service with Settings › Staff sign-in as
+// saved, so that a temporary password made here is as long as a password
+// its owner could choose in its place.
+func staffWithSettings(ctx context.Context, cfg config.Config, gdb *gorm.DB) (*staff.Service, error) {
+	store, err := openSettings(ctx, cfg, gdb)
+	if err != nil {
+		return nil, err
+	}
+	return staff.New(gdb, staff.Options{Settings: store}, quiet()), nil
 }
 
 // sayTemporary prints a temporary password, the one time it is shown, and

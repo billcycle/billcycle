@@ -33,6 +33,6 @@ func (h *Handler) postSessions(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	h.cookies.SetStaffSession(c, in.Token)
-	response.Created(c, newSessionResponse(&in.Principal, time.Now()))
+	h.cookies.SetStaffSession(c, in.Token, in.Session.ExpiresAt.Sub(in.Session.CreatedAt))
+	response.Created(c, newSessionResponse(&in.Principal, h.staff.Rules(), time.Now()))
 }

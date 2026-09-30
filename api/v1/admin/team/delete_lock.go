@@ -22,7 +22,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// deleteLock lifts the lock five wrong passwords put on somebody's account.
+// deleteLock lifts the lock wrong passwords put on somebody's account.
 func (h *Handler) deleteLock(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {

@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
+import { useLengthWords } from "@/composables/useLengthWords";
 import { useRecent } from "@/composables/useRecent";
 import {
   sendReset,
@@ -35,6 +36,8 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const withRecent = useRecent();
 const { t } = useI18n();
+// How long a reset link works, in words, as Settings › Staff sign-in has it: "15 minutes", "an hour".
+const lengthWords = useLengthWords("hours", { inSentence: true });
 
 const me = computed(() => props.member.id === session.me?.id);
 const first = computed(() => props.member.name.split(/\s+/)[0] ?? "");
@@ -96,7 +99,7 @@ const reset = (): Promise<void> =>
     () => sendReset(props.member.id),
     (sent) => {
       emit("changed", sent.member);
-      toasts.success(t("team.resetSent", { email: sent.sent_to, minutes: sent.minutes }));
+      toasts.success(t("team.resetSent", { email: sent.sent_to, length: lengthWords(`${sent.minutes}m`) }));
     },
   );
 </script>

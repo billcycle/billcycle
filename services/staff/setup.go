@@ -126,7 +126,9 @@ func (s *Service) FirstAdmin(ctx context.Context, in NewMember, plain string) (*
 	if err != nil {
 		return nil, err
 	}
-	if err := checkNew(plain, "password"); err != nil {
+	// BillCycle's own rules: nobody has been able to change them yet, and
+	// the setup page says them as they are.
+	if err := checkNew(password.Standard, plain, "password"); err != nil {
 		return nil, err
 	}
 	// Hashed before the transaction, which would otherwise keep anybody else

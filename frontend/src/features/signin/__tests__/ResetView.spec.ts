@@ -27,6 +27,8 @@ const link = (more: Record<string, unknown> = {}) => ({
   username: "lchen",
   role: "staff",
   expires_at: new Date(2026, 11, 7, 17, 10).toISOString(),
+  password_length: 12,
+  refuse_common: true,
   is_common: false,
   ...more,
 });
@@ -110,6 +112,19 @@ describe("choosing a new password with a reset link", () => {
     expect(card(w).text()).toContain("You are signed out everywhere you were signed in.");
     const signIn = w.get("a.btn-primary");
     expect([signIn.text(), signIn.attributes("href")]).toEqual(["Sign in", "/sign-in?username=lchen"]);
+  });
+
+  it("holds the password to the rules the link says, as Staff sign-in sets them", async () => {
+    fetchMock.mockResolvedValueOnce(json(link({ password_length: 24, refuse_common: false })));
+    const w = await open();
+    expect(rules(w)).toEqual([["At least 24 characters", "text-body-secondary"]]);
+
+    fetchMock.mockResolvedValueOnce(json(link({ password_length: 24, refuse_common: false })));
+    await type(w, "quiet-ledger-maple-77");
+    expect(rules(w)).toEqual([["At least 24 characters: 21 so far", "text-danger"]]);
+    fetchMock.mockResolvedValueOnce(json(link({ password_length: 24, refuse_common: false })));
+    await type(w, "quiet-ledger-maple-77-oak");
+    expect(rules(w)).toEqual([["At least 24 characters", "text-success"]]);
   });
 
   it("says when a link no longer works, and offers a new one", async () => {

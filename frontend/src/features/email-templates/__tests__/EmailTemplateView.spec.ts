@@ -91,6 +91,7 @@ async function open(more: Answers = {}, me: Staff = admin, kind = "overdue"): Pr
         "portal",
         "templates",
         "mail",
+        "signin",
         "team",
         "roles",
         "server",

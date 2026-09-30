@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { computed, type ComputedRef, type Ref } from "vue";
+import { computed, toValue, type ComputedRef, type MaybeRefOrGetter, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { app } from "@/content/app";
@@ -28,16 +28,25 @@ export interface PasswordCheck {
 // (temporary, for a password chosen in place of one), only the server can say (check): until it has, those are neither
 // met nor broken. A password that signs in with an email address (email) must not be that address, which is checked
 // here as the server checks it, ignoring case and the spaces around it.
+//
+// A customer's password and the first Admin's are held to BillCycle's own rules. Staff's are held to those of Settings ›
+// Staff sign-in, which the page gives as the server says them: the fewest characters (least), and whether a common
+// password is refused (common), without which that rule is not listed.
 export function usePasswordRules(
   password: Ref<string>,
   check: Ref<PasswordCheck | null>,
-  { temporary = false, email = "" }: { temporary?: boolean; email?: string } = {},
+  {
+    temporary = false,
+    email = "",
+    least = app.minPasswordLength,
+    common = true,
+  }: { temporary?: boolean; email?: string; least?: MaybeRefOrGetter<number>; common?: MaybeRefOrGetter<boolean> } = {},
 ): PasswordRules {
   const { t } = useI18n();
-  const n = app.minPasswordLength;
   const count = computed(() => [...password.value].length);
 
   const rules = computed(() => {
+    const n = toValue(least);
     const long = count.value >= n;
     const answer = long ? check.value : null;
     const list: { words: string; state: RuleState }[] = [
@@ -50,7 +59,9 @@ export function usePasswordRules(
     if (temporary) {
       list.push({ words: t("firstPassword.ruleTemporary"), state: answer ? (answer.is_temporary ? -1 : 1) : 0 });
     }
-    list.push({ words: t("firstPassword.ruleCommon"), state: answer ? (answer.is_common ? -1 : 1) : 0 });
+    if (toValue(common)) {
+      list.push({ words: t("firstPassword.ruleCommon"), state: answer ? (answer.is_common ? -1 : 1) : 0 });
+    }
     if (email) {
       const same = password.value.trim().toLowerCase() === email.trim().toLowerCase();
       list.push({ words: t("firstPassword.ruleEmail"), state: count.value === 0 ? 0 : same ? -1 : 1 });
@@ -63,7 +74,7 @@ export function usePasswordRules(
     if (count.value === 0) {
       return { value: 0, tone: "secondary", word: "" };
     }
-    if (count.value < n) {
+    if (count.value < toValue(least)) {
       return { value: 25, tone: "danger", word: t("firstPassword.tooShort") };
     }
     if (states.includes(-1)) {

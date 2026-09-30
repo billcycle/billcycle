@@ -18,16 +18,27 @@ import (
 	"time"
 )
 
-// The lock wrong passwords put on whoever they were typed for, staff and
-// customers alike.
+// The lock wrong passwords put on whoever they were typed for.
 const (
-	// FailuresToLock wrong passwords in a row lock for LockFor, as the
-	// sign-in pages say. A wrong password is forgotten once
+	// FailuresToLock wrong passwords in a row lock for LockFor, as
+	// BillCycle starts (StandardLock). A wrong password is forgotten once
 	// FailuresForgotten pass without another, so a typo a day locks nobody.
 	FailuresToLock    = 5
 	LockFor           = 15 * time.Minute
 	FailuresForgotten = 15 * time.Minute
 )
+
+// Lock is how wrong passwords lock whoever they were typed for: Tries in a
+// row lock for For. Staff's follows Settings › Staff sign-in; customers' is
+// always StandardLock.
+type Lock struct {
+	Tries int
+	For   time.Duration
+}
+
+// StandardLock is the lock BillCycle starts with, which the portal's sign-in
+// page says: FailuresToLock wrong passwords in a row lock for LockFor.
+var StandardLock = Lock{Tries: FailuresToLock, For: LockFor}
 
 // Lockout is what locks somebody: the wrong passwords typed in a row, when
 // the last was, and when a lock they caused ends. Each sign-in keeps it on
@@ -42,19 +53,20 @@ type Lockout struct {
 // Locked reports whether the lock holds at now.
 func (l Lockout) Locked(now time.Time) bool { return now.Before(l.LockedUntil) }
 
-// Fail is the lockout after one more wrong password at now, and whether that
-// one locked it. The count starts again after a lock, so the tries are back
-// once the lock ends.
-func (l Lockout) Fail(now time.Time) (Lockout, bool) {
+// Fail is the lockout after one more wrong password at now, under lock, and
+// whether that one locked it. The count starts again after a lock, so the
+// tries are back once the lock ends. A lock of fewer tries than were already
+// counted locks at the next wrong password.
+func (l Lockout) Fail(now time.Time, lock Lock) (Lockout, bool) {
 	if l.LastFailed.IsZero() || now.Sub(l.LastFailed) >= FailuresForgotten {
 		l.Failures = 0
 	}
 	l.Failures++
 	l.LastFailed = now
-	if l.Failures < FailuresToLock {
+	if l.Failures < lock.Tries {
 		return l, false
 	}
-	l.Failures, l.LockedUntil = 0, now.Add(LockFor)
+	l.Failures, l.LockedUntil = 0, now.Add(lock.For)
 	return l, true
 }
 
@@ -65,7 +77,7 @@ func (l Lockout) Fail(now time.Time) (Lockout, bool) {
 const maxUnknown = 100_000
 
 // UnknownLocks keep the lockout of each name nobody signs in with (a
-// username, an email), so that one locks after five wrong passwords just as
+// username, an email), so that one locks after as many wrong passwords as
 // somebody's does, and the answers never say who has an account.
 //
 // They are kept in memory, where somebody's are on their row. A second
@@ -87,17 +99,17 @@ func (u *UnknownLocks) Get(name string) Lockout {
 	return u.locks[name]
 }
 
-// Fail counts a wrong password for a name nobody has, as somebody's would be
-// counted, and reports whether it locked it.
-func (u *UnknownLocks) Fail(name string, now time.Time) (Lockout, bool) {
+// Fail counts a wrong password for a name nobody has, under lock, as
+// somebody's would be counted, and reports whether it locked it.
+func (u *UnknownLocks) Fail(name string, now time.Time, lock Lock) (Lockout, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.sweep(now)
 	l, ok := u.locks[name]
 	if !ok && len(u.locks) >= maxUnknown {
-		return l.Fail(now)
+		return l.Fail(now, lock)
 	}
-	l, lockedNow := l.Fail(now)
+	l, lockedNow := l.Fail(now, lock)
 	u.locks[name] = l
 	return l, lockedNow
 }

@@ -444,10 +444,12 @@ export const en = {
     submit: "Sign in",
     wrongLead: "That username and password do not match.",
     wrongRest: "Check both and try again.",
-    wrongHelp: "Five wrong tries in a row lock the account for 15 minutes.",
+    // The lock, as Settings › Staff sign-in sets it and the answer says it: "After 5 wrong tries in a row, the account
+    // is locked for 15 minutes."
+    wrongHelp: "After {tries} wrong tries in a row, the account is locked for {length}.",
     lockedLead: "This account is locked for now.",
-    lockedRest:
-      "Five wrong passwords were typed in a row. It unlocks by itself at {time}, or an Admin can unlock it now in Settings › Team.",
+    lockedWhy: "It was locked after {tries} wrong passwords in a row.",
+    lockedRest: "It unlocks by itself at {time}, or an Admin can unlock it now in Settings › Team.",
     forgot: "Forgot your password?",
     // Under the card, for a customer at staff's door: "Paying an invoice? Customers sign in here."
     customers: "Paying an invoice? {link}.",
@@ -460,7 +462,7 @@ export const en = {
     send: "Email me a reset link",
     again: "Send it again",
     sentLead: "If {username} has a password kept in BillCycle, a reset link is on its way",
-    sentRest: "to the email address on that account. It works once, within {minutes} minutes.",
+    sentRest: "to the email address on that account. It works once, within {length}.",
     back: "Back to sign-in",
   },
   // The page a reset link opens.
@@ -480,15 +482,16 @@ export const en = {
   // A temporary password that was used once already, or was not used within its day.
   expired: {
     title: "This temporary password has expired",
-    setBy: "{name} set it for {email} on {day}. A temporary password works once, within 24 hours.",
+    // How long one works, as the server's answer says it: "within 24 hours".
+    setBy: "{name} set it for {email} on {day}. A temporary password works once, within {length}.",
     // Set on the server (billcycle admins password), by nobody the page can name.
-    setOnServer: "It was set for {email} on {day}. A temporary password works once, within 24 hours.",
+    setOnServer: "It was set for {email} on {day}. A temporary password works once, within {length}.",
     askThem: "Ask {name}, or another Admin, to set a new one in Settings › Team.",
     askAnAdmin: "Ask an Admin to set a new one in Settings › Team.",
     orLink: "Or have a reset link emailed to you, to choose your own.",
     sendLink: "Email me a reset link",
     sentLead: "A reset link is on its way to {email}.",
-    sentRest: "It works once, within {minutes} minutes.",
+    sentRest: "It works once, within {length}.",
     again: "Send it again",
     back: "Back to sign-in",
   },
@@ -2206,10 +2209,11 @@ export const en = {
     notYou: "Not you?",
     signOut: "Sign out",
   },
-  // Asking for the password again, for a change that needs it typed in the last 15 minutes.
+  // Asking for the password again, for a change that needs it typed lately: "in the last 15 minutes", as the session's
+  // rules say it.
   recent: {
     title: "Type your password again",
-    body: "This change asks for your password, as it was not typed in the last 15 minutes.",
+    body: "This change asks for your password, as it was not typed in the last {length}.",
     password: "Password",
     submit: "Go on",
   },
@@ -6723,7 +6727,11 @@ export const en = {
     changedJustNow: "Changed just now",
     current: "Current password",
     newPassword: "New password",
-    newHelp: "At least {n} characters. Common and leaked passwords are refused.",
+    // The new password's rules, as Settings › Staff sign-in sets them; {page} is that page, a link for whoever may open
+    // it.
+    newHelp: "At least {n} characters. Common and leaked passwords are refused; {page} sets the rules.",
+    newHelpCommonAllowed: "At least {n} characters; {page} sets the rules.",
+    rulesPage: "Staff sign-in",
     again: "Type it again",
     mismatch: "The two copies do not match.",
     change: "Change password",
@@ -6732,7 +6740,8 @@ export const en = {
     signedOutOne: "You were signed out on your {device}.",
     signedOutMany: "You were signed out on {n} other devices.",
     sessions: "Where you are signed in",
-    sessionsSub: "A session ends after an hour unused, and after 12 hours at most.",
+    // As Settings › Staff sign-in has it: "A session ends after 1 hour unused, and after 12 hours at most."
+    sessionsSub: "A session ends after {idle} unused, and after {longest} at most.",
     youAreHere: "You are here",
     signedIn: "Signed in {when} · {ip}",
     signOut: "Sign out",
@@ -6763,6 +6772,7 @@ export const en = {
     portal: "Customer portal",
     templates: "Email templates",
     mail: "Sending mail",
+    signin: "Staff sign-in",
     team: "Team",
     roles: "Roles",
     server: "Server",
@@ -7434,7 +7444,8 @@ export const en = {
     replaceSigning: "Replace Stripe’s signing secret",
     replaceSecretText: "The new key is checked with Stripe, then sealed. The old key stops being used at once.",
     replaceSigningText: "The new secret is sealed. Events signed with the old one are refused from then on.",
-    recentNote: "Changing a key needs a sign-in in the last 15 minutes, so you may be asked for your password first.",
+    // How long a typed password counts, as the session's rules say it: "in the last 15 minutes".
+    recentNote: "Changing a key needs a sign-in in the last {length}, so you may be asked for your password first.",
     newSecret: "New secret key",
     newSecretHelp:
       "A restricted key needs PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
@@ -7494,7 +7505,8 @@ export const en = {
     replace: "Replace",
     replaceSecret: "Replace PayPal’s secret",
     replaceSecretText: "The new secret is checked with PayPal, then sealed. The old one stops being used at once.",
-    recentNote: "Changing a key needs a sign-in in the last 15 minutes, so you may be asked for your password first.",
+    // How long a typed password counts, as the session's rules say it: "in the last 15 minutes".
+    recentNote: "Changing a key needs a sign-in in the last {length}, so you may be asked for your password first.",
     newSecret: "New secret",
     newSecretHelp: "The same app’s, from PayPal’s developer dashboard.",
     saveSecret: "Save secret",
@@ -7961,7 +7973,8 @@ export const en = {
       fresh: "A customer who opens an old link is offered a fresh one, sent to the email the invoice went to.",
       signedIn: "Signed-in customers are not signed out.",
       after: "Links in emails sent after this work as usual.",
-      password: "This asks for your password first: you last typed it more than 15 minutes ago.",
+      // How long a typed password counts, as the session's rules say it: "more than 15 minutes ago".
+      password: "This asks for your password first: you last typed it more than {length} ago.",
       why: "Why",
       whyPlaceholder: "A forwarded email reached the wrong person",
       kept: "Kept in Activity.",
@@ -8202,6 +8215,8 @@ export const en = {
     hours: "{n} hour | {n} hours",
     days: "{n} day | {n} days",
     years: "{n} year | {n} years",
+    // One hour, as a sentence says it: "It works once, within an hour."
+    anHour: "an hour",
   },
   // The foot of a list too long for one page.
   pager: {
@@ -9530,6 +9545,13 @@ export const en = {
       keep_trying: "time emails are tried for",
       log_level: "log level",
       debug_for: "length of debug logging",
+      password_length: "least length of a staff password",
+      refuse_common: "refusal of common passwords",
+      lock_tries: "wrong tries before a lock",
+      lock_minutes: "time an account is locked",
+      reset_link_lasts: "length of reset links",
+      idle_after: "time a session may go unused",
+      session_lasts: "longest time a session lasts",
       tax_by: "way tax is charged",
       tax_prices: "way prices are given",
       tax_rounding: "tax rounding",
@@ -9727,6 +9749,59 @@ export const en = {
     whyPassword: "the password asks you to sign in again",
     whyBoth: "the server and the password ask you to sign in again",
     blocked: "a test must pass first",
+  },
+  // Settings › Staff sign-in: how staff sign in to admin. Local accounts keep their password in BillCycle, held to the
+  // rules here, and locked after wrong ones; Sessions say how long a sign-in lasts. Each section's settings ask for the
+  // password typed lately. A row of how BillCycle always works says so under it.
+  signinSettings: {
+    sub: "How staff sign in: local accounts, and how long a session lasts.",
+    local: "Local accounts",
+    localSub: "A password kept by BillCycle.",
+    usernames: "Usernames",
+    usernamesHelp: "Everyone signs in with a username and a password, on one form.",
+    oneForm: "One form for everyone",
+    always: "How BillCycle always works",
+    length: "Passwords are at least",
+    lengthLabel: "Least length",
+    characters: "characters",
+    // A least length, as a source line says it: "Default: 12 characters".
+    charactersSaid: "{n} character | {n} characters",
+    common: "Common passwords",
+    commonHelp: "Checked against a list of common and leaked passwords kept on the server. Nothing is sent anywhere.",
+    commonSwitch: "Refuse common passwords",
+    on: "on",
+    off: "off",
+    wrong: "Wrong passwords",
+    wrongHelp: "Every address is slowed down after a few wrong tries, too.",
+    // The two boxes, as drawn: "after [5] tries", "lock [15] min".
+    after: "after",
+    tries: "tries",
+    triesLabel: "Wrong tries before a lock",
+    lock: "lock",
+    minutes: "min",
+    minutesLabel: "Minutes locked",
+    // The lock, as a source line says it: "Default: lock for 15 minutes after 5".
+    lockSaid: "lock for {length} after {tries}",
+    resetLinks: "Reset links last",
+    resetLinksHelp: "A reset link works once, and is stored only as a hash.",
+    resetting: "Resetting a password",
+    // "Team" is a link to Settings › Team.
+    resettingHelp:
+      "A local account can reset its own, with a link emailed to it. An Admin can send that link, or set a temporary password, on {team}.",
+    team: "Team",
+    emailedLink: "With an emailed link",
+    temporary: "Temporary passwords",
+    // How long a temporary password works, as the server says: "24 hours".
+    temporaryHelp: "Set by an Admin on {team}. They work once, within {length}, and must be changed at sign-in.",
+    alwaysOn: "Always on",
+    alwaysSource: "Always",
+    sessions: "Sessions",
+    idle: "Sign out when unused for",
+    longest: "Sign out at the latest after",
+    sensitive: "Sign in again for a sensitive change",
+    // How long a typed password counts, as the server says: "15 minutes".
+    sensitiveHelp:
+      "Keys, passwords, the team and these settings ask for the password when it was not typed in the last {length}.",
   },
   // Settings › Server.
   server: {
@@ -10656,7 +10731,7 @@ export const en = {
     needsTemporary: "needs a new temporary password",
     lockedUntil: "Locked until {time}",
     turnedOff: "Turned off",
-    resetSent: "A reset link is on its way to {email}. It works once, within {minutes} minutes.",
+    resetSent: "A reset link is on its way to {email}. It works once, within {length}.",
     forWhom: "For {name}",
     roleFor: "Role for {name}",
     actions: {
@@ -10689,7 +10764,8 @@ export const en = {
     temporaryGive: "Give it to {first} in person or read it out by phone. Do not email it.",
     copy: "Copy password",
     copied: "Copied",
-    temporaryOnce: "It works once, within 24 hours, and is not shown again.",
+    // How long it works, as the session's rules say it: "within 24 hours".
+    temporaryOnce: "It works once, within {length}, and is not shown again.",
     temporarySignsIn: "{first} signs in as {username} and chooses a new password.",
     temporarySignedOut: "{first} is signed out everywhere else now.",
     done: "Done",

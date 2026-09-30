@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
+import { useStaffLengths } from "@/composables/useStaffLengths";
 import type { WithTemporary } from "@/features/team/api";
 
 // A temporary password, shown this once, with how to pass it on and what it does. Somebody just added has no browsers to
@@ -11,6 +12,7 @@ import type { WithTemporary } from "@/features/team/api";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ given: WithTemporary | null; added: boolean }>();
 const { t } = useI18n();
+const { temporaryFor } = useStaffLengths();
 
 const name = computed(() => props.given?.member.name ?? "");
 const first = computed(() => name.value.split(/\s+/)[0] ?? "");
@@ -54,7 +56,7 @@ async function copy(): Promise<void> {
         </button>
       </div>
       <ul class="ps-3 mb-0">
-        <li>{{ t("team.temporaryOnce") }}</li>
+        <li>{{ t("team.temporaryOnce", { length: temporaryFor }) }}</li>
         <I18nT keypath="team.temporarySignsIn" tag="li" scope="global">
           <template #first>{{ first }}</template>
           <template #username

@@ -45,7 +45,7 @@ type SignedIn struct {
 func (s *Service) SignIn(ctx context.Context, username, plain string, client Client) (*SignedIn, error) {
 	username = NormalizeUsername(username)
 	if username == "" || len(username) > maxUsername || plain == "" || len(plain) > password.MaxLength {
-		return nil, wrongPassword()
+		return nil, s.wrongPassword()
 	}
 	if err := s.tooManyFrom(client); err != nil {
 		return nil, err
@@ -59,12 +59,12 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		return nil, s.refuseUnknown(ctx, username, plain, client, now)
 	}
 	if l := lockoutOf(a); l.Locked(now) {
-		return nil, accountLocked(l.LockedUntil)
+		return nil, s.accountLocked(l.LockedUntil)
 	}
 	// Wrong passwords the database could not count were counted in memory,
 	// as those for a username nobody has are (failed), and lock alike.
 	if l := s.unknown.Get(username); l.Locked(now) {
-		return nil, accountLocked(l.LockedUntil)
+		return nil, s.accountLocked(l.LockedUntil)
 	}
 
 	// An account has one password that works at a time: setting a temporary
@@ -80,7 +80,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		return nil, s.failed(ctx, a.ID, username, client)
 	case errors.Is(err, password.ErrInvalidHash):
 		s.log.Error("a stored password hash cannot be read; set a temporary password for the account", "username", a.Username)
-		return nil, wrongPassword()
+		return nil, s.wrongPassword()
 	case err != nil:
 		return nil, fmt.Errorf("check the password: %w", err)
 	}
@@ -101,6 +101,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	}
 
 	var out *SignedIn
+	lasts := s.policy().SessionLasts
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		cur, err := lockStaff(ctx, tx, a.ID)
 		if err != nil {
@@ -109,13 +110,13 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		// What was checked must still be what is there: a password changed,
 		// or a temporary one used, in the meantime does not sign anybody in.
 		if cur.PasswordHash != a.PasswordHash || cur.TemporaryHash != a.TemporaryHash {
-			return wrongPassword()
+			return s.wrongPassword()
 		}
 		if temporary && cur.TemporaryUsedAt != nil {
 			return temporaryExpired(cur)
 		}
 		if l := lockoutOf(cur); l.Locked(now) {
-			return accountLocked(l.LockedUntil)
+			return s.accountLocked(l.LockedUntil)
 		}
 		if cur.Disabled {
 			return apierr.Forbidden("This account is turned off. An Admin can turn it on again in Settings › Team.")
@@ -131,7 +132,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", cur.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("note the sign-in: %w", err)
 		}
-		sess, token, err := startSession(ctx, tx, cur.ID, client, now)
+		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts)
 		if err != nil {
 			return err
 		}
@@ -166,21 +167,22 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 // counts it towards that username's lock.
 func (s *Service) refuseUnknown(ctx context.Context, username, plain string, client Client, now time.Time) error {
 	if l := s.unknown.Get(username); l.Locked(now) {
-		return accountLocked(l.LockedUntil)
+		return s.accountLocked(l.LockedUntil)
 	}
 	if err := s.check(ctx, plain, ""); !errors.Is(err, password.ErrMismatch) {
 		return fmt.Errorf("check a password: %w", err)
 	}
 	s.countFrom(client)
 	s.log.Warn("admin sign-in refused", "username", username, "known", false)
-	if l, lockedNow := s.unknown.Fail(username, now); lockedNow {
-		return accountLocked(l.LockedUntil)
+	if l, lockedNow := s.unknown.Fail(username, now, s.lock()); lockedNow {
+		return s.accountLocked(l.LockedUntil)
 	}
-	return wrongPassword()
+	return s.wrongPassword()
 }
 
 // failed counts a wrong password against an account and the address it came
-// from, locking the account at the fifth in a row, and returns the answer.
+// from, locking the account at as many in a row as Settings › Staff sign-in
+// says, and returns the answer.
 //
 // A count the database will not take is no reason to answer otherwise: a
 // 500 here, where a username nobody has is refused as a wrong password,
@@ -189,24 +191,25 @@ func (s *Service) refuseUnknown(ctx context.Context, username, plain string, cli
 // nobody has is, and SignIn heeds that lock as well as the account's.
 func (s *Service) failed(ctx context.Context, id uint64, username string, client Client) error {
 	s.countFrom(client)
-	now := s.now()
+	now, lock := s.now(), s.lock()
 	var answer error
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		a, err := lockStaff(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		l, lockedNow := lockoutOf(a).Fail(now)
+		l, lockedNow := lockoutOf(a).Fail(now, lock)
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(lockoutColumns(l)).Error; err != nil {
 			return fmt.Errorf("count a wrong password: %w", err)
 		}
-		answer = wrongPassword()
+		answer = s.wrongPassword()
 		if !lockedNow {
 			s.log.Warn("admin sign-in refused", "username", a.Username, "known", true, "in_a_row", l.Failures)
 			return nil
 		}
-		answer = accountLocked(l.LockedUntil)
-		s.log.Warn("five wrong passwords in a row locked an admin account", "username", a.Username, "until", l.LockedUntil)
+		answer = s.accountLocked(l.LockedUntil)
+		s.log.Warn("wrong passwords in a row locked an admin account", "username", a.Username, "in_a_row", lock.Tries,
+			"until", l.LockedUntil)
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: audit.System, Action: ActionLocked,
 			Details: map[string]any{"staff_id": a.ID, "name": a.Name, "until": l.LockedUntil.UTC()},
@@ -214,10 +217,10 @@ func (s *Service) failed(ctx context.Context, id uint64, username string, client
 	})
 	if err != nil {
 		s.log.Error("could not count a wrong password, so it is counted in memory", "username", username, "error", err)
-		if l, lockedNow := s.unknown.Fail(username, now); lockedNow {
-			return accountLocked(l.LockedUntil)
+		if l, lockedNow := s.unknown.Fail(username, now, lock); lockedNow {
+			return s.accountLocked(l.LockedUntil)
 		}
-		return wrongPassword()
+		return s.wrongPassword()
 	}
 	return answer
 }
@@ -279,22 +282,32 @@ func lockStaff(ctx context.Context, tx *gorm.DB, id uint64) (*models.Staff, erro
 
 // wrongPassword is the answer to a username and password that do not go
 // together, whichever of the two is wrong.
-func wrongPassword() error {
-	return apierr.InvalidCredentials("That username and password do not match. Check both and try again.")
+//
+// With it comes the lock wrong passwords put on an account now, the tries
+// and the minutes, for the page to say. It is the same for every username,
+// and so says nothing of who has an account.
+func (s *Service) wrongPassword() error {
+	l := s.lock()
+	return apierr.InvalidCredentials("That username and password do not match. Check both and try again.").
+		WithDetails(map[string]any{"tries": l.Tries, "minutes": int(l.For / time.Minute)})
 }
 
 // accountLocked is the answer while an account, or a username nobody has, is
-// locked: until when, for the page to say.
-func accountLocked(until time.Time) error {
-	return apierr.AccountLocked("This account is locked for now: five wrong passwords were typed in a row.").
-		WithDetails(map[string]any{"until": until.UTC()})
+// locked: until when, and after how many wrong passwords, for the page to
+// say.
+func (s *Service) accountLocked(until time.Time) error {
+	tries := s.lock().Tries
+	return apierr.AccountLocked("This account is locked for now: %d wrong passwords were typed in a row.", tries).
+		WithDetails(map[string]any{"until": until.UTC(), "tries": tries})
 }
 
 // temporaryExpired is the answer to a temporary password typed right but too
 // late, or a second time: who set it and when, for the page to say who can
-// set a new one.
+// set a new one, and how long one works, for it to say that.
 func temporaryExpired(a *models.Staff) error {
-	details := map[string]any{"set_by": a.TemporarySetBy, "email": a.Email}
+	details := map[string]any{
+		"set_by": a.TemporarySetBy, "email": a.Email, "minutes": int(TemporaryLifetime / time.Minute),
+	}
 	if a.TemporarySetAt != nil {
 		details["set_at"] = a.TemporarySetAt.UTC()
 	}

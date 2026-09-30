@@ -28,10 +28,29 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
+)
+
+// The lock as first start leaves it: five wrong passwords in a row lock an
+// account for fifteen minutes, and one is forgotten fifteen minutes on.
+const (
+	failuresToLock    = password.FailuresToLock
+	lockFor           = password.LockFor
+	failuresForgotten = password.FailuresForgotten
+)
+
+// The lengths Staff sign-in gives as first start leaves it: a session ends
+// after an hour unused and twelve hours at most, and a reset link works for
+// fifteen minutes.
+const (
+	sessionLasts = 12 * time.Hour
+	idleAfter    = time.Hour
+	resetLasts   = 15 * time.Minute
 )
 
 // The passwords of the people in these tests.
@@ -83,6 +102,40 @@ func openDB(t *testing.T) *gorm.DB {
 
 func newService(gdb *gorm.DB, c *clock) *Service {
 	return New(gdb, Options{Now: c.now}, testsupport.Logger())
+}
+
+// policy is Settings › Staff sign-in as a test has it, which it may change
+// as an Admin saving them would.
+type policy struct {
+	mu sync.Mutex
+	v  settings.Values
+}
+
+// newPolicy is the settings as first start leaves them, with change made to
+// Staff sign-in.
+func newPolicy(change func(*settings.SignIn)) *policy {
+	v := settings.FromConfig(config.Config{})
+	change(&v.SignIn)
+	return &policy{v: v}
+}
+
+func (p *policy) Current() settings.Values {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.v
+}
+
+// set changes Staff sign-in.
+func (p *policy) set(change func(*settings.SignIn)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change(&p.v.SignIn)
+}
+
+// newServiceUnder is the service going by Staff sign-in as p has it, sending
+// reset links to box.
+func newServiceUnder(gdb *gorm.DB, c *clock, p *policy, box *postbox) *Service {
+	return New(gdb, Options{Now: c.now, Settings: p, Mailer: box, ResetURL: resetPage}, testsupport.Logger())
 }
 
 // addStaff adds somebody with a password of their own.

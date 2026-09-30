@@ -7,7 +7,7 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { PayPalCheck, Setting, Settings, Value } from "@/features/settings/api";
 import PayPalConnection from "@/features/settings/components/PayPalConnection.vue";
-import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { FIRST_RULES, useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -343,9 +343,14 @@ describe("PayPal's connection", () => {
       [SAVE]: () => json({ changed: ["paypal_secret"], cleared: [], settings: settings("connected") }),
     });
     const shown = once("shown.bs.modal");
+    useAdminSessionStore().rules = { ...FIRST_RULES, recent_minutes: 10 };
     await w.findAll(".bc-set")[2]!.get("button").trigger("click");
     await shown;
     expect(modal().querySelector(".modal-title")!.textContent).toBe("Replace PayPal’s secret");
+    // How long a typed password counts is the server's.
+    expect(modal().querySelector('[role="note"]')!.textContent!.trim()).toBe(
+      "Changing a key needs a sign-in in the last 10 minutes, so you may be asked for your password first.",
+    );
     const field = modal().querySelector<HTMLInputElement>("input[type=password]")!;
     field.value = "EKm4New";
     field.dispatchEvent(new Event("input"));

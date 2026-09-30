@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import BaseModal from "@/components/BaseModal.vue";
 import BaseSteps from "@/components/BaseSteps.vue";
+import { useStaffLengths } from "@/composables/useStaffLengths";
 import { checkStripe, type Changes, type StripeCheck } from "@/features/settings/api";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
@@ -32,6 +33,7 @@ const STEPS = ["keys", "check", "events", "save"] as const;
 const PRESENT = "https://dashboard.stripe.com/test/apikeys";
 
 const { t } = useI18n();
+const { recentFor } = useStaffLengths();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const form = useSettingsForm("stripe");
@@ -490,7 +492,7 @@ const unplaced = computed(() =>
     </p>
     <div class="alert alert-info d-flex gap-2 align-items-start" role="note">
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
-      <div class="flex-grow-1 min-w-0">{{ t("stripeSettings.recentNote") }}</div>
+      <div class="flex-grow-1 min-w-0">{{ t("stripeSettings.recentNote", { length: recentFor }) }}</div>
     </div>
     <label :for="`${ids.field}-new`" class="form-label">
       {{ replacing === "signing" ? t("stripeSettings.newSigning") : t("stripeSettings.newSecret") }}

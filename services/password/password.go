@@ -49,11 +49,32 @@ const (
 const (
 	// MinLength is twelve characters, as the drawings of the first password
 	// and of Staff sign-in say: long enough to be out of reach of guessing
-	// at a lock after five tries, short enough to type.
+	// at a lock after a few tries, short enough to type. No rules allow
+	// fewer: the list of common passwords holds none shorter (IsCommon).
 	MinLength = 12
 	// MaxLength bounds the work one sign-in can ask for, in bytes.
 	MaxLength = 1024
 )
+
+// Rules are what a new password is held to. Staff's follow Settings › Staff
+// sign-in; customers' are always Standard.
+type Rules struct {
+	// MinLength is the fewest characters it may have. Fewer than the
+	// package's MinLength are taken as that many.
+	MinLength int
+	// RefuseCommon refuses a password on the list of common and leaked
+	// ones (IsCommon).
+	RefuseCommon bool
+}
+
+// Standard are the rules BillCycle starts with: at least MinLength
+// characters, and none of the common ones. Customers' passwords are always
+// held to them, and so is the first Admin's, chosen before any setting can
+// be.
+var Standard = Rules{MinLength: MinLength, RefuseCommon: true}
+
+// least is the fewest characters r allows.
+func (r Rules) least() int { return max(r.MinLength, MinLength) }
 
 // The rules a new password is held to, by the names the API gives them, so
 // that the page can mark the one that was not met.
@@ -86,26 +107,31 @@ type Problem struct {
 
 func (p *Problem) Error() string { return p.Message }
 
-// Validate says which rule plain breaks as a new password, as a *Problem, or
-// returns nil. That it is not the temporary password it replaces is the
-// caller's to check, as only the caller knows it (RuleTemporary).
-func Validate(plain string) error {
+// Validate says which of the rules plain breaks as a new password, as a
+// *Problem, or returns nil. That it is not the temporary password it
+// replaces is the caller's to check, as only the caller knows it
+// (RuleTemporary).
+func (r Rules) Validate(plain string) error {
 	switch n := utf8.RuneCountInString(plain); {
 	case len(plain) > MaxLength:
 		return &Problem{RuleTooLong, fmt.Sprintf("A password can be at most %d bytes long.", MaxLength)}
 	case strings.TrimSpace(plain) == "":
 		return &Problem{RuleBlank, "A password cannot be only spaces."}
-	case n < MinLength:
-		return &Problem{RuleLength, fmt.Sprintf("A password needs at least %d characters.", MinLength)}
-	case IsCommon(plain):
+	case n < r.least():
+		return &Problem{RuleLength, fmt.Sprintf("A password needs at least %d characters.", r.least())}
+	case r.RefuseCommon && IsCommon(plain):
 		return &Problem{RuleCommon, "That password is too common: it is on a list of passwords people often use, or that have leaked. Choose another."}
 	}
 	return nil
 }
 
-// Hash returns the hash to store for plain, which must pass Validate.
+// Hash returns the hash to store for plain, which the rules it was chosen
+// under have passed. Hash holds it only to what no rules allow (Rules with
+// none set): a common password is the rules' to refuse, as they may let one
+// through, and a password hashed again at sign-in was chosen under rules
+// that may since have changed.
 func Hash(plain string) (string, error) {
-	if err := Validate(plain); err != nil {
+	if err := (Rules{}).Validate(plain); err != nil {
 		return "", err
 	}
 	salt := make([]byte, saltLength)
