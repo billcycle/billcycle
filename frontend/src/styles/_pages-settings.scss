@@ -37,8 +37,8 @@
   width: 1%;
 }
 
-// Team: a row that folds on a phone. Who takes the room; the username and role keep a steady width beside it, and drop
-// under it when the room runs out.
+// Team: a row that folds on a phone. Who takes the room; the username, role and two-step keep a steady width beside it,
+// and drop under it when the room runs out.
 .bc-set-who {
   flex-basis: 15rem;
 }
@@ -48,9 +48,13 @@
 .bc-set-role {
   width: 9.5rem;
 }
+.bc-set-two {
+  width: 6.5rem;
+}
 @include media-breakpoint-down(md) {
-  // On a phone the username sits under the name, as wide as its words.
-  .bc-set-user {
+  // On a phone the username and two-step sit side by side under the name, each as wide as its words.
+  .bc-set-user,
+  .bc-set-two {
     width: auto;
   }
 }

@@ -29,6 +29,8 @@ export interface Member {
   disabled: boolean;
   locked_until: string | null;
   temporary?: Temporary | null;
+  // Whether they have set two-step sign-in up, which Team shows while it is on.
+  two_step: boolean;
   last_sign_in_at: string | null;
   created_at: string;
 }
@@ -99,4 +101,15 @@ export interface ResetSent {
 
 export function sendReset(id: number): Promise<ResetSent> {
   return call<ResetSent>("POST", `/admin/team/${id}/password-resets`);
+}
+
+// TwoStepReset is somebody whose two-step sign-in was reset, and how many browsers they were signed out of
+// (twoStepResetResponse). They set it up again at their next sign-in.
+export interface TwoStepReset {
+  member: Member;
+  signed_out: number;
+}
+
+export function resetTwoStep(id: number): Promise<TwoStepReset> {
+  return call<TwoStepReset>("DELETE", `/admin/team/${id}/two-step`);
 }

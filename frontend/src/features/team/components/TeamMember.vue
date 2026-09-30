@@ -29,13 +29,20 @@ import { dayAndTime, timeOfDay } from "@/utils/dates";
 //
 // Each change may ask for the password again (useRecent). What the server refuses, such as the last Admin's role, is
 // said in a notice, and the role goes back to what it was. Reset password emails a link to choose a new password, to
-// somebody turned on with an address to send it to; the notice says where it went. The drawing's two-step column and
-// Reset two-step join with two-step sign-in.
+// somebody turned on with an address to send it to; the notice says where it went.
 //
-// A directory account's password, role and access are the directory's, so it gets none of those actions, only Unlock,
-// and its role shows as the group that gave it, or as no group when it is in none of the groups that give one.
-const props = defineProps<{ member: Member }>();
-const emit = defineEmits<{ changed: [member: Member]; given: [given: WithTemporary] }>();
+// While two-step sign-in is on (twoStep), the row says whether they have set it up, and Reset two-step, for a lost
+// phone, is offered for somebody who has, local or directory alike; the team asks whether to first (resetTwoStep).
+//
+// A directory account's password, role and access are the directory's, so it gets none of those actions, only Unlock
+// and Reset two-step, and its role shows as the group that gave it, or as no group when it is in none of the groups
+// that give one.
+const props = defineProps<{ member: Member; twoStep: boolean }>();
+const emit = defineEmits<{
+  changed: [member: Member];
+  given: [given: WithTemporary];
+  resetTwoStep: [member: Member];
+}>();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const withRecent = useRecent();
@@ -161,6 +168,15 @@ const reset = (): Promise<void> =>
                 {{ t("team.actions.temporary") }}
               </button>
               <button
+                v-if="twoStep && member.two_step && session.can('staff.reset_passwords')"
+                type="button"
+                class="btn btn-link btn-sm p-0"
+                :disabled="busy"
+                @click="emit('resetTwoStep', member)"
+              >
+                {{ t("team.actions.resetTwoStep") }}
+              </button>
+              <button
                 v-if="locked && session.can('settings.team')"
                 type="button"
                 class="btn btn-link btn-sm p-0"
@@ -230,6 +246,11 @@ const reset = (): Promise<void> =>
             {{ t(`roles.${r}`) }}
           </option>
         </select>
+      </div>
+      <div v-if="twoStep" class="bc-set-two">
+        <span class="d-md-none small text-body-secondary">{{ t("team.twoStep") }}&nbsp;</span>
+        <BaseChip v-if="member.two_step" tone="success" icon="shield-check">{{ t("team.twoStepSetUp") }}</BaseChip>
+        <BaseChip v-else icon="shield">{{ t("team.twoStepNotYet") }}</BaseChip>
       </div>
     </div>
   </li>

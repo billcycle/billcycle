@@ -6848,6 +6848,36 @@ export const en = {
     emails: "Emails to you",
     quoteNotices: "A quote is approved or declined",
     autopayNotices: "Autopay fails",
+    // Two-step sign-in, while it is on for all staff.
+    twoStep: {
+      title: "Two-step sign-in",
+      on: "On",
+      notSetUp: "Not set up",
+      asks: "Each sign-in asks for a code from your authenticator app",
+      notYet: "You have not set it up yet",
+      notYetHelp: "Set it up now, or your next sign-in asks you to.",
+      // "You turned it on for all staff on Nov 20, in Settings › Staff sign-in." {page} is that page, a link for
+      // whoever may open it.
+      turnedOn: "{who} turned it on for all staff on {day}, in {page}.",
+      isOn: "It is on for all staff, in {page}.",
+      you: "You",
+      page: "Settings › Staff sign-in",
+      codesFrom: "Codes from",
+      app: "An authenticator app",
+      backupCodes: "Backup codes",
+      left: "None left | 1 left, which works once | {n} left, each works once",
+      noneLeft: "You have used all your backup codes. Make new ones, so that a lost phone does not lock you out.",
+      lost: "Lost your phone? Sign in with a backup code, or ask an Admin to reset your two-step sign-in.",
+      newPhone: "Set up on a new phone",
+      setUpNow: "Set up now",
+      newCodes: "New backup codes",
+      // Making new backup codes, in a window: what it does first, then the ten.
+      newCodesLead:
+        "Ten new codes, each of which works once in place of a code from your app. Your old ones stop working as soon as these are made.",
+      make: "Make new codes",
+      madeLead: "Your old backup codes have stopped working. These are shown only now: keep them somewhere safe.",
+      done: "Done",
+    },
   },
 
   // ---- settings
@@ -11061,6 +11091,17 @@ export const en = {
     needsTemporary: "needs a new temporary password",
     lockedUntil: "Locked until {time}",
     turnedOff: "Turned off",
+    // The Two-step column, while two-step sign-in is on: whether each person has set it up.
+    twoStep: "Two-step",
+    twoStepSetUp: "Set up",
+    twoStepNotYet: "Not yet",
+    // Resetting somebody's two-step sign-in, for a lost phone, once asked whether to.
+    resetTwoStepTitle: "Reset {name}'s two-step sign-in?",
+    resetTwoStepBody:
+      "{first} is signed out everywhere, and their backup codes stop working. They set two-step sign-in up again at their next sign-in, with their password. BillCycle sends no email: tell them yourself.",
+    resetTwoStepSubmit: "Reset two-step",
+    twoStepReset:
+      "{name}'s two-step sign-in was reset. | {name}'s two-step sign-in was reset, and they were signed out of one browser. | {name}'s two-step sign-in was reset, and they were signed out of {n} browsers.",
     resetSent: "A reset link is on its way to {email}. It works once, within {length}.",
     forWhom: "For {name}",
     roleFor: "Role for {name}",
@@ -11069,6 +11110,7 @@ export const en = {
       reset: "Reset password",
       temporary: "Set a temporary password",
       unlock: "Unlock",
+      resetTwoStep: "Reset two-step",
       turnOff: "Turn off",
       turnOn: "Turn on",
     },

@@ -100,6 +100,13 @@ export const adminRoutes: RouteRecordRaw[] = [
         component: () => import("@/features/profile/ProfileView.vue"),
         meta: { title: "profile.title" },
       },
+      // Setting two-step sign-in up on a new phone, in a window over the profile, at an address of its own.
+      {
+        path: "profile/two-step",
+        name: "admin-profile-two-step",
+        component: () => import("@/features/profile/ProfileView.vue"),
+        meta: { title: "profile.title" },
+      },
       // Customers: the list, a customer's page with a tab at an address of its own, and the form that adds one or
       // changes one. The form for a new customer is at customers/new, which is why no customer's slug is ever "new".
       {
