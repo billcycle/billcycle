@@ -113,8 +113,10 @@ service runs, under systemd.
 same way, and is the way back in when no Admin can sign in. `billcycle admins`
 lists the Admins and whether each can sign in, and `billcycle admins password
 USERNAME` gives one a temporary password in place of a lost one, lifting any
-lock. Everybody else is added, and given temporary passwords, under Settings ›
-Team.
+lock. `billcycle admins two-step USERNAME` resets one's two-step sign-in, for a
+lost phone and its backup codes, to set up again at the next sign-in.
+Everybody else is added under Settings › Team, which also gives temporary
+passwords and resets two-step sign-in.
 
 ## Importing
 

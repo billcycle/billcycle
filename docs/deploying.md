@@ -1012,6 +1012,7 @@ when no Admin can sign in:
 billcycle-run admins add USERNAME --name NAME --email EMAIL   # another Admin, with a temporary password
 billcycle-run admins                                          # the Admins, and whether each can sign in
 billcycle-run admins password USERNAME                        # a temporary password in place of a lost one
+billcycle-run admins two-step USERNAME                        # two-step sign-in reset, for a lost phone
 ```
 
 In Docker, each is `docker exec -it billcycle /billcycle admins …`.

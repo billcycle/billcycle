@@ -237,6 +237,128 @@ func TestATemporaryPasswordSaysWhoItSignedOut(t *testing.T) {
 	}
 }
 
+// Resetting somebody's two-step sign-in on the server ends their key, their
+// backup codes and every session they had, says how many, and is recorded as
+// done there; for somebody who never set it up it says there was nothing to
+// reset, and changes nothing.
+func TestTheAdminsTwoStepCommand(t *testing.T) {
+	tests := []struct {
+		browsers int
+		says     string
+	}{
+		{0, "Sam Ortiz (sortiz) has had two-step sign-in reset, and sets it up again at their next sign-in.\n"},
+		{1, " They were signed out of the browser they were signed in on.\n"},
+		{2, " They were signed out of the 2 browsers they were signed in on.\n"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("signed in on %d", tt.browsers), func(t *testing.T) {
+			cliEnv(t)
+			if code, _, errOut := admins(t, "add", "sortiz", "--name", "Sam Ortiz", "--email", "sam@harborpine.example"); code != 0 {
+				t.Fatalf("add: %d %q", code, errOut)
+			}
+			code, out, errOut := admins(t, "two-step", "SOrtiz")
+			if code != 0 || out != "Sam Ortiz (sortiz) has not set two-step sign-in up: there is nothing to reset.\n" {
+				t.Fatalf("before it is set up: %d %q %q", code, out, errOut)
+			}
+
+			prepared(t, func(gdb *gorm.DB) error {
+				var sam models.Staff
+				if err := gdb.Where("username = ?", "sortiz").First(&sam).Error; err != nil {
+					return err
+				}
+				now, sealed := time.Now(), "a sealed key"
+				if err := gdb.Model(&sam).Updates(map[string]any{
+					"two_step_secret": sealed, "two_step_set_at": now, "two_step_last_step": 12345,
+				}).Error; err != nil {
+					return err
+				}
+				for i := range 2 {
+					if err := gdb.Create(&models.BackupCode{StaffID: sam.ID, Hash: fmt.Sprintf("%064x", i+1), CreatedAt: now}).Error; err != nil {
+						return err
+					}
+				}
+				for i := range tt.browsers {
+					if err := gdb.Create(&models.StaffSession{
+						StaffID: sam.ID, TokenHash: fmt.Sprintf("%064x", i+1),
+						CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour), RecentAuthAt: now,
+						IPAddress: "192.0.2.10", UserAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+					}).Error; err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+
+			code, out, errOut = admins(t, "two-step", "sortiz")
+			if code != 0 || !strings.Contains(out, tt.says) {
+				t.Fatalf("two-step: %d %q %q, want it to say %q", code, out, errOut, tt.says)
+			}
+			if tt.browsers == 0 && strings.Contains(out, "signed out") {
+				t.Fatalf("signed in nowhere, and said to be signed out: %q", out)
+			}
+
+			prepared(t, func(gdb *gorm.DB) error {
+				var sam models.Staff
+				if err := gdb.Where("username = ?", "sortiz").First(&sam).Error; err != nil {
+					return err
+				}
+				if sam.HasTwoStep() || sam.TwoStepSetAt != nil || sam.TwoStepLastStep != 0 {
+					t.Errorf("after the reset: key %v, set up %v, last step %d", sam.TwoStepSecret, sam.TwoStepSetAt, sam.TwoStepLastStep)
+				}
+				var codes, sessions int64
+				if err := gdb.Model(&models.BackupCode{}).Count(&codes).Error; err != nil {
+					return err
+				}
+				if err := gdb.Model(&models.StaffSession{}).Count(&sessions).Error; err != nil {
+					return err
+				}
+				if codes != 0 || sessions != 0 {
+					t.Errorf("after the reset: %d backup codes and %d sessions left", codes, sessions)
+				}
+				var entry models.Activity
+				if err := gdb.Where("action = ?", "staff.two_step_reset").First(&entry).Error; err != nil {
+					return err
+				}
+				if !strings.Contains(entry.Details, `"via":"command_line"`) ||
+					!strings.Contains(entry.Details, fmt.Sprintf(`"signed_out":%d`, tt.browsers)) {
+					t.Errorf("recorded as %q", entry.Details)
+				}
+				return nil
+			})
+		})
+	}
+
+	t.Run("refused", func(t *testing.T) {
+		cliEnv(t)
+		refusals := []struct {
+			name string
+			args []string
+			code int
+			says string
+		}{
+			{"nobody by that username", []string{"two-step", "nobody"}, 1, `Nobody has the username "nobody".`},
+			{"no username", []string{"two-step"}, 2, "usage:"},
+			{"a flag for a username", []string{"two-step", "--all"}, 2, "usage:"},
+			{"too much", []string{"two-step", "sortiz", "extra"}, 2, "usage:"},
+		}
+		for _, tt := range refusals {
+			t.Run(tt.name, func(t *testing.T) {
+				if code, _, errOut := admins(t, tt.args...); code != tt.code || !strings.Contains(errOut, tt.says) {
+					t.Fatalf("%v: %d %q, want %d saying %q", tt.args, code, errOut, tt.code, tt.says)
+				}
+			})
+		}
+	})
+
+	t.Run("a bad configuration", func(t *testing.T) {
+		cliEnv(t)
+		t.Setenv("APP_ENV", "staging")
+		if code, _, errOut := admins(t, "two-step", "sortiz"); code != 1 || !strings.Contains(errOut, "APP_ENV") {
+			t.Fatalf("two-step: %d %q", code, errOut)
+		}
+	})
+}
+
 func TestHandleArgsRunsTheAdminsCommand(t *testing.T) {
 	cliEnv(t)
 	if code, handled := handleArgs([]string{"admins", "remove"}); !handled || code != 2 {

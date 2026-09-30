@@ -170,6 +170,10 @@ Usage:
                             give USERNAME a temporary password in place of their
                             own, signing them out everywhere, lifting any lock
                             and turning them on: for a lost Admin password
+  billcycle admins two-step USERNAME
+                            reset USERNAME's two-step sign-in, signing them out
+                            everywhere, to set it up again at their next sign-in:
+                            for a lost phone, and its backup codes with it
   billcycle setup           make the first Admin and name the business, asking
                             what the setup page asks: for when it has closed
   billcycle import [--dry-run] [--no-earlier-links] [--invite] [--as USERNAME] FILE

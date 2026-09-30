@@ -34,10 +34,13 @@ const adminsUsage = `usage: billcycle admins
          add an Admin, with a temporary password
        billcycle admins password USERNAME
          give USERNAME a temporary password in place of their own
+       billcycle admins two-step USERNAME
+         reset USERNAME's two-step sign-in, for a lost phone
 `
 
-// runAdmins handles `billcycle admins`: listing the Admins, adding one, and
-// giving somebody a temporary password.
+// runAdmins handles `billcycle admins`: listing the Admins, adding one,
+// giving somebody a temporary password, and resetting somebody's two-step
+// sign-in.
 func runAdmins(ctx context.Context, args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) == 0:
@@ -46,6 +49,8 @@ func runAdmins(ctx context.Context, args []string, _ io.Reader, stdout, stderr i
 		return runAddAdmin(ctx, args[1:], stdout, stderr)
 	case args[0] == "password":
 		return runTemporaryPassword(ctx, args[1:], stdout, stderr)
+	case args[0] == "two-step":
+		return runResetTwoStep(ctx, args[1:], stdout, stderr)
 	}
 	printf(stderr, "%s", adminsUsage)
 	return 2
@@ -169,6 +174,43 @@ func runTemporaryPassword(ctx context.Context, args []string, stdout, stderr io.
 	}
 	printf(stdout, "\n")
 	sayTemporary(stdout, cfg, set)
+	return 0
+}
+
+// runResetTwoStep handles `billcycle admins two-step USERNAME`, which resets
+// an account's two-step sign-in and signs it out everywhere, as an Admin
+// does on Team: the way back in for a lone Admin who has lost both their
+// phone and their backup codes. They set it up again at their next sign-in.
+func runResetTwoStep(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || strings.TrimSpace(args[0]) == "" || strings.HasPrefix(args[0], "-") {
+		printf(stderr, "%s", adminsUsage)
+		return 2
+	}
+	_, gdb, closeDB, err := openDatabase(ctx)
+	if err != nil {
+		printf(stderr, "billcycle: %v\n", err)
+		return 1
+	}
+	defer closeDB()
+	done, err := staff.New(gdb, staff.Options{}, quiet()).TwoStepFromServer(ctx, args[0])
+	if err != nil {
+		printf(stderr, "billcycle: %s\n", failure(err))
+		return 1
+	}
+	a, signedOut := done.Staff, done.SignedOut
+	if !done.Reset {
+		printf(stdout, "%s (%s) has not set two-step sign-in up: there is nothing to reset.\n", a.Name, a.Username)
+		return 0
+	}
+	printf(stdout, "%s (%s) has had two-step sign-in reset, and sets it up again at their next sign-in.", a.Name,
+		a.Username)
+	switch {
+	case signedOut == 1:
+		printf(stdout, " They were signed out of the browser they were signed in on.")
+	case signedOut > 1:
+		printf(stdout, " They were signed out of the %d browsers they were signed in on.", signedOut)
+	}
+	printf(stdout, "\n")
 	return 0
 }
 
