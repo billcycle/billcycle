@@ -26,6 +26,13 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/features/signin/FirstPasswordView.vue"),
     meta: { title: "firstPassword.title" },
   },
+  // Setting two-step sign-in up, at the first sign-in after it was turned on: the last step of signing in.
+  {
+    path: "/two-step",
+    name: "admin-two-step",
+    component: () => import("@/features/two-step/TwoStepSetUpView.vue"),
+    meta: { title: "twoStep.setUp.title" },
+  },
   // Forgot your password?, and the page the link it emails opens: open to anybody, signed in or not.
   {
     path: "/forgot",

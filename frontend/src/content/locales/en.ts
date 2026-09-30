@@ -2212,6 +2212,88 @@ export const en = {
     notYou: "Not you?",
     signOut: "Sign out",
   },
+  // Two-step sign-in: the code typed after the password, and setting it up, at sign-in or on a new phone.
+  twoStep: {
+    // The second step of signing in.
+    code: {
+      title: "Type your code",
+      lead: "The 6-digit code from your authenticator app. It changes every 30 seconds.",
+      label: "6-digit code",
+      backupTitle: "Type a backup code",
+      backupLead: "One of the backup codes you kept when you set up two-step sign-in. Each works once.",
+      backupLabel: "Backup code",
+      verify: "Verify",
+      useBackup: "Use a backup code",
+      useApp: "Use the code from your app",
+      notYou: "Not you?",
+      startAgain: "Start again",
+      // Under the form: "Two-step sign-in has been on for all staff since Nov 20. Lost your phone? …"
+      since: "Two-step sign-in has been on for all staff since {day}.",
+      on: "Two-step sign-in is on for all staff.",
+      lost: "Lost your phone? A backup code works once, or an Admin can reset your two-step sign-in.",
+      wrongLead: "That code is not right.",
+      wrongRest: "Check your authenticator app and try again.",
+      wrongBackupLead: "That is not one of your backup codes.",
+      wrongBackupRest: "Or it has been used. Check it and try again.",
+      // A lock reached by wrong codes, wrong passwords, or both.
+      lockedWhy: "It was locked after {tries} wrong tries in a row.",
+      // Said once in with a backup code: how many are left.
+      backupUsed: "Signed in with a backup code.",
+      backupLeft:
+        "That was your last one: make new ones on your profile. | One is left, and works once. | {n} are left, each works once.",
+    },
+    // Setting it up: at the first sign-in after it was turned on, on a page of its own; and from the profile, on a new
+    // phone, or by somebody signed in since before it was turned on.
+    setUp: {
+      title: "Set up two-step sign-in",
+      // The page at sign-in. {name} turned it on.
+      leadBy:
+        "{name} turned on two-step sign-in for all staff. Set it up to go on: from now on, each sign-in asks for a code from an authenticator app on your phone, after your password.",
+      lead: "Two-step sign-in is on for all staff. Set it up to go on: from now on, each sign-in asks for a code from an authenticator app on your phone, after your password.",
+      // The window on the profile.
+      newPhoneTitle: "Set up two-step sign-in on a new phone",
+      newPhoneLead:
+        "Your old phone keeps working until you finish. Then only the new phone's codes, and the new backup codes, work.",
+      nowLead:
+        "From then on, each sign-in asks for a code from an authenticator app on your phone, after your password.",
+      scan: "Scan this with the authenticator app on your phone",
+      scanNewPhone: "Scan this with the authenticator app on your new phone",
+      qr: "QR code for your authenticator app",
+      cannotScan: "Cannot scan it? Type this key in the app:",
+      copyKey: "Copy the key",
+      anyApp: "Any authenticator app works. It shows a new 6-digit code every 30 seconds.",
+      type: "Type the code the app shows",
+      codeLabel: "The 6-digit code",
+      codePlaceholder: "123 456",
+      proves: "This proves the app is set up. A code works for 30 seconds.",
+      keep: "Keep your backup codes",
+      keepHelp: "Each works once, in place of a code, if your phone is lost. They are shown only now.",
+      keepHelpNewPhone:
+        "Each works once, in place of a code, if your phone is lost. They are shown only now, and your old ones stop working when you finish.",
+      // A set-up begun over an hour ago, or in another browser.
+      startAgain: "Start again",
+      reading: "Making your key",
+      finish: "Finish",
+      done: "Two-step sign-in is set up.",
+      doneNewPhone: "Two-step sign-in is set up on your new phone.",
+      doneDetail: "Your old backup codes stopped working.",
+      notYou: "Not you?",
+      signOut: "Sign out",
+    },
+    // Backup codes, shown once, to keep: downloaded, printed or copied.
+    codes: {
+      label: "Your backup codes",
+      download: "Download",
+      print: "Print",
+      copy: "Copy",
+      copied: "Copied",
+      // The file downloaded, and the page printed: whose codes they are, and what they are for.
+      heading: "Backup codes for {username}",
+      where: "Two-step sign-in to {business}",
+      about: "Each works once, in place of a code from your authenticator app.",
+      file: "backup-codes-{username}.txt",
+    },
+  },
   // Asking for the password again, for a change that needs it typed lately: "in the last 15 minutes", as the session's
   // rules say it.
   recent: {
