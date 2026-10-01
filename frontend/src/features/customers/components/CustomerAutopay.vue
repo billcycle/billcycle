@@ -14,10 +14,11 @@ import { money } from "@/utils/money";
 
 // A customer's autopay on their Overview, as the drawing's card has it, while it is on or paused: how it was turned
 // on, and Manage, which opens the Payment methods tab, where it is turned off; the card, bank account or PayPal account
-// it charges, with a card's expiry or a PayPal account's address, and who saved it; the subscriptions it pays; and its
-// next charge, with the card fee, or PayPal's, when the method adds one. Paused, it has no method, and says why it
-// waits for another: the one it charged is gone, or its last try at an invoice was declined. The drawing's charges this
-// year, and how many failed, join with the tries.
+// it charges, with a card's expiry or a PayPal account's address, and who saved it; the subscriptions it pays; its
+// next charge, with the card fee, or PayPal's, when the method adds one; and the charges it made this year, where the
+// business is, and how many of them failed, as the server counts its tries (this_year). Paused, it has no method, and
+// says why it waits for another: the one it charged is gone, or its last try at an invoice was declined; what it
+// charged this year still stands.
 const props = defineProps<{ customer: Customer; autopay: StaffAutopay }>();
 const { t, locale } = useI18n();
 const words = useAutopayWords();
@@ -59,6 +60,15 @@ const pays = computed(() => {
     return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(charged);
   }
   return all.length > 0 ? t("customers.autopay.paysNone") : t("customers.autopay.noSubscriptions");
+});
+
+// The year's charges, "12 charges, none failed", or "No charges yet" while it has made none.
+const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
+const year = computed(() => {
+  const { charges, failed } = props.autopay.this_year;
+  return failed > 0
+    ? t("customers.autopay.yearFailed", { n: count(charges), failed: count(failed) }, charges)
+    : t("customers.autopay.yearCharges", { n: count(charges) }, charges);
 });
 </script>
 
@@ -114,6 +124,10 @@ const pays = computed(() => {
             </template>
           </I18nT>
           <span v-else class="text-end text-body-secondary">{{ t("customers.autopay.noneToCome") }}</span>
+        </div>
+        <div class="bc-row-line">
+          <span class="text-body-secondary">{{ t("customers.autopay.thisYear") }}</span>
+          <span class="text-end">{{ year }}</span>
         </div>
       </div>
     </div>

@@ -483,3 +483,123 @@ func TestStaffAutopayThatFails(t *testing.T) {
 		})
 	}
 }
+
+// tried is a try at paying of a test's, as it was left: when it was made,
+// what came of it and what the provider said of a decline; whether it is a
+// bank payment that became a payment as it started to clear; whether
+// autopay made it, and whether it is another customer's.
+type tried struct {
+	at       time.Time
+	status   string
+	code     string
+	clearing bool
+	autopay  bool
+	other    bool
+}
+
+// Staff see how many charges autopay made at a customer's invoices this
+// year, where the business is, and how many of them failed: its tries that
+// have had their outcome, gone through, a bank payment clearing, or
+// declined, and of them those that moved no money, declined by the bank or
+// by the payment provider. A try given up unanswered, one waiting for its
+// answer, a card the provider is still working on among them, one the
+// customer or staff made, another customer's, and one made before the year
+// began where the business is, are none of them. They are said while
+// autopay is off, as it is here.
+func TestAutopayThisYear(t *testing.T) {
+	// The business is in New York, whose year begins five hours after
+	// UTC's in winter.
+	newYear := time.Date(2026, time.January, 1, 5, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		clock time.Time
+		tries []tried
+		want  payments.AutopayYear
+	}{
+		{name: "none", want: payments.AutopayYear{}},
+		{name: "each that counted", tries: []tried{
+			{at: now, status: models.TrySucceeded, autopay: true},
+			{at: now, status: models.TryProcessing, clearing: true, autopay: true},
+			{at: now, status: models.TryFailed, code: "card_declined", autopay: true},
+			{at: now, status: models.TryCanceled, code: "canceled", autopay: true},
+		}, want: payments.AutopayYear{Charges: 4, Failed: 2}},
+		{name: "all through the year", tries: []tried{
+			{at: newYear, status: models.TrySucceeded, autopay: true},
+			{at: newYear.AddDate(0, 6, 0), status: models.TryFailed, code: "insufficient_funds", autopay: true},
+			{at: newYear.AddDate(0, 6, 3), status: models.TrySucceeded, autopay: true},
+		}, want: payments.AutopayYear{Charges: 3, Failed: 1}},
+		{name: "none that counted", tries: []tried{
+			{at: now, status: models.TryCanceled, code: "unanswered", autopay: true},
+			{at: now, status: models.TryStarted, autopay: true},
+			{at: now, status: models.TryProcessing, autopay: true},
+			{at: now, status: models.TrySucceeded},
+			{at: now, status: models.TryFailed, code: "card_declined"},
+			{at: now, status: models.TrySucceeded, autopay: true, other: true},
+			{at: newYear.Add(-time.Second), status: models.TryFailed, code: "card_declined", autopay: true},
+		}, want: payments.AutopayYear{}},
+		// Late on New Year's Eve in New York it is the new year in UTC, and
+		// the year that ends is the business's still.
+		{name: "late on New Year's Eve", clock: newYear.AddDate(1, 0, -1).Add(23 * time.Hour), tries: []tried{
+			{at: newYear.AddDate(0, 5, 0), status: models.TrySucceeded, autopay: true},
+			{at: newYear.AddDate(1, 0, 0).Add(-time.Hour), status: models.TryFailed, code: "expired_card",
+				autopay: true},
+		}, want: payments.AutopayYear{Charges: 2, Failed: 1}},
+		{name: "early on New Year's Day", clock: newYear.Add(30 * time.Minute), tries: []tried{
+			{at: newYear.Add(-time.Minute), status: models.TrySucceeded, autopay: true},
+			{at: newYear.Add(10 * time.Minute), status: models.TrySucceeded, autopay: true},
+		}, want: payments.AutopayYear{Charges: 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor := w.customer(t, "Harbor Pine Dental", "USD")
+			kestrel := w.customer(t, "Kestrel Law", "USD")
+			for i, x := range tt.tries {
+				whose := harbor
+				if x.other {
+					whose = kestrel
+				}
+				try := models.PaymentTry{
+					Reference: fmt.Sprintf("try-%d", i), CustomerID: whose.ID, Status: x.status,
+					Method: models.MethodCard, Amount: 95000, Currency: "USD", Provider: "stripe",
+					FailureCode: x.code, CreatedAt: x.at, UpdatedAt: x.at, Autopay: x.autopay,
+				}
+				if x.autopay {
+					try.Attempt = 1
+				}
+				if x.clearing {
+					made := uint64(900 + i)
+					try.Method, try.PaymentID = models.MethodBankAccount, &made
+				}
+				if err := w.db.Create(&try).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tt.clock.IsZero() {
+				w.clock = tt.clock
+			}
+
+			a, err := w.svc.AutopayFor(t.Context(), harbor.Slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.Status != models.AutopayOff || a.ThisYear != tt.want {
+				t.Errorf("autopay %s, this year %+v, want off, %+v", a.Status, a.ThisYear, tt.want)
+			}
+		})
+	}
+
+	t.Run("failing", func(t *testing.T) {
+		w := newWorld(t)
+		harbor := w.customer(t, "Harbor Pine Dental", "USD")
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "payment_tries"})
+		_, err := w.svc.AutopayFor(t.Context(), harbor.Slug)
+		says := fmt.Sprintf("count customer %d's autopay charges this year", harbor.ID)
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), says) {
+			t.Fatalf("got %v, want the failure, saying %q", err, says)
+		}
+		if _, ok := apierr.As(err); ok {
+			t.Errorf("the failure %v reads as the client's fault", err)
+		}
+	})
+}

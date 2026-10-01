@@ -789,6 +789,17 @@ type autopayResponse struct {
 	// was declined, when that paused it, and "" when the method it charged
 	// is gone, as it is while autopay is on or off.
 	GaveUp string `json:"gave_up"`
+	// ThisYear is what its charges came to this year, which the customer's
+	// Autopay card says: "12 charges, none failed".
+	ThisYear autopayYearResponse `json:"this_year"`
+}
+
+// autopayYearResponse is how many charges autopay made at a customer's
+// invoices this year, declined ones too, and how many of them failed
+// (paysvc.AutopayYear).
+type autopayYearResponse struct {
+	Charges int64 `json:"charges"`
+	Failed  int64 `json:"failed"`
 }
 
 // codeResponse is a support code sent: the address it went to, when, and
@@ -885,6 +896,7 @@ func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
 		Status: a.Status, ChargeOn: a.ChargeOn, Fixed: a.Fixed, Subscriptions: make([]autopaidResponse, 0, len(subs)),
 		Contact: a.Customer.Contact, Retries: append([]int{}, a.Retries...),
 		Kinds: append([]string{}, a.Offer.Methods...), GaveUp: a.GaveUp,
+		ThisYear: autopayYearResponse{Charges: a.ThisYear.Charges, Failed: a.ThisYear.Failed},
 	}
 	if out.Contact == "" {
 		out.Contact = a.Customer.Name

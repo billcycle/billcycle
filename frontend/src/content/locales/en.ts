@@ -2885,9 +2885,9 @@ export const en = {
       },
     },
     // Their autopay. On the Overview while it is on or paused, as drawn: how it was turned on, Manage (the Payment
-    // methods tab), the card, bank account or PayPal account it charges with who saved it, what it pays, and the next
-    // charge: "$978.50, Jan 1, 2027 · with the card fee". In Details: "Autopay charges :: On the issue date, Dana's
-    // choice".
+    // methods tab), the card, bank account or PayPal account it charges with who saved it, what it pays, the next
+    // charge: "$978.50, Jan 1, 2027 · with the card fee", and this year's charges: "12 charges, none failed". In
+    // Details: "Autopay charges :: On the issue date, Dana's choice".
     autopay: {
       title: "Autopay",
       onPortal: "On, turned on in the portal",
@@ -2913,6 +2913,11 @@ export const en = {
       withFee: "· with the card fee",
       withPayPalFee: "· with the PayPal fee",
       noneToCome: "None to come",
+      // This year's charges, declined ones among them, and how many of those failed: "12 charges, none failed",
+      // "14 charges, 2 failed"; none at all yet (not drawn), "No charges yet".
+      thisYear: "This year",
+      yearCharges: "No charges yet | {n} charge, none failed | {n} charges, none failed",
+      yearFailed: "{n} charges, {failed} failed | {n} charge, {failed} failed | {n} charges, {failed} failed",
       charges: "Autopay charges",
       // The Payment methods tab: each method chipped by whether autopay charges it, and the Autopay card: on, paused or
       // off, with Turn autopay off for a role that may charge saved methods.
