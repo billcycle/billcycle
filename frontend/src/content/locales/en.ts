@@ -5762,6 +5762,8 @@ export const en = {
       endOnDay: "The last day it may run on",
       endEmail: "Email {contact} that it has ended",
       endNote: "To bill again later, start a new subscription.",
+      // While autopay charges its invoices with a saved method, as drawn: "Visa ••4242 stays saved for other invoices."
+      endNoteSaved: "{method} stays saved for other invoices. To bill again later, start a new subscription.",
       endIt: "End it",
       ended: "It has ended.",
       endsOn: "It ends on {date}.",

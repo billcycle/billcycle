@@ -17,6 +17,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import {
   addCustomer,
   archiveCustomer,
+  getAccount,
   getChoices,
   getCustomer,
   restoreCustomer,
@@ -49,6 +50,7 @@ import { useToastsStore } from "@/stores/toasts";
 import { type FieldValues, needsWords } from "@/utils/customFields";
 import { monthAndYear, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
+import { money } from "@/utils/money";
 
 // Adding a customer, at /customers/new, or changing one, at /customers/{slug}/edit: who they are and how they are
 // billed, with what saving does beside it. Only the name and the email are needed. A name or an email another customer
@@ -68,8 +70,10 @@ import { feeTerms } from "@/utils/fees";
 // Customer portal, last: a new customer's contact is invited to it when saved, unless the switch is turned off, which
 // starts as Settings › Customer portal has it; while it takes no passwords, nothing here says one is optional; a saved
 // customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
-// one now. The drawing's line to the People tab joins with the people a customer can add, and the balance in the side
-// card as it is built.
+// one now, and, as drawn, a line under them to the People tab, where everybody else who signs in is.
+//
+// A saved customer's side card says, as drawn, what they owe, the same figure their page shows; their autopay in a
+// word; and since when they have been a customer. The drawing's line of their subscription is not among them yet.
 //
 // Custom fields, as Settings › Custom fields sets them, have their card after Billing, as drawn, while there are any on
 // customers: every one, in their order, staff seeing them all. A yes-or-no field another field is required by while it
@@ -297,6 +301,8 @@ function browserCountry(): string {
 // Their autopay, for Billing and the side card. It is read beside the customer and not waited for, as the form is
 // whole without it.
 const autopay = useLoad(() => getAutopay(slug.value));
+// Where they stand, for the side card's balance, read beside the customer and not waited for, as autopay is.
+const account = useLoad(() => getAccount(slug.value));
 
 // The form starts again whenever the address names another customer, or a new one, as New › Customer does from a
 // customer's form: what was typed, what was refused and who clashed are the last customer's, not this one's.
@@ -306,10 +312,13 @@ watch(
     customer.data.value = null;
     autopay.data.value = null;
     autopay.error.value = "";
+    account.data.value = null;
+    account.error.value = "";
     clashes.value = [];
     Object.assign(error, { field: "", message: "" });
     if (now) {
       void autopay.load();
+      void account.load();
     }
     await Promise.all([
       choices.data.value ? undefined : choices.load(),
@@ -598,6 +607,19 @@ const restoring = useAction(async () => {
   toasts.success(t("customers.restored", { name: restored.name }));
 });
 const sideError = computed(() => archiving.error.value || restoring.error.value);
+
+// ---- the side card's balance
+// What they owe, the same figure their page shows: in their own currency, nothing in it when nothing is owed, and then
+// what they owe in each other currency, as nothing is converted, each after a plus as the customers list joins them.
+// A read that failed says so where the balance would be, as their page does.
+const balance = computed(() => {
+  const a = account.data.value;
+  if (!a) {
+    return [];
+  }
+  const owed = a.owed.length > 0 ? a.owed : [{ currency: a.currency, total: 0 }];
+  return owed.map((o) => money(o.total, o.currency, locale.value));
+});
 
 // ---- the portal
 // Who signs in is the contact, or the email alone when the customer names none; the line under them says the address,
@@ -1306,6 +1328,17 @@ function turnedOff(now: StaffAutopay): void {
             </div>
           </div>
           <div class="card-body">
+            <div v-if="account.error.value" class="alert alert-danger small" role="alert">
+              {{ account.error.value }}
+            </div>
+            <div v-else-if="account.data.value" class="bc-row-line" data-test="side-balance">
+              <span class="text-body-secondary">{{ t("customers.balance") }}</span>
+              <span class="text-end">
+                <template v-for="(amount, i) in balance" :key="amount">
+                  <template v-if="i > 0"> + </template><span class="bc-money">{{ amount }}</span>
+                </template>
+              </span>
+            </div>
             <div v-if="autopay.data.value" class="bc-row-line">
               <span class="text-body-secondary">{{ t("customers.autopay.title") }}</span>
               <span class="text-end">{{ autopaySide }}</span>

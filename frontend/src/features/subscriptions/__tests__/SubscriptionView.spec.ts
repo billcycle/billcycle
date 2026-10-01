@@ -11,6 +11,7 @@ import {
   bankKept,
   chargedVisa,
   declinedTry,
+  palKept,
   retryingAutopay,
   visaKept,
 } from "@/features/payments/__tests__/payments";
@@ -1262,6 +1263,56 @@ describe("a subscription autopay charges", () => {
         "In 3 weeks · an invoice issued and emailed to billing@harborpine.example and 1 other to pay",
       );
     }
+  });
+
+  it("says in the End window that what it charges stays saved, as drawn, named as everywhere else", async () => {
+    const again = "To bill again later, start a new subscription.";
+    const cases: [string, Parameters<typeof subscription>[0], string][] = [
+      ["a card", { charges: visa }, `Visa ••4242 stays saved for other invoices. ${again}`],
+      [
+        "a bank account",
+        { charges: { ...visa, method: bankKept } },
+        `Ledyard Bank ••3307 stays saved for other invoices. ${again}`,
+      ],
+      [
+        "a PayPal account",
+        { charges: { ...visa, method: palKept } },
+        `PayPal stays saved for other invoices. ${again}`,
+      ],
+      // Paused, nothing is charged until the customer chooses another method, and so nothing is named.
+      ["autopay paused", { charges: { ...visa, status: "paused", method: null }, autopay: "paused" }, again],
+      ["emailed to pay", { charge_itself: false, charges: null }, again],
+    ];
+    for (const [name, more, note] of cases) {
+      await open("/subscriptions/7", {
+        [ONE]: running({ charge_itself: true, charges: visa, autopay: "on", ...more }),
+      });
+      const asking = await opens(action("End"), "End this subscription?");
+      expect(asking.get("p.small").text(), name).toBe(note);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+    // One its customer cancelled is ended today in a window that asks only that, and says neither.
+    await open("/subscriptions/7", {
+      [ONE]: running({
+        charge_itself: true,
+        charges: visa,
+        autopay: "on",
+        next_run_on: null,
+        next: [],
+        skip_to: null,
+        cancelled: {
+          at: new Date(2026, 11, 5, 14, 12).toISOString(),
+          by: "Dana Whitfield",
+          reason: "",
+          ends_on: "2026-12-31",
+        },
+      }),
+    });
+    const end = card("Before it ends")
+      .findAll("button")
+      .find((b) => b.text() === "End it now")!;
+    expect((await opens(end, "End it today?")).find("p.small").exists()).toBe(false);
   });
 });
 

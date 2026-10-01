@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { depositSlip, drawn, poNumber } from "@/features/custom-fields/__tests__/fields";
-import type { Clash, Customer } from "@/features/customers/api";
+import type { Account, Clash, Customer } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
 import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
 import type { StaffAutopay } from "@/features/payments/api";
@@ -16,7 +16,7 @@ import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { choices, harbor, juniper } from "./customers";
+import { choices, harbor, harborAccount, juniper } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();
 // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
@@ -39,6 +39,9 @@ const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "c
 const HARBOR = "/admin/customers/harbor-pine-dental";
 // Their autopay, off unless a test says otherwise.
 const AUTOPAY = "GET /admin/payments/autopay/harbor-pine-dental";
+// Where they stand, for the side card's balance: Harbor owes, and Juniper owes nothing.
+const ACCOUNT = `GET ${HARBOR}/account`;
+const nothingOwed = { ...harborAccount, owed: [], late: [], open: [], next_due: "", overdue: 0 };
 const business = { name: "Harbor & Pine", email: "", phone: "", version: "" };
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/customers/choices": choices,
@@ -48,6 +51,8 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/taxes/place": { by: "location", rates: [], none: "no_place" },
   [AUTOPAY]: autopayOff(),
   "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
+  [ACCOUNT]: harborAccount,
+  "GET /admin/customers/juniper-ridge-veterinary/account": nothingOwed,
   "GET /admin/custom-fields": { items: [] },
   ...more,
 });
@@ -531,7 +536,11 @@ describe("the form for a customer being changed", () => {
     expect(field("Payment terms").element.value).toBe("15");
     const side = wrapper!.find(".col-xl-4");
     expect(side.find("h2").text()).toBe("Harbor & Pine Dental");
-    expect(side.findAll(".bc-row-line").map((r) => r.text())).toEqual(["AutopayOff", "Customer sinceDec 2026"]);
+    expect(side.findAll(".bc-row-line").map((r) => r.text())).toEqual([
+      "Balance$3,607.50",
+      "AutopayOff",
+      "Customer sinceDec 2026",
+    ]);
     expect(side.find("button").text()).toBe("Archive customer");
   });
 
@@ -1180,7 +1189,7 @@ describe("the form's autopay", () => {
     );
     expect(box().get("button").text()).toBe("Turn off");
     expect(section().find("p").exists()).toBe(false);
-    expect(lines()).toEqual(["AutopayVisa ••4242", "Customer sinceDec 2026"]);
+    expect(lines()).toEqual(["Balance$3,607.50", "AutopayVisa ••4242", "Customer sinceDec 2026"]);
     wrapper!.unmount();
     wrapper = null;
     await open(EDIT, admin, { [AUTOPAY]: staffAutopay() });
@@ -1283,7 +1292,7 @@ describe("the form's autopay", () => {
       const paused = name.startsWith("paused");
       expect(box().get(".fw-semibold").text(), name).toBe(head);
       expect(box().get(".small.text-body-secondary").text(), name).toBe(body);
-      expect(lines()[0], name).toBe(line);
+      expect(lines()[1], name).toBe(line);
       expect(box().find(".bc-brand").exists(), name).toBe(!paused);
       expect(box().find(".bi-pause-circle").exists(), name).toBe(paused);
       wrapper!.unmount();
@@ -1311,19 +1320,96 @@ describe("the form's autopay", () => {
     expect(section().get("p").text()).toBe(
       "Off until the customer turns it on in the portal, with a card or bank account they save there.",
     );
-    expect(lines()[0]).toBe("AutopayOff");
+    expect(lines()[1]).toBe("AutopayOff");
     expect(field("Company name").element.value).toBe("Harbor & Pine Family Dental");
   });
 
   it("says nothing of it while it is read, and says when it could not be", async () => {
     await open(EDIT, charger, { [AUTOPAY]: () => new Promise<Response>(() => {}) as unknown as Response });
     expect(section().text()).toBe("Autopay");
-    expect(lines()).toEqual(["Customer sinceDec 2026"]);
+    expect(lines()).toEqual(["Balance$3,607.50", "Customer sinceDec 2026"]);
     wrapper!.unmount();
     wrapper = null;
     await open(EDIT, charger, { [AUTOPAY]: () => json({ error: "Something went wrong.", code: "internal" }, 500) });
     expect(section().get(".alert-danger").text()).toBe("Something went wrong.");
-    expect(lines()).toEqual(["Customer sinceDec 2026"]);
+    expect(lines()).toEqual(["Balance$3,607.50", "Customer sinceDec 2026"]);
+  });
+});
+
+describe("the side card's balance", () => {
+  const EDIT = "/customers/harbor-pine-dental/edit";
+  const balance = () => wrapper!.find(".col-xl-4 [data-test=side-balance]");
+  const amounts = () =>
+    balance()
+      .findAll(".bc-money")
+      .map((m) => m.text());
+
+  it("says what they owe first, the same figure their page shows, as drawn", async () => {
+    await open(EDIT);
+    expect(balance().get(".text-body-secondary").text()).toBe("Balance");
+    expect(amounts()).toEqual(["$3,607.50"]);
+    expect(asked(fetchMock)).toContain(ACCOUNT);
+  });
+
+  it("says nothing owed in their own currency, and what they owe in each other one after a plus", async () => {
+    const cases: [string, Account, string[], string][] = [
+      ["nothing owed", { ...nothingOwed, currency: "EUR" }, ["€0.00"], "€0.00"],
+      [
+        "owed in three currencies, their own first",
+        {
+          ...harborAccount,
+          owed: [
+            { currency: "USD", total: 360750 },
+            { currency: "EUR", total: 12000 },
+            { currency: "GBP", total: 5 },
+          ],
+        },
+        ["$3,607.50", "€120.00", "£0.05"],
+        "$3,607.50 + €120.00 + £0.05",
+      ],
+    ];
+    for (const [name, account, want, said] of cases) {
+      await open(EDIT, admin, { [ACCOUNT]: account });
+      expect(amounts(), name).toEqual(want);
+      expect(balance().get(".text-end").text(), name).toBe(said);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("says nothing of it while it is read, and says where it would be when it could not be", async () => {
+    await open(EDIT, admin, { [ACCOUNT]: () => new Promise<Response>(() => {}) as unknown as Response });
+    expect(balance().exists()).toBe(false);
+    expect(wrapper!.find(".col-xl-4 .alert-danger").exists()).toBe(false);
+    expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, admin, { [ACCOUNT]: () => json({ error: "Something went wrong.", code: "internal" }, 500) });
+    expect(balance().exists()).toBe(false);
+    const said = wrapper!.get(".col-xl-4 .card-body > .alert-danger:first-child");
+    expect(said.text()).toBe("Something went wrong.");
+    expect(wrapper!.findAll(".col-xl-4 .bc-row-line").map((r) => r.text())).toEqual([
+      "AutopayOff",
+      "Customer sinceDec 2026",
+    ]);
+    expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
+  });
+
+  it("reads none for a new customer, and the next customer's when the form moves to them", async () => {
+    const router = await open("/customers/new", admin, {
+      "GET /admin/customers/juniper-ridge-veterinary": juniper,
+    });
+    expect(asked(fetchMock).filter((a) => a.endsWith("/account"))).toEqual([]);
+    await router.push(EDIT);
+    await flushPromises();
+    expect(amounts()).toEqual(["$3,607.50"]);
+    await router.push("/customers/juniper-ridge-veterinary/edit");
+    await flushPromises();
+    expect(amounts()).toEqual(["$0.00"]);
+    expect(asked(fetchMock).filter((a) => a.endsWith("/account"))).toEqual([
+      ACCOUNT,
+      "GET /admin/customers/juniper-ridge-veterinary/account",
+    ]);
   });
 });
 
