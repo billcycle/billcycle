@@ -348,6 +348,13 @@ func (s *Service) FinishTwoStep(ctx context.Context, p *Principal, sealed, typed
 		return nil, fmt.Errorf("seal the two-step key: %w", err)
 	}
 	take := func(tx *gorm.DB, cur *models.Staff) error {
+		// A set-up at sign-in is for somebody who has none, read again
+		// under the lock: once one is set up, in another session, it is
+		// that phone's code this session types. Its password alone never
+		// puts a new phone in place of one.
+		if p.Session.NeedsTwoStep && cur.HasTwoStep() {
+			return apierr.Unauthorized("Sign in to go on.")
+		}
 		if err := s.keepBackupCodes(ctx, tx, cur.ID, begun.Codes, now); err != nil {
 			return err
 		}

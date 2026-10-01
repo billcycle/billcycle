@@ -498,6 +498,41 @@ func TestSettingTwoStepUpAtSignIn(t *testing.T) {
 	}
 }
 
+// A set-up at sign-in finishes only while the account has none: once one
+// is set up meanwhile, in another session, the password's session types
+// that phone's code, and the set-up changes nothing.
+func TestASetUpAtSignInAfterOneMeanwhile(t *testing.T) {
+	s, gdb, c, _, _, sam, _, _ := withTwoStep(t)
+	in := signIn(t, s, "sortiz", samPassword, laptop)
+	if in.Needs() != NeedsSetUp {
+		t.Fatalf("the password opened a session needing %q", in.Needs())
+	}
+	begun, err := s.BeginTwoStep(&in.Principal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setUpTwoStep(t, s, gdb, sam)
+	// What footprint leaves out: the key and the backup codes.
+	phone := func() string {
+		var codes []models.BackupCode
+		if err := gdb.Where("staff_id = ?", sam.ID).Order("id").Find(&codes).Error; err != nil {
+			t.Fatal(err)
+		}
+		out := *reload(t, gdb, sam.ID).TwoStepSecret
+		for _, code := range codes {
+			out += " " + code.Hash
+		}
+		return out
+	}
+	before, keys := footprint(t, gdb, sam.ID), phone()
+	_, err = s.FinishTwoStep(t.Context(), &in.Principal, begun.SetUp, twostep.Code(keyOf(t, begun), c.now()))
+	wantCode(t, err, apierr.CodeUnauthorized)
+	unchanged(t, gdb, sam.ID, before)
+	if phone() != keys {
+		t.Fatal("the set-up took the place of the phone set up meanwhile")
+	}
+}
+
 // keyOf is the key a set-up begun gives the app, read back from its link.
 func keyOf(t *testing.T, begun *NewTwoStep) []byte {
 	t.Helper()
