@@ -293,11 +293,12 @@ func TestTwoStepSignInThroughTheAPI(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodDelete, path: "/api/v1/admin/team/99999/two-step", cookie: sam}),
 		http.StatusNotFound, "not_found")
 
-	// Turned off, a session waiting for a set-up is let in, and Sam's
-	// session ends nothing.
+	// Turned off, a session waiting for a set-up ends, as it was never let
+	// in, and Sam's session ends nothing.
 	waiting := sessionCookie(t, rec)
 	a.twoStepOn(sam, false)
-	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/team", cookie: waiting}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/team", cookie: waiting}),
+		http.StatusUnauthorized, "unauthorized")
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/two-step/backup-codes", cookie: sam}),
 		http.StatusConflict, "conflict")
 }

@@ -621,25 +621,33 @@ func TestNewBackupCodes(t *testing.T) {
 	}
 }
 
-// Turning two-step sign-in off lets in a session that waited for a code,
-// and asks nobody for one; turning it on again asks for one again, with the
-// key and backup codes each person had.
+// Turning two-step sign-in off ends a session that waited for a code,
+// which was never let in, and asks nobody for one; turning it on again asks
+// for one again, with the key and backup codes each person had, while a
+// session let in when it was off goes on.
 func TestTurningTwoStepOff(t *testing.T) {
-	s, _, c, p, _, _, key, _ := withTwoStep(t)
+	s, gdb, c, p, lee, _, key, _ := withTwoStep(t)
 	waiting := signIn(t, s, "lchen", leePassword, laptop)
 	p.set(func(si *settings.SignIn) { si.TwoStep = false })
-	if got, err := s.Authenticate(t.Context(), waiting.Token); err != nil || got.Needs() != "" {
+	if got, err := s.Authenticate(t.Context(), waiting.Token); codeOf(err) != apierr.CodeUnauthorized {
 		t.Fatalf("Authenticate while it is off = %+v, %v", got, err)
 	}
-	if in := signIn(t, s, "lchen", leePassword, laptop); in.Needs() != "" || in.Staff.LastSignInAt == nil {
+	if n := len(sessionsOf(t, gdb, lee.ID)); n != 0 {
+		t.Fatalf("%d sessions left once the one waiting ended", n)
+	}
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	if in.Needs() != "" || in.Staff.LastSignInAt == nil {
 		t.Fatalf("a sign-in while it is off needs %q", in.Needs())
 	}
 	p.set(twoStepOn)
-	got, err := s.Authenticate(t.Context(), waiting.Token)
-	if err != nil || got.Needs() != NeedsCode {
+	if got, err := s.Authenticate(t.Context(), in.Token); err != nil || got.Needs() != "" {
 		t.Fatalf("Authenticate once it is on again = %+v, %v", got, err)
 	}
-	if _, err := s.TypeCode(t.Context(), got, twostep.Code(key, c.now()), laptop); err != nil {
+	again := signIn(t, s, "lchen", leePassword, laptop)
+	if again.Needs() != NeedsCode {
+		t.Fatalf("a sign-in once it is on again needs %q", again.Needs())
+	}
+	if _, err := s.TypeCode(t.Context(), &again.Principal, twostep.Code(key, c.now()), laptop); err != nil {
 		t.Fatalf("the code once it is on again: %v", err)
 	}
 }
