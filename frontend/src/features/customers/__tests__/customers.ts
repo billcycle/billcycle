@@ -131,6 +131,7 @@ export const harborAccount: Account = {
       { on: "2026-12-08", balance: 360750 },
     ],
   },
+  subscription: null,
 };
 
 // choices are what the form offers a business that bills everyone in US dollars.

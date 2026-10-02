@@ -3493,6 +3493,9 @@ export const en = {
     whenAdded: "The customer is added, with nothing billed yet.",
     whenInvited: "With the invite on, the contact is emailed a link to sign in.",
     whenBilled: "Bill them with an invoice, from their page.",
+    // The side card's line of their subscription, said as the list's Subscription column says it: "$950.00 a month",
+    // with how it stands under it when it is not billing as usual, or they have others.
+    sideSubscription: "Subscription",
     customerSince: "Customer since",
     archiveAbout: "Archiving keeps their invoices and takes them off the lists. It can be undone.",
     archive: "Archive customer",

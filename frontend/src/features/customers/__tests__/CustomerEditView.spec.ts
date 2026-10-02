@@ -6,8 +6,9 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { depositSlip, drawn, poNumber } from "@/features/custom-fields/__tests__/fields";
-import type { Account, Clash, Customer } from "@/features/customers/api";
+import type { Account, Clash, Customer, ListedSubscription } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
+import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
 import type { StaffAutopay } from "@/features/payments/api";
 import type { Tax } from "@/features/taxes/api";
@@ -16,7 +17,7 @@ import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { choices, harbor, harborAccount, juniper } from "./customers";
+import { choices, harbor, harborAccount, harborListed, juniper } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();
 // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
@@ -1410,6 +1411,112 @@ describe("the side card's balance", () => {
       ACCOUNT,
       "GET /admin/customers/juniper-ridge-veterinary/account",
     ]);
+  });
+});
+
+describe("the side card's subscription", () => {
+  const EDIT = "/customers/harbor-pine-dental/edit";
+  const line = () => wrapper!.find(".col-xl-4 [data-test=side-subscription]");
+  const lines = () => wrapper!.findAll(".col-xl-4 .bc-row-line").map((r) => r.text());
+  // care is the drawing's: billing as usual, alone, every month.
+  const care: ListedSubscription = {
+    id: 1,
+    name: "Managed IT & website care",
+    status: "active",
+    currency: "USD",
+    amount: 95000,
+    every_count: 1,
+    every_unit: "months",
+    on_day: 1,
+    starts_on: "2024-09-01",
+    paused_until: null,
+    cancelled: null,
+    ended_on: null,
+    more: 0,
+  };
+
+  it("says theirs between the balance and autopay as drawn, with nothing under one billing as usual alone", async () => {
+    await open(EDIT, admin, { [ACCOUNT]: { ...harborAccount, subscription: care } });
+    expect(lines()).toEqual([
+      "Balance$3,607.50",
+      "Subscription$950.00 a month",
+      "AutopayOff",
+      "Customer sinceDec 2026",
+    ]);
+    expect(line().get(".text-body-secondary").text()).toBe("Subscription");
+    expect(line().get(".text-end .bc-money").text()).toBe("$950.00");
+    expect(line().find(".bc-cell-sub").exists()).toBe(false);
+  });
+
+  it("says it in the customers list's words, how often and how it stands, so that the two agree", async () => {
+    // [what, the subscription, the line, what is under it]
+    const cases: [string, ListedSubscription, string, string][] = [
+      ["every quarter", { ...care, every_count: 3 }, "$950.00 a quarter", ""],
+      ["every 2 weeks", { ...care, every_count: 2, every_unit: "weeks", on_day: 0 }, "$950.00 every 2 weeks", ""],
+      ["a year, in euros", { ...care, currency: "EUR", every_unit: "years" }, "€950.00 a year", ""],
+      ["with others", { ...care, more: 2 }, "$950.00 a month", "Managed IT & website care · 2 more"],
+      ["cancelled", { ...care, cancelled: { ends_on: "2026-12-31" } }, "$950.00 a month", "Cancelled, ends Dec 31"],
+      ["to start", { ...care, status: "scheduled", starts_on: "2027-01-01" }, "$950.00 a month", "Starts Jan 1, 2027"],
+      [
+        "paused, with another",
+        { ...care, status: "paused", paused_until: "2027-01-01", more: 1 },
+        "$950.00 a month",
+        "Paused until Jan 1, 2027 · 1 more",
+      ],
+      ["paused for good", { ...care, status: "paused" }, "$950.00 a month", "Paused"],
+      ["ended", { ...care, status: "ended", ended_on: "2026-07-31" }, "$950.00 a month", "Ended Jul 31"],
+      ["ended, no day known", { ...care, status: "ended" }, "$950.00 a month", "Ended"],
+    ];
+    for (const [what, subscription, said, under] of cases) {
+      const router = await open(EDIT, admin, { [ACCOUNT]: { ...harborAccount, subscription } });
+      const value = line().get(".text-end");
+      const sub = value.find(".bc-cell-sub");
+      expect(sub.exists() ? sub.text() : "", what).toBe(under);
+      expect(
+        value
+          .text()
+          .slice(0, value.text().length - under.length)
+          .trim(),
+        what,
+      ).toBe(said);
+      // The list's own cell for the same subscription says the same, and its name in place of nothing under one billing
+      // as usual alone.
+      const list = mount(CustomerTable, {
+        props: { customers: [{ ...harborListed, subscription }], empty: "" },
+        global: { plugins: [router] },
+      });
+      const cell = list.get("td[data-test=subscription]");
+      expect(`${cell.get(".bc-num").text()} ${cell.get(".text-body-secondary").text()}`, what).toBe(said);
+      expect(cell.get(".bc-cell-sub").text(), what).toBe(under || subscription.name);
+      list.unmount();
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("leaves the line out for a customer with none, as the list says None, and while where they stand is read", async () => {
+    await open(EDIT);
+    expect(line().exists()).toBe(false);
+    expect(lines()).toEqual(["Balance$3,607.50", "AutopayOff", "Customer sinceDec 2026"]);
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, admin, { [ACCOUNT]: () => new Promise<Response>(() => {}) as unknown as Response });
+    expect(line().exists()).toBe(false);
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, admin, { [ACCOUNT]: () => json({ error: "Something went wrong.", code: "internal" }, 500) });
+    expect(line().exists()).toBe(false);
+  });
+
+  it("says the next customer's when the form moves to them", async () => {
+    const router = await open(EDIT, admin, {
+      [ACCOUNT]: { ...harborAccount, subscription: care },
+      "GET /admin/customers/juniper-ridge-veterinary": juniper,
+    });
+    expect(line().text()).toBe("Subscription$950.00 a month");
+    await router.push("/customers/juniper-ridge-veterinary/edit");
+    await flushPromises();
+    expect(line().exists()).toBe(false);
   });
 });
 

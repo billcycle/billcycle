@@ -37,9 +37,9 @@ import (
 )
 
 // Handler serves the customers, and draws each one's statement from their
-// invoices. The list shows each customer's subscription, from the
-// subscriptions. It writes the cookie of staff's view of the portal, which
-// admin and the portal share as one site.
+// invoices. The list, and where each customer stands, show the customer's
+// subscription, from the subscriptions. It writes the cookie of staff's view
+// of the portal, which admin and the portal share as one site.
 type Handler struct {
 	customers     *custsvc.Service
 	taxes         *taxsvc.Service
@@ -503,18 +503,21 @@ func invoicesOwed(sums []invsvc.Owed) []owedResponse {
 // balance is written in when nothing is owed; what they owe, what of it is
 // late and what they were billed this year (each empty when there is
 // none); the invoices open, the soonest due first; the next due day ("" when
-// none is to come) and how many are late; and the balance over the last
-// year.
+// none is to come) and how many are late; the balance over the last year;
+// and the subscription the customers list shows for them, null when they
+// have none, which their form's side card says as the list does, so that
+// the two agree.
 type accountResponse struct {
-	Today    string          `json:"today"`
-	Currency string          `json:"currency"`
-	Owed     []owedResponse  `json:"owed"`
-	Late     []owedResponse  `json:"late"`
-	Billed   []owedResponse  `json:"billed"`
-	Open     []openResponse  `json:"open"`
-	NextDue  string          `json:"next_due"`
-	Overdue  int             `json:"overdue"`
-	History  historyResponse `json:"history"`
+	Today        string                      `json:"today"`
+	Currency     string                      `json:"currency"`
+	Owed         []owedResponse              `json:"owed"`
+	Late         []owedResponse              `json:"late"`
+	Billed       []owedResponse              `json:"billed"`
+	Open         []openResponse              `json:"open"`
+	NextDue      string                      `json:"next_due"`
+	Overdue      int                         `json:"overdue"`
+	History      historyResponse             `json:"history"`
+	Subscription *listedSubscriptionResponse `json:"subscription"`
 }
 
 // openResponse is an open invoice as the customer's page lists it: due, or

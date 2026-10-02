@@ -42,6 +42,7 @@ import { getAutopay, type StaffAutopay } from "@/features/payments/api";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { wayOf } from "@/features/portal-pay/saved";
+import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { getPlace, type Tax } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -72,8 +73,8 @@ import { money } from "@/utils/money";
 // customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
 // one now, and, as drawn, a line under them to the People tab, where everybody else who signs in is.
 //
-// A saved customer's side card says, as drawn, what they owe, the same figure their page shows; their autopay in a
-// word; and since when they have been a customer. The drawing's line of their subscription is not among them yet.
+// A saved customer's side card says, as drawn, what they owe, the same figure their page shows; their subscription, as
+// the customers list's Subscription column says it; their autopay in a word; and since when they have been a customer.
 //
 // Custom fields, as Settings › Custom fields sets them, have their card after Billing, as drawn, while there are any on
 // customers: every one, in their order, staff seeing them all. A yes-or-no field another field is required by while it
@@ -619,6 +620,19 @@ const balance = computed(() => {
   }
   const owed = a.owed.length > 0 ? a.owed : [{ currency: a.currency, total: 0 }];
   return owed.map((o) => money(o.total, o.currency, locale.value));
+});
+
+// ---- the side card's subscription
+// The subscription the customers list shows for them, read with where they stand, and said as the list's Subscription
+// column says it, so that the two agree: what each invoice bills before tax and how often ("$950.00 a month"), as
+// drawn; and under it, while it is not billing as usual or they have others, the column's line of how it stands
+// ("Paused until Jan 1, 2027", "Ended Jul 31", "Managed IT · 1 more"). The drawing's is one billing as usual, alone,
+// which says no more. A customer the column says None for has no line.
+const subWords = useSubscriptionWords();
+const sideSub = computed(() => account.data.value?.subscription ?? null);
+const sideSubState = computed(() => {
+  const s = sideSub.value;
+  return s && (standing(s) !== "active" || s.more > 0) ? words.subscription(s) : "";
 });
 
 // ---- the portal
@@ -1338,6 +1352,13 @@ function turnedOff(now: StaffAutopay): void {
                   <template v-if="i > 0"> + </template><span class="bc-money">{{ amount }}</span>
                 </template>
               </span>
+            </div>
+            <div v-if="sideSub" class="bc-row-line" data-test="side-subscription">
+              <span class="text-body-secondary">{{ t("customers.sideSubscription") }}</span>
+              <span class="text-end"
+                ><span class="bc-money">{{ subWords.amount(sideSub.amount, sideSub.currency) }}</span>
+                {{ subWords.per(sideSub) }}<span v-if="sideSubState" class="bc-cell-sub">{{ sideSubState }}</span></span
+              >
             </div>
             <div v-if="autopay.data.value" class="bc-row-line">
               <span class="text-body-secondary">{{ t("customers.autopay.title") }}</span>
