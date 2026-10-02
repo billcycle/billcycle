@@ -5,7 +5,7 @@ import { apiURL, call } from "@/api/http";
 import type { EventStatus } from "@/features/payment-events/api";
 import type { Agreement, AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
 import type { CardFee, PayWay, SavedMethod } from "@/features/portal-pay/api";
-import type { FieldValues, SentField } from "@/utils/customFields";
+import type { FieldShape, FieldValues, SentField } from "@/utils/customFields";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -338,8 +338,9 @@ export interface OpenInvoice {
 
 // Open is a customer's open invoices, the soonest due first, the order a payment fills them in (openResponse); the
 // customer's currency, which a payment from them is in; next, the number the payment would take; today, the
-// business's day, which says what is late; and send_to, every address their invoices go to, where the receipt is
-// emailed.
+// business's day, which says what is late; send_to, every address their invoices go to, where the receipt is
+// emailed; and payment_fields, the business's own fields a payment from them must hold, each required, which the
+// window recording a payment from each of several customers asks for. Record a payment asks for every field itself.
 export interface Open {
   customer: CustomerRef;
   currency: string;
@@ -347,6 +348,7 @@ export interface Open {
   next: string;
   today: string;
   send_to: string[];
+  payment_fields: FieldShape[];
 }
 
 // Apply is how much of a payment goes to one invoice, by its number (applyRequest).

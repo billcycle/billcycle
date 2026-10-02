@@ -40,7 +40,11 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // and the button waits until they do. Over the button, a switch, on unless turned off, emails the receipt to every
 // address the customer's invoices go to, named as the drawing names them; a customer whose invoices go nowhere has no
 // switch, and no receipt emailed. A customer given in the address (?customer=kestrel-law), as the customer page and the
-// search box open it, is chosen to begin with. Once recorded, the payment's page takes this one's place.
+// search box open it, is chosen to begin with. Invoices of theirs given with them
+// (&invoice=INV-2026-0281&invoice=INV-2026-0402), as the invoices list's Record payments opens it, are the only ones
+// ticked, each filled to what is left to pay of it, the amount their sum; those no longer open are passed over, and
+// with none open the page begins as it does with the customer alone. Once recorded, the payment's page takes this one's
+// place.
 //
 // After the reference come the business's own fields on payments, as the drawing's Deposit slip, each under the words
 // that it is a custom field, linked to where it is set for those who may open Settings. One required of the payment is
@@ -111,6 +115,8 @@ onMounted(async () => {
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (asked && c.customers.some((x) => x.slug === asked)) {
     await choose(asked);
+    const invoices = route.query.invoice;
+    tickOnly((Array.isArray(invoices) ? invoices : [invoices]).filter((n) => typeof n === "string"));
   }
 });
 
@@ -182,6 +188,19 @@ async function choose(slug: string): Promise<void> {
       loadingOpen.value = false;
     }
   }
+}
+
+// tickOnly leaves out every open invoice but those numbered, and makes the amount what they owe together, which fills
+// each of them to what it owes (fill). With none of them open, the page is left as it is.
+function tickOnly(numbers: string[]): void {
+  const these = rows.value.filter((r) => numbers.includes(r.number));
+  if (!these.length) {
+    return;
+  }
+  for (const r of rows.value) {
+    r.dropped = !these.includes(r);
+  }
+  form.amount = typedOf(these.reduce((sum, r) => sum + r.balance, 0));
 }
 
 // Typing the amount fills the shares afresh. Unticking an invoice leaves it out and shares the amount again among the

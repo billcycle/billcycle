@@ -650,15 +650,35 @@ type choicesResponse struct {
 // openResponse is a customer's open invoices, the soonest due first, the
 // order a payment fills them in; the customer's currency, which a payment
 // from them is in; Next, the number the payment would take; Today, the
-// business's day, which says what is late; and SendTo, every address the
-// payment's receipt is emailed to (models.Customer.ReceiptsTo).
+// business's day, which says what is late; SendTo, every address the
+// payment's receipt is emailed to (models.Customer.ReceiptsTo); and
+// PaymentFields, the business's own fields a payment from them must hold
+// (customfields.Asked), which the window recording a payment from each of
+// several customers asks for. Record a payment asks for every field itself.
 type openResponse struct {
-	Customer customerResponse `json:"customer"`
-	Currency string           `json:"currency"`
-	Invoices []openInvoice    `json:"invoices"`
-	Next     string           `json:"next"`
-	Today    string           `json:"today"`
-	SendTo   []string         `json:"send_to"`
+	Customer      customerResponse     `json:"customer"`
+	Currency      string               `json:"currency"`
+	Invoices      []openInvoice        `json:"invoices"`
+	Next          string               `json:"next"`
+	Today         string               `json:"today"`
+	SendTo        []string             `json:"send_to"`
+	PaymentFields []fieldAskedResponse `json:"payment_fields"`
+}
+
+// fieldAskedResponse is one of the business's own fields as a form asks for
+// it, as an invoice's page gives it: by its variable, which the value travels
+// by, with its name, its type and the choices of a list. Every field asked
+// of a payment is required of it, so Required is always true and
+// RequiredWhen, the variable of the customer's field it depends on, always
+// "": the server has already seen that the customer's answer makes it
+// required.
+type fieldAskedResponse struct {
+	Var          string   `json:"var"`
+	Name         string   `json:"name"`
+	Kind         string   `json:"kind"`
+	Choices      []string `json:"choices"`
+	Required     bool     `json:"required"`
+	RequiredWhen string   `json:"required_when"`
 }
 
 // keptResponse is a customer's saved cards, bank accounts and PayPal

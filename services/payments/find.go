@@ -247,6 +247,11 @@ type Open struct {
 	// ReceiptsTo is where the receipt for a payment recorded from them goes
 	// (models.Customer.ReceiptsTo), which the page says.
 	ReceiptsTo []string
+	// Asked are the business's own fields a payment from them must hold
+	// (customfields.Asked), which a form recording one without asking for
+	// every field asks for, so that it is not refused for one it never
+	// showed: the window recording a payment from each of several customers.
+	Asked []models.CustomField
 }
 
 // Open is the open invoices of the customer whose slug is slug.
@@ -277,6 +282,9 @@ func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
 		return nil, err
 	}
 	out.ReceiptsTo = out.Customer.ReceiptsTo(members)
+	if out.Asked, err = customfields.Asked(ctx, s.db, models.FieldOnPayment, out.Customer); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

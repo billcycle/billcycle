@@ -20,8 +20,8 @@ import (
 )
 
 // getOpen is the open invoices of the customer whose slug is :customer, the
-// soonest due first, for a payment from them to be shared between, and the
-// number the payment would take.
+// soonest due first, for a payment from them to be shared between; the
+// number the payment would take; and the business's own fields it must hold.
 func (h *Handler) getOpen(c *gin.Context) {
 	o, err := h.payments.Open(c.Request.Context(), c.Param("customer"))
 	if err != nil {
@@ -31,7 +31,12 @@ func (h *Handler) getOpen(c *gin.Context) {
 	out := openResponse{
 		Customer: customerResponse{Slug: o.Customer.Slug, Name: o.Customer.Name}, Currency: o.Customer.Currency,
 		Invoices: make([]openInvoice, 0, len(o.Invoices)), Next: o.Next, Today: h.payments.Today(),
-		SendTo: o.ReceiptsTo,
+		SendTo: o.ReceiptsTo, PaymentFields: make([]fieldAskedResponse, 0, len(o.Asked)),
+	}
+	for _, f := range o.Asked {
+		out.PaymentFields = append(out.PaymentFields, fieldAskedResponse{
+			Var: f.VarName, Name: f.Name, Kind: f.Kind, Choices: f.Choices, Required: true,
+		})
 	}
 	for _, inv := range o.Invoices {
 		out.Invoices = append(out.Invoices, openInvoice{

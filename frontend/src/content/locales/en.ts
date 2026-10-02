@@ -4590,6 +4590,7 @@ export const en = {
     chosen: "{n} chosen",
     remindChosen: "Send reminders",
     downloadPDFs: "Download PDFs",
+    recordChosen: "Record payments",
     clear: "Clear",
     // What reminding several at once came to, in a toast: "Sent reminders for 3 invoices. Passed over: 1 left out of
     // reminders and 2 reminded today already."
@@ -4599,6 +4600,27 @@ export const en = {
       leftOut: "{n} left out of reminders",
       today: "{n} reminded today already",
       notOpen: "{n} no longer open",
+    },
+    // What Record payments passes over of those chosen, in a toast as it opens Record a payment, or in its window for
+    // several customers: "Passed over: 1 draft, 2 paid, and 1 clearing." One clearing is owed no more than a bank
+    // payment clearing brings it; one no longer open was paid or voided since the list was read.
+    recordPassed: {
+      passedOver: "Passed over: {list}.",
+      drafts: "{n} draft | {n} drafts",
+      void: "{n} void",
+      paid: "{n} paid",
+      clearing: "{n} clearing",
+      notOpen: "{n} no longer open",
+    },
+    // The window recording a payment from each of several customers, each for what their invoices chosen owe: each
+    // customer with what their payment comes to, and a line for each invoice, "To INV-2026-0141". Once recorded, what
+    // came of each, "PAY-2026-0415 recorded: $3,607.50 from Harbor & Pine Dental.", or why it was not: "Nothing
+    // recorded from Kestrel Law. INV-2026-0139 is not one of Kestrel Law's open invoices."
+    recordSeveral: {
+      title: "Record payments",
+      about: "One payment from each customer, for exactly what the invoices chosen of theirs owe.",
+      record: "Record payments | Record {n} payment | Record {n} payments",
+      failed: "Nothing recorded from {customer}. {why}",
     },
     // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7 and 14 days
     // after the due date. Change the rules." Owed in several currencies, each is said: "$6,112.50 and €200.00 are

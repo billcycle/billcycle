@@ -576,8 +576,9 @@ func TestADocumentsFieldsThroughTheAPI(t *testing.T) {
 
 // A payment recorded through the API keeps what it holds in the fields on
 // payments, which its page lists, every field in its order; one without a
-// field required of it is refused under that field. A sent invoice's page
-// says which fields a payment towards it must hold, for its window to ask.
+// field required of it is refused under that field. A sent invoice's page,
+// and the customer's open invoices, say which fields a payment towards it
+// must hold, for the windows recording one to ask.
 func TestAPaymentsFieldsThroughTheAPI(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -605,9 +606,14 @@ func TestAPaymentsFieldsThroughTheAPI(t *testing.T) {
 	number := decode[made](t, rec).Number
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + number, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
-	if got, want := asJSON(decode[page](t, rec).PaymentFields),
-		`[{"choices":[],"kind":"text","name":"Cheque batch","required":true,"required_when":"","var":"cheque_batch"}]`; got != want {
-		t.Errorf("the invoice asks for %s, want %s", got, want)
+	const asked = `[{"choices":[],"kind":"text","name":"Cheque batch","required":true,"required_when":"","var":"cheque_batch"}]`
+	if got := asJSON(decode[page](t, rec).PaymentFields); got != asked {
+		t.Errorf("the invoice asks for %s, want %s", got, asked)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := asJSON(decode[page](t, rec).PaymentFields); got != asked {
+		t.Errorf("the open invoices ask for %s, want %s", got, asked)
 	}
 
 	record := func(fields map[string]any) *httptest.ResponseRecorder {
