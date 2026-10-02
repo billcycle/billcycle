@@ -30,9 +30,11 @@ import (
 
 // startSession begins a session for an account, in tx, to last at the most
 // lasts, opened via a local password or the directory's, and returns it
-// with the token for its cookie.
+// with the token for its cookie. A session begun while two-step sign-in is
+// on (twoStep) has yet to take that step, and may do nothing else until it
+// has.
 func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Client, now time.Time, lasts time.Duration,
-	via string,
+	via string, twoStep bool,
 ) (models.StaffSession, string, error) {
 	token := utils.NewToken()
 	sess := models.StaffSession{
@@ -41,6 +43,7 @@ func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Clien
 		// clock: the session's age is measured against it.
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(lasts), RecentAuthAt: now,
 		IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255), Via: via,
+		NeedsTwoStep: twoStep,
 	}
 	if err := tx.WithContext(ctx).Create(&sess).Error; err != nil {
 		return models.StaffSession{}, "", fmt.Errorf("start the session: %w", err)
@@ -52,7 +55,8 @@ func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Clien
 // longest it may last, or once it has gone unused as long as Settings › Staff
 // sign-in allows, and with the account that is turned off. A directory
 // account's ends while the directory is off, and once its groups give it no
-// role.
+// role. One opened with the password alone while two-step sign-in was on
+// ends once it is turned off, before its code is typed.
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
 	signIn := apierr.Unauthorized("Sign in to go on.")
 	if token == "" {
@@ -67,7 +71,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 		return nil, fmt.Errorf("read the session: %w", err)
 	}
 	now, p := s.now(), s.policy()
-	if ended(sess, p.SessionLasts, p.IdleAfter, now) {
+	// A session still waiting for its code when two-step sign-in is turned
+	// off was never let in, and its sign-in never noted. Letting it in now
+	// would leave Activity and the account's last sign-in without it, so it
+	// ends: the password, which is all a sign-in asks then, lets its owner
+	// in again, noted as any sign-in is.
+	if ended(sess, p.SessionLasts, p.IdleAfter, now) || sess.NeedsTwoStep && !p.TwoStep {
 		if err := s.db.WithContext(ctx).Delete(&models.StaffSession{}, sess.ID).Error; err != nil {
 			s.log.Warn("could not delete an ended session", "error", err)
 		}

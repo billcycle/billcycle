@@ -752,8 +752,8 @@ var addresses = map[string][]string{ //nolint:gosec // names of settings, not th
 
 // SignIn is how staff sign in to admin: with the directory as well as a
 // password kept here, the rules for a password they choose, the lock wrong
-// ones put on an account, how long a reset link works, and how long a
-// session lasts. Each asks for the password typed lately, as it guards every
+// ones put on an account, how long a reset link works, whether a code from
+// an app is asked for after the password, and how long a session lasts. Each asks for the password typed lately, as it guards every
 // account. Customers' passwords keep rules of their own (password.Standard),
 // as Settings › Customer portal draws none.
 type SignIn struct {
@@ -801,6 +801,12 @@ type SignIn struct {
 	// ResetLinkLengths. A link already sent keeps the time it was sent
 	// with.
 	ResetLinkLasts time.Duration `setting:"reset_link_lasts,recent"`
+	// TwoStep asks every member of staff, local and directory alike, for a
+	// six-digit code from an authenticator app after the password, and
+	// each to set it up at their first sign-in after it is turned on.
+	// Turned off, what each set up is kept, so that turning it on again
+	// asks nobody to set it up afresh.
+	TwoStep bool `setting:"two_step,recent"`
 	// IdleAfter ends a session left unused this long, one of IdleLengths,
 	// and SessionLasts ends one this long after it began, however busy,
 	// one of SessionLengths. Both are checked at every request, so a
@@ -2147,6 +2153,7 @@ var labels = map[string]string{
 	"signin.lock_tries":                 "The wrong tries before a lock",
 	"signin.lock_minutes":               "The minutes locked",
 	"signin.reset_link_lasts":           "How long reset links last",
+	"signin.two_step":                   "Whether staff type a code after the password",
 	"signin.idle_after":                 "How long a session may go unused",
 	"signin.session_lasts":              "The longest a session lasts",
 	"server.log_level":                  "The log level",

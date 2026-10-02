@@ -109,6 +109,9 @@ func newService(gdb *gorm.DB, c *clock) *Service {
 type policy struct {
 	mu sync.Mutex
 	v  settings.Values
+	// stamps are who changed each setting from its default, and when, by
+	// its whole name.
+	stamps map[string]settings.Stamp
 }
 
 // newPolicy is the settings as first start leaves them, with change made to
@@ -123,6 +126,23 @@ func (p *policy) Current() settings.Values {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.v
+}
+
+func (p *policy) Stamp(whole string) (settings.Stamp, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, ok := p.stamps[whole]
+	return st, ok
+}
+
+// stamp says who changed the setting whose whole name is whole, and when.
+func (p *policy) stamp(whole string, st settings.Stamp) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stamps == nil {
+		p.stamps = map[string]settings.Stamp{}
+	}
+	p.stamps[whole] = st
 }
 
 // set changes Staff sign-in.

@@ -15,6 +15,7 @@ running: the proxy in front, backups, upgrades and monitoring.
 - [Behind a proxy](#behind-a-proxy): [nginx](#nginx), [Caddy](#caddy), [HAProxy](#haproxy)
 - [The first start](#the-first-start), and [what to set first](#what-to-set-first)
 - [Directory sign-in](#directory-sign-in), for staff with Active Directory or another LDAP directory
+- [Two-step sign-in](#two-step-sign-in), for a code from an app on each person's phone after the password
 - [Moving in from another system](#moving-in-from-another-system)
 - [Time zones](#time-zones)
 - [Backups](#backups), [upgrading](#upgrading), [health and monitoring](#health-and-monitoring)
@@ -1012,6 +1013,7 @@ when no Admin can sign in:
 billcycle-run admins add USERNAME --name NAME --email EMAIL   # another Admin, with a temporary password
 billcycle-run admins                                          # the Admins, and whether each can sign in
 billcycle-run admins password USERNAME                        # a temporary password in place of a lost one
+billcycle-run admins two-step USERNAME                        # two-step sign-in reset, for a lost phone
 ```
 
 In Docker, each is `docker exec -it billcycle /billcycle admins …`.
@@ -1276,6 +1278,58 @@ Server's dot red too, and then everybody without a local account is told
 directory off ends its people's sessions at once; their accounts stay,
 and sign in again once it is back on.
 
+## Two-step sign-in
+
+Two-step sign-in asks every member of staff, after their password, for
+the 6-digit code an authenticator app on their phone shows: Google
+Authenticator, Microsoft Authenticator, 1Password or any other that
+takes a QR code, as they all make the same codes (RFC 6238: SHA-1, six
+digits, a new one every 30 seconds). It is on for all staff or for none,
+local and directory accounts alike, and off when BillCycle is installed.
+**Settings › Staff sign-in** turns it on, and says how many of the team
+have set it up.
+
+1. **Setting it up.** Each person, Admins included, sets it up at their
+   first sign-in after it is turned on, on a page of its own after the
+   password, and after choosing their own in place of a temporary one:
+   they scan the QR code with the app, or type its key, type the code the
+   app then shows, and keep their ten backup codes. Nothing else opens
+   until it is done. A session opened before it was turned on goes on as
+   it was; Your profile offers to set it up now.
+2. **Signing in.** From then on the password leads to the code. A code
+   works once, and the field takes it with the app's space or without.
+   Signing in again for a change that asks for the password, within the
+   15 minutes, asks for the password alone.
+3. **Backup codes.** Ten, each of which works once in place of a code,
+   for a lost phone; signing in with one says how many are left. Your
+   profile makes ten new ones, which end the old ones, and sets two-step
+   sign-in up on a new phone, where the old phone works until the new
+   one is set up.
+4. **Wrong codes** count towards the lock on the account, as wrong
+   passwords do (five in a row lock it for 15 minutes, unless Staff
+   sign-in says otherwise), and Settings › Team's **Unlock** lifts it.
+5. **A lost phone.** An Admin resets that person's two-step sign-in
+   under Settings › Team: they are signed out everywhere, their backup
+   codes stop working, and they set it up again at their next sign-in.
+   No email goes; tell them yourself. An Admin who has lost theirs, with
+   no other Admin to ask, resets it on the server:
+
+   ```bash
+   billcycle-run admins two-step USERNAME
+   ```
+
+The QR code is drawn by BillCycle itself, and the key never leaves the
+server but to the person setting it up. Each person's key is sealed
+with `SECRET_KEY`, and their backup codes are kept as hashes made with
+it: a restore needs the same `SECRET_KEY`, and with another one nobody's
+codes work until their two-step sign-in is reset. The codes follow the
+clock, so keep the server's in time, as `systemd-timesyncd` or `chrony`
+do: a clock more than a minute out turns every code away. Turning
+two-step sign-in off keeps everybody's keys and backup codes, so that
+turning it on again asks nobody to set it up afresh. Activity says who
+turned it on or off, who set it up, who signed in with a backup code
+and how many they had left, and whose was reset, and by whom.
+
 ## Moving in from another system
 
 A business moving to BillCycle brings its records in one file, a
@@ -1418,9 +1472,11 @@ seals.
 
 **`SECRET_KEY`** seals what the database must not give up to whoever
 copies it: the mail server's password, Stripe's and PayPal's secret keys,
-Stripe's signing secret and the emails waiting in the outbox; and it
-signs the links in emails. Without it the database still opens, but the
-links already emailed open nothing, and the emails in the outbox fail.
+Stripe's signing secret, the emails waiting in the outbox and the keys of
+staff's two-step sign-in; and it signs the links in emails. Without it
+the database still opens, but the links already emailed open nothing, the
+emails in the outbox fail, and while two-step sign-in is on, nobody signs
+in until theirs is reset ([Two-step sign-in](#two-step-sign-in)).
 Sending mail with a password, Stripe and PayPal lose more than their
 secrets: what is left of each no longer passes its check, so the whole
 of it goes back to how it was before it was set up. Each has to be set

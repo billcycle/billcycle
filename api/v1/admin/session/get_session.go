@@ -14,8 +14,6 @@
 package session
 
 import (
-	"time"
-
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares"
@@ -25,5 +23,7 @@ import (
 // getSession says who is signed in, what they may do, and how staff sign in.
 func (h *Handler) getSession(c *gin.Context) {
 	p, _ := middlewares.Staff(c)
-	response.OK(c, newSessionResponse(p, h.staff.Rules(), time.Now()))
+	if out, ok := h.answer(c, p); ok {
+		response.OK(c, out)
+	}
 }

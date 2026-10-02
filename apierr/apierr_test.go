@@ -49,6 +49,8 @@ func TestConstructorStatusAndCode(t *testing.T) {
 		{"temporary expired", apierr.TemporaryExpired("x"), http.StatusUnauthorized, apierr.CodeTemporaryExpired},
 		{"recent sign-in required", apierr.RecentSignInRequired("x"), http.StatusForbidden, apierr.CodeRecentSignInRequired},
 		{"password change required", apierr.PasswordChangeRequired("x"), http.StatusForbidden, apierr.CodePasswordChangeRequired},
+		{"two-step required", apierr.TwoStepRequired("x"), http.StatusForbidden, apierr.CodeTwoStepRequired},
+		{"two-step code wrong", apierr.TwoStepCodeWrong("x"), http.StatusUnauthorized, apierr.CodeTwoStepCodeWrong},
 		{"reset link expired", apierr.ResetLinkExpired("x"), http.StatusGone, apierr.CodeResetLinkExpired},
 		{"sign-in link expired", apierr.SignInLinkExpired("x"), http.StatusGone, apierr.CodeSignInLinkExpired},
 		{"setup closed", apierr.SetupClosed("x"), http.StatusForbidden, apierr.CodeSetupClosed},

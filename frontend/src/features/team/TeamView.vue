@@ -9,21 +9,28 @@ import { useLoad } from "@/composables/useLoad";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { groupName } from "@/features/settings/composables/useDirectoryWords";
-import { getRoles, getTeam, type Member, type WithTemporary } from "@/features/team/api";
+import { getRoles, getTeam, type Member, type TwoStepReset, type WithTemporary } from "@/features/team/api";
 import AddPersonModal from "@/features/team/components/AddPersonModal.vue";
+import ResetTwoStepModal from "@/features/team/components/ResetTwoStepModal.vue";
 import TeamMember from "@/features/team/components/TeamMember.vue";
 import TemporaryPasswordModal from "@/features/team/components/TemporaryPasswordModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 
 // Who can sign in to admin, with what username and role. Every role that may see settings sees the team; only an Admin
 // changes it (Add a person, a role, turning somebody off or on, unlocking), and only an Admin sets a temporary password,
 // which is shown once.
 //
+// While two-step sign-in is on for all staff, a column says who has set it up, and an Admin resets it for somebody who
+// lost their phone, once asked whether to: they set it up again at their next sign-in.
+//
 // Under the team, From the directory says how people join from the directory: the groups mapped on Staff sign-in and
 // the role each gives. While the directory is off, it is there only for those who signed in with it, to say that they
 // cannot sign in until it is on again. Add a person offers the directory only while it is on.
 const session = useAdminSessionStore();
+const toasts = useToastsStore();
 const { t } = useI18n();
+const twoStep = computed(() => !!session.me?.two_step.on);
 
 const team = useLoad(() => getTeam());
 const joining = useLoad(() => getRoles());
@@ -67,6 +74,19 @@ function onGiven(answer: WithTemporary): void {
   changed(answer.member);
   show(answer, false);
 }
+
+// Reset two-step asks whether to, in a window of its own.
+const resetting = ref(false);
+const toReset = ref<Member | null>(null);
+function askReset(member: Member): void {
+  toReset.value = member;
+  resetting.value = true;
+}
+
+function onReset(answer: TwoStepReset): void {
+  changed(answer.member);
+  toasts.success(t("team.twoStepReset", { name: answer.member.name, n: answer.signed_out }, answer.signed_out));
+}
 </script>
 
 <template>
@@ -86,8 +106,17 @@ function onGiven(answer: WithTemporary): void {
           <div class="flex-grow-1 bc-set-who">{{ t("team.person") }}</div>
           <div class="bc-set-user">{{ t("team.username") }}</div>
           <div class="bc-set-role">{{ t("team.role") }}</div>
+          <div v-if="twoStep" class="bc-set-two">{{ t("team.twoStep") }}</div>
         </li>
-        <TeamMember v-for="m in people" :key="m.id" :member="m" @changed="changed" @given="onGiven" />
+        <TeamMember
+          v-for="m in people"
+          :key="m.id"
+          :member="m"
+          :two-step="twoStep"
+          @changed="changed"
+          @given="onGiven"
+          @reset-two-step="askReset"
+        />
       </ul>
     </SettingsSection>
     <SettingsSection v-if="team.data.value && fromDirectory" :title="t('team.directory.title')">
@@ -119,4 +148,5 @@ function onGiven(answer: WithTemporary): void {
   </SettingsPage>
   <AddPersonModal v-model:open="adding" :directory="directoryOn" @added="onAdded" />
   <TemporaryPasswordModal v-model:open="showing" :given="given" :added="added" />
+  <ResetTwoStepModal v-model:open="resetting" :member="toReset" @reset="onReset" />
 </template>

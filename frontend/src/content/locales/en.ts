@@ -2212,6 +2212,88 @@ export const en = {
     notYou: "Not you?",
     signOut: "Sign out",
   },
+  // Two-step sign-in: the code typed after the password, and setting it up, at sign-in or on a new phone.
+  twoStep: {
+    // The second step of signing in.
+    code: {
+      title: "Type your code",
+      lead: "The 6-digit code from your authenticator app. It changes every 30 seconds.",
+      label: "6-digit code",
+      backupTitle: "Type a backup code",
+      backupLead: "One of the backup codes you kept when you set up two-step sign-in. Each works once.",
+      backupLabel: "Backup code",
+      verify: "Verify",
+      useBackup: "Use a backup code",
+      useApp: "Use the code from your app",
+      notYou: "Not you?",
+      startAgain: "Start again",
+      // Under the form: "Two-step sign-in has been on for all staff since Nov 20. Lost your phone? …"
+      since: "Two-step sign-in has been on for all staff since {day}.",
+      on: "Two-step sign-in is on for all staff.",
+      lost: "Lost your phone? A backup code works once, or an Admin can reset your two-step sign-in.",
+      wrongLead: "That code is not right.",
+      wrongRest: "Check your authenticator app and try again.",
+      wrongBackupLead: "That is not one of your backup codes.",
+      wrongBackupRest: "Or it has been used. Check it and try again.",
+      // A lock reached by wrong codes, wrong passwords, or both.
+      lockedWhy: "It was locked after {tries} wrong tries in a row.",
+      // Said once in with a backup code: how many are left.
+      backupUsed: "Signed in with a backup code.",
+      backupLeft:
+        "That was your last one: make new ones on your profile. | One is left, and works once. | {n} are left, each works once.",
+    },
+    // Setting it up: at the first sign-in after it was turned on, on a page of its own; and from the profile, on a new
+    // phone, or by somebody signed in since before it was turned on.
+    setUp: {
+      title: "Set up two-step sign-in",
+      // The page at sign-in. {name} turned it on.
+      leadBy:
+        "{name} turned on two-step sign-in for all staff. Set it up to go on: from now on, each sign-in asks for a code from an authenticator app on your phone, after your password.",
+      lead: "Two-step sign-in is on for all staff. Set it up to go on: from now on, each sign-in asks for a code from an authenticator app on your phone, after your password.",
+      // The window on the profile.
+      newPhoneTitle: "Set up two-step sign-in on a new phone",
+      newPhoneLead:
+        "Your old phone keeps working until you finish. Then only the new phone's codes, and the new backup codes, work.",
+      nowLead:
+        "From then on, each sign-in asks for a code from an authenticator app on your phone, after your password.",
+      scan: "Scan this with the authenticator app on your phone",
+      scanNewPhone: "Scan this with the authenticator app on your new phone",
+      qr: "QR code for your authenticator app",
+      cannotScan: "Cannot scan it? Type this key in the app:",
+      copyKey: "Copy the key",
+      anyApp: "Any authenticator app works. It shows a new 6-digit code every 30 seconds.",
+      type: "Type the code the app shows",
+      codeLabel: "The 6-digit code",
+      codePlaceholder: "123 456",
+      proves: "This proves the app is set up. A code works for 30 seconds.",
+      keep: "Keep your backup codes",
+      keepHelp: "Each works once, in place of a code, if your phone is lost. They are shown only now.",
+      keepHelpNewPhone:
+        "Each works once, in place of a code, if your phone is lost. They are shown only now, and your old ones stop working when you finish.",
+      // A set-up begun over an hour ago, or in another browser.
+      startAgain: "Start again",
+      reading: "Making your key",
+      finish: "Finish",
+      done: "Two-step sign-in is set up.",
+      doneNewPhone: "Two-step sign-in is set up on your new phone.",
+      doneDetail: "Your old backup codes stopped working.",
+      notYou: "Not you?",
+      signOut: "Sign out",
+    },
+    // Backup codes, shown once, to keep: downloaded, printed or copied.
+    codes: {
+      label: "Your backup codes",
+      download: "Download",
+      print: "Print",
+      copy: "Copy",
+      copied: "Copied",
+      // The file downloaded, and the page printed: whose codes they are, and what they are for.
+      heading: "Backup codes for {username}",
+      where: "Two-step sign-in to {business}",
+      about: "Each works once, in place of a code from your authenticator app.",
+      file: "backup-codes-{username}.txt",
+    },
+  },
   // Asking for the password again, for a change that needs it typed lately: "in the last 15 minutes", as the session's
   // rules say it.
   recent: {
@@ -6766,6 +6848,36 @@ export const en = {
     emails: "Emails to you",
     quoteNotices: "A quote is approved or declined",
     autopayNotices: "Autopay fails",
+    // Two-step sign-in, while it is on for all staff.
+    twoStep: {
+      title: "Two-step sign-in",
+      on: "On",
+      notSetUp: "Not set up",
+      asks: "Each sign-in asks for a code from your authenticator app",
+      notYet: "You have not set it up yet",
+      notYetHelp: "Set it up now, or your next sign-in asks you to.",
+      // "You turned it on for all staff on Nov 20, in Settings › Staff sign-in." {page} is that page, a link for
+      // whoever may open it.
+      turnedOn: "{who} turned it on for all staff on {day}, in {page}.",
+      isOn: "It is on for all staff, in {page}.",
+      you: "You",
+      page: "Settings › Staff sign-in",
+      codesFrom: "Codes from",
+      app: "An authenticator app",
+      backupCodes: "Backup codes",
+      left: "None left | 1 left, which works once | {n} left, each works once",
+      noneLeft: "You have used all your backup codes. Make new ones, so that a lost phone does not lock you out.",
+      lost: "Lost your phone? Sign in with a backup code, or ask an Admin to reset your two-step sign-in.",
+      newPhone: "Set up on a new phone",
+      setUpNow: "Set up now",
+      newCodes: "New backup codes",
+      // Making new backup codes, in a window: what it does first, then the ten.
+      newCodesLead:
+        "Ten new codes, each of which works once in place of a code from your app. Your old ones stop working as soon as these are made.",
+      make: "Make new codes",
+      madeLead: "Your old backup codes have stopped working. These are shown only now: keep them somewhere safe.",
+      done: "Done",
+    },
   },
 
   // ---- settings
@@ -9098,9 +9210,18 @@ export const en = {
         role_from_groups: "changed {name}’s role from {before} to {after}, as their directory groups give",
         role_from_groupsNone: "gave {name} the role {after}, as their directory groups give",
         no_group: "turned away {name}, who is in none of the directory groups that give a role",
+        // Two-step sign-in set up at a sign-in, or on a new phone from Your profile, and backup codes made there.
+        two_step_set_up: "set up two-step sign-in",
+        two_step_set_upNewPhone: "set up two-step sign-in on a new phone",
+        backup_codes_made: "made new backup codes",
+        // An Admin resetting somebody's two-step sign-in on Team, for a lost phone.
+        two_step_reset: "reset {name}’s two-step sign-in",
       },
       settings: {
         changed: "changed the {settings}",
+        // Two-step sign-in turned on or off, with nothing else changed, as drawn.
+        changedTwoStepOn: "turned on two-step sign-in for all staff",
+        changedTwoStepOff: "turned off two-step sign-in for all staff",
         // A custom field is named as it was saved: "added the custom field “PO number”".
         field_added: "added the custom field “{name}”",
         field_changed: "changed the custom field “{name}”",
@@ -9377,6 +9498,8 @@ export const en = {
       // Under a quote's start moved, the run it was to start with.
       startWas: "It was to start {day}",
       temporary: "With a temporary password",
+      // Under a sign-in with a backup code in place of a code from the app, how many of the person's are left.
+      backupCode: "With a backup code, the last one | With a backup code, one left | With a backup code, {n} left",
       until: "Until {time}",
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",
       sentBy: "Sent by {name}",
@@ -9583,6 +9706,7 @@ export const en = {
       lock_tries: "wrong tries before a lock",
       lock_minutes: "time an account is locked",
       reset_link_lasts: "length of reset links",
+      two_step: "two-step sign-in",
       idle_after: "time a session may go unused",
       session_lasts: "longest time a session lasts",
       tax_by: "way tax is charged",
@@ -9789,7 +9913,7 @@ export const en = {
   // rules here, and locked after wrong ones; Sessions say how long a sign-in lasts. Each section's settings ask for the
   // password typed lately. A row of how BillCycle always works says so under it.
   signinSettings: {
-    sub: "How staff sign in: local accounts, the directory and its groups, and how long a session lasts.",
+    sub: "How staff sign in: local accounts, the directory and its groups, two-step sign-in, and how long a session lasts.",
     local: "Local accounts",
     localSub:
       "A password kept by BillCycle. At least one Admin keeps one, so admin can be reached when the directory is down.",
@@ -9835,6 +9959,25 @@ export const en = {
     temporaryHelp: "Set by an Admin on {team}. They work once, within {length}, and must be changed at sign-in.",
     alwaysOn: "Always on",
     alwaysSource: "Always",
+    // The Two-step sign-in section: a code from an authenticator app after the password, for all staff or none.
+    twoStep: {
+      title: "Two-step sign-in",
+      sub: "After the password, a 6-digit code from an authenticator app on the staff member's phone.",
+      ask: "Ask for a code",
+      askHelp: "For every staff member, local and directory alike.",
+      switch: "Two-step sign-in for all staff",
+      setUp: "Set up",
+      // "Your profile" is a link to the profile.
+      setUpHelp: "Each person sets it up at their first sign-in after it is turned on, on {profile}.",
+      profile: "Your profile",
+      // How many of the staff who can sign in have set it up, the count in bold: "4 of 4 staff".
+      count: "{counted} staff",
+      counted: "{setUp} of {of}",
+      countedFrom: "Counted from the team",
+      lost: "A lost phone",
+      lostHelp: "An Admin resets that person's two-step on Team, and they set it up again at their next sign-in.",
+      byAdmin: "Reset by an Admin",
+    },
     sessions: "Sessions",
     idle: "Sign out when unused for",
     longest: "Sign out at the latest after",
@@ -10948,6 +11091,17 @@ export const en = {
     needsTemporary: "needs a new temporary password",
     lockedUntil: "Locked until {time}",
     turnedOff: "Turned off",
+    // The Two-step column, while two-step sign-in is on: whether each person has set it up.
+    twoStep: "Two-step",
+    twoStepSetUp: "Set up",
+    twoStepNotYet: "Not yet",
+    // Resetting somebody's two-step sign-in, for a lost phone, once asked whether to.
+    resetTwoStepTitle: "Reset {name}'s two-step sign-in?",
+    resetTwoStepBody:
+      "{first} is signed out everywhere, and their backup codes stop working. They set two-step sign-in up again at their next sign-in, with their password. BillCycle sends no email: tell them yourself.",
+    resetTwoStepSubmit: "Reset two-step",
+    twoStepReset:
+      "{name}'s two-step sign-in was reset. | {name}'s two-step sign-in was reset, and they were signed out of one browser. | {name}'s two-step sign-in was reset, and they were signed out of {n} browsers.",
     resetSent: "A reset link is on its way to {email}. It works once, within {length}.",
     forWhom: "For {name}",
     roleFor: "Role for {name}",
@@ -10956,6 +11110,7 @@ export const en = {
       reset: "Reset password",
       temporary: "Set a temporary password",
       unlock: "Unlock",
+      resetTwoStep: "Reset two-step",
       turnOff: "Turn off",
       turnOn: "Turn on",
     },

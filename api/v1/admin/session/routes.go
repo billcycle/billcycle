@@ -17,16 +17,26 @@ import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds admin sign-in. public reads a session if there is one,
 // and is where a forgotten password is chosen again; signedIn needs one, even
-// one opened with a temporary password, which may see who it is and choose
-// its password; chosen needs a session with a password of its own.
-func RegisterRoutes(public, signedIn, chosen *gin.RouterGroup, h *Handler) {
+// one opened with a temporary password or still to take two-step sign-in's
+// second step, which may see who it is and take that step; typed needs the
+// code typed, when there was one to type, and may choose a password in place
+// of a temporary one; ready needs a password of its own as well, and may
+// type it again; settingUp is ready with the password typed lately, and may
+// set two-step sign-in up, at sign-in or on a new phone; renewing is a whole
+// session with the password typed lately, and may make new backup codes.
+func RegisterRoutes(public, signedIn, typed, ready, settingUp, renewing *gin.RouterGroup, h *Handler) {
 	public.POST("/sessions", h.postSessions)
 	public.DELETE("/sessions/current", h.deleteSessionCurrent)
 	public.POST("/password-resets", h.postPasswordResets)
 	public.POST("/password-resets/checks", h.postPasswordResetChecks)
 	public.POST("/password-resets/confirmations", h.postPasswordResetConfirmations)
 	signedIn.GET("/session", h.getSession)
-	signedIn.PUT("/first-password", h.putFirstPassword)
-	signedIn.POST("/first-password/checks", h.postFirstPasswordChecks)
-	chosen.POST("/sessions/current/confirmations", h.postConfirmations)
+	signedIn.POST("/sessions/current/codes", h.postCodes)
+	signedIn.POST("/sessions/current/backup-codes", h.postBackupCodes)
+	typed.PUT("/first-password", h.putFirstPassword)
+	typed.POST("/first-password/checks", h.postFirstPasswordChecks)
+	ready.POST("/sessions/current/confirmations", h.postConfirmations)
+	settingUp.POST("/two-step/setups", h.postTwoStepSetups)
+	settingUp.PUT("/two-step", h.putTwoStep)
+	renewing.POST("/two-step/backup-codes", h.postTwoStepBackupCodes)
 }

@@ -75,6 +75,37 @@ describe("admin's guard", () => {
     expect(await visit(path, signedIn(me))).toBe(want);
   });
 
+  // Each step of signing in still to take opens alone: the code, on the sign-in page, which then goes where it was asked;
+  // a password of their own; and setting two-step sign-in up. Once taken, the step's page goes on.
+  const twoStep = { on: true, since: null, by: "", set_up: true, backup_codes_left: 10, needs: "" } as const;
+  const atCode: Staff = { ...sam, two_step: { ...twoStep, needs: "code" } };
+  const temporaryAtCode: Staff = { ...lee, two_step: { ...twoStep, needs: "code" } };
+  const toSetUp: Staff = { ...sam, two_step: { ...twoStep, set_up: false, backup_codes_left: 0, needs: "set_up" } };
+  const temporaryToSetUp: Staff = { ...lee, two_step: toSetUp.two_step };
+  const done: Staff = { ...sam, two_step: twoStep };
+  it.each([
+    ["the code, to a page", "/settings/team", atCode, "/sign-in?next=/settings/team admin-sign-in"],
+    ["the code, to the sign-in page", "/sign-in?next=/customers", atCode, "/sign-in?next=/customers admin-sign-in"],
+    ["the code, to choosing a password", "/password", temporaryAtCode, "/sign-in admin-sign-in"],
+    ["the code, to setting two-step up", "/two-step", atCode, "/sign-in admin-sign-in"],
+    ["a temporary password, to setting two-step up first", "/two-step", temporaryToSetUp, "/password admin-password"],
+    [
+      "a temporary password still to set two-step up, to a page",
+      "/customers",
+      temporaryToSetUp,
+      "/password admin-password",
+    ],
+    ["setting two-step up, to a page", "/customers", toSetUp, "/two-step admin-two-step"],
+    ["setting two-step up, to the sign-in page", "/sign-in?next=/customers", toSetUp, "/two-step admin-two-step"],
+    ["setting two-step up, to choosing a password they have", "/password", toSetUp, "/two-step admin-two-step"],
+    ["setting two-step up, to setting it up", "/two-step", toSetUp, "/two-step admin-two-step"],
+    ["nobody, to setting two-step up", "/two-step", null, "/sign-in admin-sign-in"],
+    ["somebody who has set it up, to setting it up", "/two-step", done, "/ admin-home"],
+    ["somebody who has set it up, to a page", "/profile", done, "/profile admin-profile"],
+  ])("sends %s where they can go", async (_, path, me, want) => {
+    expect(await visit(path, signedIn(me))).toBe(want);
+  });
+
   // A BillCycle with no account has only setup to offer, and once it has one, setup is gone.
   it.each([
     ["a page", "/profile", "/setup admin-setup"],

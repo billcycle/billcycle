@@ -80,8 +80,8 @@ const (
 	ProviderSettings Permission = "settings.providers"
 	// TeamSettings is the team, the roles, staff sign-in and two-step.
 	TeamSettings Permission = "settings.team"
-	// ResetPasswords is resetting a local password, or setting a temporary
-	// one.
+	// ResetPasswords is resetting a local password, setting a temporary
+	// one, or resetting somebody's two-step sign-in.
 	ResetPasswords Permission = "staff.reset_passwords" //nolint:gosec // a permission's name, not a credential
 	// MakeAdmins is making somebody an Admin.
 	MakeAdmins Permission = "staff.make_admins"

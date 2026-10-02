@@ -106,6 +106,19 @@ type Staff struct {
 	// its role at its last sign-in, as the settings name it; NULL on a
 	// local account. LDAP sets no longest DN, hence text.
 	DirectoryGroup *string `gorm:"column:directory_group;type:text"`
+
+	// TwoStepSecret is the key their authenticator app makes codes from,
+	// sealed (services/secrets) for this account alone, so that neither a
+	// copy of the database nor a value moved onto another row gives codes.
+	// It is NULL until they set two-step sign-in up, and again once an
+	// Admin resets it; turning two-step sign-in off keeps it, so that
+	// turning it on again asks nobody to set it up afresh. TwoStepSetAt is
+	// when they set it up. TwoStepLastStep is the 30-second step of the
+	// last code taken: no code of that step or before works again, so a
+	// code read over a shoulder is no use once it has been typed.
+	TwoStepSecret   *string    `gorm:"column:two_step_secret;type:text"`
+	TwoStepSetAt    *time.Time `gorm:"column:two_step_set_at"`
+	TwoStepLastStep int64      `gorm:"column:two_step_last_step;not null;default:0"`
 }
 
 // TableName is the staff table.
@@ -121,3 +134,7 @@ func (s *Staff) LockedAt(now time.Time) bool {
 // has now was opened with the temporary password, and may only choose a new
 // one.
 func (s *Staff) MustChoosePassword() bool { return s.TemporaryHash != "" }
+
+// HasTwoStep reports whether they have set two-step sign-in up: whether a
+// sign-in asks them for a code, rather than to set it up, while it is on.
+func (s *Staff) HasTwoStep() bool { return s.TwoStepSecret != nil }

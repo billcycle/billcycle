@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // People for the tests of admin, as the API sends them.
 
-import type { Staff } from "@/stores/adminSession";
+import type { Staff, TwoStep } from "@/stores/adminSession";
+
+// off is two-step sign-in while it is off, as BillCycle starts.
+export const off: TwoStep = { on: false, since: null, by: "", set_up: false, backup_codes_left: 0, needs: "" };
 
 // sam is an Admin with a password of their own.
 export const sam: Staff = {
@@ -16,6 +19,7 @@ export const sam: Staff = {
   source: "local",
   directory_group: null,
   must_choose_password: false,
+  two_step: off,
 };
 
 // lee is Staff, signed in with the temporary password Sam set.
@@ -32,6 +36,7 @@ export const lee: Staff = {
   directory_group: null,
   must_choose_password: true,
   temporary_set_by: "Sam Ortiz",
+  two_step: off,
 };
 
 export const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });

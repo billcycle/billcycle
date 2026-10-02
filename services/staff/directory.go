@@ -132,7 +132,7 @@ func (s *Service) signInWithDirectory(ctx context.Context, a *models.Staff, user
 	}
 
 	var out *SignedIn
-	lasts := s.policy().SessionLasts
+	lasts, twoStep := s.policy().SessionLasts, s.policy().TwoStep
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		cur, err := s.joinOrRefresh(ctx, tx, person, now)
 		if err != nil {
@@ -143,12 +143,21 @@ func (s *Service) signInWithDirectory(ctx context.Context, a *models.Staff, user
 		if l := lockoutOf(cur); l.Locked(now) {
 			return s.accountLocked(l.LockedUntil)
 		}
-		updates := lockoutColumns(password.Lockout{})
-		updates["last_sign_in_at"], updates["updated_at"] = now, now
-		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", cur.ID).Updates(updates).Error; err != nil {
+		// As with a local password, the directory's lets nobody in while
+		// two-step sign-in is on, until the code is typed.
+		if twoStep {
+			sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts, models.SourceDirectory, true)
+			if err != nil {
+				return err
+			}
+			out = &SignedIn{Principal: Principal{Staff: *cur, Session: sess}, Token: token}
+			return nil
+		}
+		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", cur.ID).
+			Updates(signedInColumns(now)).Error; err != nil {
 			return fmt.Errorf("note the sign-in: %w", err)
 		}
-		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts, models.SourceDirectory)
+		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts, models.SourceDirectory, false)
 		if err != nil {
 			return err
 		}
@@ -164,6 +173,11 @@ func (s *Service) signInWithDirectory(ctx context.Context, a *models.Staff, user
 	})
 	if err != nil {
 		return nil, err
+	}
+	if twoStep {
+		s.log.Info("took the directory's password for admin; two-step sign-in is to come",
+			"username", out.Staff.Username, "role", out.Staff.Role)
+		return out, nil
 	}
 	s.log.Info("signed in to admin with the directory", "username", out.Staff.Username, "role", out.Staff.Role)
 	return out, nil

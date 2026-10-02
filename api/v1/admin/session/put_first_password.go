@@ -14,8 +14,6 @@
 package session
 
 import (
-	"time"
-
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares"
@@ -35,5 +33,7 @@ func (h *Handler) putFirstPassword(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newSessionResponse(out, h.staff.Rules(), time.Now()))
+	if body, ok := h.answer(c, out); ok {
+		response.OK(c, body)
+	}
 }

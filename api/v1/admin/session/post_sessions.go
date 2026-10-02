@@ -14,8 +14,6 @@
 package session
 
 import (
-	"time"
-
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
@@ -34,5 +32,7 @@ func (h *Handler) postSessions(c *gin.Context) {
 		return
 	}
 	h.cookies.SetStaffSession(c, in.Token, in.Session.ExpiresAt.Sub(in.Session.CreatedAt))
-	response.Created(c, newSessionResponse(&in.Principal, h.staff.Rules(), time.Now()))
+	if out, ok := h.answer(c, &in.Principal); ok {
+		response.Created(c, out)
+	}
 }

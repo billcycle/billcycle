@@ -219,8 +219,14 @@ type Deps struct {
 //	public    no credential at all, under admin
 //	unset     no credential, and only while BillCycle has no account at all:
 //	          the setup page's, which make the first Admin
-//	signedIn  an admin session, even one opened with a temporary password
-//	chosen    an admin session with a password of its own
+//	signedIn  an admin session, even one opened with a temporary password,
+//	          or one still to take two-step sign-in's second step
+//	typed     signedIn, with the code from the authenticator app typed, when
+//	          two-step sign-in asked for one
+//	ready     typed, with a password of its own: what setting two-step
+//	          sign-in up at sign-in needs
+//	chosen    ready, with two-step sign-in set up while it is on: a session
+//	          that may do anything its role allows
 //	can(p)    chosen, and a role that allows p (services/staff/roles.go)
 //	recent(p) can(p), and the password typed in the last fifteen minutes
 //
@@ -252,7 +258,9 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
 	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
 	signedIn := admin.Group("", middlewares.RequireStaff(d.Staff, cookies))
-	chosen := signedIn.Group("", middlewares.RequireChosenPassword())
+	typed := signedIn.Group("", middlewares.RequireTypedCode())
+	ready := typed.Group("", middlewares.RequireChosenPassword())
+	chosen := ready.Group("", middlewares.RequireTwoStep())
 	can := func(p staff.Permission) *gin.RouterGroup {
 		return chosen.Group("", middlewares.RequirePermission(p))
 	}
@@ -264,7 +272,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	business.RegisterRoutes(site, public, business.NewHandler(d.Settings, d.Brand, d.Payments, d.Config.App.Version,
 		d.Config.App.PublicSite()))
 	setup.RegisterRoutes(public, unset, setup.NewHandler(d.Staff, d.Status))
-	session.RegisterRoutes(public, signedIn, chosen, session.NewHandler(d.Staff, cookies))
+	session.RegisterRoutes(public, signedIn, typed, ready, ready.Group("", middlewares.RequireRecent(d.Staff)),
+		chosen.Group("", middlewares.RequireRecent(d.Staff)), session.NewHandler(d.Staff, cookies))
 	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))
 	adminhome.RegisterRoutes(chosen, adminhome.NewHandler(d.Home))
 	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),

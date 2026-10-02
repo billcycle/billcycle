@@ -27,14 +27,15 @@ const member = (more: Partial<Member> = {}): Member => ({
   disabled: false,
   locked_until: null,
   temporary: null,
+  two_step: false,
   last_sign_in_at: "2026-12-06T15:00:00Z",
   created_at: "2026-11-02T14:00:00Z",
   ...more,
 });
 
-function open(m: Member, me: Staff = sam) {
+function open(m: Member, me: Staff = sam, twoStep = false) {
   useAdminSessionStore().me = me;
-  return mount(TeamMember, { props: { member: m } });
+  return mount(TeamMember, { props: { member: m, twoStep } });
 }
 // An Admin of the team who may not reset passwords, as a role made so might be.
 const teamOnly: Staff = { ...sam, permissions: ["settings.read", "settings.team"] };
@@ -102,5 +103,41 @@ describe("a person on Team", () => {
     expect(actions(w)).toEqual(["Unlock"]);
     expect(w.get(".bc-set-role .badge").classes()).toContain("bg-warning-subtle");
     expect(role(w)).toEqual(["No group", "in none of the groups that give a role"]);
+  });
+
+  // While two-step sign-in is on, the row says whether they have set it up, and an Admin may reset it for somebody who
+  // has, local or directory alike: the team asks whether to first.
+  it("says whether two-step sign-in is set up, and offers to reset it while it is on", async () => {
+    const two = (w: ReturnType<typeof open>) => w.find(".bc-set-two");
+    // The column's words as they read: its label on a phone, and the chip, each followed by a space that does not
+    // break.
+    const said = (w: ReturnType<typeof open>) => two(w).text().replace(/\s+/g, " ");
+    let w = open(member({ two_step: true }));
+    expect(two(w).exists()).toBe(false);
+    expect(actions(w)).not.toContain("Reset two-step");
+    w.unmount();
+
+    w = open(member({ two_step: true }), sam, true);
+    expect(said(w)).toBe("Two-step Set up");
+    expect(two(w).get(".badge").classes()).toContain("bg-success-subtle");
+    expect(two(w).find(".bi-shield-check").exists()).toBe(true);
+    expect(actions(w)).toEqual(["Reset password", "Set a temporary password", "Reset two-step", "Turn off"]);
+    await w.findAll('[role="group"] button')[2]!.trigger("click");
+    expect(w.emitted("resetTwoStep")).toEqual([[member({ two_step: true })]]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    w.unmount();
+
+    w = open(member({ source: "directory", role: "billing", two_step: true }), sam, true);
+    expect(actions(w)).toEqual(["Reset two-step"]);
+    w.unmount();
+
+    w = open(member(), sam, true);
+    expect(said(w)).toBe("Two-step Not yet");
+    expect(two(w).get(".badge").classes()).toContain("bg-secondary-subtle");
+    expect(actions(w)).not.toContain("Reset two-step");
+    w.unmount();
+
+    // Only somebody who may reset passwords resets two-step sign-in.
+    expect(actions(open(member({ two_step: true }), teamOnly, true))).not.toContain("Reset two-step");
   });
 });

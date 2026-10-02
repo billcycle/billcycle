@@ -100,6 +100,48 @@ func RequireChosenPassword() gin.HandlerFunc {
 	}
 }
 
+// RequireTypedCode refuses a session opened with the password alone while
+// two-step sign-in is on, by somebody who has set it up, until the code from
+// their authenticator app, or a backup code, is typed. It runs after
+// RequireStaff, on every group but the few such a session needs: who it is,
+// typing the code, and signing out.
+func RequireTypedCode() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, ok := Staff(c)
+		if !ok {
+			response.Fail(c, apierr.Unauthorized("Sign in to go on."))
+			return
+		}
+		if p.Needs() == staff.NeedsCode {
+			response.Fail(c, apierr.TwoStepRequired("Type the code from your authenticator app first.").
+				WithDetails(map[string]any{"needs": staff.NeedsCode}))
+			return
+		}
+		c.Next()
+	}
+}
+
+// RequireTwoStep refuses a session opened with the password alone while
+// two-step sign-in is on, by somebody who has yet to set it up, until they
+// have. It runs after RequireTypedCode and RequireChosenPassword, so that a
+// first password is chosen before two-step is set up, on every group but
+// those of setting it up.
+func RequireTwoStep() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		p, ok := Staff(c)
+		if !ok {
+			response.Fail(c, apierr.Unauthorized("Sign in to go on."))
+			return
+		}
+		if needs := p.Needs(); needs != "" {
+			response.Fail(c, apierr.TwoStepRequired("Set up two-step sign-in first.").
+				WithDetails(map[string]any{"needs": needs}))
+			return
+		}
+		c.Next()
+	}
+}
+
 // RequirePermission refuses somebody whose role does not allow perm. It runs
 // after RequireStaff, on the route group that needs it: access is decided by
 // the group a route is in (api/v1/routes.go), never inside a handler.

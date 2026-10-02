@@ -30,6 +30,7 @@ const given: WithTemporary = {
     directory_group: null,
     disabled: false,
     locked_until: null,
+    two_step: false,
     last_sign_in_at: null,
     created_at: "2026-12-07T15:04:00Z",
   },

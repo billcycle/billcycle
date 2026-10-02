@@ -480,6 +480,15 @@ type directoryPersonResponse struct {
 type signInFactsResponse struct {
 	Certificates []certificateResponse `json:"certificates"`
 	SignedIn     map[string][]string   `json:"signed_in"`
+	// TwoStep is how many of the staff who can sign in have set two-step
+	// sign-in up, of how many.
+	TwoStep twoStepCountResponse `json:"two_step"`
+}
+
+// twoStepCountResponse is Two-step sign-in's "Set up: 4 of 4 staff".
+type twoStepCountResponse struct {
+	SetUp int `json:"set_up"`
+	Of    int `json:"of"`
 }
 
 // certificateResponse is a certificate by whom it is for, and when it

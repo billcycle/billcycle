@@ -215,6 +215,73 @@ describe("an entry in words", () => {
       "turned Lee Chen’s account back on",
       "",
     ],
+    ["two-step sign-in set up", entry(1, "staff.two_step_set_up"), "set up two-step sign-in", ""],
+    [
+      "two-step sign-in set up on a new phone",
+      entry(1, "staff.two_step_set_up", { details: { new_phone: true } }),
+      "set up two-step sign-in on a new phone",
+      "",
+    ],
+    ["new backup codes", entry(1, "staff.backup_codes_made"), "made new backup codes", ""],
+    [
+      "a sign-in with a backup code",
+      entry(1, "staff.signed_in", { details: { two_step: "backup_code", backup_codes_left: 3 } }),
+      "signed in",
+      "With a backup code, 3 left",
+    ],
+    [
+      "a sign-in with the last backup code but one",
+      entry(1, "staff.signed_in", { details: { two_step: "backup_code", backup_codes_left: 1 } }),
+      "signed in",
+      "With a backup code, one left",
+    ],
+    [
+      "a sign-in with the last backup code, and a temporary password",
+      entry(1, "staff.signed_in", { details: { two_step: "backup_code", backup_codes_left: 0, temporary: true } }),
+      "signed in",
+      "With a temporary password · With a backup code, the last one",
+    ],
+    [
+      "a sign-in with a code from the app",
+      entry(1, "staff.signed_in", { details: { two_step: "code" } }),
+      "signed in",
+      "",
+    ],
+    [
+      "two-step sign-in reset",
+      entry(1, "staff.two_step_reset", { details: { name: "Lee Chen", signed_out: 2 } }),
+      "reset Lee Chen’s two-step sign-in",
+      "Signed out of 2 other places",
+    ],
+    [
+      "two-step sign-in reset on the server",
+      entry(1, "staff.two_step_reset", {
+        ...bySystem,
+        details: { name: "Lee Chen", signed_out: 0, via: "command_line" },
+      }),
+      "reset Lee Chen’s two-step sign-in",
+      "On the server",
+    ],
+    [
+      "two-step sign-in turned on, as drawn",
+      entry(1, "settings.changed", { details: { section: "signin", changes: [setting("two_step", false, true)] } }),
+      "turned on two-step sign-in for all staff",
+      "Settings › Staff sign-in",
+    ],
+    [
+      "two-step sign-in turned off",
+      entry(1, "settings.changed", { details: { section: "signin", changes: [setting("two_step", true, false)] } }),
+      "turned off two-step sign-in for all staff",
+      "Settings › Staff sign-in",
+    ],
+    [
+      "two-step sign-in turned on with another setting",
+      entry(1, "settings.changed", {
+        details: { section: "signin", changes: [setting("password_length", 12, 16), setting("two_step", false, true)] },
+      }),
+      "changed the least length of a staff password and two-step sign-in",
+      "Settings › Staff sign-in",
+    ],
     [
       "two settings changed",
       entry(1, "settings.changed", {
@@ -2579,6 +2646,15 @@ describe("where an entry leads", () => {
       label: "Settings › Team",
       to: { name: "admin-settings-team" },
     });
+    expect(w.where(entry(1, "staff.two_step_reset"))).toEqual({
+      label: "Settings › Team",
+      to: { name: "admin-settings-team" },
+    });
+    expect(w.where(entry(1, "staff.two_step_reset", { ...bySystem, details: { via: "command_line" } }))).toBeNull();
+    expect(w.where(entry(1, "settings.changed", { details: { section: "signin" } }))).toEqual({
+      label: "Settings › Staff sign-in",
+      to: { name: "admin-settings-signin" },
+    });
     expect(w.where(entry(1, "taxes.region_added"))).toEqual({
       label: "Settings › Taxes",
       to: { name: "admin-settings-taxes" },
@@ -2700,6 +2776,18 @@ describe("where a credit note's entry leads", () => {
 });
 
 describe("the colour of an entry's dot", () => {
+  it("colours two-step sign-in turned on blue, as drawn, turned off amber, set up green and reset amber", () => {
+    const turned = (before: boolean, after: boolean) =>
+      entry(1, "settings.changed", { details: { section: "signin", changes: [setting("two_step", before, after)] } });
+    expect(entryTone(turned(false, true))).toBe("accent");
+    expect(entryTone(turned(true, false))).toBe("warn");
+    expect(
+      entryTone(entry(1, "settings.changed", { details: { section: "signin", changes: [setting("refuse_common")] } })),
+    ).toBe("");
+    expect(entryTone(entry(1, "staff.two_step_set_up"))).toBe("ok");
+    expect(entryTone(entry(1, "staff.two_step_reset"))).toBe("warn");
+  });
+
   it("colours a subscription made green, one changed not at all, its runs green, as drawn, and its end amber", () => {
     expect(entryTone(entry(1, "subscriptions.made"))).toBe("ok");
     expect(entryTone(entry(1, "subscriptions.changed"))).toBe("");

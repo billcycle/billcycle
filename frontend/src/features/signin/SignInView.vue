@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
@@ -10,7 +10,8 @@ import { useLengthWords } from "@/composables/useLengthWords";
 import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 import TemporaryExpired from "@/features/signin/components/TemporaryExpired.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
+import TwoStepCode from "@/features/signin/components/TwoStepCode.vue";
+import { stepFor, useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { timeOfDay } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
@@ -18,7 +19,11 @@ import { safeNext } from "@/utils/links";
 // username or password gets one message that does not say which was wrong, and the lock wrong ones put on an account;
 // a locked account says until when, and takes nothing more until then; and a temporary password that has expired says
 // who can set a new one. The lock is Settings › Staff sign-in's, as the answer says it: the tries, and the minutes. Signing in
-// goes to the page the link asked for, or to choosing a password for a session opened with a temporary one.
+// goes to the page the link asked for, or to the step of signing in the session has still to take: choosing a password
+// for a session opened with a temporary one, or setting two-step sign-in up.
+//
+// While two-step sign-in is on, the password leads to the code from the person's authenticator app, on this page, as
+// the drawing has it (TwoStepCode); a session that comes back to the page before it has typed it is shown the same.
 //
 // The username comes filled in after a new password is chosen with a reset link (?username=), and goes on to Forgot
 // your password? when one has been typed.
@@ -35,6 +40,20 @@ const { t } = useI18n();
 const ids = { username: useId(), password: useId(), help: useId() };
 
 const form = reactive({ username: typeof route.query.username === "string" ? route.query.username : "", password: "" });
+// Whether the page asks for the code: once a password typed right leaves the session at it, or for a session that comes
+// back to the page before it has typed it. The page keeps this itself rather than following the session, which lets
+// the session in the moment the code is typed right: the code stays on the page until the page goes on (goOn). A
+// session that ends at the code, signed out by Start again or ended by the server, leaves nothing to type it for, and
+// the form begins afresh (restart).
+const typingCode = ref(session.me?.two_step.needs === "code");
+watch(
+  () => session.me,
+  (me) => {
+    if (!me && typingCode.value) {
+      restart();
+    }
+  },
+);
 const forgot = computed(() => ({
   name: "admin-forgot",
   query: form.username.trim() ? { username: form.username.trim() } : {},
@@ -96,7 +115,9 @@ async function signIn(): Promise<void> {
   answer.value = null;
   try {
     const me = await session.signIn(form.username.trim(), form.password);
-    await router.replace(me.must_choose_password ? { name: "admin-password" } : safeNext(route.query.next));
+    form.password = "";
+    typingCode.value = me.two_step.needs === "code";
+    await goOn(me);
   } catch (e) {
     if (isRefusal(e, "invalid_credentials")) {
       form.password = "";
@@ -120,9 +141,25 @@ async function signIn(): Promise<void> {
   }
 }
 
+// goOn leaves the page once signing in is done but for the steps other pages take; the code is typed here.
+async function goOn(me: Staff): Promise<void> {
+  const step = stepFor(me);
+  if (step !== "admin-sign-in") {
+    await router.replace(step ? { name: step } : safeNext(route.query.next));
+  }
+}
+
 // Back from an expired temporary password, to sign in afresh.
 function back(): void {
   answer.value = null;
+  form.password = "";
+}
+
+// Signed out at the code, as by somebody who was not who the password said, to sign in afresh.
+function restart(): void {
+  typingCode.value = false;
+  answer.value = null;
+  form.username = "";
   form.password = "";
 }
 </script>
@@ -131,8 +168,12 @@ function back(): void {
   <BarePage foot="business">
     <div class="card bc-bare-card">
       <div class="card-body">
+        <template v-if="typingCode">
+          <StaffSignInHead />
+          <TwoStepCode @in="goOn" />
+        </template>
         <TemporaryExpired
-          v-if="answer?.kind === 'expired'"
+          v-else-if="answer?.kind === 'expired'"
           :username="form.username.trim()"
           :set-by="answer.setBy"
           :set-at="answer.setAt"

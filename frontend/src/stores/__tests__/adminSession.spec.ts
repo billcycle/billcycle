@@ -2,8 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { call } from "@/api/http";
-import { json, sam } from "@/__tests__/staff";
-import { FIRST_RULES, useAdminSessionStore } from "@/stores/adminSession";
+import { json, lee, sam } from "@/__tests__/staff";
+import { FIRST_RULES, stepFor, useAdminSessionStore, type Staff, type TwoStep } from "@/stores/adminSession";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -108,6 +108,52 @@ describe("who is signed in to admin", () => {
     await session.signIn("sortiz", "harbor-lantern-26-fig");
     session.changed({ name: "Sam Ortiz-Reyes" });
     expect(session.me?.name).toBe("Sam Ortiz-Reyes");
+  });
+});
+
+describe("two-step sign-in", () => {
+  const two = (needs: TwoStep["needs"]): TwoStep => ({
+    on: true,
+    since: "2026-11-20T15:05:00Z",
+    by: "Sam Ortiz",
+    set_up: needs !== "set_up",
+    backup_codes_left: 10,
+    needs,
+  });
+  const as = (me: Staff, needs: TwoStep["needs"]): Staff => ({ ...me, two_step: two(needs) });
+
+  it("takes the code, a backup code, or the set-up, and keeps who the server says is signed in", async () => {
+    const session = useAdminSessionStore();
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: as(sam, "") }, 201)));
+    await session.typeCode("482 913");
+    await session.typeBackupCode("7kq2-m9xd");
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: as(sam, "") })));
+    await session.finishTwoStep("sealed", "482913");
+    expect(fetchMock.mock.calls.map(([path, init]) => [init!.method, path, JSON.parse(String(init!.body))])).toEqual([
+      ["POST", "/api/v1/admin/sessions/current/codes", { code: "482 913" }],
+      ["POST", "/api/v1/admin/sessions/current/backup-codes", { code: "7kq2-m9xd" }],
+      ["PUT", "/api/v1/admin/two-step", { set_up: "sealed", code: "482913" }],
+    ]);
+    expect([session.me?.two_step.needs, session.known]).toEqual(["", true]);
+  });
+
+  it("asks for each step of signing in in the order the server does", () => {
+    expect([
+      stepFor(as(sam, "code")),
+      stepFor(as(lee, "code")),
+      stepFor(as(lee, "set_up")),
+      stepFor(as(sam, "set_up")),
+      stepFor(lee),
+      stepFor(as(sam, "")),
+      stepFor(sam),
+    ]).toEqual(["admin-sign-in", "admin-sign-in", "admin-password", "admin-two-step", "admin-password", null, null]);
+  });
+
+  it("keeps new backup codes, for the profile to count", () => {
+    const session = useAdminSessionStore();
+    session.me = { ...as(sam, ""), two_step: { ...two(""), backup_codes_left: 0 } };
+    session.changed({ two_step: two("") });
+    expect(session.me.two_step.backup_codes_left).toBe(10);
   });
 });
 

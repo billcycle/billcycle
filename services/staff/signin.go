@@ -37,7 +37,9 @@ type SignedIn struct {
 
 // SignIn checks a username and password and starts a session. A username
 // with a local account is checked here; any other is the directory's while
-// it is on (signInWithDirectory).
+// it is on (signInWithDirectory). While two-step sign-in is on, the session
+// may do nothing until the code is typed, or two-step is set up, which is
+// when the sign-in is noted and the account's lock lifts (TypeCode).
 //
 // A wrong password counts towards the account's lock; so does one for a
 // username nobody has, towards a lock kept in memory, after a password check
@@ -103,7 +105,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	}
 
 	var out *SignedIn
-	lasts := s.policy().SessionLasts
+	lasts, twoStep := s.policy().SessionLasts, s.policy().TwoStep
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		cur, err := lockStaff(ctx, tx, a.ID)
 		if err != nil {
@@ -123,8 +125,12 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		if cur.Disabled {
 			return apierr.Forbidden("This account is turned off. An Admin can turn it on again in Settings › Team.")
 		}
-		updates := lockoutColumns(password.Lockout{})
-		updates["last_sign_in_at"], updates["updated_at"] = now, now
+		// The password alone lets nobody in while two-step sign-in is on:
+		// the lock stays as it is, as the code is still to come.
+		updates := map[string]any{"updated_at": now}
+		if !twoStep {
+			updates = signedInColumns(now)
+		}
 		if rehash != "" {
 			updates["password_hash"] = rehash
 		}
@@ -134,9 +140,19 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", cur.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("note the sign-in: %w", err)
 		}
-		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts, models.SourceLocal)
+		sess, token, err := startSession(ctx, tx, cur.ID, client, now, lasts, models.SourceLocal, twoStep)
 		if err != nil {
 			return err
+		}
+		if rehash != "" {
+			cur.PasswordHash = rehash
+		}
+		if temporary {
+			cur.TemporaryUsedAt = &now
+		}
+		out = &SignedIn{Principal: Principal{Staff: *cur, Session: sess}, Token: token}
+		if twoStep {
+			return nil
 		}
 		details := map[string]any{}
 		if temporary {
@@ -147,18 +163,17 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		}); err != nil {
 			return err
 		}
-		cur.FailedSignIns, cur.LastFailedSignInAt, cur.LockedUntil, cur.LastSignInAt = 0, nil, nil, &now
-		if rehash != "" {
-			cur.PasswordHash = rehash
-		}
-		if temporary {
-			cur.TemporaryUsedAt = &now
-		}
-		out = &SignedIn{Principal: Principal{Staff: *cur, Session: sess}, Token: token}
+		out.Staff.FailedSignIns, out.Staff.LastFailedSignInAt, out.Staff.LockedUntil = 0, nil, nil
+		out.Staff.LastSignInAt = &now
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if twoStep {
+		s.log.Info("took the password for admin; two-step sign-in is to come", "username", out.Staff.Username,
+			"temporary_password", temporary)
+		return out, nil
 	}
 	s.log.Info("signed in to admin", "username", out.Staff.Username, "temporary_password", temporary)
 	return out, nil

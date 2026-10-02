@@ -62,6 +62,38 @@ export interface Staff {
   must_choose_password: boolean;
   // Who set that temporary password; empty when it was set on the server.
   temporary_set_by?: string;
+  two_step: TwoStep;
+}
+
+// TwoStep is two-step sign-in as it stands for whoever is signed in (api/v1/admin/session, twoStepResponse).
+export interface TwoStep {
+  // Whether it is on for all staff, and since when and by whom, as Settings › Staff sign-in recorded it: null and empty
+  // while it is off.
+  on: boolean;
+  since: string | null;
+  by: string;
+  // Whether they have set it up, and how many of their backup codes still work.
+  set_up: boolean;
+  backup_codes_left: number;
+  // What this session has yet to do before anything else: type the code ("code"), or set two-step sign-in up
+  // ("set_up"); empty for nothing.
+  needs: "" | "code" | "set_up";
+}
+
+// Step is a page somebody signed in sees before any other, by its route's name, until they have taken that step: the
+// code two-step sign-in asks for, on the sign-in page; a password of their own, in place of a temporary one; and
+// setting two-step sign-in up. The server asks for them in that order, and refuses everything else meanwhile.
+export type Step = "admin-sign-in" | "admin-password" | "admin-two-step";
+
+// stepFor is the step somebody signed in has yet to take, or null for none.
+export function stepFor(me: Staff): Step | null {
+  if (me.two_step.needs === "code") {
+    return "admin-sign-in";
+  }
+  if (me.must_choose_password) {
+    return "admin-password";
+  }
+  return me.two_step.needs === "set_up" ? "admin-two-step" : null;
 }
 
 // Rules are how staff sign in, as the server goes by it now (api/v1/admin/session, rulesResponse), for the pages that
@@ -176,6 +208,22 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     return keep(await call<SessionBody>("PUT", "/admin/first-password", { password }));
   }
 
+  // typeCode takes the code the authenticator app shows, after the password, while two-step sign-in is on; and
+  // typeBackupCode one of the person's backup codes in its place, which works once.
+  async function typeCode(code: string): Promise<Staff> {
+    return keep(await call<SessionBody>("POST", "/admin/sessions/current/codes", { code }));
+  }
+
+  async function typeBackupCode(code: string): Promise<Staff> {
+    return keep(await call<SessionBody>("POST", "/admin/sessions/current/backup-codes", { code }));
+  }
+
+  // finishTwoStep finishes setting two-step sign-in up, at sign-in or on a new phone: the set-up begun, as the server
+  // sealed it, and the code the app shows for its key.
+  async function finishTwoStep(setUp: string, code: string): Promise<Staff> {
+    return keep(await call<SessionBody>("PUT", "/admin/two-step", { set_up: setUp, code }));
+  }
+
   // confirm types the password again, so that the changes that ask for it can be made for the next 15 minutes.
   async function confirm(password: string): Promise<Staff> {
     return keep(await call<SessionBody>("POST", "/admin/sessions/current/confirmations", { password }));
@@ -189,8 +237,11 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     }
   }
 
-  // changed keeps what a page changed of the person signed in, their name or email, so that the bar says it too.
-  function changed(fields: Partial<Pick<Staff, "name" | "email" | "password_changed_at" | "recent_until">>): void {
+  // changed keeps what a page changed of the person signed in, their name or email, so that the bar says it too, or
+  // their backup codes, made afresh.
+  function changed(
+    fields: Partial<Pick<Staff, "name" | "email" | "password_changed_at" | "recent_until" | "two_step">>,
+  ): void {
     if (me.value) {
       me.value = { ...me.value, ...fields };
     }
@@ -274,6 +325,9 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     whoami,
     reread,
     signIn,
+    typeCode,
+    typeBackupCode,
+    finishTwoStep,
     choosePassword,
     confirm,
     signOut,

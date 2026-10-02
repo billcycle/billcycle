@@ -187,3 +187,84 @@ func TestSupportCodesAreHashedForTheirCustomer(t *testing.T) {
 		})
 	}
 }
+
+// A two-step key opens only for the account it was sealed for, and a set-up
+// only for its account in its session: neither opens as the other, nor
+// under another SECRET_KEY, nor changed.
+func TestTwoStepKeysAreSealedForTheirAccount(t *testing.T) {
+	s := newSecrets(t, 1)
+	key := []byte("12345678901234567890")
+	sealed, err := s.SealTwoStep(key, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.OpenTwoStep(sealed, 7); err != nil || !bytes.Equal(got, key) {
+		t.Fatalf("OpenTwoStep = %q, %v", got, err)
+	}
+	setUp, err := s.SealSetUp([]byte(`{"codes":[]}`), 7, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.OpenSetUp(setUp, 7, 3); err != nil || string(got) != `{"codes":[]}` {
+		t.Fatalf("OpenSetUp = %q, %v", got, err)
+	}
+
+	tests := []struct {
+		name   string
+		open   func() ([]byte, error)
+		reason string
+	}{
+		{"on another account's row", func() ([]byte, error) { return s.OpenTwoStep(sealed, 8) },
+			"a key moved to another account opened there"},
+		{"with another key", func() ([]byte, error) { return newSecrets(t, 2).OpenTwoStep(sealed, 7) },
+			"another SECRET_KEY opened it"},
+		{"changed", func() ([]byte, error) { return s.OpenTwoStep(changed(sealed), 7) }, "a changed key opened"},
+		{"a set-up as a key", func() ([]byte, error) { return s.OpenTwoStep(setUp, 7) },
+			"a set-up opened as an account's key"},
+		{"a key as a set-up", func() ([]byte, error) { return s.OpenSetUp(sealed, 7, 3) },
+			"an account's key opened as a set-up"},
+		{"a set-up in another session", func() ([]byte, error) { return s.OpenSetUp(setUp, 7, 4) },
+			"a set-up opened in another session"},
+		{"a set-up for another account", func() ([]byte, error) { return s.OpenSetUp(setUp, 8, 3) },
+			"a set-up opened for another account"},
+		{"a setting as a key", func() ([]byte, error) {
+			setting, _ := s.SealSetting("value", "two-step:7")
+			return s.OpenTwoStep(setting, 7)
+		}, "a sealed setting opened as a key"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := tt.open(); err == nil {
+				t.Fatal(tt.reason)
+			}
+		})
+	}
+}
+
+// A backup code is kept as a hash that only its key makes, that differs by
+// account and by code, never matches a support code's, and never holds the
+// code.
+func TestBackupCodesAreHashedForTheirAccount(t *testing.T) {
+	s := newSecrets(t, 1)
+	h := s.HashBackupCode(7, "7kq2-m9xd")
+	if len(h) != 64 || strings.Contains(h, "7kq2") {
+		t.Fatalf("HashBackupCode = %q, want 64 hex digits without the code", h)
+	}
+	for _, tt := range []struct {
+		name string
+		got  string
+		same bool
+	}{
+		{"the same code again", s.HashBackupCode(7, "7kq2-m9xd"), true},
+		{"another code", s.HashBackupCode(7, "7kq2-m9xe"), false},
+		{"another account", s.HashBackupCode(8, "7kq2-m9xd"), false},
+		{"another key", newSecrets(t, 2).HashBackupCode(7, "7kq2-m9xd"), false},
+		{"as a support code", s.HashCode(7, "7kq2-m9xd"), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if (tt.got == h) != tt.same {
+				t.Fatalf("HashBackupCode = %q against %q, want the same: %v", tt.got, h, tt.same)
+			}
+		})
+	}
+}

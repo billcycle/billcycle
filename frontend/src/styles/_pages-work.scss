@@ -40,6 +40,58 @@
   height: 72px;
   font-size: 1.5rem;
 }
+// Setting two-step sign-in up, on the profile and at sign-in: numbered steps, the QR code (black on white in either
+// scheme), the code typed back, and the backup codes in two columns.
+.bc-work-step {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--bc-accent);
+  border-radius: 50%;
+  color: var(--bc-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.bc-work-qr {
+  flex: none;
+  padding: 4px;
+  line-height: 0;
+}
+.bc-work-qr img {
+  display: block;
+  width: 140px;
+  height: 140px;
+}
+.bc-work-qrside {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+.bc-work-code {
+  max-width: 11rem;
+  letter-spacing: 0.15em;
+}
+.bc-work-codes {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 4px 32px;
+}
+// Backup codes printed: their own page alone (BackupCodes.vue puts it on the page and marks the document while it
+// prints), everything else left out, the window they are shown in and the page under it.
+.bc-work-print {
+  display: none;
+}
+@media print {
+  .bc-printing-codes body > :not(.bc-work-print) {
+    display: none !important;
+  }
+  .bc-printing-codes .bc-work-print {
+    display: block;
+    padding: 1rem;
+    color: #000;
+  }
+}
 
 // Activity: the time beside each entry, in a column of its own; BillCycle itself, where it is the one who acted, by its
 // icon; and a customer who acted by their tile, as small as a person's initials.
