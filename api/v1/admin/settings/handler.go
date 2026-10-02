@@ -145,6 +145,10 @@ type settingsResponse struct {
 	// support code, which Autopay & retries says under its switch; null
 	// before the first, and after a save when it could not be read.
 	LastCode *lastCodeResponse `json:"last_code"`
+	// ChargeDays is how many customers autopay charges on each day now,
+	// which Autopay & retries says under When to charge. After a save it is
+	// null when it could not be read, as Health is.
+	ChargeDays *chargeDaysResponse `json:"charge_days"`
 	// LateFeeFigures are the late fees added this year, and the invoice Late
 	// fees works its rule out on. After a save they are null when they could
 	// not be read, as Health is.
@@ -152,6 +156,14 @@ type settingsResponse struct {
 	// Pictures are where the pictures Settings › Branding names are served.
 	// After a save they are null when they could not be read, as Health is.
 	Pictures *picturesResponse `json:"pictures"`
+}
+
+// chargeDaysResponse is how many customers on the lists autopay charges on
+// the issue date now, and how many on the due date (payments.ChargeDays):
+// the day each chose, or the one an Admin fixes for everyone.
+type chargeDaysResponse struct {
+	Issued int64 `json:"issued"`
+	Due    int64 `json:"due"`
 }
 
 // portalFactsResponse is what Settings › Customer portal says beside its
@@ -562,6 +574,10 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	days, err := h.payments.ChargeDaysNow(ctx)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	cards, err := h.payments.Expiring(ctx, expiringWithin)
 	if err != nil {
 		return settingsResponse{}, err
@@ -586,6 +602,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
 	out.Stripe.LastEventAt = last
 	out.PayPal.LastEventAt, out.PayPal.Payments, out.PayPal.Autopay = lastPayPal, &viaPayPal, &onPayPal
+	out.ChargeDays = &chargeDaysResponse{Issued: days.Issued, Due: days.Due}
 	out.Expiring = expiring(cards)
 	return out, nil
 }
@@ -628,6 +645,12 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but the customers autopay charges a PayPal account could not "+
 			"be counted", "error", err)
+	}
+	if days, err := h.payments.ChargeDaysNow(ctx); err == nil {
+		out.ChargeDays = &chargeDaysResponse{Issued: days.Issued, Due: days.Due}
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but the customers autopay charges on each day could not be "+
+			"counted", "error", err)
 	}
 	if cards, err := h.payments.Expiring(ctx, expiringWithin); err == nil {
 		out.Expiring = expiring(cards)

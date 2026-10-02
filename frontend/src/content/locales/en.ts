@@ -7736,6 +7736,12 @@ export const en = {
       issued: "The morning the subscription run issues the invoice.",
       due: "Gives the customer until then to change their mind.",
     },
+    // Under the choices, as drawn, how many customers autopay charges on each day now, as saved: "Now: 19 customers on
+    // the issue date, 0 customers on the due date".
+    chargeNow: "Now: {issued}, {due}",
+    chargeNowIssued:
+      "{n} customers on the issue date | {n} customer on the issue date | {n} customers on the issue date",
+    chargeNowDue: "{n} customers on the due date | {n} customer on the due date | {n} customers on the due date",
     // As a source line says a choice: "Default: let each customer choose".
     chargeOnSaid: {
       customer: "let each customer choose",

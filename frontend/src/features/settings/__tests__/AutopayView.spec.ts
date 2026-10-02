@@ -54,7 +54,8 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
 // settings are Settings › Autopay & retries as first start leaves them, beside the business's name, zone and currency,
 // a card fee of 3% and PayPal's of 3.5%, which BillCycle's own agreement names; online is whether payments are taken
 // online, expiring the saved cards that end in the next two months, lastCode the last time staff turned autopay on with
-// a code, and paypal what the server says of PayPal: not connected, unless it says otherwise.
+// a code, and paypal what the server says of PayPal: not connected, unless it says otherwise. Autopay charges 19
+// customers on the issue date, as drawn, and none on the due date.
 function settings(
   change: Record<string, Partial<Setting>> = {},
   online = true,
@@ -120,6 +121,7 @@ function settings(
     late_fee_figures: { count: 0, totals: [], example: null },
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: lastCode,
+    charge_days: { issued: 19, due: 0 },
   };
 }
 
@@ -322,6 +324,9 @@ describe("Settings › Autopay & retries", () => {
       "Gives the customer until then to change their mind.",
     ]);
     expect(when.get<HTMLInputElement>("input[value=customer]").element.checked).toBe(true);
+    expect(when.get("[data-test=charge-now]").text()).toBe(
+      "Now: 19 customers on the issue date, 0 customers on the due date",
+    );
     expect(source(w, "When to charge")).toBe("Default: let each customer choose");
 
     const before = row(w, "Tell the customer first");
@@ -732,6 +737,41 @@ describe("Settings › Autopay & retries", () => {
     // Before the first, nothing is said.
     w = await open();
     expect(w.find("[data-test=last-code]").exists()).toBe(false);
+  });
+
+  it("says how many customers autopay charges on each day as saved, not as the choice stands before it is", async () => {
+    const charged = settings({ charge_on: { value: "due", changed: now } });
+    const w = await open({
+      [SAVE]: () =>
+        json({ changed: ["charge_on"], cleared: [], settings: { ...charged, charge_days: { issued: 0, due: 19 } } }),
+    });
+    const said = () => row(w, "When to charge").get("[data-test=charge-now]").text();
+    await row(w, "When to charge").get("input[value=due]").setValue(true);
+    expect(said()).toBe("Now: 19 customers on the issue date, 0 customers on the due date");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ charge_on: "due" });
+    expect(said()).toBe("Now: 0 customers on the issue date, 19 customers on the due date");
+    w.unmount();
+
+    // One customer is one, and many are written as numbers are; a count a save could not read back is the one the
+    // page had; and one never read is left out.
+    const many = await open({
+      "GET /admin/settings": { ...settings(), charge_days: { issued: 1, due: 1200 } },
+      [SAVE]: () =>
+        json({
+          changed: ["tell_staff"],
+          cleared: [],
+          settings: { ...settings({ tell_staff: { value: false } }), charge_days: null },
+        }),
+    });
+    const line = () => row(many, "When to charge").get("[data-test=charge-now]").text();
+    expect(line()).toBe("Now: 1 customer on the issue date, 1,200 customers on the due date");
+    await row(many, "Tell staff").get("input").setValue(false);
+    await save(many);
+    expect(line()).toBe("Now: 1 customer on the issue date, 1,200 customers on the due date");
+    many.unmount();
+    const unread = await open({ "GET /admin/settings": { ...settings(), charge_days: null } });
+    expect(row(unread, "When to charge").find("[data-test=charge-now]").exists()).toBe(false);
   });
 
   it("says when no saved card ends in the next two months", async () => {

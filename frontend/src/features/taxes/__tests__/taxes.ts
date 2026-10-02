@@ -118,6 +118,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     late_fee_figures: { count: 0, totals: [], example: null },
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
+    charge_days: { issued: 0, due: 0 },
   };
 }
 

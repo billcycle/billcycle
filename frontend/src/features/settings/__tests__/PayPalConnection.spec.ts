@@ -105,6 +105,7 @@ function settings(state: State): Settings {
     late_fee_figures: { count: 0, totals: [], example: null },
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
+    charge_days: { issued: 0, due: 0 },
   };
 }
 // answered is PayPal's answer to a check: by default, the connected app's.
