@@ -44,8 +44,7 @@ import { money } from "@/utils/money";
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
 // the Customer filter's choices say whatever the filters. It offers New invoice to the roles that write invoices, New
 // subscription to those that send them, which a subscription does, and the import from another system to those who may
-// import (Admins), whose sentence alone says what an import brings. The drawing's Paid tab joins as invoices are paid;
-// More filters with what it names.
+// import (Admins), whose sentence alone says what an import brings. The drawing's More filters waits for what it names.
 //
 // Export gives the list as it stands, its tab, search, customer and period, every page of it, as a CSV of the list's
 // columns, read a few hundred at a time. Like New invoice, it waits for the first.
@@ -54,7 +53,8 @@ import { money } from "@/utils/money";
 // filters, in each currency it is owed in, and when reminders go out on their own, as Settings › Late fees sets them,
 // with Change the rules for a role that may read Settings. Remind all now, for a role that may send invoices, sends each
 // overdue invoice a reminder there and then, passing over, as the daily reminders do, those left out and those
-// reminded today, and says so. The drawing's late-fee sentence joins with late fees.
+// reminded today, and says so. While Settings › Late fees adds them, the notice also says, as drawn, how long after the
+// due date the first late fee is added.
 //
 // Rows chosen by their boxes bring the drawing's bar over the list: how many are chosen; Send reminders, for a role that
 // may send invoices, which sends those owed the reminder that fits the day, passing over, as the daily reminders do,

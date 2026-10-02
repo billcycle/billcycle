@@ -12,7 +12,8 @@ import { useI18n } from "vue-i18n";
 // first. The list to tick shows the first six currencies (those admin lists first), then any offered beyond them, and
 // Add a currency brings in any of the rest.
 //
-// The drawing's count of customers in each currency, under the choice, joins when there are customers.
+// The drawing's count of customers in each currency, under the choice, is General's to say, from the counts the
+// settings come with: it shows under this once there are customers.
 const choose = defineModel<boolean>("choose", { required: true });
 const currency = defineModel<string>("currency", { required: true });
 const offered = defineModel<string>("offered", { required: true });
