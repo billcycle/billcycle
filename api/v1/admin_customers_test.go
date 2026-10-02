@@ -485,6 +485,8 @@ func TestCustomersWhenTheDatabaseFails(t *testing.T) {
 		{"reading where one stands: the customer", request{method: http.MethodGet, path: path + "/account"}, customers},
 		{"reading where one stands: the invoices", request{method: http.MethodGet, path: path + "/account"},
 			testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
+		{"reading where one stands: the subscription", request{method: http.MethodGet, path: path + "/account"},
+			testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"}},
 		{"reading one", request{method: http.MethodGet, path: path}, customers},
 		{"reading whether one was billed", request{method: http.MethodGet, path: path},
 			testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},

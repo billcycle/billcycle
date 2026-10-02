@@ -134,6 +134,53 @@ func TestRecordingAPaymentWithTheFields(t *testing.T) {
 	}
 }
 
+// A customer's open invoices say which of the business's fields a payment
+// from them must hold, in their order, for a form that asks for no other:
+// each required always, and each required while the customer holds yes in
+// the field it depends on, once they do. A yes-or-no field, which always
+// holds an answer, and one that is not required are never asked.
+func TestTheOpenInvoicesSayWhatAPaymentFromThemMustHold(t *testing.T) {
+	w := newWorld(t)
+	w.paymentFields(t)
+	c := w.customer(t, "Copperline Logistics", "USD")
+	w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
+	tests := []struct {
+		name string
+		// theirs is what the customer holds in their PO required, "" for
+		// nothing.
+		theirs string
+		want   []string
+	}{
+		{"before they hold anything", "", []string{"Cheque batch"}},
+		{"while they hold no", "no", []string{"Cheque batch"}},
+		{"once they hold yes", "yes", []string{"Cheque batch", "Buyer"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.theirs != "" {
+				if _, err := customfields.Set(t.Context(), w.db, models.FieldOnCustomer, c.ID,
+					entered(t, map[string]any{"po_required": tt.theirs}), now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			o, err := w.svc.Open(t.Context(), c.Slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, f := range o.Asked {
+				if !f.Required || f.Kind == models.FieldYesNo {
+					t.Errorf("%s is asked, but is not required or is yes or no", f.Name)
+				}
+				got = append(got, f.Name)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("asked for %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // A receipt is drawn with what its payment holds in the fields when it is
 // drawn: each that holds something, a yes-or-no field always answered, for
 // the receipt to print those that show on the PDF. A field that cannot be

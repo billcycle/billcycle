@@ -141,10 +141,11 @@ describe("a customer's autopay on their Overview", () => {
     expect(a.get(".card-body .fw-semibold").text()).toBe("Visa ••4242");
     expect(a.get(".card-body .small").text()).toBe("Expires 08/28 · saved by Dana Whitlock");
     const lines = a.findAll(".bc-row-line");
-    expect(lines.map((l) => l.get("span").text())).toEqual(["Pays", "Next charge"]);
+    expect(lines.map((l) => l.get("span").text())).toEqual(["Pays", "Next charge", "This year"]);
     expect(lines[0]!.get(".text-end").text()).toBe("Managed IT & website care");
     expect(lines[1]!.get(".text-end").text()).toBe("$978.50, Jan 1, 2027 · with the card fee");
     expect(lines[1]!.get(".bc-money").text()).toBe("$978.50");
+    expect(lines[2]!.get(".text-end").text()).toBe("11 charges, none failed");
     expect(detail("Autopay charges")).toBe("On the issue date, Dana's choice");
   });
 
@@ -212,6 +213,30 @@ describe("a customer's autopay on their Overview", () => {
     }
   });
 
+  it("says how many charges it made this year, and how many failed, paused too", async () => {
+    const cases: [string, Partial<StaffAutopay>, string][] = [
+      ["none yet", { this_year: { charges: 0, failed: 0 } }, "No charges yet"],
+      ["one", { this_year: { charges: 1, failed: 0 } }, "1 charge, none failed"],
+      ["one that failed", { this_year: { charges: 1, failed: 1 } }, "1 charge, 1 failed"],
+      ["some failed", { this_year: { charges: 14, failed: 2 } }, "14 charges, 2 failed"],
+      ["a thousand", { this_year: { charges: 1200, failed: 0 } }, "1,200 charges, none failed"],
+      [
+        "paused after a decline",
+        { status: "paused", method: null, next: null, gave_up: "INV-2026-0434", this_year: { charges: 3, failed: 2 } },
+        "3 charges, 2 failed",
+      ],
+    ];
+    for (const [name, more, want] of cases) {
+      await open(OVERVIEW, viewer, { [`GET ${AUTOPAY}`]: staffAutopay(more) });
+      const year = card("Autopay")!
+        .findAll(".bc-row-line")
+        .find((l) => l.get("span").text() === "This year");
+      expect(year?.get(".text-end").text(), name).toBe(want);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
   it("says in Details the day it charges, the customer's or as Settings › Autopay fixes it", async () => {
     const cases: [Partial<StaffAutopay>, string][] = [
       [{ charge_on: "due" }, "On the due date, Dana's choice"],
@@ -248,7 +273,7 @@ describe("a customer's autopay on their Overview", () => {
       expect(
         a.findAll(".bc-row-line").map((l) => l.get("span").text()),
         name,
-      ).toEqual(["Pays"]);
+      ).toEqual(["Pays", "This year"]);
       expect(detail("Autopay charges"), name).toBe("On the issue date, Dana's choice");
       wrapper!.unmount();
       wrapper = null;

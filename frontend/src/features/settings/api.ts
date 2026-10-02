@@ -63,6 +63,9 @@ export interface Settings {
   // The last time staff turned a customer's autopay on with a support code, which Autopay & retries says under its
   // switch; null before the first.
   last_code: LastCode | null;
+  // How many customers autopay charges on each day now, which Autopay & retries says under When to charge; null after a
+  // save that could not count them.
+  charge_days: ChargeDays | null;
   // The late fees added this year, and the invoice Late fees works its rule out on.
   late_fee_figures: LateFeeFigures;
   // Where the pictures Branding names are served.
@@ -110,6 +113,14 @@ export interface LateFeeExample {
   due_on: string;
   base: number;
   fee: { added_on: string; percent: number; smallest: number } | null;
+}
+
+// ChargeDays is how many customers on the lists autopay charges on the issue date now, and how many on the due date
+// (chargeDaysResponse): the day each chose, or the one an Admin fixes for everyone. A customer whose autopay is paused
+// is charged on neither until it has another method.
+export interface ChargeDays {
+  issued: number;
+  due: number;
 }
 
 // LastCode is a customer's autopay turned on with a support code (lastCodeResponse): who took the code, for which

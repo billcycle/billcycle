@@ -149,6 +149,7 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
     late_fee_figures: { count: 0, totals: [], example: null },
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
+    charge_days: { issued: 0, due: 0 },
   };
 }
 const named = () => settings({ name: "Harbor & Pine", email: "sam@harborpine.example" });

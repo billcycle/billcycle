@@ -182,7 +182,7 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	}
 	if open.Customer.Name != "Kestrel Law" || open.Currency != "USD" || len(open.Invoices) != 2 ||
 		open.Invoices[0] != want || open.Invoices[1].Number != second.Number || open.Next != number ||
-		open.Today != today {
+		open.Today != today || !strings.Contains(rec.Body.String(), `"payment_fields":[]`) {
 		t.Fatalf("open: %s", rec.Body)
 	}
 
@@ -728,6 +728,8 @@ func TestPaymentsWhenTheDatabaseFails(t *testing.T) {
 		{"its receipt", q("payment_allocations", 0), request{method: http.MethodGet, path: one + "/receipt"}},
 		{"what recording offers", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/choices"}},
 		{"what is open", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
+		{"what a payment must hold", q("custom_fields", 0),
+			request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
 		{"recording one", trail, request{method: http.MethodPost, path: "/api/v1/admin/payments",
 			body: checkBody(100, sent.Number, 100)}},
 	}

@@ -301,6 +301,41 @@ func (s *Service) OnPayPal(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
+// ChargeDays is how many customers on the lists autopay charges on each day
+// now, which Settings › Autopay & retries says under When to charge: on the
+// issue date, and on the due date.
+type ChargeDays struct {
+	Issued, Due int64
+}
+
+// ChargeDaysNow counts the customers on the lists whose autopay is on by the
+// day it charges their invoices now: the one each chose, or, while an Admin
+// fixes one for everyone, that one, though each choice is kept. One whose
+// autopay is paused is charged on no day until it has another method, as
+// the PayPal accounts' count leaves it out (OnPayPal).
+func (s *Service) ChargeDaysNow(ctx context.Context) (ChargeDays, error) {
+	var rows []struct {
+		Chosen string
+		N      int64
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Select("autopay_charge_on AS chosen, COUNT(*) AS n").
+		Where("autopay = ? AND archived_at IS NULL", models.AutopayOn).
+		Group("autopay_charge_on").Scan(&rows).Error; err != nil {
+		return ChargeDays{}, fmt.Errorf("count the customers autopay charges on each day: %w", err)
+	}
+	fixed := s.settings.Current().Autopay.ChargeOn
+	var out ChargeDays
+	for _, r := range rows {
+		c := models.Customer{AutopayChargeOn: r.Chosen}
+		if day, _ := c.AutopayDay(fixed); day == models.ChargeOnDue {
+			out.Due += r.N
+		} else {
+			out.Issued += r.N
+		}
+	}
+	return out, nil
+}
+
 // SavesPayPal reports whether a customer billed in currency can save a
 // PayPal account now, for autopay to charge, which the words BillCycle has
 // them agree to name while they can.

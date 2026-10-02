@@ -654,3 +654,65 @@ func TestEveryAutopayStatementThatFails(t *testing.T) {
 		})
 	}
 }
+
+// Settings › Autopay & retries says how many customers autopay charges on
+// each day now: the day each chose while each chooses, and the day an Admin
+// fixes for everyone while one is fixed, though each choice is kept. Only
+// customers on the lists whose autopay is on are counted: not one whose
+// autopay is paused or off, nor one taken off the lists.
+func TestCountingTheCustomersByTheDayAutopayChargesThem(t *testing.T) {
+	w := newWorld(t)
+	count := func(t *testing.T, fixed string, want payments.ChargeDays) {
+		t.Helper()
+		w.rules.v.Autopay.ChargeOn = fixed
+		if got, err := w.svc.ChargeDaysNow(t.Context()); err != nil || got != want {
+			t.Fatalf("ChargeDaysNow = %+v, %v; want %+v", got, err, want)
+		}
+	}
+	count(t, "customer", payments.ChargeDays{})
+	for i, c := range []struct {
+		autopay, day string
+		archived     bool
+	}{
+		{models.AutopayOn, models.ChargeOnIssued, false},
+		{models.AutopayOn, models.ChargeOnDue, false},
+		{models.AutopayOn, models.ChargeOnDue, false},
+		{models.AutopayPaused, models.ChargeOnDue, false},
+		{models.AutopayOff, models.ChargeOnIssued, false},
+		{models.AutopayOn, models.ChargeOnDue, true},
+	} {
+		x := w.customer(t, fmt.Sprintf("Customer %d", i+1), "USD")
+		set := map[string]any{"autopay": c.autopay, "autopay_charge_on": c.day}
+		if c.archived {
+			set["archived_at"] = w.clock
+		}
+		if err := w.db.Model(&models.Customer{}).Where("id = ?", x.ID).Updates(set).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name  string
+		fixed string
+		want  payments.ChargeDays
+	}{
+		{"each chooses", "customer", payments.ChargeDays{Issued: 1, Due: 2}},
+		{"nothing fixed, as each chooses", "", payments.ChargeDays{Issued: 1, Due: 2}},
+		{"fixed on the issue date", models.ChargeOnIssued, payments.ChargeDays{Issued: 3}},
+		{"fixed on the due date", models.ChargeOnDue, payments.ChargeDays{Due: 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) { count(t, tt.fixed, tt.want) })
+	}
+
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "customers"})
+		_, err := w.svc.ChargeDaysNow(t.Context())
+		if !errors.Is(err, testsupport.ErrInjected) ||
+			!strings.Contains(err.Error(), "count the customers autopay charges on each day") {
+			t.Fatalf("got %v, want the failure", err)
+		}
+		if _, ok := apierr.As(err); ok {
+			t.Errorf("the failure %v reads as the client's fault", err)
+		}
+	})
+}

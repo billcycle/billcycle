@@ -219,6 +219,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"open: the invoices", q("invoices", 0), open, "find the customer's open invoices"},
 		{"open: the next number", q("counters", 0), open, "read the counts"},
 		{"open: where the receipt goes", q("customer_people", 0), open, "read the customers' people"},
+		{"open: what a payment must hold", q("custom_fields", 0), open, "read the custom fields on payments"},
 		{"payers", q("customers", 0), payers, "list the customers on the lists"},
 		{"search: counting", q("payments", 0), search, "count the payments found"},
 		{"search: the payments", q("payments", 1), search, "find the payments"},

@@ -51,8 +51,7 @@ import { feeTerms } from "@/utils/fees";
 // A link that has run out (links last 90 days) is the drawing's expired page instead: which invoice it opened and when
 // it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a link staff
 // copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead, to see every invoice
-// they have. A link that opens nothing is the not-found page, at the address asked for. The drawing's Pay joins with
-// payments.
+// they have. A link that opens nothing is the not-found page, at the address asked for.
 //
 // An overdue invoice with a late fee standing says, after how late it is, as drawn, the fee and the day it was added;
 // with several, what they come to and the day the last was.

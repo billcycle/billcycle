@@ -17,10 +17,12 @@ import {
   periods,
   remindChosen,
   remindOverdue,
+  type Listed,
   type Standing,
   type When,
 } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
+import RecordPaymentsModal, { type Chosen } from "@/features/invoices/components/RecordPaymentsModal.vue";
 import { useInvoiceCsv } from "@/features/invoices/composables/useInvoiceCsv";
 import { useReminded } from "@/features/invoices/composables/useReminded";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -44,8 +46,7 @@ import { money } from "@/utils/money";
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
 // the Customer filter's choices say whatever the filters. It offers New invoice to the roles that write invoices, New
 // subscription to those that send them, which a subscription does, and the import from another system to those who may
-// import (Admins), whose sentence alone says what an import brings. The drawing's Paid tab joins as invoices are paid;
-// More filters with what it names.
+// import (Admins), whose sentence alone says what an import brings. The drawing's More filters waits for what it names.
 //
 // Export gives the list as it stands, its tab, search, customer and period, every page of it, as a CSV of the list's
 // columns, read a few hundred at a time. Like New invoice, it waits for the first.
@@ -54,13 +55,22 @@ import { money } from "@/utils/money";
 // filters, in each currency it is owed in, and when reminders go out on their own, as Settings › Late fees sets them,
 // with Change the rules for a role that may read Settings. Remind all now, for a role that may send invoices, sends each
 // overdue invoice a reminder there and then, passing over, as the daily reminders do, those left out and those
-// reminded today, and says so. The drawing's late-fee sentence joins with late fees.
+// reminded today, and says so. While Settings › Late fees adds them, the notice also says, as drawn, how long after the
+// due date the first late fee is added.
 //
 // Rows chosen by their boxes bring the drawing's bar over the list: how many are chosen; Send reminders, for a role that
 // may send invoices, which sends those owed the reminder that fits the day, passing over, as the daily reminders do,
 // those left out and those reminded today, and says so (it waits until one owed is chosen); Download PDFs, which saves
-// the PDFs of those sent in one zip (a draft has none, so it waits until one sent is chosen); and Clear. Record
-// payments joins the bar with payments. What is chosen is of the page listed, and goes with it.
+// the PDFs of those sent in one zip (a draft has none, so it waits until one sent is chosen); Record payments, for a
+// role that may record payments, which waits until one chosen can be paid something; and Clear. What is chosen is of
+// the page listed, and goes with it.
+//
+// Record payments records what those owed come to, each paid in full, passing over a draft, a void or a paid one beside
+// them, and one a bank payment clearing brings all it owes, and says so as Send reminders does. A payment is one
+// customer's, in one currency: when those owed are all one customer's in one currency, it opens Record a payment with
+// that customer chosen and only those invoices ticked, each filled to what is left to pay of it, with a notice saying
+// what it passed over; when they are more, the window for several customers (RecordPaymentsModal), which records one
+// payment for each and says what came of each, after which the list is read again.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -81,6 +91,7 @@ const canWrite = computed(() => session.can("documents.write"));
 const canSend = computed(() => session.can("invoices.send"));
 const canImport = computed(() => session.can("settings.server"));
 const canSettings = computed(() => session.can("settings.read"));
+const canRecord = computed(() => session.can("payments.record"));
 
 // The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
 // address.
@@ -151,6 +162,58 @@ async function sendReminders(which: "chosen" | "overdue"): Promise<void> {
   } finally {
     reminding.value = "";
   }
+}
+
+// ---- Record payments
+// An invoice owed can be paid what a bank payment clearing does not bring it already: one clearing all it owes can be
+// paid nothing more until the bank answers, as Record a payment does not list it.
+const payableNow = (inv: Listed): boolean =>
+  (inv.status === "due" || inv.status === "overdue") && inv.balance > inv.clearing;
+const payable = computed(() =>
+  (page.value?.items ?? []).filter((inv) => chosen.value.includes(inv.id) && payableNow(inv)),
+);
+// What Record payments passes over of those chosen, by why: "1 draft", "2 paid".
+function passedOver(items: Listed[]): string[] {
+  const of = (st: Standing): number => items.filter((inv) => inv.status === st).length;
+  const clearing = items.filter((inv) => (inv.status === "due" || inv.status === "overdue") && !payableNow(inv)).length;
+  const why: [number, string][] = [
+    [of("draft"), "drafts"],
+    [of("void"), "void"],
+    [of("paid"), "paid"],
+    [clearing, "clearing"],
+  ];
+  return why.filter(([n]) => n > 0).map(([n, key]) => t(`invoices.recordPassed.${key}`, { n: count(n) }, n));
+}
+// The window's payments, as Record payments last opened it: the list read again behind it leaves them as they were.
+const several = ref<{ payments: Chosen[]; passedOver: string[] }>({ payments: [], passedOver: [] });
+const recordingSeveral = ref(false);
+function recordPayments(): void {
+  const payments: Chosen[] = [];
+  for (const inv of payable.value) {
+    const one = payments.find((p) => p.customer.slug === inv.customer.slug && p.currency === inv.currency);
+    if (one) {
+      one.numbers.push(inv.number);
+    } else {
+      payments.push({ customer: inv.customer, currency: inv.currency, numbers: [inv.number] });
+    }
+  }
+  const passed = passedOver((page.value?.items ?? []).filter((inv) => chosen.value.includes(inv.id)));
+  if (payments.length > 1) {
+    several.value = { payments, passedOver: passed };
+    recordingSeveral.value = true;
+    return;
+  }
+  if (passed.length) {
+    toasts.success(t("invoices.recordPassed.passedOver", { list: and(passed) }));
+  }
+  // The button waits until one chosen can be paid, so there is one payment here.
+  const [one] = payments;
+  void router.push({ name: "admin-payment-new", query: { customer: one!.customer.slug, invoice: one!.numbers } });
+}
+// Once the window has recorded, the list, and what is overdue, are read again.
+function recordedSeveral(): void {
+  void list.load();
+  void overdue.load();
 }
 
 // ---- the Overdue tab's notice, of every invoice overdue whatever the filters, read afresh as the tab is shown.
@@ -411,6 +474,15 @@ const matched = computed(() => {
         >
           <i class="bi bi-download" aria-hidden="true"></i>{{ t("invoices.downloadPDFs") }}
         </a>
+        <button
+          v-if="canRecord"
+          type="button"
+          class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :disabled="!payable.length"
+          @click="recordPayments"
+        >
+          <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("invoices.recordChosen") }}
+        </button>
         <span class="ms-auto">
           <button type="button" class="btn btn-sm btn-link" @click="chosen = []">{{ t("invoices.clear") }}</button>
         </span>
@@ -426,4 +498,11 @@ const matched = computed(() => {
       <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
     </div>
   </template>
+  <RecordPaymentsModal
+    v-if="canRecord"
+    v-model:open="recordingSeveral"
+    :payments="several.payments"
+    :passed-over="several.passedOver"
+    @done="recordedSeveral"
+  />
 </template>

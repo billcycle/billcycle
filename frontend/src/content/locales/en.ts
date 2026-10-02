@@ -2885,9 +2885,9 @@ export const en = {
       },
     },
     // Their autopay. On the Overview while it is on or paused, as drawn: how it was turned on, Manage (the Payment
-    // methods tab), the card, bank account or PayPal account it charges with who saved it, what it pays, and the next
-    // charge: "$978.50, Jan 1, 2027 · with the card fee". In Details: "Autopay charges :: On the issue date, Dana's
-    // choice".
+    // methods tab), the card, bank account or PayPal account it charges with who saved it, what it pays, the next
+    // charge: "$978.50, Jan 1, 2027 · with the card fee", and this year's charges: "12 charges, none failed". In
+    // Details: "Autopay charges :: On the issue date, Dana's choice".
     autopay: {
       title: "Autopay",
       onPortal: "On, turned on in the portal",
@@ -2913,6 +2913,11 @@ export const en = {
       withFee: "· with the card fee",
       withPayPalFee: "· with the PayPal fee",
       noneToCome: "None to come",
+      // This year's charges, declined ones among them, and how many of those failed: "12 charges, none failed",
+      // "14 charges, 2 failed"; none at all yet (not drawn), "No charges yet".
+      thisYear: "This year",
+      yearCharges: "No charges yet | {n} charge, none failed | {n} charges, none failed",
+      yearFailed: "{n} charges, {failed} failed | {n} charge, {failed} failed | {n} charges, {failed} failed",
       charges: "Autopay charges",
       // The Payment methods tab: each method chipped by whether autopay charges it, and the Autopay card: on, paused or
       // off, with Turn autopay off for a role that may charge saved methods.
@@ -3488,6 +3493,9 @@ export const en = {
     whenAdded: "The customer is added, with nothing billed yet.",
     whenInvited: "With the invite on, the contact is emailed a link to sign in.",
     whenBilled: "Bill them with an invoice, from their page.",
+    // The side card's line of their subscription, said as the list's Subscription column says it: "$950.00 a month",
+    // with how it stands under it when it is not billing as usual, or they have others.
+    sideSubscription: "Subscription",
     customerSince: "Customer since",
     archiveAbout: "Archiving keeps their invoices and takes them off the lists. It can be undone.",
     archive: "Archive customer",
@@ -4582,6 +4590,7 @@ export const en = {
     chosen: "{n} chosen",
     remindChosen: "Send reminders",
     downloadPDFs: "Download PDFs",
+    recordChosen: "Record payments",
     clear: "Clear",
     // What reminding several at once came to, in a toast: "Sent reminders for 3 invoices. Passed over: 1 left out of
     // reminders and 2 reminded today already."
@@ -4591,6 +4600,27 @@ export const en = {
       leftOut: "{n} left out of reminders",
       today: "{n} reminded today already",
       notOpen: "{n} no longer open",
+    },
+    // What Record payments passes over of those chosen, in a toast as it opens Record a payment, or in its window for
+    // several customers: "Passed over: 1 draft, 2 paid, and 1 clearing." One clearing is owed no more than a bank
+    // payment clearing brings it; one no longer open was paid or voided since the list was read.
+    recordPassed: {
+      passedOver: "Passed over: {list}.",
+      drafts: "{n} draft | {n} drafts",
+      void: "{n} void",
+      paid: "{n} paid",
+      clearing: "{n} clearing",
+      notOpen: "{n} no longer open",
+    },
+    // The window recording a payment from each of several customers, each for what their invoices chosen owe: each
+    // customer with what their payment comes to, and a line for each invoice, "To INV-2026-0141". Once recorded, what
+    // came of each, "PAY-2026-0415 recorded: $3,607.50 from Harbor & Pine Dental.", or why it was not: "Nothing
+    // recorded from Kestrel Law. INV-2026-0139 is not one of Kestrel Law's open invoices."
+    recordSeveral: {
+      title: "Record payments",
+      about: "One payment from each customer, for exactly what the invoices chosen of theirs owe.",
+      record: "Record payments | Record {n} payment | Record {n} payments",
+      failed: "Nothing recorded from {customer}. {why}",
     },
     // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7 and 14 days
     // after the due date. Change the rules." Owed in several currencies, each is said: "$6,112.50 and €200.00 are
@@ -5757,6 +5787,8 @@ export const en = {
       endOnDay: "The last day it may run on",
       endEmail: "Email {contact} that it has ended",
       endNote: "To bill again later, start a new subscription.",
+      // While autopay charges its invoices with a saved method, as drawn: "Visa ••4242 stays saved for other invoices."
+      endNoteSaved: "{method} stays saved for other invoices. To bill again later, start a new subscription.",
       endIt: "End it",
       ended: "It has ended.",
       endsOn: "It ends on {date}.",
@@ -7374,6 +7406,12 @@ export const en = {
     lateFees: "Tax on late fees",
     lateFeesHelp: "Whether tax is worked out on a late fee too.",
     lateFeesSwitch: "Tax late fees",
+    // The processing fee, which Settings › Payments sets for each payment provider, and which nothing taxes: "Set for
+    // each payment provider under Payments: not taxed.", Payments opening it.
+    fee: "The processing fee",
+    feeHelp: "Set for each payment provider under {payments}: not taxed.",
+    feePayments: "Payments",
+    feeNotTaxed: "Not taxed",
     // Exemptions.
     exemptions: "Exemptions",
     exemptCustomers: "Exempt customers",
@@ -7729,6 +7767,12 @@ export const en = {
       issued: "The morning the subscription run issues the invoice.",
       due: "Gives the customer until then to change their mind.",
     },
+    // Under the choices, as drawn, how many customers autopay charges on each day now, as saved: "Now: 19 customers on
+    // the issue date, 0 customers on the due date".
+    chargeNow: "Now: {issued}, {due}",
+    chargeNowIssued:
+      "{n} customers on the issue date | {n} customer on the issue date | {n} customers on the issue date",
+    chargeNowDue: "{n} customers on the due date | {n} customer on the due date | {n} customers on the due date",
     // As a source line says a choice: "Default: let each customer choose".
     chargeOnSaid: {
       customer: "let each customer choose",

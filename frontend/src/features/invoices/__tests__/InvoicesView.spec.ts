@@ -7,11 +7,12 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { catchDownloads, type Saved } from "@/__tests__/download";
 import { json, sam } from "@/__tests__/staff";
 import type { Listed } from "@/features/invoices/api";
+import RecordPaymentsModal from "@/features/invoices/components/RecordPaymentsModal.vue";
 import InvoicesView from "@/features/invoices/InvoicesView.vue";
 import { useAdminSessionStore, type Permission, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-import { invoicePage, listedDraft, listedOverdue, listedSent, listedVoid } from "./invoices";
+import { harborRef, invoicePage, kestrelRef, listedDraft, listedOverdue, listedSent, listedVoid } from "./invoices";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the day the list's today is.
@@ -54,6 +55,7 @@ async function open(at = "/invoices", me: Staff = biller, answers: Answers = {})
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/custom-fields", name: "admin-settings-custom-fields", component: Blank },
       { path: "/settings/portal", name: "admin-settings-portal", component: Blank },
+      { path: "/payments/new", name: "admin-payment-new", component: Blank },
     ],
   });
   await router.push(at);
@@ -391,6 +393,145 @@ describe("choosing several", () => {
     await flushPromises();
     expect(bar().exists()).toBe(false);
     expect(boxes().map((b) => b.element.checked)).toEqual([false, false, false]);
+  });
+});
+
+describe("Record payments", () => {
+  // A role that may send invoices and record payments.
+  const recorder: Staff = { ...biller, permissions: [...biller.permissions, "invoices.send", "payments.record"] };
+  // Beside those owed: one of Harbor & Pine Dental's paid, and one a bank payment clearing brings all it owes; and
+  // another of theirs due, a bank payment clearing part of it.
+  const listedPaid: Listed = { ...listedOverdue, id: 5, number: "INV-2026-0004", status: "paid", balance: 0 };
+  const listedClearing: Listed = { ...listedOverdue, id: 6, number: "INV-2026-0006", status: "due", clearing: 50000 };
+  const listedPart: Listed = { ...listedOverdue, id: 7, number: "INV-2026-0007", status: "due", clearing: 20000 };
+  const bar = () => wrapper!.find('.card > [role="region"]');
+  const boxes = () => wrapper!.findAll<HTMLInputElement>('tbody input[type="checkbox"]');
+  const recordButton = () =>
+    bar()
+      .findAll("button")
+      .find((b) => b.text() === "Record payments")!;
+  const told = () => useToastsStore().items.map((t) => [t.kind, t.message, t.detail]);
+  const several = () => wrapper!.findComponent(RecordPaymentsModal);
+
+  it("offers Record payments after Download PDFs to a role that may record them, once one chosen can be paid", async () => {
+    await open("/invoices", recorder, {
+      "GET /admin/invoices": invoicePage([listedDraft, listedVoid, listedPaid, listedClearing, listedOverdue]),
+    });
+    await boxes()[0]!.setValue(true);
+    expect(
+      bar()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Send reminders", "Download PDFs", "Record payments", "Clear"]);
+    expect(recordButton().classes()).toEqual(
+      expect.arrayContaining(["btn-sm", "btn-outline-secondary", "d-inline-flex"]),
+    );
+    expect(recordButton().find(".bi-cash-coin").exists()).toBe(true);
+    // A draft, a void or a paid one can be paid nothing, nor one a bank payment clearing brings all it owes.
+    for (const at of [0, 1, 2, 3]) {
+      await boxes()[at]!.setValue(true);
+      expect(recordButton().attributes("disabled"), `with ${at}`).toBeDefined();
+    }
+    await boxes()[4]!.setValue(true);
+    expect(recordButton().attributes("disabled")).toBeUndefined();
+    expect(several().props("open")).toBe(false);
+  });
+
+  it("opens Record a payment with one customer's invoices chosen, and says what it passed over", async () => {
+    const router = await open("/invoices", recorder, {
+      "GET /admin/invoices": invoicePage([
+        listedDraft,
+        listedVoid,
+        listedPaid,
+        listedClearing,
+        listedOverdue,
+        listedPart,
+      ]),
+    });
+    await wrapper!.get('thead input[type="checkbox"]').trigger("change");
+    await recordButton().trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe(
+      "/payments/new?customer=harbor-pine-dental&invoice=INV-2026-0002&invoice=INV-2026-0007",
+    );
+    expect(told()).toEqual([["success", "Passed over: 1 draft, 1 void, 1 paid, and 1 clearing.", undefined]]);
+    expect(several().exists()).toBe(false);
+  });
+
+  it("says nothing passed over when nothing was, with one invoice or several drafts beside it", async () => {
+    const drafts = [listedDraft, { ...listedDraft, id: 8 }];
+    const router = await open("/invoices", recorder, { "GET /admin/invoices": invoicePage([listedOverdue]) });
+    await boxes()[0]!.setValue(true);
+    await recordButton().trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/payments/new?customer=harbor-pine-dental&invoice=INV-2026-0002");
+    expect(told()).toEqual([]);
+    wrapper!.unmount();
+    const again = await open("/invoices", recorder, { "GET /admin/invoices": invoicePage([...drafts, listedOverdue]) });
+    await wrapper!.get('thead input[type="checkbox"]').trigger("change");
+    await recordButton().trigger("click");
+    await flushPromises();
+    expect(again.currentRoute.value.fullPath).toBe("/payments/new?customer=harbor-pine-dental&invoice=INV-2026-0002");
+    expect(told()).toEqual([["success", "Passed over: 2 drafts.", undefined]]);
+  });
+
+  it("opens the window for several customers', or one's in two currencies, and reads the list again once it has recorded", async () => {
+    const router = await open("/invoices", recorder, {
+      "GET /admin/invoices": invoicePage([listedSent, listedOverdue, listedDraft]),
+    });
+    await wrapper!.get('thead input[type="checkbox"]').trigger("change");
+    await recordButton().trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-invoices");
+    expect(several().props()).toMatchObject({
+      open: true,
+      payments: [
+        { customer: kestrelRef, currency: "USD", numbers: ["INV-2026-0001"] },
+        { customer: harborRef, currency: "USD", numbers: ["INV-2026-0002"] },
+      ],
+      passedOver: ["1 draft"],
+    });
+    expect(told()).toEqual([]);
+    // The window reads what is open of each customer it was given.
+    expect(asked(fetchMock)).toEqual(
+      expect.arrayContaining([
+        "GET /admin/payments/choices",
+        "GET /admin/payments/open/kestrel-law",
+        "GET /admin/payments/open/harbor-pine-dental",
+      ]),
+    );
+    const before = asked(fetchMock).length;
+    several().vm.$emit("done");
+    await flushPromises();
+    expect(asked(fetchMock).slice(before)).toEqual(
+      expect.arrayContaining([`GET ${LIST}`, "GET /admin/invoices/overdue"]),
+    );
+    // What it records stays as it was opened, while the list read again lets go of what was chosen.
+    expect(bar().exists()).toBe(false);
+    expect(several().props("payments")).toHaveLength(2);
+
+    wrapper!.unmount();
+    const cad: Listed = { ...listedPart, id: 9, number: "INV-2026-0009", currency: "CAD" };
+    await open("/invoices", recorder, { "GET /admin/invoices": invoicePage([listedOverdue, listedPart, cad]) });
+    await wrapper!.get('thead input[type="checkbox"]').trigger("change");
+    await recordButton().trigger("click");
+    await flushPromises();
+    expect(several().props("payments")).toEqual([
+      { customer: harborRef, currency: "USD", numbers: ["INV-2026-0002", "INV-2026-0007"] },
+      { customer: harborRef, currency: "CAD", numbers: ["INV-2026-0009"] },
+    ]);
+    expect(several().props("passedOver")).toEqual([]);
+  });
+
+  it("is not offered to a role that may not record payments", async () => {
+    await open("/invoices", biller, { "GET /admin/invoices": invoicePage([listedOverdue]) });
+    await boxes()[0]!.setValue(true);
+    expect(
+      bar()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download PDFs", "Clear"]);
+    expect(several().exists()).toBe(false);
   });
 });
 

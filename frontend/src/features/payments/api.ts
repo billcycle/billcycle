@@ -5,7 +5,7 @@ import { apiURL, call } from "@/api/http";
 import type { EventStatus } from "@/features/payment-events/api";
 import type { Agreement, AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
 import type { CardFee, PayWay, SavedMethod } from "@/features/portal-pay/api";
-import type { FieldValues, SentField } from "@/utils/customFields";
+import type { FieldShape, FieldValues, SentField } from "@/utils/customFields";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -338,8 +338,9 @@ export interface OpenInvoice {
 
 // Open is a customer's open invoices, the soonest due first, the order a payment fills them in (openResponse); the
 // customer's currency, which a payment from them is in; next, the number the payment would take; today, the
-// business's day, which says what is late; and send_to, every address their invoices go to, where the receipt is
-// emailed.
+// business's day, which says what is late; send_to, every address their invoices go to, where the receipt is
+// emailed; and payment_fields, the business's own fields a payment from them must hold, each required, which the
+// window recording a payment from each of several customers asks for. Record a payment asks for every field itself.
 export interface Open {
   customer: CustomerRef;
   currency: string;
@@ -347,6 +348,7 @@ export interface Open {
   next: string;
   today: string;
   send_to: string[];
+  payment_fields: FieldShape[];
 }
 
 // Apply is how much of a payment goes to one invoice, by its number (applyRequest).
@@ -752,9 +754,9 @@ export interface ByCode {
 // declined first try that it is tried again, as Settings › Autopay & retries has them, none for one try; and the ways
 // the customer can save a method for it now (kinds), a PayPal account among them only while they can save one. Then
 // what turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works,
-// and what a code turns it on with, both null while there is none and while autopay is on. Last, why it is paused
+// and what a code turns it on with, both null while there is none and while autopay is on. Then why it is paused
 // (gave_up): the number of the invoice whose last try was declined, when that paused it, and "" when the method it
-// charged is gone, as it is while autopay is on or off.
+// charged is gone, as it is while autopay is on or off. Last, what its charges came to this year (AutopayYear).
 export interface StaffAutopay {
   status: AutopayStatus;
   method: KeptMethod | null;
@@ -770,6 +772,15 @@ export interface StaffAutopay {
   code: SupportCode | null;
   by_code: ByCode | null;
   gave_up: string;
+  this_year: AutopayYear;
+}
+
+// AutopayYear is how many charges autopay made at a customer's invoices this year, where the business is, declined ones
+// too, and how many of them failed (autopayYearResponse): a try given up unanswered is none, nor one still waiting for
+// the payment provider's answer.
+export interface AutopayYear {
+  charges: number;
+  failed: number;
 }
 
 // getAutopay reads the autopay of the customer whose slug is given.

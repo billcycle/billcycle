@@ -635,6 +635,57 @@ describe("recording a payment", () => {
     expect(boxes()).toHaveLength(2);
   });
 
+  // A third open invoice of theirs, due last, which the list did not choose.
+  const laterInvoice = { ...soonInvoice, number: "INV-2026-0433", due_on: "2027-01-06", balance: 45000 };
+  const named = [
+    {
+      name: "both of theirs, filled to what each owes",
+      query: "&invoice=INV-2026-0402&invoice=INV-2026-0281",
+      typed: "2499.00",
+      ticked: [true, true, false],
+      shares: ["1000.00", "1499.00", "0.00"],
+      button: "Record $2,499.00",
+    },
+    {
+      name: "one, given alone",
+      query: "&invoice=INV-2026-0433",
+      typed: "450.00",
+      ticked: [false, false, true],
+      shares: ["0.00", "0.00", "450.00"],
+      button: "Record $450.00",
+    },
+    {
+      name: "one still open, and one no longer",
+      query: "&invoice=INV-2026-0402&invoice=INV-2026-0399",
+      typed: "1499.00",
+      ticked: [false, true, false],
+      shares: ["0.00", "1499.00", "0.00"],
+      button: "Record $1,499.00",
+    },
+  ];
+  it.each(named)(
+    "ticks only the invoices the address names, as the invoices list's Record payments opens it: $name",
+    async ({ query, typed, ticked, shares: typedShares, button }) => {
+      await open(`/payments/new?customer=osprey-charter${query}`, {
+        [OPEN]: openFor({ invoices: [lateInvoice, soonInvoice, laterInvoice] }),
+      });
+      expect(customer().element.value).toBe("osprey-charter");
+      expect(amount().element.value).toBe(typed);
+      expect(ticks()).toEqual(ticked);
+      expect(shares()).toEqual(typedShares);
+      expect(recordButton().text()).toBe(button);
+    },
+  );
+
+  it("begins as it does with the customer alone when none of the invoices the address names is open", async () => {
+    await open("/payments/new?customer=osprey-charter&invoice=INV-2026-0399", {
+      [OPEN]: openFor({ invoices: [lateInvoice, soonInvoice, laterInvoice] }),
+    });
+    expect(customer().element.value).toBe("osprey-charter");
+    expect(amount().element.value).toBe("");
+    expect(ticks()).toEqual([false, false, false]);
+  });
+
   it.each([
     ["a customer it does not offer", "/payments/new?customer=gone-co"],
     ["two customers at once", "/payments/new?customer=osprey-charter&customer=kestrel-law"],

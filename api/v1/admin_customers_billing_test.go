@@ -14,6 +14,9 @@
 package v1_test
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -174,5 +177,114 @@ func TestTheCustomersListSaysWhomAutopayIsFailingFor(t *testing.T) {
 	tried := decode[invoiceAutopayBody](t, rec)
 	if f := kestrel().Autopay.Failing; f == nil || f.Tries != 1 || f.Next == "" || f.Next != tried.Next {
 		t.Errorf("failing after a try: %+v, want once, next on %q", f, tried.Next)
+	}
+}
+
+// shownBody is the subscription a customer's account says, read for what
+// tells one way it stands from another.
+type shownBody struct {
+	ID      uint64  `json:"id"`
+	Status  string  `json:"status"`
+	EndedOn *string `json:"ended_on"`
+	More    int     `json:"more"`
+}
+
+// A customer's account says the subscription the customers list shows for
+// them, which their form's side card says: chosen as the list chooses it, and
+// answered as the list answers it, through each way it can stand. Harbor has
+// none, which is null in both; Kestrel Law has one to start, then two, then
+// one once the first is ended, and then only ended ones, of which the first
+// made is shown.
+func TestACustomersAccountSaysTheSubscriptionTheListShows(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	listed := func(slug string) json.RawMessage {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers?q=" + slug[:6], cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		var page struct {
+			Items []struct {
+				Slug         string          `json:"slug"`
+				Subscription json.RawMessage `json:"subscription"`
+			} `json:"items"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || len(page.Items) != 1 ||
+			page.Items[0].Slug != slug {
+			t.Fatalf("the list for %s: %s (%v)", slug, rec.Body, err)
+		}
+		return page.Items[0].Subscription
+	}
+	// shown is the subscription the account says for slug, which must be
+	// what the list says, to the byte.
+	shown := func(slug string) *shownBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/" + slug + "/account", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		var raw struct {
+			Subscription json.RawMessage `json:"subscription"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+			t.Fatal(err)
+		}
+		if list := listed(slug); !bytes.Equal(raw.Subscription, list) {
+			t.Fatalf("%s's account says %s, the list %s", slug, raw.Subscription, list)
+		}
+		return decode[struct {
+			Subscription *shownBody `json:"subscription"`
+		}](t, rec).Subscription
+	}
+	begin := func(name string) uint64 {
+		t.Helper()
+		body := careBody("kestrel-law", firstOfMonths(2))
+		body["name"] = name
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam, body: body})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[subscriptionBody](t, rec).ID
+	}
+	end := func(id uint64) {
+		t.Helper()
+		expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d/end", id),
+			cookie: sam, body: map[string]any{"when": "now"}}), http.StatusOK, "")
+	}
+
+	var care, site uint64
+	tests := []struct {
+		name   string
+		change func()
+		// id is the subscription shown, nil for none.
+		id     func() uint64
+		status string
+		more   int
+		ended  bool
+	}{
+		{"none", func() {}, nil, "", 0, false},
+		{"one to start", func() { care = begin("Managed IT") }, func() uint64 { return care },
+			models.SubscriptionScheduled, 0, false},
+		{"two", func() { site = begin("Website care") }, func() uint64 { return care }, models.SubscriptionScheduled,
+			1, false},
+		{"one left once the other ended", func() { end(care) }, func() uint64 { return site },
+			models.SubscriptionScheduled, 0, false},
+		{"only ended ones", func() { end(site) }, func() uint64 { return care }, models.SubscriptionEnded, 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.change()
+			if s := shown("harbor-pine-dental"); s != nil {
+				t.Errorf("Harbor's: %+v, want none", s)
+			}
+			s := shown("kestrel-law")
+			if tt.id == nil {
+				if s != nil {
+					t.Errorf("Kestrel's: %+v, want none", s)
+				}
+				return
+			}
+			if s == nil || s.ID != tt.id() || s.Status != tt.status || s.More != tt.more ||
+				(s.EndedOn != nil) != tt.ended {
+				t.Errorf("Kestrel's: %+v, want %d %s with %d more, ended %v", s, tt.id(), tt.status, tt.more, tt.ended)
+			}
+		})
 	}
 }

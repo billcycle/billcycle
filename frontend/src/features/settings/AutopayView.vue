@@ -54,9 +54,10 @@ import { todayIn } from "@/utils/zones";
 // On autopay now counts, from the subscriptions, how many of the active ones autopay charges, and what share, with the
 // way to them; it is for those who may see customers, whose subscriptions they are. Before a payment provider is
 // connected it says no one can be yet. Under the support code's switch is the last time staff turned autopay on with
-// one, the customer a link to their page and See how to their Payment methods, for those who may see customers. The
-// drawing's row of what is not built yet joins with it: the days customers chose (autopay's charges). As it plays out
-// takes a charge declined today, where the drawing takes an invoice being tried.
+// one, the customer a link to their page and See how to their Payment methods, for those who may see customers. Under
+// When to charge, as drawn, is how many customers autopay charges on each day now: the day each chose, or, while an
+// Admin fixes one for everyone, that one. It says what is saved, and so changes with a save, not with the choice before
+// it is saved. As it plays out takes a charge declined today, where the drawing takes an invoice being tried.
 const BEFORE = ["email_before", "email_before_days"];
 const LAST = ["after_last", "pause_subscription"];
 const MAX_TRIES_AGAIN = 6;
@@ -190,6 +191,16 @@ const palHelp = computed(() => {
     : t("autopaySettings.paypalHelpNoFee", { business: named });
 });
 const palCount = computed(() => form.paypal.value?.autopay ?? null);
+const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
+const chargeNow = computed(() => {
+  const d = form.chargeDays.value;
+  return d
+    ? t("autopaySettings.chargeNow", {
+        issued: t("autopaySettings.chargeNowIssued", { n: count(d.issued) }, d.issued),
+        due: t("autopaySettings.chargeNowDue", { n: count(d.due) }, d.due),
+      })
+    : "";
+});
 const agreement = computed({
   get: () => String(values.agreement ?? "") || ownAgreement.value,
   set: (s: string) => (values.agreement = s.trim() === ownAgreement.value ? "" : s),
@@ -498,6 +509,7 @@ function discard(): void {
               :labelledby="c.labelledby"
               :describedby="c.describedby"
             />
+            <div v-if="chargeNow" class="small text-body-secondary mt-2" data-test="charge-now">{{ chargeNow }}</div>
           </SettingRow>
           <SettingRow
             v-slot="c"

@@ -467,7 +467,7 @@ export const soonInvoice: OpenInvoice = {
 };
 
 // openFor is the open invoices of Osprey Charter Services as recording a payment lists them, with the number the
-// payment would take, unless more says otherwise.
+// payment would take, and none of the business's fields asked of a payment from them, unless more says otherwise.
 export function openFor(more: Partial<Open> = {}): Open {
   return {
     customer: ospreyRef,
@@ -476,6 +476,7 @@ export function openFor(more: Partial<Open> = {}): Open {
     next: "PAY-2026-0415",
     today: "2026-12-08",
     send_to: ["will@ospreycharter.example"],
+    payment_fields: [],
     ...more,
   };
 }
@@ -544,7 +545,8 @@ export function autopaid(id: number, more: Partial<Autopaid> = {}): Autopaid {
 // staffAutopay is Harbor & Pine Dental's autopay as staff are sent it: on, charging their Visa on the issue date, their
 // choice, which Dana Whitlock agreed to in the portal, for their Managed IT & website care, whose next invoice it
 // charges on January 1 with the card's 3% fee, and a declined charge tried again 3, 7 and 14 days after the first try.
-// They can save a card or bank account for it, and Settings do not let staff turn it on with a support code.
+// They can save a card or bank account for it, and Settings do not let staff turn it on with a support code. This year
+// it made 11 charges, and none failed.
 export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
   return {
     status: "on",
@@ -561,6 +563,7 @@ export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
     code: null,
     by_code: null,
     gave_up: "",
+    this_year: { charges: 11, failed: 0 },
     ...more,
   };
 }

@@ -352,7 +352,8 @@ export interface OpenInvoice {
 // Account is where a customer stands (accountResponse). today is the business's day, which says what is late. currency
 // is theirs, which the balance is written in when nothing is owed. owed, late and billed (this year) are each in their
 // own currency first, and empty when there is none. open is the soonest due first; next_due is "" when none is to come.
-// history is the balance over the last year, which the chart draws.
+// history is the balance over the last year, which the chart draws. subscription is the one the customers list shows for
+// them, chosen as the list chooses it, null when they have none, which their form's side card says as the list does.
 export interface Account {
   today: string;
   currency: string;
@@ -363,6 +364,7 @@ export interface Account {
   next_due: string;
   overdue: number;
   history: BalanceHistory;
+  subscription: ListedSubscription | null;
 }
 
 export function getAccount(slug: string, signal?: AbortSignal): Promise<Account> {

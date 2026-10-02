@@ -55,10 +55,14 @@ type staffAutopayBody struct {
 		Amount       int64  `json:"amount"`
 		Currency     string `json:"currency"`
 	} `json:"next"`
-	Contact string   `json:"contact"`
-	Retries []int    `json:"retries"`
-	Kinds   []string `json:"kinds"`
-	GaveUp  string   `json:"gave_up"`
+	Contact  string   `json:"contact"`
+	Retries  []int    `json:"retries"`
+	Kinds    []string `json:"kinds"`
+	GaveUp   string   `json:"gave_up"`
+	ThisYear struct {
+		Charges int64 `json:"charges"`
+		Failed  int64 `json:"failed"`
+	} `json:"this_year"`
 }
 
 // chargesBody is how autopay pays a subscription's invoices, as staff are
@@ -325,6 +329,55 @@ func TestWhyAutopayWaitsIsSaid(t *testing.T) {
 	}
 }
 
+// Staff are told how many charges autopay made at a customer's invoices this
+// year, and how many of them failed: its own tries, gone through or
+// declined, not a payment the customer made online nor last year's, and not
+// another customer's.
+func TestAutopayChargesThisYearAreSaid(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: map[string]any{
+		"name": "Harbor & Pine Dental", "email": "office@harborpine.example",
+	}}), http.StatusCreated, "")
+	var kestrel, harbor models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Where("slug = ?", "harbor-pine-dental").Take(&harbor).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for i, x := range []struct {
+		whose   models.Customer
+		at      time.Time
+		status  string
+		autopay bool
+	}{
+		{kestrel, now, models.TrySucceeded, true},
+		{kestrel, now, models.TryFailed, true},
+		{kestrel, now, models.TrySucceeded, false},
+		{kestrel, now.AddDate(-1, -1, 0), models.TrySucceeded, true},
+		{harbor, now, models.TryFailed, true},
+	} {
+		try := models.PaymentTry{
+			Reference: fmt.Sprintf("try-%d", i), CustomerID: x.whose.ID, Status: x.status,
+			Method: models.MethodCard, Amount: 95000, Currency: "USD", Provider: "dev", CreatedAt: x.at,
+			UpdatedAt: x.at, Autopay: x.autopay,
+		}
+		if x.status == models.TryFailed {
+			try.FailureCode = "card_declined"
+		}
+		if err := a.db.Create(&try).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := a.do(request{method: http.MethodGet, path: staffAutopayPath, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[staffAutopayBody](t, rec).ThisYear; got.Charges != 2 || got.Failed != 1 {
+		t.Errorf("this year, staff are told %s", rec.Body)
+	}
+}
+
 // Every role that sees customers sees their autopay; only Admins and Billing,
 // who charge saved methods, turn it off. Nobody signed in does neither.
 func TestWhoTurnsAutopayOff(t *testing.T) {
@@ -364,22 +417,24 @@ func TestWhoTurnsAutopayOff(t *testing.T) {
 }
 
 // A database that fails is a failure, said as one, reading a customer's
-// autopay for staff and turning it off: reading the customer, or the
-// subscriptions it pays.
+// autopay for staff and turning it off: reading the customer, the
+// subscriptions it pays, or its charges this year.
 func TestStaffAutopayWhenTheDatabaseFails(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		method string
+		op     testsupport.Op
 		table  string
 	}{
-		{"seeing: the customer", http.MethodGet, "customers"},
-		{"seeing: the subscriptions", http.MethodGet, "subscriptions"},
-		{"turning off: the subscriptions", http.MethodDelete, "subscriptions"},
+		{"seeing: the customer", http.MethodGet, testsupport.Query, "customers"},
+		{"seeing: the subscriptions", http.MethodGet, testsupport.Query, "subscriptions"},
+		{"seeing: this year's charges", http.MethodGet, testsupport.Row, "payment_tries"},
+		{"turning off: the subscriptions", http.MethodDelete, testsupport.Query, "subscriptions"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a := standIn(t)
 			sam := billing(t, a)
-			testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: tt.table})
+			testsupport.Fail(t, a.db, testsupport.Fault{Op: tt.op, Table: tt.table})
 			failed(t, a.do(request{method: tt.method, path: staffAutopayPath, cookie: sam}))
 		})
 	}

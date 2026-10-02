@@ -507,6 +507,9 @@ func TestSettingsWhenTheDatabaseFails(t *testing.T) {
 			testsupport.Fault{Op: testsupport.Query, Table: "payments"}},
 		{"counting the customers autopay charges a PayPal account", request{method: http.MethodGet,
 			path: "/api/v1/admin/settings"}, testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
+		// Who each setting reaches counts the customers three times first.
+		{"counting the customers autopay charges on each day", request{method: http.MethodGet,
+			path: "/api/v1/admin/settings"}, testsupport.Fault{Op: testsupport.Row, Table: "customers", After: 3}},
 		{"reading the saved cards that expire", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
 			testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}},
 		{"reading when a support code was last used", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
@@ -583,34 +586,41 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 				Payments *int64 `json:"payments"`
 				Autopay  *int64 `json:"autopay"`
 			} `json:"paypal"`
+			ChargeDays *json.RawMessage `json:"charge_days"`
 		} `json:"settings"`
 	}
 	tests := []struct {
 		name, business string
 		fault          testsupport.Fault
-		// health, inUse, expiring, payments and autopay are whether the
-		// answer has them, the last two being the counts of the payments
-		// through PayPal and of the customers autopay charges a PayPal
-		// account.
-		health, inUse, expiring, payments, autopay bool
+		// health, inUse, expiring, payments, autopay and days are whether
+		// the answer has them, payments and autopay being the counts of the
+		// payments through PayPal and of the customers autopay charges a
+		// PayPal account, and days those of the customers autopay charges
+		// on each day.
+		health, inUse, expiring, payments, autopay, days bool
 	}{
 		{"the side nav's dots", "Fjord Works", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}, false, true,
-			true, true, true},
+			true, true, true, true},
+		// A fault on every read of the customers' figures fails the days
+		// autopay charges them on too, read after who each setting reaches.
 		{"who each setting reaches", "Fjord Works LLC", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, true,
-			false, true, true, true},
+			false, true, true, true, false},
 		// The dots count the payment events waiting for staff first.
 		{"when Stripe's last event came", "Fjord Works Inc", testsupport.Fault{Op: testsupport.Query, Table: "payment_events",
-			After: 1}, true, true, true, true, true},
+			After: 1}, true, true, true, true, true, true},
 		{"when PayPal's last event came", "Fjord Works Group", testsupport.Fault{Op: testsupport.Query,
-			Table: "payment_events", After: 2}, true, true, true, true, true},
+			Table: "payment_events", After: 2}, true, true, true, true, true, true},
 		{"the payments through PayPal", "Fjord Works PLC", testsupport.Fault{Op: testsupport.Query, Table: "payments"},
-			true, true, true, false, true},
+			true, true, true, false, true, true},
 		{"the customers autopay charges a PayPal account", "Fjord Works Corp", testsupport.Fault{Op: testsupport.Query,
-			Table: "customers"}, true, true, true, true, false},
+			Table: "customers"}, true, true, true, true, false, true},
+		// Who each setting reaches counts the customers three times first.
+		{"the customers autopay charges on each day", "Fjord Works Partners", testsupport.Fault{Op: testsupport.Row,
+			Table: "customers", After: 3}, true, true, true, true, true, false},
 		{"the saved cards that expire", "Fjord Works Co", testsupport.Fault{Op: testsupport.Query,
-			Table: "payment_methods"}, true, true, false, true, true},
+			Table: "payment_methods"}, true, true, false, true, true, true},
 		{"when a support code was last used", "Fjord Works Ltd", testsupport.Fault{Op: testsupport.Query,
-			Table: "autopay_agreements"}, true, true, true, true, true},
+			Table: "autopay_agreements"}, true, true, true, true, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -625,7 +635,7 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 			if strings.Join(got.Changed, ",") != "business_name" || len(got.Settings.Sections) == 0 ||
 				(got.Settings.Health != nil) != tt.health || (got.Settings.InUse != nil) != tt.inUse ||
 				(got.Settings.Expiring != nil) != tt.expiring || (got.Settings.PayPal.Payments != nil) != tt.payments ||
-				(got.Settings.PayPal.Autopay != nil) != tt.autopay {
+				(got.Settings.PayPal.Autopay != nil) != tt.autopay || (got.Settings.ChargeDays != nil) != tt.days {
 				t.Fatalf("answered %s", rec.Body)
 			}
 			if now := a.settings.Current().General.BusinessName; now != tt.business {
