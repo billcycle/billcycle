@@ -357,6 +357,16 @@ describe("how tax is worked out, and exemptions", () => {
     expect(source(w, "Tax on late fees")).toBe("Default: off");
     const titles = w.findAll(".bc-set h3").map((h) => h.text());
     expect(titles.indexOf("Tax on late fees")).toBe(titles.indexOf("On documents") + 1);
+    // The processing fee follows, as drawn: set for each payment provider under Settings › Payments, and taxed by
+    // nothing, which is how BillCycle always works.
+    const fee = row(w, "The processing fee");
+    expect(titles.indexOf("The processing fee")).toBe(titles.indexOf("Tax on late fees") + 1);
+    expect(fee.get("p").text()).toBe("Set for each payment provider under Payments: not taxed.");
+    expect(fee.get("p a").attributes("href")).toBe("/settings/payments");
+    const notTaxed = fee.get(":scope fieldset > span");
+    expect(notTaxed.text()).toBe("Not taxed");
+    expect(notTaxed.classes()).toContain("text-body-secondary");
+    expect(source(w, "The processing fee")).toBe("How BillCycle always works");
     const exempt = row(w, "Exempt customers");
     expect(exempt.findAll("li").map((li) => parts(li.element))).toEqual([
       "Mapleton Library Foundation / Certificate E-2291, until Jun 30, 2027",

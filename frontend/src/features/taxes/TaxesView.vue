@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
@@ -34,7 +34,10 @@ import { money } from "@/utils/money";
 // Beside the rates and the exempt customers it says what this year's tax came to, as Reports › Tax collected adds it
 // up, so that the two agree.
 //
-// The drawing's EU VAT section joins when a customer can be in the EU, and the processing fee with Payments.
+// Under how tax is worked out, the processing fee's row says, as drawn, where the fee is set, Settings › Payments, for
+// each payment provider, and that it is not taxed. Nothing taxes a fee, as Payments has no setting to tax it, so where
+// that comes from is said as how BillCycle always works, rather than as the drawing's Follows Payments. The drawing's
+// EU VAT section joins when a customer can be in the EU.
 const BY = ["location", "one_rate"];
 const PRICES = ["before_tax", "including_tax"];
 const ROUNDINGS = ["total", "line"];
@@ -311,6 +314,19 @@ function saved(answer: TaxPage, message: string, detail: string): void {
               />
               <label class="form-check-label" :for="ids.lateFees">{{ t("taxes.lateFeesSwitch") }}</label>
             </div>
+          </SettingRow>
+          <SettingRow :title="t('taxes.fee')">
+            <template #help>
+              <I18nT keypath="taxes.feeHelp" scope="global">
+                <template #payments>
+                  <RouterLink :to="{ name: 'admin-settings-payments' }">{{ t("taxes.feePayments") }}</RouterLink>
+                </template>
+              </I18nT>
+            </template>
+            <span class="text-body-secondary">{{ t("taxes.feeNotTaxed") }}</span>
+            <template #source>
+              <span>{{ t("taxes.always") }}</span>
+            </template>
           </SettingRow>
         </SettingsSection>
 

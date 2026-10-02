@@ -7406,6 +7406,12 @@ export const en = {
     lateFees: "Tax on late fees",
     lateFeesHelp: "Whether tax is worked out on a late fee too.",
     lateFeesSwitch: "Tax late fees",
+    // The processing fee, which Settings › Payments sets for each payment provider, and which nothing taxes: "Set for
+    // each payment provider under Payments: not taxed.", Payments opening it.
+    fee: "The processing fee",
+    feeHelp: "Set for each payment provider under {payments}: not taxed.",
+    feePayments: "Payments",
+    feeNotTaxed: "Not taxed",
     // Exemptions.
     exemptions: "Exemptions",
     exemptCustomers: "Exempt customers",

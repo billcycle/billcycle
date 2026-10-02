@@ -83,8 +83,12 @@ import { upperFirst } from "@/utils/words";
 // page shows, and then opens the send window; once sent, the invoice has its number and its own page, which the editor
 // moves on to. Beside a kept draft's preview are the email sending sends, as the customer's template writes it for the
 // draft as last kept, with the amount and the due day under its message as the email has them, and what sending will
-// do. The drawing's How they can pay joins as it is built, and with payments, what the email and the checks say of
-// paying.
+// do. What they say of paying follows Settings › Payments, the invoice's currency and whether the customer's fees are
+// waived: the email's button pays the invoice by the ways it can be paid online, which the words under the button name,
+// and the checks say those payments are on ("Card and bank account payments on"); while it cannot be paid online, the
+// button only opens it, and the checks say nothing of paying. The drawing's How they can pay, the ways this invoice
+// alone takes and whether it takes part payments, waits: an invoice with ways of its own needs somewhere to keep them,
+// and rules the drawing leaves open, such as what paying several invoices at once offers when they take different ways.
 //
 // Time from a project, in Add a line's menu for the roles that invoice time, keeps the draft first, as Send does, then
 // opens the window a project's page invoices its time in, offering the customer's projects by the hour with time on no
