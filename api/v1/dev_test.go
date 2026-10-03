@@ -130,6 +130,24 @@ func TestTheStandInsDashboard(t *testing.T) {
 	}
 	expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
 		body: map[string]any{"kind": devpay.SimulateDisputeWon}}), http.StatusConflict, "")
+
+	// The card holder's bank decides for the business after all: the loss
+	// stays on the payment's page, reversed today, and what it took is the
+	// payment's again, to refund.
+	expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
+		body: map[string]any{"kind": devpay.SimulateDisputeReversed}}), http.StatusNoContent, "")
+	got = page()
+	if got.Status != models.PaymentPartRefunded || len(got.Refunds) != 2 || got.Refunds[0].ReversedOn != "" ||
+		got.Refunds[1].Reason != models.RefundDisputeLost || got.Refunds[1].ReversedOn == "" ||
+		got.Refunds[1].ReversedOn < got.Refunds[1].RefundedOn ||
+		got.Refundable+got.RefundableFee != got.Amount+got.Fee-got.Refunds[0].Amount {
+		t.Fatalf("the loss reversed, the payment is %+v", got)
+	}
+	if e := a.standInEvent("charge.dispute.funds_reinstated"); e.Status != models.EventProcessed {
+		t.Fatalf("the money back is %+v", e)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
+		body: map[string]any{"kind": devpay.SimulateDisputeReversed}}), http.StatusConflict, "")
 }
 
 // A bank payment still clearing clears from the dashboard, as its bank would

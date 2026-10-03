@@ -136,3 +136,77 @@ func TestAStatementTheDatabaseFails(t *testing.T) {
 		})
 	}
 }
+
+// A payment's lost dispute whose money came back, once the bank decided for
+// the business after all, is on the statement twice, each on its own day:
+// the refund the loss made, which raised the balance, on the day the money
+// went back, and the money coming back, which lowered it again, on the day
+// it came back, each but for the card fee. A statement that starts after the
+// loss counts it in the opening balance and shows the money coming back; one
+// that starts after both counts both there; and whichever it is, it ends at
+// the balance the customer would owe had the money never gone.
+func TestAStatementWithALostDisputeReversed(t *testing.T) {
+	tests := []struct {
+		name, from string
+		lines      []documents.StatementLine
+	}{
+		{"both in the period", "", []documents.StatementLine{
+			{Day: "2026-11-20", Number: "PAY-2026-0001", Amount: 8700, Refund: true},
+			{Day: "2026-12-03", Number: "PAY-2026-0001", Amount: -8700, Reversed: true},
+		}},
+		{"the loss before it", "2026-11-25", []documents.StatementLine{
+			{Day: "2026-12-03", Number: "PAY-2026-0001", Amount: -8700, Reversed: true},
+		}},
+		{"both before it", "2026-12-05", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := w.account(t)
+			drawn := w.drawing()
+			var sent []models.Invoice
+			if err := w.db.Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).Order("id").
+				Find(&sent).Error; err != nil {
+				t.Fatal(err)
+			}
+			paid := w.pay(t, c, "2026-10-25", share(*sent[0].Number, 9000))
+			if _, err := w.svc.Statement(t.Context(), c.Slug, tt.from); err != nil {
+				t.Fatal(err)
+			}
+			before := drawn.statements[0]
+			at := w.clock
+			if err := w.db.Create(&models.Refund{
+				PaymentID: paid.Payment.ID, Amount: 9000, Fee: 300, Reason: models.RefundDisputeLost,
+				ProviderRefund: "du_1", RefundedOn: "2026-11-20", RefundedBy: "Stripe", CreatedAt: at,
+				ReversedOn: "2026-12-03", ReversedAt: &at,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := w.svc.Statement(t.Context(), c.Slug, tt.from); err != nil {
+				t.Fatal(err)
+			}
+			st := drawn.statements[1]
+			var got []documents.StatementLine
+			for _, l := range st.Lines {
+				if l.Refund || l.Reversed {
+					got = append(got, l)
+				}
+			}
+			if !reflect.DeepEqual(got, tt.lines) {
+				t.Errorf("the dispute's lines are %+v,\nwant %+v", got, tt.lines)
+			}
+			closing := func(s documents.Statement) int64 {
+				out := s.Opening
+				for _, l := range s.Lines {
+					out += l.Amount
+				}
+				return out
+			}
+			if want := before.Opening + 8700*int64(len(tt.lines)%2); st.Opening != want ||
+				closing(st) != closing(before) {
+				t.Errorf("opening %d and closing %d; want %d and %d", st.Opening, closing(st), want, closing(before))
+			}
+		})
+	}
+}

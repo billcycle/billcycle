@@ -214,6 +214,57 @@ func TestSimulate(t *testing.T) {
 			}
 		})
 	}
+	// A loss undone later, by a late win or a dispute withdrawn late, reads
+	// as won, which Stripe tells of with charge.dispute.funds_reinstated, and
+	// the charge can be refunded again. Only a loss is undone.
+	t.Run("a chargeback lost, then reversed", func(t *testing.T) {
+		p, s, _ := newProvider(t)
+		r := paid(t, p, "pay_1", 1499)
+		reverse := devpay.Simulation{Kind: devpay.SimulateDisputeReversed, PaymentID: r.ID}
+		if err := p.Simulate(ctx, reverse); status(err) != http.StatusConflict {
+			t.Errorf("reversing a dispute never made = %v, want 409", err)
+		}
+		for _, kind := range []string{devpay.SimulateDispute, devpay.SimulateDisputeLost} {
+			if err := p.Simulate(ctx, devpay.Simulation{Kind: kind, PaymentID: r.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := p.Simulate(ctx, reverse); err != nil {
+			t.Fatal(err)
+		}
+		events := s.events(t, p)
+		if last := events[len(events)-1]; last.Type != "charge.dispute.funds_reinstated" ||
+			last.Kind != provider.EventDisputeClosed || last.ChargeID != r.ChargeID {
+			t.Errorf("event = %+v", last)
+		}
+		if ch, _ := p.Charge(ctx, r.ChargeID); ch.Dispute == nil || ch.Dispute.Status != provider.DisputeWon {
+			t.Errorf("the charge reversed is %+v", ch)
+		}
+		if err := p.Simulate(ctx, reverse); status(err) != http.StatusConflict {
+			t.Errorf("reversing it twice = %v, want 409", err)
+		}
+		if _, err := p.Refund(ctx, provider.RefundRequest{Reference: "ref_2", PaymentID: r.ID, Amount: 100}); err != nil {
+			t.Errorf("refunding it after = %v", err)
+		}
+	})
+	t.Run("a chargeback reversed after a restart", func(t *testing.T) {
+		p, s, _ := newProvider(t)
+		err := p.Simulate(ctx, devpay.Simulation{
+			Kind: devpay.SimulateDisputeReversed, PaymentID: "pi_dev_old", Customer: "cus_dev_old", Currency: "USD",
+			Amount: 800,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := s.events(t, p)
+		if len(events) != 1 || events[0].Type != "charge.dispute.funds_reinstated" {
+			t.Fatalf("events = %+v", events)
+		}
+		if ch, err := p.Charge(ctx, events[0].ChargeID); err != nil || ch.Dispute == nil ||
+			ch.Dispute.Status != provider.DisputeWon || ch.Dispute.Amount != 800 {
+			t.Errorf("Charge = %+v, %v", ch, err)
+		}
+	})
 	t.Run("a chargeback decided after a restart", func(t *testing.T) {
 		p, s, _ := newProvider(t)
 		err := p.Simulate(ctx, devpay.Simulation{

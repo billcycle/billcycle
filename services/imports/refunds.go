@@ -49,7 +49,8 @@ type refundOff struct {
 // does not say what it gave back, and more than could go back. A payment's
 // refunds are checked in the file's order, each against what those before
 // it left, which comes to the same as the sum of them would, as each only
-// takes away.
+// takes away. A lost dispute's money that came back takes nothing away
+// (checkReversed).
 func (w *work) checkRefunds() {
 	for i := range w.file.Refunds {
 		f := &w.file.Refunds[i]
@@ -77,6 +78,11 @@ func (w *work) checkRefunds() {
 			bad("note is missing: a refund for another reason says what it was.")
 		}
 		read = read && amount > 0 && p.read
+		if f.ReversedOn != "" || f.ReversedAt != "" {
+			w.checkReversed(r, read, bad)
+			w.refunds = append(w.refunds, r)
+			continue
+		}
 		if f.CreditNote != "" {
 			w.checkNoteBack(r, read, bad)
 		} else {
@@ -84,6 +90,35 @@ func (w *work) checkRefunds() {
 		}
 		w.refunds = append(w.refunds, r)
 	}
+}
+
+// checkReversed works out refund r, a lost dispute's money that came back,
+// as BillCycle keeps one once the card holder's bank decided for the
+// business after all: the refund stands as the loss made it, with the day
+// the money came back and the moment that was recorded, the moment of the
+// import when the file gives none; it comes off no invoice and takes
+// nothing of the payment, as the money is its again. It notes through bad
+// a day it came back without the day, a refund that was no dispute's
+// loss, a day before the loss, allocations, and, its amount read, more
+// than the payment, which no dispute takes.
+func (w *work) checkReversed(r *refund, read bool, bad func(string, ...any)) {
+	f, p := r.file, r.payment
+	switch {
+	case f.ReversedOn == "":
+		bad("reversed_at is given, and reversed_on is missing: a lost dispute's money that came back says the " +
+			"day it did.")
+	case f.Reason != models.RefundDisputeLost:
+		bad("reversed_on is given, and reason is %s: only the money a lost dispute took comes back.", f.Reason)
+	case f.ReversedOn < f.RefundedOn:
+		bad("reversed_on is before refunded_on: a lost dispute's money comes back after it went.")
+	case len(f.Allocations) > 0:
+		bad("allocations are given, and a lost dispute's money that came back comes off no invoice.")
+	case read && r.row.Amount > p.row.Amount:
+		bad("amount is %s, more than %s's %s: a dispute takes no more than its payment.", f.Amount, p.file.ID,
+			importfile.MoneyOf(p.row.Amount, p.file.Currency))
+	}
+	at := instant(f.ReversedAt, w.now)
+	r.row.ReversedOn, r.row.ReversedAt = f.ReversedOn, &at
 }
 
 // checkRefundOffs works out refund r of its payment's own money: what came

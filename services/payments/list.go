@@ -498,7 +498,8 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 	}
 	out.ClearingCount = int64(len(rows))
 	out.Clearing = inOrder(added(rows), first)
-	refunds := s.db.WithContext(ctx).Model(&models.Refund{}).Joins("JOIN payments ON payments.id = refunds.payment_id")
+	refunds := s.db.WithContext(ctx).Model(&models.Refund{}).Joins("JOIN payments ON payments.id = refunds.payment_id").
+		Scopes(standingRefunds)
 	if customer != "" {
 		refunds = refunds.Joins("JOIN customers ON customers.id = payments.customer_id").
 			Where("customers.slug = ?", customer)

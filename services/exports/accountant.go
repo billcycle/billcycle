@@ -77,7 +77,8 @@ func invalid(field, format string, args ...any) error {
 // as they were issued; the late fees added to them in it, each on the day
 // it was added, those removed since among them; the payments whose money
 // came in in it, on the day it did, which for a bank payment is the day
-// it cleared; the credit notes issued in it; and the refunds made in it.
+// it cleared; the credit notes issued in it; and the refunds made in it,
+// with the money of lost disputes that came back in it, each on its day.
 // Each amount is in its own currency, with that currency beside it, and
 // nothing is converted or added up across currencies. What was voided or
 // removed is there, as its status says; a draft, never issued, is not, nor
@@ -114,7 +115,7 @@ func (s *Service) accountant(ctx context.Context, e *models.Export, z *zip.Write
 		return cmp.Or(strings.Compare(b.ReceivedOn, a.ReceivedOn), cmp.Compare(b.ID, a.ID))
 	})
 	notes := slices.DeleteFunc(slices.Clone(r.creditNotes), func(n models.CreditNote) bool { return !in(n.IssuedOn) })
-	refunds := slices.DeleteFunc(slices.Clone(r.refunds), func(rf models.Refund) bool { return !in(rf.RefundedOn) })
+	refunds := givenRows(r.refunds, in)
 	tables := []table{
 		issuedTable(r, invoices), lateFeesTable(r, fees), paymentsTable(r, payments),
 		creditNotesTable("credit-notes.csv", r, notes), refundsTable(r, refunds),

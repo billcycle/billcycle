@@ -67,6 +67,7 @@
     "invoice": "Invoice {number}",
     "payment": "Payment, thank you",
     "refund": "Refund of {number}",
+    "refundReversed": "Refund of {number} reversed",
     "lateFee": "Late fee on {number}",
     "creditNote": "Credit note {number}",
     "creditNoteVoided": "Credit note {number} voided",

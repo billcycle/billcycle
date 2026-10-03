@@ -488,6 +488,12 @@ type Refund struct {
 	CreatedAt   string             `json:"created_at,omitempty" import:"instant"`
 	CreditNote  string             `json:"credit_note,omitempty" import:"ref(credit_notes)"`
 	Allocations []RefundAllocation `json:"allocations,omitempty" import:"list"`
+	// ReversedOn is the day the money a lost dispute took came back, for a
+	// refund its loss made that the card holder's bank undid, by a late
+	// win or a dispute withdrawn late, and ReversedAt the moment that was
+	// recorded: the money is the payment's again, and came off no invoice.
+	ReversedOn string `json:"reversed_on,omitempty" import:"day"`
+	ReversedAt string `json:"reversed_at,omitempty" import:"instant"`
 }
 
 // RefundAllocation is what of a refund came off one invoice its payment

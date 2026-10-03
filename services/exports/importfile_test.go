@@ -756,3 +756,71 @@ func linesOf(t *testing.T, w *world, id uint64) []models.InvoiceLine {
 	}
 	return lines
 }
+
+// A payment whose dispute was lost and then won back late is carried with
+// its loss, kept, and the day the money came back: imported into a fresh
+// BillCycle, the refund stands reversed on that day, off no invoice, the
+// payment, its invoice and every customer stand as they did, as though the
+// money had never gone, and the refunds' totals, which count it for
+// nothing, agree.
+func TestALostDisputeReversedImportsWhole(t *testing.T) {
+	w := newWorld(t, 0)
+	w.imported(t)
+	d := w.desk(t)
+	d.on("2026-12-02")
+	p := d.pay(d.customer("Kestrel Law"), models.MethodCard, byCard, "INV-2026-0012")
+	d.on("2026-12-03")
+	d.provider(devpay.SimulateDispute, p, 0)
+	d.on("2026-12-04")
+	d.provider(devpay.SimulateDisputeLost, p, 0)
+	d.on("2026-12-06")
+	d.provider(devpay.SimulateDisputeReversed, p, 0)
+	kept := func(w *world) (models.Payment, []models.Refund, int64) {
+		t.Helper()
+		var got models.Payment
+		if err := w.db.Where("number = ?", p.Number).Take(&got).Error; err != nil {
+			t.Fatal(err)
+		}
+		var rs []models.Refund
+		if err := w.db.Where("payment_id = ?", got.ID).Find(&rs).Error; err != nil {
+			t.Fatal(err)
+		}
+		var offs int64
+		if err := w.db.Model(&models.RefundAllocation{}).Joins("JOIN refunds ON refunds.id = refund_allocations.refund_id").
+			Where("refunds.payment_id = ?", got.ID).Count(&offs).Error; err != nil {
+			t.Fatal(err)
+		}
+		return got, rs, offs
+	}
+	before, rs, _ := kept(w)
+	if before.Status != models.PaymentSucceeded || len(rs) != 1 || rs[0].ReversedOn != "2026-12-06" {
+		t.Fatalf("the payment is %s, its refunds %+v", before.Status, rs)
+	}
+	stood := standing(t, w)
+	data, ok := w.everything(t)[imports.SampleName]
+	if !ok {
+		t.Fatalf("the export holds no %s", imports.SampleName)
+	}
+
+	fresh := newWorld(t, 0)
+	run := fresh.importFile(t, data, false)
+	if n := run.Result.Problems.Count(); n > 0 {
+		t.Fatalf("%d problems importing it: %+v", n, run.Result.Problems.List)
+	}
+	after, got, offs := kept(fresh)
+	if after.Status != models.PaymentSucceeded || after.Amount != before.Amount || after.Unapplied != 0 ||
+		len(got) != 1 || got[0].Reason != models.RefundDisputeLost || got[0].Amount != before.Amount ||
+		got[0].RefundedOn != "2026-12-04" || got[0].ReversedOn != "2026-12-06" || got[0].ReversedAt == nil ||
+		!got[0].ReversedAt.Equal(*rs[0].ReversedAt) || offs != 0 {
+		t.Errorf("imported, the payment is %+v, its refunds %+v, off %d invoices", after, got, offs)
+	}
+	if inv := invoiceIn(t, fresh, "INV-2026-0012"); inv.Status != models.InvoicePaid {
+		t.Errorf("imported, INV-2026-0012 is %s", inv.Status)
+	}
+	stands := standing(t, fresh)
+	for _, k := range slices.Sorted(maps.Keys(stood)) {
+		if stands[k] != stood[k] {
+			t.Errorf("%s was %s, and is %s", k, stood[k], stands[k])
+		}
+	}
+}

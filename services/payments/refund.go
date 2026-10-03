@@ -67,11 +67,14 @@ type Given struct {
 }
 
 // Refunded is what has gone back of the payment so far, the card fee given
-// back counted in.
+// back counted in. A lost dispute's money that came back (Reversed) is the
+// business's again, and counts for nothing.
 func (f *Found) Refunded() int64 {
 	var out int64
 	for _, g := range f.Refunds {
-		out += g.Refund.Amount
+		if !g.Refund.Reversed() {
+			out += g.Refund.Amount
+		}
 	}
 	return out
 }
@@ -91,10 +94,15 @@ func (f *Found) Left() (amount, fee int64) {
 }
 
 // left is what of p can still go back once the refunds rs have: of what it
-// paid, towards invoices or not, and of its card fee.
+// paid, towards invoices or not, and of its card fee. A lost dispute's
+// money that came back (Reversed) went back and came back again, so it
+// takes nothing.
 func left(p models.Payment, rs []models.Refund) (amount, fee int64) {
 	amount, fee = p.Amount, p.Fee
 	for _, r := range rs {
+		if r.Reversed() {
+			continue
+		}
 		amount -= r.Amount - r.Fee
 		fee -= r.Fee
 	}
@@ -640,7 +648,8 @@ func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 
 // refundsOf is what went back of p, read through tx, the first first, each
 // with how much came off each of the invoices p paid, which are those in
-// paid.
+// paid. A lost dispute's money that came back is among them, as its page
+// lists it, marked reversed; it came off no invoice once it was back.
 func refundsOf(ctx context.Context, tx *gorm.DB, p models.Payment, paid []Paid) ([]Given, error) {
 	var rs []models.Refund
 	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Order("id").Find(&rs).Error; err != nil {

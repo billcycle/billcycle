@@ -442,6 +442,10 @@ type refundResponse struct {
 	RefundedOn string         `json:"refunded_on"`
 	RefundedBy string         `json:"refunded_by"`
 	Invoices   []paidResponse `json:"invoices"`
+	// ReversedOn is the day the money a lost dispute took came back, "" for
+	// a refund that stands: the page lists the loss, marked reversed, and
+	// counts it as gone nowhere else.
+	ReversedOn string `json:"reversed_on"`
 }
 
 // receiptEmailResponse is one email that carried a payment's receipt, as the
@@ -535,6 +539,7 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		out.Refunds = append(out.Refunds, refundResponse{
 			Amount: g.Refund.Amount, Fee: g.Refund.Fee, Reason: g.Refund.Reason, Note: g.Refund.Note,
 			RefundedOn: g.Refund.RefundedOn, RefundedBy: g.Refund.RefundedBy, Invoices: newPaidResponses(g.Off),
+			ReversedOn: g.Refund.ReversedOn,
 		})
 	}
 	amount, fee := f.Left()

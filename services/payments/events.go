@@ -796,9 +796,13 @@ func (s *Service) outOfDispute(ctx context.Context, tx *gorm.DB, p models.Paymen
 	return nil
 }
 
-// lostTo matches the refund that dispute id made as it was lost.
+// lostTo matches the refund that dispute id made as it was lost, while the
+// loss stands: one reversed since is money that came back, and a dispute
+// lost again after its late win makes another.
 func lostTo(id string) func(models.Refund) bool {
-	return func(r models.Refund) bool { return r.Reason == models.RefundDisputeLost && r.ProviderRefund == id }
+	return func(r models.Refund) bool {
+		return r.Reason == models.RefundDisputeLost && r.ProviderRefund == id && !r.Reversed()
+	}
 }
 
 // standing is where p stands as its refunds rs leave it, out of dispute
@@ -811,12 +815,13 @@ func standing(p models.Payment, rs []models.Refund) string {
 }
 
 // refundedBy is where p stands as its refunds rs leave it, whatever it
-// stands at now: as it came in when none of it went back, refunded once all
+// stands at now: as it came in when none of it went back, or all that did
+// was a lost dispute's money that came back (Reversed), refunded once all
 // of it has, and part refunded in between.
 func refundedBy(p models.Payment, rs []models.Refund) string {
 	amount, fee := left(p, rs)
 	switch {
-	case len(rs) == 0:
+	case !slices.ContainsFunc(rs, func(r models.Refund) bool { return !r.Reversed() }):
 		return models.PaymentSucceeded
 	case amount+fee <= 0:
 		return models.PaymentRefunded

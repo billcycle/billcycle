@@ -34,6 +34,7 @@ type refundedBody struct {
 		Note       string `json:"note"`
 		RefundedOn string `json:"refunded_on"`
 		RefundedBy string `json:"refunded_by"`
+		ReversedOn string `json:"reversed_on"`
 		Invoices   []struct {
 			Number string `json:"number"`
 			Title  string `json:"title"`

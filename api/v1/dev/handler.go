@@ -123,6 +123,8 @@ type authenticationRequest struct {
 // "dispute" has the card holder's bank, or the PayPal payer, dispute all of
 // it; Kinds "dispute_won" and "dispute_lost" have the card holder's bank, or
 // PayPal, decide its dispute, for the business or for the one who disputed;
+// Kind "dispute_reversed" has the card holder's bank undo a loss later, by a
+// late win or a dispute withdrawn late, through Stripe's stand-in alone;
 // and Kinds "clear" and "return" have the bank of a bank payment still
 // clearing confirm it, or send it back. All but "refund" ignore Amount.
 type simulationRequest struct {

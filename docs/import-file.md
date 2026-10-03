@@ -166,7 +166,7 @@ and left out, it is none.
 <!-- importfile: RefundTotals -->
 | Field | Type | Required | What it holds |
 |---|---|---|---|
-| `amount` | money | yes | what the refunds gave back, of payments and of credit notes' credit |
+| `amount` | money | yes | what the refunds gave back, of payments and of credit notes' credit, but for the money of lost disputes that came back |
 
 <!-- importfile: QuoteTotals -->
 | Field | Type | Required | What it holds |
@@ -620,6 +620,20 @@ note is `refunded`:
  "credit_note": "cn-0001", "refunded_on": "2026-02-06"}
 ```
 
+A dispute lost and then decided for the business after all, by a late
+win or a dispute withdrawn late, gave its money back: the refund its loss
+made is kept, as a statement shows the money going on the day it went
+and coming back on the day it came back, and says that day as
+`reversed_on`. It comes off no invoice and gives nothing back of the
+payment: the payment's status, what can still go back of it and the
+refunds' totals count it for nothing. Here a payment of 950.00 whose
+dispute took all of it, won back late, which is `succeeded`:
+
+```json
+{"id": "ref-0002", "payment": "pay-0003", "amount": "950.00", "reason": "dispute_lost",
+ "refunded_on": "2026-03-02", "reversed_on": "2026-04-20"}
+```
+
 <!-- importfile: Refund -->
 | Field | Type | Required | What it holds |
 |---|---|---|---|
@@ -632,7 +646,9 @@ note is `refunded`:
 | `refunded_by` | user | no | who gave it; the importing Admin if left out |
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `credit_note` | ref(credit_notes) | no | the credit note whose credit it gave back: one of the payment's customer's |
-| `allocations` | list | no | what came off each invoice the payment paid, below: none on a credit note's refund |
+| `allocations` | list | no | what came off each invoice the payment paid, below: none on a credit note's refund, nor on a lost dispute's money that came back |
+| `reversed_on` | day | no | the day a lost dispute's money came back: for `dispute_lost` alone, on or after `refunded_on` |
+| `reversed_at` | instant | no | when its coming back was recorded, with `reversed_on`; the moment of the import if left out |
 
 ### allocations
 

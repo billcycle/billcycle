@@ -450,19 +450,23 @@ func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error)
 // its account does (bankBehaviour), and SimulateReturn has it come back
 // whatever the account, for want of money. SimulateDisputeWon and
 // SimulateDisputeLost have the bank decide a dispute, for the business or for
-// the card holder, as Stripe's test mode does with the evidence it is given.
+// the card holder, as Stripe's test mode does with the evidence it is given,
+// and SimulateDisputeReversed has it undo a loss later, by a late win or a
+// dispute withdrawn late, which gives the business its money back.
 const (
-	SimulateRefund      = "refund"
-	SimulateDispute     = "dispute"
-	SimulateDisputeWon  = "dispute_won"
-	SimulateDisputeLost = "dispute_lost"
-	SimulateClear       = "clear"
-	SimulateReturn      = "return"
+	SimulateRefund          = "refund"
+	SimulateDispute         = "dispute"
+	SimulateDisputeWon      = "dispute_won"
+	SimulateDisputeLost     = "dispute_lost"
+	SimulateDisputeReversed = "dispute_reversed"
+	SimulateClear           = "clear"
+	SimulateReturn          = "return"
 )
 
 // simulations are the kinds of simulation, as a refusal lists them.
 var simulations = []string{
-	SimulateRefund, SimulateDispute, SimulateDisputeWon, SimulateDisputeLost, SimulateClear, SimulateReturn,
+	SimulateRefund, SimulateDispute, SimulateDisputeWon, SimulateDisputeLost, SimulateDisputeReversed, SimulateClear,
+	SimulateReturn,
 }
 
 // Simulation is a refund or a chargeback made at the provider rather than
@@ -534,6 +538,8 @@ func (p *Provider) Simulate(ctx context.Context, s Simulation) error {
 		} else {
 			p.dispute(ctx, ch)
 		}
+	case SimulateDisputeReversed:
+		err = p.reverse(ctx, ch, remembered)
 	default:
 		err = p.decide(ctx, ch, s.Kind == SimulateDisputeWon, remembered)
 	}
@@ -576,6 +582,28 @@ func (p *Provider) decide(ctx context.Context, ch *charge, won, remembered bool)
 		ch.dispute.Status = provider.DisputeWon
 	}
 	p.queueEvent(ctx, "charge.dispute.closed", p.now(), event{Charge: ch.id, Payment: ch.payment})
+	return nil
+}
+
+// reverse has the card holder's bank undo the loss of the charge's dispute,
+// with p.mu held, by a late win or a dispute withdrawn late, and tells
+// BillCycle as Stripe does, with charge.dispute.funds_reinstated: the
+// dispute reads as won, and the business has the money back. A charge the
+// provider did not remember (remembered) is taken to have lost its
+// dispute, as the caller asks for the loss to be undone.
+func (p *Provider) reverse(ctx context.Context, ch *charge, remembered bool) error {
+	switch {
+	case ch.dispute == nil && remembered:
+		return apierr.Conflict("That payment isn't disputed.")
+	case ch.dispute == nil:
+		ch.dispute = &provider.Dispute{
+			ID: newID(prefixDispute), Amount: ch.amount, Currency: ch.currency, Status: provider.DisputeLost,
+		}
+	case ch.dispute.Status != provider.DisputeLost:
+		return apierr.Conflict("That payment's dispute wasn't lost.")
+	}
+	ch.dispute.Status = provider.DisputeWon
+	p.queueEvent(ctx, "charge.dispute.funds_reinstated", p.now(), event{Charge: ch.id, Payment: ch.payment})
 	return nil
 }
 

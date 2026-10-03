@@ -25,9 +25,9 @@ import (
 
 // postPaymentEvents does to payment :number at its stand-in what the
 // provider's own pages or the customer's bank would. Through Stripe's: it
-// refunds it, or disputes it, or has its dispute decided, won or lost, or,
-// for a bank payment still clearing, clears it or returns it, as its bank
-// would days later. Through PayPal's: it refunds it, as the business would in
+// refunds it, or disputes it, or has its dispute decided, won or lost, or a
+// loss undone later, or, for a bank payment still clearing, clears it or
+// returns it, as its bank would days later. Through PayPal's: it refunds it, as the business would in
 // PayPal's pages, or disputes it, as the payer would there, or has PayPal
 // decide its dispute, won or lost; PayPal does nothing else to a payment it
 // took. The stand-in tells BillCycle as its provider would, and the events
@@ -62,7 +62,7 @@ func (h *Handler) postPaymentEvents(c *gin.Context) {
 		switch req.Kind {
 		case devpay.SimulateDispute, devpay.SimulateDisputeWon, devpay.SimulateDisputeLost:
 			amount = p.Gross() - found.Refunded()
-		case devpay.SimulateClear, devpay.SimulateReturn:
+		case devpay.SimulateDisputeReversed, devpay.SimulateClear, devpay.SimulateReturn:
 			amount = p.Gross()
 		}
 		err = h.bank.Simulate(ctx, devpay.Simulation{

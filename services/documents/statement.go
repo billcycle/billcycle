@@ -68,7 +68,11 @@ type Statement struct {
 // credit note voided, which raised it again by what voiding took back of
 // its credit: the day it was voided, its number, and how much. That is
 // credit taken back, so it is in the Payments column, below zero there, as
-// a refund is.
+// a refund is. When Reversed, it is the money a refund of a lost dispute
+// gave back that came back, once the card holder's bank decided for the
+// business after all, which lowered it again: the day it came back, the
+// number of the payment, and how much, below zero, in the Payments column,
+// as a payment is. The refund keeps its own line, on the day it went back.
 type StatementLine struct {
 	Day        string
 	Number     string
@@ -82,6 +86,7 @@ type StatementLine struct {
 	Rule       *models.SentLateFee
 	CreditNote bool
 	Voided     bool
+	Reversed   bool
 }
 
 // OpenInvoice is an invoice not paid yet: its number, the day it is due, and
@@ -302,6 +307,8 @@ func (s *statementSheet) lines() lineTable {
 			what = column{line(s.w.t("statement.creditNote", "number", l.Number), body)}
 		case l.Voided:
 			what = column{line(s.w.t("statement.creditNoteVoided", "number", l.Number), body)}
+		case l.Reversed:
+			what = column{line(s.w.t("statement.refundReversed", "number", l.Number), body)}
 		}
 		if title != "" {
 			what = append(what, line(title, sub))

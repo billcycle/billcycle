@@ -154,6 +154,7 @@ var english = map[string]string{ //nolint:gosec // words, a credit note's among 
 	"payments.refund.reasons.other":             "Other",
 	"payments.refund.reasons.at_provider":       "Given back at the payment provider",
 	"payments.refund.reasons.dispute_lost":      "Dispute lost",
+	"exports.csv.refunds.reversed":              "Lost dispute reversed: the money came back",
 	"payments.refund.reasons.credit_note":       "A credit note's credit given back",
 
 	"quotes.quote":             "Quote",

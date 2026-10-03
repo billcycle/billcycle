@@ -280,7 +280,7 @@ func TestRefundsTable(t *testing.T) {
 			{PaymentID: 1, Amount: 100, Reason: "lost", RefundedOn: "2026-12-04"},
 		},
 	}
-	wantRows(t, refundsTable(r, r.refunds), [][]string{
+	wantRows(t, refundsTable(r, givenRows(r.refunds, nil)), [][]string{
 		{"Refund of", "Customer", "Date", "To", "Currency", "Amount", "Why", "By"},
 		{"PAY-1", "Bluebird Bakery", "2026-11-03", "Visa ••4242", "USD", "650.00", "Billed by mistake", "Sam Ortiz"},
 		{"PAY-2", "Bluebird Bakery", "2026-11-04", "Bank account ••3307", "USD", "10.00", "Goodwill", ""},
@@ -291,6 +291,57 @@ func TestRefundsTable(t *testing.T) {
 			"Stripe"},
 		{"PAY-1", "Bluebird Bakery", "2026-12-04", "Visa ••4242", "USD", "1.00", "", ""},
 	})
+}
+
+// A lost dispute's money that came back is in refunds.csv twice: the loss
+// on the day it went, and the money coming back, below zero, on the day it
+// came back, among the other lines by its day, the latest first; a period
+// holds each of the two whose day is in it.
+func TestRefundsTableWithALostDisputeReversed(t *testing.T) {
+	r := &records{
+		today: "2026-12-08", zone: newYork(t),
+		customer: map[uint64]*models.Customer{1: {Name: "Bluebird Bakery"}},
+		payment: map[uint64]*models.Payment{
+			1: {Number: "PAY-1", CustomerID: 1, Method: models.MethodCard, CardBrand: "visa", Last4: "4242",
+				Currency: "USD"},
+			2: {Number: "PAY-2", CustomerID: 1, Method: models.MethodCard, CardBrand: "visa", Last4: "4242",
+				Currency: "USD"},
+		},
+		// As the export reads them, the latest first.
+		refunds: []models.Refund{
+			{PaymentID: 2, Amount: 1000, Reason: "customer_asked", RefundedOn: "2026-12-06", RefundedBy: "Sam Ortiz"},
+			{PaymentID: 2, Amount: 2000, Reason: "customer_asked", RefundedOn: "2026-11-20", RefundedBy: "Sam Ortiz"},
+			{PaymentID: 1, Amount: 65000, Reason: "dispute_lost", RefundedOn: "2026-11-10", ReversedOn: "2026-12-02"},
+			{PaymentID: 2, Amount: 3000, Reason: "customer_asked", RefundedOn: "2026-11-01", RefundedBy: "Sam Ortiz"},
+		},
+	}
+	head := []string{"Refund of", "Customer", "Date", "To", "Currency", "Amount", "Why", "By"}
+	line := func(of, day, amount, why, by string) []string {
+		return []string{of, "Bluebird Bakery", day, "Visa ••4242", "USD", amount, why, by}
+	}
+	dec6 := line("PAY-2", "2026-12-06", "10.00", "Customer asked", "Sam Ortiz")
+	back := line("PAY-1", "2026-12-02", "-650.00", "Lost dispute reversed: the money came back", "")
+	nov20 := line("PAY-2", "2026-11-20", "20.00", "Customer asked", "Sam Ortiz")
+	lost := line("PAY-1", "2026-11-10", "650.00", "Dispute lost", "")
+	nov1 := line("PAY-2", "2026-11-01", "30.00", "Customer asked", "Sam Ortiz")
+	between := func(from, to string) func(string) bool {
+		return func(day string) bool { return day >= from && day <= to }
+	}
+	for _, tc := range []struct {
+		name string
+		in   func(string) bool
+		want [][]string
+	}{
+		{"everything", nil, [][]string{head, dec6, back, nov20, lost, nov1}},
+		{"both in the period", between("2026-11-01", "2026-12-31"), [][]string{head, dec6, back, nov20, lost, nov1}},
+		{"the loss alone", between("2026-11-01", "2026-11-30"), [][]string{head, nov20, lost, nov1}},
+		{"the money back alone", between("2026-12-01", "2026-12-31"), [][]string{head, dec6, back}},
+		{"back after every refund", between("2026-12-01", "2026-12-05"), [][]string{head, back}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantRows(t, refundsTable(r, givenRows(r.refunds, tc.in)), tc.want)
+		})
+	}
 }
 
 // Every reason a refund kept in BillCycle may have, which its import file
