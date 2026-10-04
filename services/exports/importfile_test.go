@@ -793,8 +793,10 @@ func TestALostDisputeReversedImportsWhole(t *testing.T) {
 		return got, rs, offs
 	}
 	before, rs, _ := kept(w)
-	if before.Status != models.PaymentSucceeded || len(rs) != 1 || rs[0].ReversedOn != "2026-12-06" {
-		t.Fatalf("the payment is %s, its refunds %+v", before.Status, rs)
+	if before.Status != models.PaymentSucceeded || len(rs) != 1 || rs[0].ReversedOn != "2026-12-06" ||
+		before.DisputeFee == nil || *before.DisputeFee != 1500 || before.DisputeFeeCurrency != "USD" {
+		t.Fatalf("the payment is %s, keeping %v %s for its dispute, its refunds %+v", before.Status, before.DisputeFee,
+			before.DisputeFeeCurrency, rs)
 	}
 	stood := standing(t, w)
 	data, ok := w.everything(t)[imports.SampleName]
@@ -808,6 +810,10 @@ func TestALostDisputeReversedImportsWhole(t *testing.T) {
 		t.Fatalf("%d problems importing it: %+v", n, run.Result.Problems.List)
 	}
 	after, got, offs := kept(fresh)
+	// What the provider kept for the dispute comes across with the payment.
+	if after.DisputeFee == nil || *after.DisputeFee != 1500 || after.DisputeFeeCurrency != "USD" {
+		t.Errorf("imported, the payment keeps %v %s for its dispute", after.DisputeFee, after.DisputeFeeCurrency)
+	}
 	if after.Status != models.PaymentSucceeded || after.Amount != before.Amount || after.Unapplied != 0 ||
 		len(got) != 1 || got[0].Reason != models.RefundDisputeLost || got[0].Amount != before.Amount ||
 		got[0].RefundedOn != "2026-12-04" || got[0].ReversedOn != "2026-12-06" || got[0].ReversedAt == nil ||

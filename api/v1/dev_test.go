@@ -114,15 +114,16 @@ func TestTheStandInsDashboard(t *testing.T) {
 	if got := decode[paymentEventDetailBody](t, rec); got.Status != models.EventProcessed {
 		t.Fatalf("replayed, the dispute's event is %s", rec.Body)
 	}
-	if got := page(); got.Status != models.PaymentDisputed {
-		t.Fatalf("the dispute applied, the payment is %+v", got)
+	if got := page(); got.Status != models.PaymentDisputed || got.keptForDisputes() != "1500 USD" {
+		t.Fatalf("the dispute applied, the payment is %+v, the stand-in keeping %s for it", got, got.keptForDisputes())
 	}
 
 	expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
 		body: map[string]any{"kind": devpay.SimulateDisputeLost}}), http.StatusNoContent, "")
 	got := page()
 	if got.Status != models.PaymentRefunded || len(got.Refunds) != 2 || got.Refunds[1].Reason != models.RefundDisputeLost ||
-		got.Refunds[0].Amount+got.Refunds[1].Amount != got.Amount+got.Fee || got.Refundable != 0 {
+		got.Refunds[0].Amount+got.Refunds[1].Amount != got.Amount+got.Fee || got.Refundable != 0 ||
+		got.keptForDisputes() != "1500 USD" {
 		t.Fatalf("the dispute lost, the payment is %+v", got)
 	}
 	if e := a.standInEvent("charge.dispute.closed"); e.Status != models.EventProcessed {
@@ -133,14 +134,16 @@ func TestTheStandInsDashboard(t *testing.T) {
 
 	// The card holder's bank decides for the business after all: the loss
 	// stays on the payment's page, reversed today, and what it took is the
-	// payment's again, to refund.
+	// payment's again, to refund; the stand-in keeps its fee, as Stripe
+	// does outside Mexico.
 	expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
 		body: map[string]any{"kind": devpay.SimulateDisputeReversed}}), http.StatusNoContent, "")
 	got = page()
 	if got.Status != models.PaymentPartRefunded || len(got.Refunds) != 2 || got.Refunds[0].ReversedOn != "" ||
 		got.Refunds[1].Reason != models.RefundDisputeLost || got.Refunds[1].ReversedOn == "" ||
 		got.Refunds[1].ReversedOn < got.Refunds[1].RefundedOn ||
-		got.Refundable+got.RefundableFee != got.Amount+got.Fee-got.Refunds[0].Amount {
+		got.Refundable+got.RefundableFee != got.Amount+got.Fee-got.Refunds[0].Amount ||
+		got.keptForDisputes() != "1500 USD" {
 		t.Fatalf("the loss reversed, the payment is %+v", got)
 	}
 	if e := a.standInEvent("charge.dispute.funds_reinstated"); e.Status != models.EventProcessed {

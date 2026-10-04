@@ -247,6 +247,112 @@ func TestSimulate(t *testing.T) {
 			t.Errorf("refunding it after = %v", err)
 		}
 	})
+	// A chargeback takes the money with the dispute fee, in one balance
+	// transaction, which Stripe lists on the dispute; one won gives the
+	// money back in another, and the fee too for a charge in Mexican pesos;
+	// one lost takes nothing more.
+	for _, tt := range []struct {
+		name, kind, currency string
+		fee                  int64
+		moves                int
+	}{
+		{"open", "", "usd", 1500, 1},
+		{"won", devpay.SimulateDisputeWon, "usd", 1500, 2},
+		{"lost", devpay.SimulateDisputeLost, "usd", 1500, 1},
+		{"won in pesos", devpay.SimulateDisputeWon, "mxn", 0, 2},
+		{"lost in pesos", devpay.SimulateDisputeLost, "mxn", 1500, 1},
+		{"lost, then reversed", devpay.SimulateDisputeReversed, "usd", 1500, 2},
+		{"lost, then reversed in pesos", devpay.SimulateDisputeReversed, "mxn", 0, 2},
+	} {
+		t.Run("what a chargeback "+tt.name+" costs", func(t *testing.T) {
+			p, _, _ := newProvider(t)
+			r, err := p.Pay(ctx, provider.Request{
+				Reference: "pay_1", Customer: customer(t, p), Amount: 149900, Currency: tt.currency,
+				ConfirmationToken: token(visa),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			kinds := []string{devpay.SimulateDispute}
+			switch tt.kind {
+			case devpay.SimulateDisputeReversed:
+				kinds = append(kinds, devpay.SimulateDisputeLost, tt.kind)
+			case "":
+			default:
+				kinds = append(kinds, tt.kind)
+			}
+			for _, kind := range kinds {
+				if err := p.Simulate(ctx, devpay.Simulation{Kind: kind, PaymentID: r.ID}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ch, _ := p.Charge(ctx, r.ChargeID)
+			if ch.Dispute == nil || len(ch.Disputes) != 1 || ch.Disputes[0] != *ch.Dispute {
+				t.Fatalf("the charge is %+v", ch)
+			}
+			if d := ch.Dispute; d.Fee == nil || *d.Fee != tt.fee || d.FeeCurrency != strings.ToUpper(tt.currency) ||
+				d.Moves != tt.moves {
+				t.Errorf("the dispute is %+v, its fee %v; want %d in %s from %d", d, d.Fee, tt.fee, tt.currency, tt.moves)
+			}
+		})
+	}
+	// An inquiry takes nothing, and costs nothing: won, the bank closes it,
+	// and it is lost only once escalated. Escalated, it is closed and kept
+	// among the charge's disputes, and the chargeback, a dispute of its own,
+	// takes the money with its fee.
+	t.Run("an inquiry", func(t *testing.T) {
+		p, s, _ := newProvider(t)
+		r := paid(t, p, "pay_1", 1499)
+		if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateInquiry, PaymentID: r.ID}); err != nil {
+			t.Fatal(err)
+		}
+		events := s.events(t, p)
+		if last := events[len(events)-1]; last.Type != "charge.dispute.created" || last.Kind != provider.EventDisputed {
+			t.Errorf("event = %+v", last)
+		}
+		ch, _ := p.Charge(ctx, r.ChargeID)
+		asked := ch.Dispute
+		if !ch.Disputed || asked == nil || asked.Status != provider.DisputeOpen || asked.Fee != nil || asked.Moves != 0 ||
+			len(ch.Disputes) != 1 {
+			t.Fatalf("the charge asked about is %+v", ch)
+		}
+		if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateInquiry, PaymentID: r.ID}); status(err) != http.StatusConflict {
+			t.Errorf("asking twice = %v, want 409", err)
+		}
+		if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateDisputeLost, PaymentID: r.ID}); status(err) != http.StatusConflict {
+			t.Errorf("losing an inquiry = %v, want 409", err)
+		}
+		if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateDispute, PaymentID: r.ID}); err != nil {
+			t.Fatal(err)
+		}
+		ch, _ = p.Charge(ctx, r.ChargeID)
+		if len(ch.Disputes) != 2 || ch.Disputes[0].ID != asked.ID || ch.Disputes[0].Status != provider.DisputeInquiryClosed ||
+			ch.Disputes[0].Fee != nil || ch.Dispute.ID == asked.ID || ch.Disputes[1] != *ch.Dispute ||
+			ch.Dispute.Status != provider.DisputeOpen || ch.Dispute.Fee == nil || *ch.Dispute.Fee != 1500 {
+			t.Errorf("the inquiry escalated is %+v", ch)
+		}
+		if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateDispute, PaymentID: r.ID}); status(err) != http.StatusConflict {
+			t.Errorf("escalating a chargeback = %v, want 409", err)
+		}
+
+		r = paid(t, p, "pay_2", 1499)
+		for _, kind := range []string{devpay.SimulateInquiry, devpay.SimulateDisputeWon} {
+			if err := p.Simulate(ctx, devpay.Simulation{Kind: kind, PaymentID: r.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events = s.events(t, p)
+		if last := events[len(events)-1]; last.Type != "charge.dispute.closed" {
+			t.Errorf("event = %+v", last)
+		}
+		if ch, _ := p.Charge(ctx, r.ChargeID); ch.Dispute == nil || ch.Dispute.Status != provider.DisputeInquiryClosed ||
+			ch.Dispute.Fee != nil {
+			t.Errorf("the inquiry closed is %+v", ch)
+		}
+		if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateDispute, PaymentID: r.ID}); status(err) != http.StatusConflict {
+			t.Errorf("escalating an inquiry closed = %v, want 409", err)
+		}
+	})
 	t.Run("a chargeback reversed after a restart", func(t *testing.T) {
 		p, s, _ := newProvider(t)
 		err := p.Simulate(ctx, devpay.Simulation{

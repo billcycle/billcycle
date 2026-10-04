@@ -37,16 +37,23 @@ func kept(amount int64, currency string) func(*models.Payment) {
 	return func(p *models.Payment) { p.ProviderFee, p.ProviderFeeCurrency = &amount, currency }
 }
 
+// disputed is a payment whose disputes the provider kept amount for, in
+// currency.
+func disputed(amount int64, currency string) func(*models.Payment) {
+	return func(p *models.Payment) { p.DisputeFee, p.DisputeFeeCurrency = &amount, currency }
+}
+
 // paidWorld is a year of payments from Harbor & Pine in US dollars, and one
 // from Nordlicht in euros.
 //
 // Stripe took four card payments: a Visa autopay charged, whose fee Stripe
-// kept, another Visa it kept a fee of, a Mastercard it has yet to say of,
-// and an American Express it kept a fee of in euros; and a bank payment
-// autopay charged, which cleared, and another still clearing. PayPal took a
-// payment, part refunded since. The development stand-in for Stripe took a
-// Visa, and keeps nothing. Staff recorded a check, a bank transfer and cash.
-// A card declined brought nothing.
+// kept, another Visa it kept a fee of, and a fee for its dispute, a
+// Mastercard it has yet to say of, and an American Express it kept a fee of
+// in euros, and one for its dispute; and a bank payment autopay charged,
+// which cleared, and another still clearing. PayPal took a payment, part
+// refunded since, disputed at a cost. The development stand-in for Stripe
+// took a Visa, and keeps nothing. Staff recorded a check, a bank transfer
+// and cash. A card declined brought nothing.
 func paidWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
@@ -55,15 +62,16 @@ func paidWorld(t *testing.T) *world {
 	card := models.MethodCard
 	w.pay(t, harbor, "2026-01-15", 10000, online("stripe", card, 300, "visa"), kept(320, "USD"),
 		func(p *models.Payment) { p.Autopay = true })
-	w.pay(t, harbor, "2026-02-15", 20000, online("stripe", card, 600, "visa"), kept(610, "USD"))
+	w.pay(t, harbor, "2026-02-15", 20000, online("stripe", card, 600, "visa"), kept(610, "USD"),
+		disputed(1500, "USD"))
 	w.pay(t, harbor, "2026-03-15", 5000, online("stripe", card, 150, "mastercard"))
-	w.pay(t, harbor, "2026-03-20", 4000, online("stripe", card, 120, "amex"), kept(3, "EUR"))
+	w.pay(t, harbor, "2026-03-20", 4000, online("stripe", card, 120, "amex"), kept(3, "EUR"), disputed(1500, "EUR"))
 	w.pay(t, harbor, "2026-04-30", 30000, cleared("2026-05-04"), kept(240, "USD"),
 		func(p *models.Payment) { p.Autopay = true })
 	w.pay(t, harbor, "2026-12-18", 30000, online("stripe", models.MethodBankAccount, 0, ""),
 		status(models.PaymentPending))
 	w.pay(t, harbor, "2026-06-01", 8000, online("paypal", models.MethodPayPal, 280, ""), kept(328, "USD"),
-		status(models.PaymentPartRefunded))
+		status(models.PaymentPartRefunded), disputed(2000, "usd"))
 	w.pay(t, harbor, "2026-07-01", 2000, online("dev", card, 60, "visa"))
 	w.pay(t, harbor, "2026-08-01", 7000)
 	w.pay(t, harbor, "2026-09-01", 6000, method(models.MethodTransfer))
@@ -76,9 +84,9 @@ func paidWorld(t *testing.T) *world {
 // By method adds up what came in, as Revenue counts it, what came online,
 // by autopay and by staff, and what came each way, a method through the
 // provider it came through or recorded by staff, the most first, with what
-// autopay charged, the fees customers paid and what the provider kept of
-// the payments whose fee it said in the report's currency; and what came by
-// card, by brand.
+// autopay charged, the fees customers paid, what the provider kept of the
+// payments whose fee it said in the report's currency, and what it kept
+// besides for their disputes, said in it; and what came by card, by brand.
 func TestMethods(t *testing.T) {
 	w := paidWorld(t)
 	m, err := w.svc.Methods(t.Context(), "", "")
@@ -95,13 +103,16 @@ func TestMethods(t *testing.T) {
 		ways = append(ways, fmt.Sprintf("%+v", w))
 	}
 	if got, want := strings.Join(ways, "\n"), strings.Join([]string{
-		"{Method:card Provider:stripe Payments:4 Amount:39000 Autopay:1 Fees:1170 Kept:930 KeptOf:30000 NotKnown:2}",
-		"{Method:bank_account Provider:stripe Payments:1 Amount:30000 Autopay:1 Fees:0 Kept:240 KeptOf:30000 NotKnown:0}",
-		"{Method:paypal Provider:paypal Payments:1 Amount:8000 Autopay:0 Fees:280 Kept:328 KeptOf:8000 NotKnown:0}",
-		"{Method:check Provider: Payments:1 Amount:7000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0}",
-		"{Method:transfer Provider: Payments:1 Amount:6000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0}",
-		"{Method:card Provider:dev Payments:1 Amount:2000 Autopay:0 Fees:60 Kept:0 KeptOf:0 NotKnown:1}",
-		"{Method:cash Provider: Payments:1 Amount:1000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0}",
+		"{Method:card Provider:stripe Payments:4 Amount:39000 Autopay:1 Fees:1170 Kept:930 KeptOf:30000 NotKnown:2 " +
+			"Disputes:1500}",
+		"{Method:bank_account Provider:stripe Payments:1 Amount:30000 Autopay:1 Fees:0 Kept:240 KeptOf:30000 " +
+			"NotKnown:0 Disputes:0}",
+		"{Method:paypal Provider:paypal Payments:1 Amount:8000 Autopay:0 Fees:280 Kept:328 KeptOf:8000 NotKnown:0 " +
+			"Disputes:2000}",
+		"{Method:check Provider: Payments:1 Amount:7000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0 Disputes:0}",
+		"{Method:transfer Provider: Payments:1 Amount:6000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0 Disputes:0}",
+		"{Method:card Provider:dev Payments:1 Amount:2000 Autopay:0 Fees:60 Kept:0 KeptOf:0 NotKnown:1 Disputes:0}",
+		"{Method:cash Provider: Payments:1 Amount:1000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0 Disputes:0}",
 	}, "\n"); got != want {
 		t.Fatalf("ways =\n%s\nwant\n%s", got, want)
 	}

@@ -639,19 +639,36 @@ func TestCharge(t *testing.T) {
 		map[string]any{"id": "re_x", "object": "refund", "amount": 999, "currency": "usd", "status": "failed", "created": 150},
 		map[string]any{"id": "re_1", "object": "refund", "amount": 200, "currency": "usd", "status": "succeeded", "created": 100},
 	)))
-	// Its latest dispute is the one that counts, as it stands now.
+	// Its latest dispute is the one that counts, as it stands now; every
+	// one is listed, the oldest first, with what Stripe kept for it.
 	f.on(http.MethodGet, "/v1/disputes", answer(list(
-		map[string]any{"id": "du_1", "object": "dispute", "amount": 1499, "currency": "usd", "status": "won", "created": 100},
-		map[string]any{"id": "du_2", "object": "dispute", "amount": 799, "currency": "usd", "status": "lost", "created": 300},
+		map[string]any{"id": "du_1", "object": "dispute", "amount": 1499, "currency": "usd", "status": "won", "created": 100,
+			"balance_transactions": []any{
+				map[string]any{"id": "txn_1", "object": "balance_transaction", "amount": -1499, "fee": 1500, "currency": "usd"},
+				map[string]any{"id": "txn_2", "object": "balance_transaction", "amount": 1499, "fee": 0, "currency": "usd"},
+			}},
+		map[string]any{"id": "du_2", "object": "dispute", "amount": 799, "currency": "usd", "status": "lost", "created": 300,
+			"balance_transactions": []any{
+				map[string]any{"id": "txn_3", "object": "balance_transaction", "amount": -799, "fee": 1500, "currency": "usd"},
+			}},
 		map[string]any{"id": "du_0", "object": "dispute", "amount": 1499, "currency": "usd", "status": "won", "created": 50},
 	)))
 	got, err := p.Charge(context.Background(), "ch_1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	fee := func(n int64) *int64 { return &n }
+	lost := provider.Dispute{ID: "du_2", Amount: 799, Currency: "usd", Status: provider.DisputeLost, Fee: fee(1500),
+		FeeCurrency: "USD", Moves: 1}
 	want := provider.Charge{ID: "ch_1", PaymentID: "pi_1", Amount: 1499, AmountRefunded: 700, Currency: "usd", Disputed: true,
 		Refunds: []provider.Refund{{ID: "re_1", Amount: 200, Currency: "usd"}, {ID: "re_2", Amount: 500, Currency: "usd"}},
-		Dispute: &provider.Dispute{ID: "du_2", Amount: 799, Currency: "usd", Status: provider.DisputeLost}}
+		Dispute: &lost,
+		Disputes: []provider.Dispute{
+			{ID: "du_0", Amount: 1499, Currency: "usd", Status: provider.DisputeWon},
+			{ID: "du_1", Amount: 1499, Currency: "usd", Status: provider.DisputeWon, Fee: fee(1500), FeeCurrency: "USD",
+				Moves: 2},
+			lost,
+		}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Charge = %+v\nwant     %+v", got, want)
 	}
@@ -693,6 +710,53 @@ func TestCharge(t *testing.T) {
 	wantErr(t, err, provider.ErrNotFound)
 	if f.requests() != before {
 		t.Fatal("an ID that isn't one was sent")
+	}
+}
+
+// What Stripe kept for a dispute is the fees of its balance transactions,
+// in their currency, the business's balance's: the fee taken with the money
+// withdrawn, less any given back with the money reinstated; nothing for a
+// dispute that moved no money; and nothing, with how many there were, for
+// transactions in more than one currency, which cannot be added up.
+func TestDisputeFee(t *testing.T) {
+	tx := func(fee int64, currency string) map[string]any {
+		return map[string]any{"object": "balance_transaction", "fee": fee, "currency": currency}
+	}
+	for _, tt := range []struct {
+		name     string
+		txs      []any
+		fee      int64
+		known    bool
+		currency string
+		moves    int
+	}{
+		{"no money moved", nil, 0, false, "", 0},
+		{"withdrawn", []any{tx(1500, "usd")}, 1500, true, "USD", 1},
+		{"reinstated, the fee kept", []any{tx(1500, "usd"), tx(0, "usd")}, 1500, true, "USD", 2},
+		{"reinstated, the fee given back", []any{tx(17500, "mxn"), tx(-17500, "mxn")}, 0, true, "MXN", 2},
+		{"in two currencies", []any{tx(1500, "usd"), tx(0, "eur")}, 0, false, "", 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodGet, "/v1/charges/ch_1", answer(map[string]any{
+				"id": "ch_1", "object": "charge", "amount": 1499, "currency": "eur", "disputed": true,
+			}))
+			f.on(http.MethodGet, "/v1/refunds", answer(list()))
+			f.on(http.MethodGet, "/v1/disputes", answer(list(map[string]any{
+				"id": "du_1", "object": "dispute", "amount": 1499, "currency": "eur", "status": "lost",
+				"balance_transactions": tt.txs,
+			})))
+			got, err := p.Charge(t.Context(), "ch_1")
+			if err != nil || got.Dispute == nil || len(got.Disputes) != 1 {
+				t.Fatalf("Charge = %+v, %v", got, err)
+			}
+			d := got.Disputes[0]
+			if (d.Fee != nil) != tt.known || d.Fee != nil && *d.Fee != tt.fee || d.FeeCurrency != tt.currency ||
+				d.Moves != tt.moves || !reflect.DeepEqual(*got.Dispute, d) {
+				t.Errorf("the dispute = %+v (fee %v); want %d (%v), %q, %d", d, d.Fee, tt.fee, tt.known, tt.currency,
+					tt.moves)
+			}
+		})
 	}
 }
 

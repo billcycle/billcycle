@@ -191,8 +191,9 @@ type methodsResponse struct {
 // wayResponse is what came one way: a method, through the provider named
 // ("" for staff), in how many payments, how many of them autopay charged,
 // the fees customers paid on top, what the provider kept of the payments
-// whose fee it said and what those came to (kept_of), and how many it has
-// yet to say of (not_known), which count for nothing kept.
+// whose fee it said and what those came to (kept_of), how many it has yet
+// to say of (not_known), which count for nothing kept, and what it kept
+// besides for their disputes (disputes).
 type wayResponse struct {
 	Method   string `json:"method"`
 	Provider string `json:"provider"`
@@ -203,12 +204,13 @@ type wayResponse struct {
 	Kept     int64  `json:"kept"`
 	KeptOf   int64  `json:"kept_of"`
 	NotKnown int    `json:"not_known"`
+	Disputes int64  `json:"disputes"`
 }
 
 func newWayResponse(w reports.Way) wayResponse {
 	return wayResponse{
 		Method: w.Method, Provider: w.Provider, Payments: w.Payments, Amount: w.Amount, Autopay: w.Autopay,
-		Fees: w.Fees, Kept: w.Kept, KeptOf: w.KeptOf, NotKnown: w.NotKnown,
+		Fees: w.Fees, Kept: w.Kept, KeptOf: w.KeptOf, NotKnown: w.NotKnown, Disputes: w.Disputes,
 	}
 }
 
@@ -349,13 +351,14 @@ func newTaxResponse(x *reports.Tax) taxResponse {
 
 // feesResponse is the Fees collected tab: the fees customers paid and what
 // the providers kept, how many payments' fees the providers have yet to
-// say (not_known), each month, each way payments came online, and the fees
-// customers pay now.
+// say (not_known), what they kept besides for disputes (disputes), each
+// month, each way payments came online, and the fees customers pay now.
 type feesResponse struct {
 	ofResponse
 	Fees     int64              `json:"fees"`
 	Kept     int64              `json:"kept"`
 	NotKnown int                `json:"not_known"`
+	Disputes int64              `json:"disputes"`
 	Months   []feeMonthResponse `json:"months"`
 	Ways     []wayResponse      `json:"ways"`
 	Terms    termsResponse      `json:"terms"`
@@ -389,7 +392,7 @@ type feeResponse struct {
 func newFeesResponse(f *reports.Fees) feesResponse {
 	t := f.Terms
 	out := feesResponse{
-		ofResponse: newOfResponse(&f.Of), Fees: f.Fees, Kept: f.Kept, NotKnown: f.NotKnown,
+		ofResponse: newOfResponse(&f.Of), Fees: f.Fees, Kept: f.Kept, NotKnown: f.NotKnown, Disputes: f.Disputes,
 		Months: make([]feeMonthResponse, 0, len(f.Months)), Ways: make([]wayResponse, 0, len(f.Ways)),
 		Terms: termsResponse{
 			CardProvider: t.CardProvider, Card: feeResponse{On: t.Card.On, Percent: t.Card.Percent, Fixed: t.Card.Fixed},

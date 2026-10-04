@@ -14,6 +14,7 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -41,8 +42,19 @@ type refundedBody struct {
 			Amount int64  `json:"amount"`
 		} `json:"invoices"`
 	} `json:"refunds"`
-	Refundable    int64 `json:"refundable"`
-	RefundableFee int64 `json:"refundable_fee"`
+	Refundable         int64  `json:"refundable"`
+	RefundableFee      int64  `json:"refundable_fee"`
+	DisputeFee         *int64 `json:"dispute_fee"`
+	DisputeFeeCurrency string `json:"dispute_fee_currency"`
+}
+
+// keptForDisputes is what the payment page b says the provider kept for
+// the payment's disputes, as "15.00 USD", or "none".
+func (b refundedBody) keptForDisputes() string {
+	if b.DisputeFee == nil {
+		return "none"
+	}
+	return fmt.Sprintf("%d %s", *b.DisputeFee, b.DisputeFeeCurrency)
 }
 
 // A card payment goes back to the card through the API: part of it with the

@@ -765,6 +765,11 @@ func (c *carrier) payments() {
 		if p.LeftOver == models.LeftGiveBack || p.GiveBack > 0 {
 			f.GiveBack = amount(p.GiveBack, cur)
 		}
+		// What the provider kept for the payment's disputes, in the
+		// currency it kept it in, as the payment's page shows it.
+		if p.DisputeFee != nil {
+			f.DisputeFee, f.DisputeFeeCurrency = amount(*p.DisputeFee, p.DisputeFeeCurrency), p.DisputeFeeCurrency
+		}
 		c.totals.received[cur] += p.Amount
 		c.totals.unapplied[cur] += left
 		c.file.Payments = append(c.file.Payments, f)

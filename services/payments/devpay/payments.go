@@ -73,7 +73,10 @@ func (in *intent) view() provider.Result {
 }
 
 // charge is money that moved: a payment that went through. A disputed one
-// has its dispute, as it stands.
+// has its dispute, as it stands, and inquiry says whether that is an
+// inquiry, which moves no money until the bank escalates it; earlier are
+// the disputes it had before, an inquiry escalated, the oldest first, as
+// Stripe keeps each as a dispute of its own.
 type charge struct {
 	id       string
 	payment  string
@@ -83,6 +86,40 @@ type charge struct {
 	currency string
 	refunds  []provider.Refund
 	dispute  *provider.Dispute
+	inquiry  bool
+	earlier  []provider.Dispute
+}
+
+// disputeFee is what the stand-in keeps for a chargeback, as Stripe does
+// for one in the United States: $15.00, or 1,500 of the minor units of any
+// other currency, taken with the money the chargeback withdraws, in the
+// charge's currency, which is the stand-in's balance's. It keeps it however
+// the dispute ends, as Stripe does outside Mexico; for a charge in Mexican
+// pesos it gives it back with the money a dispute won reinstates, as Stripe
+// does for a business in Mexico. An inquiry moves no money, and costs
+// nothing.
+const disputeFee = 1500
+
+// withdraw has a chargeback d of ch take its money, as Stripe's withdrawal
+// does: the dispute's first balance transaction, with the dispute fee.
+func (ch *charge) withdraw(d *provider.Dispute) {
+	fee := int64(disputeFee)
+	d.Fee, d.FeeCurrency, d.Moves = &fee, strings.ToUpper(ch.currency), 1
+}
+
+// reinstate has a dispute d of ch won give its money back, as Stripe's
+// reinstatement does: one more balance transaction, which gives the fee
+// back too for a charge in Mexican pesos (disputeFee). A dispute that took
+// nothing, as one the stand-in did not remember taking, gives nothing back.
+func (ch *charge) reinstate(d *provider.Dispute) {
+	if d.Moves == 0 {
+		return
+	}
+	d.Moves++
+	if strings.EqualFold(ch.currency, "mxn") {
+		fee := *d.Fee - disputeFee
+		d.Fee = &fee
+	}
 }
 
 // disputed reports whether its dispute is open, or was lost: either way the
@@ -104,6 +141,7 @@ func (ch *charge) view() provider.Charge {
 	if ch.dispute != nil {
 		d := *ch.dispute
 		out.Dispute = &d
+		out.Disputes = append(slices.Clone(ch.earlier), d)
 	}
 	return out
 }
@@ -448,13 +486,17 @@ func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error)
 // a card holder's bank, and what a bank does with a payment from an account
 // days after it was made: SimulateClear has it go through or come back, as
 // its account does (bankBehaviour), and SimulateReturn has it come back
-// whatever the account, for want of money. SimulateDisputeWon and
-// SimulateDisputeLost have the bank decide a dispute, for the business or for
-// the card holder, as Stripe's test mode does with the evidence it is given,
-// and SimulateDisputeReversed has it undo a loss later, by a late win or a
+// whatever the account, for want of money. SimulateInquiry has the card
+// holder's bank ask about a payment, which takes nothing, and
+// SimulateDispute dispute it, or escalate its inquiry into a chargeback.
+// SimulateDisputeWon and SimulateDisputeLost have the bank decide a
+// dispute, for the business or for the card holder, as Stripe's test mode
+// does with the evidence it is given, an inquiry won being closed, and
+// SimulateDisputeReversed has it undo a loss later, by a late win or a
 // dispute withdrawn late, which gives the business its money back.
 const (
 	SimulateRefund          = "refund"
+	SimulateInquiry         = "inquiry"
 	SimulateDispute         = "dispute"
 	SimulateDisputeWon      = "dispute_won"
 	SimulateDisputeLost     = "dispute_lost"
@@ -465,8 +507,8 @@ const (
 
 // simulations are the kinds of simulation, as a refusal lists them.
 var simulations = []string{
-	SimulateRefund, SimulateDispute, SimulateDisputeWon, SimulateDisputeLost, SimulateDisputeReversed, SimulateClear,
-	SimulateReturn,
+	SimulateRefund, SimulateInquiry, SimulateDispute, SimulateDisputeWon, SimulateDisputeLost, SimulateDisputeReversed,
+	SimulateClear, SimulateReturn,
 }
 
 // Simulation is a refund or a chargeback made at the provider rather than
@@ -532,8 +574,15 @@ func (p *Provider) Simulate(ctx context.Context, s Simulation) error {
 		} else if err != nil {
 			err = apierr.Validation("That's more than is left of the payment.").Wrap(err)
 		}
-	case SimulateDispute:
+	case SimulateInquiry:
 		if ch.dispute != nil {
+			err = apierr.Conflict("That payment is disputed already.")
+		} else {
+			p.ask(ctx, ch)
+		}
+	case SimulateDispute:
+		// An inquiry still open escalates; any other dispute is one already.
+		if ch.dispute != nil && (!ch.inquiry || ch.dispute.Status != provider.DisputeOpen) {
 			err = apierr.Conflict("That payment is disputed already.")
 		} else {
 			p.dispute(ctx, ch)
@@ -553,19 +602,41 @@ func (p *Provider) Simulate(ctx context.Context, s Simulation) error {
 // dispute has the card holder's bank dispute a charge, all that is left of
 // it, with p.mu held, and tells BillCycle as Stripe does, with
 // charge.dispute.created. Stripe's dispute names the charge and its payment,
-// not the customer: BillCycle finds them from the payment.
+// not the customer: BillCycle finds them from the payment. The chargeback
+// takes the money and the dispute fee (withdraw). An inquiry open is
+// escalated: it is closed, kept among the charge's disputes, and the
+// chargeback is a dispute of its own, as Stripe makes it.
 func (p *Provider) dispute(ctx context.Context, ch *charge) {
-	ch.dispute = &provider.Dispute{
-		ID: newID(prefixDispute), Amount: ch.amount - ch.refunded, Currency: ch.currency, Status: provider.DisputeOpen,
+	if ch.dispute != nil {
+		ch.dispute.Status = provider.DisputeInquiryClosed
+		ch.earlier = append(ch.earlier, *ch.dispute)
 	}
+	ch.dispute, ch.inquiry = &provider.Dispute{
+		ID: newID(prefixDispute), Amount: ch.amount - ch.refunded, Currency: ch.currency, Status: provider.DisputeOpen,
+	}, false
+	ch.withdraw(ch.dispute)
+	p.queueEvent(ctx, "charge.dispute.created", p.now(), event{Charge: ch.id, Payment: ch.payment})
+}
+
+// ask has the card holder's bank ask about a charge, all that is left of it,
+// with p.mu held, as an inquiry, which takes no money, and tells BillCycle as
+// Stripe does, with charge.dispute.created.
+func (p *Provider) ask(ctx context.Context, ch *charge) {
+	ch.dispute, ch.inquiry = &provider.Dispute{
+		ID: newID(prefixDispute), Amount: ch.amount - ch.refunded, Currency: ch.currency, Status: provider.DisputeOpen,
+	}, true
 	p.queueEvent(ctx, "charge.dispute.created", p.now(), event{Charge: ch.id, Payment: ch.payment})
 }
 
 // decide has the card holder's bank decide the charge's dispute, for the
 // business (won) or for them, with p.mu held, and tells BillCycle as Stripe
-// does, with charge.dispute.closed. A charge the provider did not remember
-// (remembered), as it forgets them when the server stops, is taken to be
-// disputed, as the caller asks for its dispute to be decided.
+// does, with charge.dispute.closed. A dispute won gives the money back
+// (reinstate). An inquiry is not decided: won, the bank closes it, and it
+// is lost only once escalated into a chargeback (dispute). A charge the
+// provider did not remember (remembered), as it forgets them when the
+// server stops, is taken to be disputed, as the caller asks for its
+// dispute to be decided: what that dispute took is not known, and it is
+// taken to have taken nothing.
 func (p *Provider) decide(ctx context.Context, ch *charge, won, remembered bool) error {
 	switch {
 	case ch.dispute == nil && remembered:
@@ -576,10 +647,18 @@ func (p *Provider) decide(ctx context.Context, ch *charge, won, remembered bool)
 		}
 	case ch.dispute.Status != provider.DisputeOpen:
 		return apierr.Conflict("That payment's dispute has been decided already.")
+	case ch.inquiry && won:
+		ch.dispute.Status = provider.DisputeInquiryClosed
+		p.queueEvent(ctx, "charge.dispute.closed", p.now(), event{Charge: ch.id, Payment: ch.payment})
+		return nil
+	case ch.inquiry:
+		return apierr.Conflict("That payment's inquiry isn't a chargeback yet: escalate it with %q first.",
+			SimulateDispute)
 	}
 	ch.dispute.Status = provider.DisputeLost
 	if won {
 		ch.dispute.Status = provider.DisputeWon
+		ch.reinstate(ch.dispute)
 	}
 	p.queueEvent(ctx, "charge.dispute.closed", p.now(), event{Charge: ch.id, Payment: ch.payment})
 	return nil
@@ -603,6 +682,7 @@ func (p *Provider) reverse(ctx context.Context, ch *charge, remembered bool) err
 		return apierr.Conflict("That payment's dispute wasn't lost.")
 	}
 	ch.dispute.Status = provider.DisputeWon
+	ch.reinstate(ch.dispute)
 	p.queueEvent(ctx, "charge.dispute.funds_reinstated", p.now(), event{Charge: ch.id, Payment: ch.payment})
 	return nil
 }

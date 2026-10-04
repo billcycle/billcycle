@@ -24,6 +24,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // payment is a payment of the file, checked, as it will be written: the
@@ -124,11 +125,41 @@ func (w *work) checkPayments() {
 		if amount > direct {
 			p.row.LeftOver = models.LeftCredit
 		}
+		w.checkDisputeFee(p, bad)
 		p.values = w.values("payments", f.At, f.ID, models.FieldOnPayment, f.Fields)
 		w.payments = append(w.payments, p)
 		w.paymentByID[f.ID] = p
 	}
 	w.warnProviders(byProvider)
+}
+
+// checkDisputeFee keeps what the payment provider kept for the disputes of
+// payment p, in the currency it kept it in, as a payment's page and the
+// reports show it; and notes through bad what stops the import: a fee
+// without its currency or a currency without its fee, a currency that is
+// no three letters, and a fee below 0. It is a cost, which takes nothing
+// off the payment or its invoices.
+func (w *work) checkDisputeFee(p *payment, bad func(string, ...any)) {
+	f := p.file
+	cur := utils.NormalizeCurrency(f.DisputeFeeCurrency)
+	switch {
+	case f.DisputeFee == "" && cur == "":
+		return
+	case f.DisputeFee == "" || cur == "":
+		bad("dispute_fee and dispute_fee_currency are given together, or neither is.")
+		return
+	case len(cur) != 3 || strings.Trim(cur, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "":
+		bad("dispute_fee_currency is %s: a currency is its three letters, as ISO 4217 writes it.",
+			f.DisputeFeeCurrency)
+		return
+	}
+	switch fee, read := w.amount(bad, "dispute_fee", f.DisputeFee, cur); {
+	case !read:
+	case fee < 0:
+		bad("dispute_fee is %s: what was kept is 0 or more.", f.DisputeFee)
+	default:
+		p.row.DisputeFee, p.row.DisputeFeeCurrency = &fee, cur
+	}
 }
 
 // warnProviders says how many payments were made through a payment

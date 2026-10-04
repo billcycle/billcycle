@@ -177,8 +177,9 @@ func refundOf(r refund) (provider.Refund, error) {
 
 // Charge reads a capture, as a refund or a dispute names it: the order it
 // took the money of, by which BillCycle knows the payment, what it took, the
-// refunds made of it, the oldest first, and its latest dispute as it stands
-// now (latestDispute), which is how BillCycle learns how a dispute ended.
+// refunds made of it, the oldest first, and its disputes as they stand now
+// (disputesOf), the latest of which is how BillCycle learns how a dispute
+// ended, each with what PayPal kept for it (dispute.fee).
 // PayPal lists a capture's refunds on its order rather than on the capture,
 // so the order is read too. Verify: that a capture's refunds are listed on
 // its order alone, under purchase_units[].payments.refunds.
@@ -216,16 +217,20 @@ func (p *Provider) Charge(ctx context.Context, id string) (provider.Charge, erro
 		// payment of BillCycle's, and its refunds and disputes are not read.
 		return out, nil
 	}
-	d, err := p.latestDispute(ctx, id)
+	ds, err := p.disputesOf(ctx, id)
 	if err != nil {
 		return provider.Charge{}, err
 	}
-	lost := map[string]bool{}
-	if d != nil {
+	for _, d := range ds {
 		read, err := disputeOf(d)
 		if err != nil {
 			return provider.Charge{}, err
 		}
+		out.Disputes = append(out.Disputes, read)
+	}
+	lost := map[string]bool{}
+	if len(ds) > 0 {
+		d, read := ds[len(ds)-1], out.Disputes[len(ds)-1]
 		if d.Status == "RESOLVED" && read.Status == provider.DisputeOpen {
 			p.client.log.Warn("PayPal resolved a dispute in a way BillCycle does not know, so its payment stays "+
 				"disputed: see how it ended in PayPal", "capture", id, "dispute", d.ID, "outcome", d.Outcome.Code)

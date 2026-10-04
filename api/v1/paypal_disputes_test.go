@@ -30,7 +30,8 @@ import (
 // the payment, PayPal's fee with it, went back to the payer, recorded as the
 // dispute lost, by PayPal's stand-in, and Home lists it lost; won, the
 // payment stands as it did, says so, and can be refunded again. Each is
-// decided once, and only once disputed.
+// decided once, and only once disputed. Either way PayPal keeps its fee for
+// the dispute, which the payment's page says.
 func TestAPayPalDisputeDecided(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
@@ -64,8 +65,9 @@ func TestAPayPalDisputeDecided(t *testing.T) {
 			simulate(devpay.SimulateDispute, http.StatusNoContent, "")
 			simulate(tt.kind, http.StatusNoContent, "")
 			got := page()
-			if got.Status != tt.status {
-				t.Fatalf("the dispute %s, the payment is %+v", tt.name, got)
+			if got.Status != tt.status || got.keptForDisputes() != "1500 USD" {
+				t.Fatalf("the dispute %s, the payment is %+v, PayPal keeping %s for it", tt.name, got,
+					got.keptForDisputes())
 			}
 			for _, typ := range []string{paypal.EventDisputeUpdated, paypal.EventDisputeResolved} {
 				var e models.PaymentEvent

@@ -84,6 +84,19 @@ func TestPaymentsThatStopTheImport(t *testing.T) {
 			})
 		}, "pay-mapleton-back: give_back is 80.00, and 50.00 of it went to no invoice and is left once its refunds " +
 			"are taken off."},
+		{"a dispute fee without its currency", func(f *importfile.File) { f.Payments[0].DisputeFee = "15.00" },
+			"pay-2025-0388: dispute_fee and dispute_fee_currency are given together, or neither is."},
+		{"a dispute fee's currency without the fee", func(f *importfile.File) { f.Payments[0].DisputeFeeCurrency = "USD" },
+			"pay-2025-0388: dispute_fee and dispute_fee_currency are given together, or neither is."},
+		{"a dispute fee in no currency", func(f *importfile.File) {
+			f.Payments[0].DisputeFee, f.Payments[0].DisputeFeeCurrency = "15.00", "U$"
+		}, "pay-2025-0388: dispute_fee_currency is U$: a currency is its three letters, as ISO 4217 writes it."},
+		{"a dispute fee below nothing", func(f *importfile.File) {
+			f.Payments[0].DisputeFee, f.Payments[0].DisputeFeeCurrency = "-15.00", "USD"
+		}, "pay-2025-0388: dispute_fee is -15.00: what was kept is 0 or more."},
+		{"a dispute fee with too many places", func(f *importfile.File) {
+			f.Payments[0].DisputeFee, f.Payments[0].DisputeFeeCurrency = "15.5", "JPY"
+		}, "pay-2025-0388: dispute_fee has more places than JPY has."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -94,6 +107,41 @@ func TestPaymentsThatStopTheImport(t *testing.T) {
 				t.Errorf("problems:\n%s\nwant %q", got, tc.says)
 			}
 		})
+	}
+}
+
+// What a payment provider kept for a payment's disputes comes across with
+// it, in the currency the provider kept it in, even one other than the
+// payment's, as a cost that takes nothing off the payment or its invoices;
+// a payment without one has none.
+func TestWhatAProviderKeptForDisputes(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	juniper := paymentOf(t, f, "pay-juniper-website")
+	juniper.DisputeFee, juniper.DisputeFeeCurrency = "15.00", "usd"
+	f.Payments[0].DisputeFee, f.Payments[0].DisputeFeeCurrency = "0.00", "EUR"
+	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+		payments := paymentsOf(t, tx)
+		for number, want := range map[string]struct {
+			fee      int64
+			currency string
+		}{"PAY-2026-0004": {1500, "USD"}, f.Payments[0].Number: {0, "EUR"}} {
+			p := payments[number]
+			if p.DisputeFee == nil || *p.DisputeFee != want.fee || p.DisputeFeeCurrency != want.currency ||
+				p.DisputeFeeMoves != 0 {
+				t.Errorf("%s kept %v %q from %d movements, want %d %s", number, p.DisputeFee, p.DisputeFeeCurrency,
+					p.DisputeFeeMoves, want.fee, want.currency)
+			}
+		}
+		if p := payments[f.Payments[1].Number]; p.DisputeFee != nil || p.DisputeFeeCurrency != "" {
+			t.Errorf("%s kept %v %q", p.Number, p.DisputeFee, p.DisputeFeeCurrency)
+		}
+		if inv := invoicesOf(t, tx)["INV-2026-0004"]; inv.Status != models.InvoicePaid || inv.AmountPaid != 64500 {
+			t.Errorf("INV-2026-0004: %+v", inv)
+		}
+	})
+	if got := said(w); got != "" {
+		t.Errorf("problems:\n%s", got)
 	}
 }
 

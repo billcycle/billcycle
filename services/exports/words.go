@@ -120,6 +120,8 @@ var english = map[string]string{ //nolint:gosec // words, a credit note's among 
 	"payments.csv.refundOf":                     "Refund of",
 	"payments.csv.to":                           "To",
 	"payments.csv.by":                           "By",
+	"exports.csv.payments.disputeFee":           "Dispute fee",
+	"exports.csv.payments.disputeFeeCurrency":   "Dispute fee currency",
 	"payments.recordedBy":                       "Recorded by {who}",
 	"payments.paidOnline":                       "Paid online",
 	"payments.chargedBy":                        "Charged by {who}",

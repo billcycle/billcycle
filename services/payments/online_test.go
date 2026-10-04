@@ -173,7 +173,10 @@ type online struct {
 	cardRead, removing func()
 	// chargeAs is what a charge read back answers, from what the stand-in
 	// says of it, where a test says: a dispute the stand-in never makes.
-	chargeAs func(provider.Charge) provider.Charge
+	// chargeReading is done as a charge is read back, before it is
+	// answered: what happens meanwhile.
+	chargeAs      func(provider.Charge) provider.Charge
+	chargeReading func()
 }
 
 func (o online) Name() string           { return o.name }
@@ -310,6 +313,9 @@ func (o online) Card(ctx context.Context, id string) (provider.Card, error) {
 
 func (o online) Charge(ctx context.Context, id string) (provider.Charge, error) {
 	ch, err := o.Provider.Charge(ctx, id)
+	if o.chargeReading != nil {
+		o.chargeReading()
+	}
 	if err != nil || o.chargeAs == nil {
 		return ch, err
 	}

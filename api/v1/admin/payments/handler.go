@@ -350,7 +350,10 @@ type sumResponse struct {
 // was paid from, "" for any other way. ProviderFee is what the provider kept
 // of it as its own fee, in minor units of ProviderFeeCurrency, which may not
 // be the payment's: null for one recorded by hand, and until the provider
-// says. It has the terms of the fee it was
+// says. DisputeFee is what the provider kept for the payment's disputes,
+// its fees less any it gave back, in minor units of DisputeFeeCurrency,
+// which may not be the payment's either: null until a dispute of it has
+// moved money, as the provider says it. It has the terms of the fee it was
 // charged, as they were when it was paid, which name the fee ("Card
 // processing fee, 3%"): FeePercent a percent, FeeFixed in minor units. Its
 // events are what the provider said of it, the latest first, which its trail
@@ -398,11 +401,13 @@ type paymentResponse struct {
 	Contact       string                  `json:"contact"`
 	BankEmails    []bankEmailResponse     `json:"bank_emails"`
 	AutopaySince  *agreementResponse      `json:"autopay_since"`
-	// ProviderFee is a pointer so that a fee of nothing is told apart from
-	// one not known yet.
+	// ProviderFee and DisputeFee are pointers so that a fee of nothing is
+	// told apart from one not known yet.
 	ProviderFee         *int64        `json:"provider_fee"`
 	ProviderFeeCurrency string        `json:"provider_fee_currency"`
 	Fields              []sheet.Field `json:"fields"`
+	DisputeFee          *int64        `json:"dispute_fee"`
+	DisputeFeeCurrency  string        `json:"dispute_fee_currency"`
 }
 
 // bankEmailResponse is one email that told the customer of a bank payment,
@@ -491,6 +496,7 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		listedResponse: newListedResponse(&f.Payment, &f.Customer, f.Failure), ProviderPayment: f.Payment.ProviderPayment,
 		ProviderCharge: f.Payment.ProviderCharge, PayerEmail: f.Payment.PayerEmail,
 		ProviderFee: f.Payment.ProviderFee, ProviderFeeCurrency: f.Payment.ProviderFeeCurrency,
+		DisputeFee: f.Payment.DisputeFee, DisputeFeeCurrency: f.Payment.DisputeFeeCurrency,
 		FeePercent: float64(f.Payment.FeeRate) / 1000, FeeFixed: f.Payment.FeeFixed, CreatedAt: f.Payment.CreatedAt.UTC(),
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),

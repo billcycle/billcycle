@@ -576,7 +576,9 @@ const (
 // inquiry, or ended without being decided, it no longer is (undisputed),
 // and a loss recorded before is undone; lost, its money went back to the
 // payer (disputeLost). A provider that says only that a charge was disputed
-// tells of a dispute that came, which is open.
+// tells of a dispute that came, which is open. Whatever it says, what the
+// provider kept for the charge's disputes is recorded as it says it now
+// (disputeFee).
 //
 // A payment still clearing cannot be disputed yet, and the event fails until
 // it has cleared, as the drawing's does. A payment BillCycle never took is
@@ -597,12 +599,19 @@ func (s *Service) applyDispute(ctx context.Context, tx *gorm.DB, e *models.Payme
 	case p.Status == models.PaymentPending:
 		return "", apierr.Conflict("%s was still clearing when the dispute arrived, so it could not be attached. "+
 			"Once the payment has cleared, a replay attaches it.", p.Number)
-	case d == nil || d.Status == provider.DisputeOpen:
-		return models.EventProcessed, s.disputed(ctx, tx, *p, d)
-	case d.Status == provider.DisputeLost:
-		return models.EventProcessed, s.disputeLost(ctx, tx, e, *p, *d)
 	}
-	return models.EventProcessed, s.undisputed(ctx, tx, *p, *d)
+	switch {
+	case d == nil || d.Status == provider.DisputeOpen:
+		err = s.disputed(ctx, tx, *p, d)
+	case d.Status == provider.DisputeLost:
+		err = s.disputeLost(ctx, tx, e, *p, *d)
+	default:
+		err = s.undisputed(ctx, tx, *p, *d)
+	}
+	if err != nil {
+		return "", err
+	}
+	return models.EventProcessed, s.disputeFee(ctx, tx, *p, *f.charge)
 }
 
 // disputed marks p disputed, with the trail's entry, which Home lists for

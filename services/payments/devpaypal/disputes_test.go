@@ -67,6 +67,12 @@ func TestDispute(t *testing.T) {
 		got.Dispute.Status != provider.DisputeOpen || got.Dispute.Amount != 233730 || got.Dispute.Currency != "USD" {
 		t.Errorf("Charge = %+v, %v", got, err)
 	}
+	// PayPal took its fee for the dispute as the payer disputed, which is
+	// the capture's only dispute.
+	if d := got.Dispute; d == nil || d.Fee == nil || *d.Fee != 1500 || d.FeeCurrency != "USD" || d.Moves != 1 ||
+		!reflect.DeepEqual(got.Disputes, []provider.Dispute{*d}) {
+		t.Errorf("the dispute's fee = %+v, of %+v", d, got.Disputes)
+	}
 	if _, err := p.Refund(t.Context(), provider.RefundRequest{
 		Reference: "PAY-1:0", ChargeID: res.ChargeID, Amount: 100, Currency: "USD",
 	}); !errors.Is(err, provider.ErrNothingToRefund) {
@@ -123,14 +129,15 @@ func TestDecideDispute(t *testing.T) {
 		outcome  map[string]any
 		refunded int64
 		left     bool
+		moves    int
 	}{
-		{"won", 0, true, provider.DisputeWon, map[string]any{"outcome_code": "RESOLVED_SELLER_FAVOUR"}, 0, true},
+		{"won", 0, true, provider.DisputeWon, map[string]any{"outcome_code": "RESOLVED_SELLER_FAVOUR"}, 0, true, 1},
 		{"lost", 0, false, provider.DisputeLost, map[string]any{
 			"outcome_code": "RESOLVED_BUYER_FAVOUR", "amount_refunded": map[string]any{"currency_code": "USD", "value": "2337.30"},
-		}, 0, false},
+		}, 0, false, 2},
 		{"lost, after a refund", 30000, false, provider.DisputeLost, map[string]any{
 			"outcome_code": "RESOLVED_BUYER_FAVOUR", "amount_refunded": map[string]any{"currency_code": "USD", "value": "2037.30"},
-		}, 30000, false},
+		}, 30000, false, 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			p, s := stand(t)
@@ -168,6 +175,12 @@ func TestDecideDispute(t *testing.T) {
 				got.Dispute.Amount != want || got.Dispute.ID != resources[1]["dispute_id"] ||
 				got.AmountRefunded != tt.refunded {
 				t.Errorf("Charge = %+v (%+v), %v", got, got.Dispute, err)
+			}
+			// PayPal keeps its fee however the dispute ends; lost, what went
+			// back to the payer moved the business's money a second time.
+			if d := got.Dispute; d == nil || d.Fee == nil || *d.Fee != 1500 || d.FeeCurrency != "USD" ||
+				d.Moves != tt.moves || len(got.Disputes) != 1 {
+				t.Errorf("the dispute's fee = %+v, of %+v", d, got.Disputes)
 			}
 			_, err = p.Refund(t.Context(), provider.RefundRequest{
 				Reference: "PAY-1:1", ChargeID: res.ChargeID, Amount: 100, Currency: "USD",

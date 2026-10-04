@@ -480,7 +480,11 @@ A payment by card, bank account or PayPal comes across as one made that
 way, with no record of it at the payment provider: a refund of it is made
 by hand, as the dry run says. Its status says how much of it went back,
 as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
-`part_refunded` when some, and `refunded` when all of it.
+`part_refunded` when some, and `refunded` when all of it. What the
+provider kept for its disputes comes across with it, in the currency the
+provider kept it in, which can be other than the payment's: a cost, shown
+on the payment's page and in the reports, which takes nothing off the
+payment or its invoices.
 
 <!-- importfile: Payment -->
 | Field | Type | Required | What it holds |
@@ -498,6 +502,8 @@ as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
 | `give_back` | money | no | what of the money that went to no invoice staff marked to give back to the customer as they recorded it, rather than keep as their account credit, less what its refunds gave back of it since, which take it first: at most what is left of that money. It is no credit, and Payments' Refunds lists it until a refund takes it. Given, even as 0.00 once all of it went back, the payment's receipt says that money is to be given back; left out, all of it is account credit |
+| `dispute_fee` | money | no | what the payment provider kept for the payment's disputes, from 0, in `dispute_fee_currency`: what is left of their fees once any given back on a dispute won. Given with `dispute_fee_currency` alone |
+| `dispute_fee_currency` | text 3 | no | the currency `dispute_fee` is in, its ISO 4217 code: the provider's balance's, which can be other than the payment's |
 | `fields` | fields | no | what it holds in custom fields on payments |
 
 ### allocations
