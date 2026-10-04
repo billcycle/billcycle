@@ -932,6 +932,7 @@ describe("what the payment provider kept of a payment", () => {
             refunded_on: "2026-12-05",
             refunded_by: "Lee Chen",
             invoices: [],
+            reversed_on: "",
           },
         ],
       }),
@@ -964,6 +965,7 @@ const gaveBack = (amount: number, day: number, more: Partial<Refund> = {}): Refu
   note: "",
   refunded_on: `2026-12-${String(day).padStart(2, "0")}`,
   refunded_by: "Lee Chen",
+  reversed_on: "",
   invoices: [
     {
       number: "INV-2026-0402",
@@ -1575,6 +1577,77 @@ describe("a payment disputed", () => {
         .map((li) => li.get(".bc-refund-line").text()),
     ).toEqual(["$978.50Dec 8, 2026 · to Visa ••4242 · by Stripe · Dispute lost"]);
     expect(trail()[0]).toBe("Stripe refunded $978.50: Dispute lost | Today, 10:00 AM");
+  });
+
+  // The dispute of December 4 lost, its money back on December 6.
+  const lostThenBack = (more: Partial<Refund> = {}): Refund =>
+    gaveBack(97850, 4, {
+      fee: 2850,
+      reason: "dispute_lost",
+      refunded_by: "Stripe",
+      invoices: [],
+      reversed_on: "2026-12-06",
+      ...more,
+    });
+  // named names the business Fjord Works, for the money to say what it keeps.
+  const named = () => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjord.example",
+      brand: null,
+      portal: firstStart,
+      notice: "",
+      can_pay: false,
+    };
+  };
+
+  it("lists a lost dispute whose money came back in Refunds alone, marked Reversed in green, with the day", async () => {
+    named();
+    await opened({
+      status: "succeeded",
+      refundable: 97850,
+      refundable_fee: 2850,
+      refunds: [lostThenBack()],
+      trail: [
+        ended("payments.dispute_reversed", { amount: 97850, fee: 2850, dispute: "du_1", settled: true }),
+        paidOnlineEntry(),
+      ],
+    });
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(wrapper!.find(".alert-secondary").exists()).toBe(false);
+    expect(lines()).toEqual(["Toward invoices$950.00", "Card processing fee, 3%$28.50", "Fjord Works keeps$978.50"]);
+    const li = card("Refunds").get("li");
+    expect(li.findAll(".bc-refund-line > div").map((d) => d.text())).toEqual([
+      "$978.50",
+      "Dec 4, 2026 · to Visa ••4242 · by Stripe · Dispute lost",
+      "Reversed Dec 6, 2026: the money came back",
+    ]);
+    const badge = li.get(".bc-badge");
+    expect([badge.text(), badge.attributes("data-tone")]).toEqual(["Reversed", "ok"]);
+    expect(said(card("Refunds").get("p"))).toBe("$978.50 can still be refunded.");
+  });
+
+  it("says what stands given back of a payment whose lost dispute came back, and nothing of the loss", async () => {
+    named();
+    await opened({
+      status: "part_refunded",
+      refundable: 97850 - 40500,
+      refundable_fee: 2850,
+      refunds: [lostThenBack(), gaveBack(40500, 8, { reason: "customer_asked", refunded_by: "Sam Ortiz" })],
+    });
+    expect(wrapper!.get(".alert-secondary").text()).toBe(
+      "$405.00 refunded on December 8, 2026: Customer asked. The card fee was kept.",
+    );
+    expect(lines().slice(2)).toEqual(["Refunded, Dec 8−$405.00", "Fjord Works keeps$573.50"]);
+    expect(
+      card("Refunds")
+        .findAll(".bc-badge")
+        .map((b) => b.text()),
+    ).toEqual(["Reversed", "Refunded"]);
+    expect(card("Refunds").findAll("[data-test=refund-reversed]")).toHaveLength(1);
   });
 
   it("says in the trail how else a dispute ended, each in its colour", async () => {

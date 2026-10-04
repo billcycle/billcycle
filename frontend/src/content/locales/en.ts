@@ -6220,6 +6220,11 @@ export const en = {
       refundLine: "{date} · by {who} · {why}",
       // Of one paid online, with the card it went back to: "Jul 18, 2026 · to Mastercard ••8812 · by Sam Ortiz · …".
       refundLineTo: "{date} · to {card} · by {who} · {why}",
+      // Under a lost dispute's refund whose money came back, the card holder's bank having decided for the business
+      // after all, which the drawing never shows: "Reversed Dec 6, 2026: the money came back", and its badge, in green,
+      // in place of Refunded.
+      reversedLine: "Reversed {date}: the money came back",
+      reversed: "Reversed",
       stillRefundable: "{amount} can still be refunded.",
       details: "Details",
       customer: "Customer",

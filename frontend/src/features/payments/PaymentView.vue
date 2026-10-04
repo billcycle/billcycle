@@ -82,7 +82,10 @@ import { startSentence } from "@/utils/words";
 // One the card holder's bank disputed, which the drawing never shows, says so over the page as the drawing says a
 // payment's other states, in red: what a dispute means, that none of it can be refunded meanwhile, and where it is
 // answered, with Open in Stripe leading to the payment there, as Home's row for it leads here; the Refunds card says
-// nothing can be refunded rather than offering it.
+// nothing can be refunded rather than offering it. A dispute lost takes the money back as a refund. Once the bank decides
+// for the business after all and the money comes back, the Refunds card still lists the loss, with the day the money came
+// back and «Reversed» in green in place of «Refunded»; nothing else counts it as gone: neither the money, nor the alert
+// over the page, nor what can still go back.
 //
 // A bank payment is the drawing's Bank, clearing while its bank has yet to confirm it: an alert over the page says how
 // long clearing takes, the day it should clear about, the invoices that show it as clearing, and who is emailed if the
@@ -289,10 +292,12 @@ const reasonOf = (said: string): string => said.trim().replace(/[.!]+$/, "");
 const returnedWhy = computed(() => reasonOf(p.value?.failure ?? ""));
 
 // What went back of it, and why: a refund's note when staff wrote one, or the reason it was given for, a dispute lost
-// among them; nothing for a trail's entry that wrote down neither, rather than a key with no words.
+// among them; nothing for a trail's entry that wrote down neither, rather than a key with no words. The money of a lost
+// dispute that came back is in the Refunds card alone (refunds); what stands given back (standing) leaves it out.
 const refunds = computed(() => p.value?.refunds ?? []);
-const refunded = computed(() => refunds.value.reduce((sum, r) => sum + r.amount, 0));
-const last = computed(() => refunds.value.at(-1) ?? null);
+const standing = computed(() => refunds.value.filter((r) => !r.reversed_on));
+const refunded = computed(() => standing.value.reduce((sum, r) => sum + r.amount, 0));
+const last = computed(() => standing.value.at(-1) ?? null);
 const why = (r: { reason: string; note: string }): string =>
   r.note || (saidReasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
 const canRefund = computed(() => session.can("payments.refund") && (p.value?.refundable ?? 0) > 0);
@@ -683,7 +688,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   bank ? t("payments.view.noFeeBank") : t("payments.view.noFees")
                 }}</span>
               </div>
-              <div v-for="(r, i) in refunds" :key="i" class="bc-row-line">
+              <div v-for="(r, i) in standing" :key="i" class="bc-row-line">
                 <span class="text-body-secondary">{{
                   t("payments.view.refunded", { day: calendarDay(r.refunded_on) })
                 }}</span><span class="text-end bc-money">{{ amount(-r.amount) }}</span>
@@ -786,8 +791,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                           })
                     }}
                   </div>
+                  <div v-if="r.reversed_on" class="small text-body-secondary" data-test="refund-reversed">
+                    {{ t("payments.view.reversedLine", { date: dayAndYear(r.reversed_on) }) }}
+                  </div>
                 </div>
-                <StatusBadge v-bind="words.badge('refunded')">{{ words.status("refunded") }}</StatusBadge>
+                <StatusBadge v-if="r.reversed_on" tone="ok">{{ t("payments.view.reversed") }}</StatusBadge>
+                <StatusBadge v-else v-bind="words.badge('refunded')">{{ words.status("refunded") }}</StatusBadge>
               </li>
             </ul>
             <p v-if="p.refundable > 0" class="small text-body-secondary m-0 px-3 py-2 border-top">

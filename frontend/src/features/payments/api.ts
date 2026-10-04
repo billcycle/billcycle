@@ -254,7 +254,9 @@ export const saidReasons: readonly string[] = [...refundReasons, ...unofferedRea
 
 // Refund is money given back from a payment (refundResponse): how much, in minor units of the payment's currency, and
 // how much of that was the card fee, why, with what staff wrote, the day it went back (the business's, as 2026-12-31)
-// and who gave it, and how much came off each invoice, in the order it came off them.
+// and who gave it, and how much came off each invoice, in the order it came off them. The money a lost dispute took
+// that came back, once the card holder's bank decided for the business after all, says the day it came back
+// (reversed_on, "" for every other refund): it is the payment's again, and came off no invoice.
 export interface Refund {
   amount: number;
   fee: number;
@@ -263,6 +265,7 @@ export interface Refund {
   refunded_on: string;
   refunded_by: string;
   invoices: Paid[];
+  reversed_on: string;
 }
 
 // Payment is a payment as its page shows it (paymentResponse): as the list has it, with when it was recorded, what it

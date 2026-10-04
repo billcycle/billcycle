@@ -37,6 +37,7 @@ const refunded = payment({
       note: "",
       refunded_on: "2026-12-08",
       refunded_by: "Sam Ortiz",
+      reversed_on: "",
       invoices: [
         {
           number: "INV-2026-0402",
