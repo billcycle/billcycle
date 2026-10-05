@@ -89,8 +89,9 @@
   max-width: 20rem;
 }
 
-// Sending mail: the security and keep-trying selects, as wide as their longest choice; the seconds to wait; and the
-// address a test goes to, which takes the room beside its button.
+// Sending mail: the security and keep-trying selects, as wide as their longest choice; the seconds to wait; the
+// address a test goes to, which takes the room beside its button; the DKIM selector, room for a long one beside
+// Check again; and Your domain's lines, each dot level with the first line of its words, which a long one wraps past.
 .bc-mail-choice {
   max-width: 14rem;
 }
@@ -100,6 +101,13 @@
 .bc-mail-to {
   min-width: 15rem;
   max-width: 20rem;
+}
+.bc-mail-selector {
+  width: 14rem;
+  max-width: 100%;
+}
+.bc-mail-line .bc-dot {
+  margin-top: calc(0.75em - 4px);
 }
 
 // Server: the log level's selects, as wide as their longest choice.

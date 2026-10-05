@@ -19,14 +19,14 @@ import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 // takes the dark scheme's colours (data-bs-theme on its inner part). The same rail is the panel the menu button opens on
 // a phone (AdminLayout).
 //
-// A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; Customers, Quotes, Invoices, Subscriptions, Credit notes and Payments, under Billing; Projects, the first of
-// Work, Time after it for the roles that log time, and Products, the last; Reports, Emails, Payment events and
-// Activity, under Records. The rest of the drawing's places join as their pages do. Beside Invoices is how many are
-// overdue, and beside Emails and Payment events how many failed that nobody has dealt with, each in red while any are,
-// as the frame last asked (AdminLayout) or a page last counted. Beside Subscriptions is how many autopay is failing
-// for, in the warning colour, and beside Quotes how many wait on customers, in the plain count's, as drawn. The place
-// one is on is marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
+// Every place the drawing has is here, each only for a role that may open it: Home, above every group, for every role;
+// Customers, Quotes, Invoices, Subscriptions, Credit notes and Payments, under Billing; Projects, the first of Work,
+// Time after it for the roles that log time, and Products, the last; Reports, Emails, Payment events and Activity,
+// under Records. Beside Invoices is how many are overdue, and beside Emails and Payment events how many failed that
+// nobody has dealt with, each in red while any are, as the frame last asked (AdminLayout) or a page last counted.
+// Beside Subscriptions is how many autopay is failing for, in the warning colour, and beside Quotes how many wait on
+// customers, in the plain count's, as drawn. The place one is on is marked for a screen reader (aria-current) and drawn
+// with the mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
 // help is asked first.

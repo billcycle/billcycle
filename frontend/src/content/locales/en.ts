@@ -9758,6 +9758,7 @@ export const en = {
       paypal_vault: "saved accounts PayPal allows",
       smtp_timeout: "mail server’s timeout",
       keep_trying: "time emails are tried for",
+      dkim_selector: "DKIM selector",
       log_level: "log level",
       debug_for: "length of debug logging",
       directory: "directory sign-in",
@@ -9892,7 +9893,7 @@ export const en = {
     fromName: "From name",
     fromNameDefault: "the business name",
     fromAddress: "From address",
-    fromAddressHelp: "Your domain must allow the mail server to send for it (SPF, DKIM and DMARC).",
+    fromAddressHelp: "Your domain must allow the mail server to send for it (SPF, DKIM and DMARC, below).",
     fromAddressDefault: "the billing email",
     replyTo: "Replies go to",
     replyToLabel: "Reply-to address",
@@ -9975,6 +9976,70 @@ export const en = {
     whyPassword: "the password asks you to sign in again",
     whyBoth: "the server and the password ask you to sign in again",
     blocked: "a test must pass first",
+    // Your domain, under Delivery: whether the domain email is from lets the mail server send for it, as the servers
+    // that receive the email check it. Each of SPF, DKIM and DMARC is a line, its name in bold and then what its
+    // result says, in words for each result the server names.
+    domain: {
+      title: "Your domain",
+      help: "Whether {domain} lets this server send as {from}.",
+      helpNoFrom: "Whether your domain lets this server send as the address mail is from.",
+      noServer: "Checked once a server is set",
+      noFrom: "Checked once there is an address to send from",
+      checking: "Checking…",
+      checked: "Checked {when}",
+      // Under MAIL_SENDER=log a stand-in answers in place of DNS, which the source line says.
+      standIn: "· a stand-in answered, not DNS",
+      again: "Check again",
+      selector: "DKIM selector",
+      selectorLabel: "The DKIM selector, the name before ._domainkey in DNS",
+      selectorNone: "None",
+      names: { spf: "SPF", dkim: "DKIM", dmarc: "DMARC" },
+      // The server, with the address of it a result is for, when its addresses came to different results.
+      at: "{server} at {address}",
+      // Where the DMARC record that answered is, when it is the organization's rather than the domain's own.
+      record: "({domain}’s record)",
+      unanswered: "could not be looked up: {problem}",
+      spf: {
+        pass: "allows {server}",
+        fail: "does not allow {server}: mail it sends may be refused",
+        softfail: "doubts {server}: mail it sends may go to spam",
+        neutral: "neither allows nor refuses {server}: mail it sends gets no help from it",
+        none: "has no record: nothing says {server} may send for {domain}",
+        too_many_lookups: "is broken: it takes more than 10 DNS lookups, past what receivers follow",
+        too_many_void: "is broken: it looks up more than 2 names that are not there, past what receivers allow",
+        two_records: "is broken: {domain} has more than one record, and receivers take none",
+        broken: {
+          syntax: "is broken: {domain}’s record has {term}, which receivers cannot read",
+          no_record: "is broken: it leads to {domain}, which has no record",
+        },
+        // What the check cannot evaluate rightly, which receivers may: it says so rather than guess.
+        cannot_tell: {
+          macros: "cannot be checked here: {term} is filled in for each email",
+          exists: "cannot be checked here: {term} asks DNS about each email",
+          ptr: "cannot be checked here: {term} goes by the reverse DNS of whoever sends",
+          relay: "cannot be checked: {server} is a relay, whose address on the internet is not known here",
+          no_address: "cannot be checked: {server} has no address in DNS",
+          // A provider's server the record does not let through: its mail may leave from addresses the record lists.
+          provider:
+            "does not list {server}, but a provider’s mail may leave from other addresses: check that the record includes what your provider asks for",
+        },
+      },
+      dkim: {
+        key: "signs with the key in DNS",
+        no_key: "has no key at {name}: mail signed with it fails",
+        revoked: "key at {name} is revoked: mail signed with it fails",
+        broken: "key at {name} cannot be read: mail signed with it fails",
+        no_selector: "needs the selector your mail server signs with: set it below",
+      },
+      dmarc: {
+        none: "is p=none: mail that fails is delivered anyway",
+        quarantine: "is p=quarantine: mail that fails goes to spam",
+        reject: "is p=reject: mail that fails is refused",
+        no_record: "has no record: receivers decide for themselves what to do with mail that fails",
+        two_records: "has more than one record, so receivers ignore it",
+        broken: "cannot be read, so receivers ignore it",
+      },
+    },
   },
   // Settings › Staff sign-in: how staff sign in to admin. Local accounts keep their password in BillCycle, held to the
   // rules here, and locked after wrong ones; Sessions say how long a sign-in lasts. Each section's settings ask for the

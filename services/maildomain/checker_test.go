@@ -208,8 +208,8 @@ func TestTheCheckerKeepsItsAnswer(t *testing.T) {
 }
 
 // What the settings have checked: the from address, or the billing email
-// without one, and the server, which is a relay on this server when it keeps
-// no connection private.
+// without one, the server, which is a relay on this server when it keeps no
+// connection private, and the selector DKIM signs with.
 func TestSubjectOf(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -224,6 +224,8 @@ func TestSubjectOf(t *testing.T) {
 		}, want: maildomain.Subject{From: from, Server: "localhost", Relay: true}},
 		{name: "through no server", change: func(v *settings.Values) { v.Mail.SMTPHost = "" },
 			want: maildomain.Subject{From: from}},
+		{name: "with a selector", change: func(v *settings.Values) { v.Mail.DKIMSelector = "s1" },
+			want: maildomain.Subject{From: from, Server: server, Selector: "s1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

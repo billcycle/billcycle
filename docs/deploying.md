@@ -1042,7 +1042,10 @@ Before the first invoice goes out:
    unless set), its username and password, and who mail is from. The
    domain of the from address must allow the server to send for it (SPF,
    DKIM and DMARC). Send a test tries what is typed before it is saved.
-   Until a server is set, every email waits in the outbox.
+   Until a server is set, every email waits in the outbox. Your domain,
+   under Delivery, says whether the domain lets the server send for it,
+   once the DKIM selector the server signs with is typed there: the name
+   before `._domainkey` in its DKIM record.
 5. **Settings › Payments.** Each provider is a few steps on its card:
    - **Stripe:** paste the publishable key and the secret key, and Check
      with Stripe. Then have Stripe send its payment events to BillCycle,

@@ -137,6 +137,22 @@ func TestTheDomainCheck(t *testing.T) {
 	}
 	ran(t, 1, "")
 
+	// A selector is checked as it is saved: under s2 there is no key, and
+	// under s1, typed as the name its key is under, there is.
+	save(t, map[string]any{"dkim_selector": "s2"})
+	if d := read(t, http.MethodGet, mailDomainPath).DKIM; d.Result != "no_key" || d.State != "danger" ||
+		d.Name != "s2._domainkey.example.com" {
+		t.Fatalf("DKIM with no key: %+v", d)
+	}
+	ran(t, 2, "")
+	a.dns.set("s1._domainkey.example.com", "v=DKIM1; k=ed25519; p=11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=")
+	save(t, map[string]any{"dkim_selector": "S1._domainkey.example.com"})
+	if d := read(t, http.MethodGet, mailDomainPath).DKIM; d.Result != "key" || d.State != "ok" || d.Selector != "s1" ||
+		d.Name != "s1._domainkey.example.com" {
+		t.Fatalf("DKIM with its key: %+v", d)
+	}
+	ran(t, 1, "")
+
 	// A server with an address of each kind, only one of them allowed: the
 	// other is the one told.
 	a.dns.set("example.com", "v=spf1 ip4:192.0.2.0/24 -all")
@@ -189,11 +205,13 @@ func TestTheDomainCheckInDevelopment(t *testing.T) {
 	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sortiz", samPassword, computerUA)
 	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail", cookie: sam,
-		body: map[string]any{"from_address": "billing@example.com", "smtp_host": "smtp.example.com"}}), http.StatusOK, "")
+		body: map[string]any{"from_address": "billing@example.com", "smtp_host": "smtp.example.com", "dkim_selector": "s1"}}),
+		http.StatusOK, "")
 	rec := a.do(request{method: http.MethodPost, path: mailDomainChecks, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	got := decode[mailDomainBody](t, rec)
-	if !got.StandIn || got.SPF.Result != "pass" || got.DMARC.Result != "none" || got.DMARC.State != "warn" {
+	if !got.StandIn || got.SPF.Result != "pass" || got.DKIM.Result != "key" || got.DMARC.Result != "none" ||
+		got.DMARC.State != "warn" {
 		t.Fatalf("the stand-in's answer: %s", rec.Body)
 	}
 }

@@ -720,6 +720,11 @@ type Mail struct {
 	// KeepTrying is how long an email the server will not take is tried
 	// again before it is marked failed, one of KeepTryingFor.
 	KeepTrying time.Duration `setting:"keep_trying"`
+
+	// DKIMSelector is the selector the mail server signs DKIM with, the name
+	// before ._domainkey that says where in DNS its key is, which the domain
+	// check looks under. Empty, DKIM is not checked: no record names it.
+	DKIMSelector string `setting:"dkim_selector"`
 }
 
 // HasServer reports whether there is a mail server to send through.
@@ -1260,6 +1265,9 @@ func tidy(v Values) Values {
 	// A host is the same in any case, and with the dot DNS allows at its end.
 	m.SMTPHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(m.SMTPHost)), ".")
 	m.SMTPSecurity = strings.ToLower(strings.TrimSpace(m.SMTPSecurity))
+	// So is a selector, which pasted as the name its key is under is the part
+	// before ._domainkey.
+	m.DKIMSelector, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(m.DKIMSelector)), "._domainkey")
 
 	level := strings.ToLower(strings.TrimSpace(v.Server.LogLevel))
 	if level == "warning" {
@@ -1419,6 +1427,9 @@ const (
 	// and maxGroups for a long list of the directory's groups.
 	maxCertificates = 64 << 10
 	maxGroups       = 10000
+	// maxSelector leaves the name a DKIM key is under, the selector's labels
+	// before the domain's, room within the 253 bytes DNS allows.
+	maxSelector = 100
 )
 
 func checkGeneral(g General) error {
@@ -1541,6 +1552,10 @@ func checkMail(m Mail) error {
 	}
 	if m.SMTPTimeout < time.Second || m.SMTPTimeout > 5*time.Minute {
 		return invalid(SectionMail, "smtp_timeout", "%s must be from 1 second to 5 minutes.")
+	}
+	if m.DKIMSelector != "" && (len(m.DKIMSelector) > maxSelector || !isLabels(m.DKIMSelector)) {
+		return invalid(SectionMail, "dkim_selector",
+			"%s must be the name before ._domainkey in DNS, such as s1 or google, of letters, digits and hyphens.")
 	}
 	return oneOf(SectionMail, "keep_trying", formatDuration(m.KeepTrying))
 }
@@ -2140,6 +2155,7 @@ var labels = map[string]string{
 	"mail.smtp_password":                "The password",
 	"mail.smtp_timeout":                 "The wait for the mail server",
 	"mail.keep_trying":                  "How long to keep trying",
+	"mail.dkim_selector":                "The DKIM selector",
 	"signin.directory":                  "Whether staff sign in with the directory",
 	"signin.directory_servers":          "The directory's servers",
 	"signin.directory_ca":               "The directory's certificate",
@@ -2191,9 +2207,13 @@ func isHost(s string) bool {
 	if net.ParseIP(s) != nil {
 		return true
 	}
-	if len(s) > 253 {
-		return false
-	}
+	return len(s) <= 253 && isLabels(s)
+}
+
+// isLabels reports whether s is labels of DNS's between dots: lower-case
+// letters, digits, hyphens and underscores, none empty, longer than 63, or
+// starting or ending with a hyphen.
+func isLabels(s string) bool {
 	for _, label := range strings.Split(s, ".") {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false

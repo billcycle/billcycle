@@ -252,7 +252,8 @@ Sending mail whether the domain email is from lets the mail server send
 for it, asks a stand-in in place of DNS, so that it looks nothing up.
 Whatever the from address and the server, the stand-in answers as the
 page is drawn: SPF allows the server, DKIM finds a key under any
-selector, and DMARC is `p=none`, which needs a look.
+selector, and DMARC is `p=none`, which needs a look. The line under Your
+domain says that a stand-in answered.
 
 ### The interface
 

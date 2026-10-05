@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json, sam } from "@/__tests__/staff";
 import type { Health, MailTest, Setting, Settings } from "@/features/settings/api";
+import DomainCheck from "@/features/settings/components/DomainCheck.vue";
 import MailView from "@/features/settings/MailView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
@@ -56,6 +57,7 @@ function view(
     setting("smtp_password", null, { default: null, secret: true, set: true, recent: true, changed: stamp }),
     setting("smtp_timeout", "15s", { kind: "duration", default: "15s", changed: null }),
     setting("keep_trying", "24h", { kind: "duration", default: "24h", changed: null, choices: ["1h", "24h", "72h"] }),
+    setting("dkim_selector", ""),
   ].map((s) => ({ ...s, ...change[s.name] }));
   return {
     sections: [
@@ -125,7 +127,8 @@ async function open(me: Staff = admin, settings = view()) {
     ],
   });
   await router.push("/settings/mail");
-  wrapper = mount(MailView, { global: { plugins: [router] } });
+  // Your domain reads the check itself, which DomainCheck.spec.ts tests: here it is what the page gives it.
+  wrapper = mount(MailView, { global: { plugins: [router], stubs: { DomainCheck: true } } });
   await flushPromises();
   return wrapper;
 }
@@ -399,6 +402,62 @@ describe("Settings › Sending mail", () => {
     expect(sent(2).body).toEqual({ smtp_host: "" });
     expect(w.get(".alert-warning").text()).toBe("The sealed password was removed with the server it was typed for.");
     expect(w.get(".bc-sidenav .bc-dot").classes()).toContain("warn");
+  });
+
+  it("gives Your domain what it checks, as saved, and saves the selector typed in it", async () => {
+    const w = await open(admin, view({ from_address: { value: "invoices@harborpine.example" } }));
+    const domain = () => w.getComponent(DomainCheck);
+    const subject = JSON.stringify(["invoices@harborpine.example", "mail.harborpine.example", "starttls", ""]);
+    expect(domain().props()).toEqual({
+      from: "invoices@harborpine.example",
+      subject,
+      selector: "",
+      dirty: false,
+      was: "none",
+      error: "",
+    });
+
+    domain().vm.$emit("update:selector", "s1");
+    await flushPromises();
+    expect(domain().props()).toMatchObject({ selector: "s1", dirty: true, was: "none", subject });
+    // A selector is no setting a mail server takes mail by, so it is saved without a test.
+    expect(bar(w)).toBe("1 unsaved change");
+
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          error: "The DKIM selector must be the name before ._domainkey in DNS.",
+          code: "validation_failed",
+          details: { setting: "dkim_selector" },
+        },
+        422,
+      ),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(2)).toEqual({ method: "PATCH", path: "/api/v1/admin/settings/mail", body: { dkim_selector: "s1" } });
+    expect(domain().props("error")).toBe("The DKIM selector must be the name before ._domainkey in DNS.");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+
+    fetchMock.mockResolvedValueOnce(
+      saved({ from_address: { value: "invoices@harborpine.example" }, dkim_selector: { value: "s1" } }),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(domain().props()).toMatchObject({
+      selector: "s1",
+      dirty: false,
+      error: "",
+      subject: JSON.stringify(["invoices@harborpine.example", "mail.harborpine.example", "starttls", "s1"]),
+    });
+  });
+
+  it("checks the billing email's domain while mail is from it", async () => {
+    const w = await open();
+    expect(w.getComponent(DomainCheck).props()).toMatchObject({
+      from: "billing@harborpine.example",
+      subject: JSON.stringify(["billing@harborpine.example", "mail.harborpine.example", "starttls", ""]),
+    });
   });
 
   it("shows a role that may only look what is set, and sends nothing", async () => {
