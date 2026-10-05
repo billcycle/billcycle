@@ -10,8 +10,8 @@ const ONLINE = ["card", "bank_account", "paypal"];
 
 // useWayWords says the ways money came as By method and Fees collected name them: a payment provider by its name, the
 // way through it or that staff recorded it, a card's brand, what each provider kept of what was paid through it as a
-// share ("Stripe kept 3.03% on cards and 0.45% on bank accounts, and PayPal kept 3.69%"), and what a fee costs
-// customers now ("3%", "No fee").
+// share ("Stripe kept 3.03% on cards and 0.45% on bank accounts, and PayPal kept 3.69%"), what each kept besides for
+// disputes ("Stripe kept $15.00 more for disputes."), and what a fee costs customers now ("3%", "No fee").
 export function useWayWords() {
   const { t, te, locale } = useI18n();
   const words = useReportWords();
@@ -48,6 +48,25 @@ export function useWayWords() {
     return each.length === 2 ? t("reports.methods.keptTwo", { first: each[0], second: each[1] }) : list(each);
   }
 
+  // disputesLine is what each provider kept besides for the disputes of what was paid through it, in currency, each
+  // provider once, as a sentence: "Stripe kept $15.00 more for disputes, and PayPal kept $20.00 more for disputes.";
+  // or "" when none kept any.
+  function disputesLine(ways: Way[], currency: string): string {
+    const by = new Map<string, number>();
+    for (const w of ways.filter((x) => x.provider && x.disputes)) {
+      by.set(w.provider, (by.get(w.provider) ?? 0) + w.disputes);
+    }
+    const each = [...by].map(([name, minor]) =>
+      t("reports.methods.keptForDisputes", { provider: provider(name), amount: words.amount(minor, currency) }),
+    );
+    if (each.length === 0) {
+      return "";
+    }
+    const list = (parts: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(parts);
+    const kept = each.length === 2 ? t("reports.methods.keptTwo", { first: each[0], second: each[1] }) : list(each);
+    return t("reports.methods.disputesLine", { kept });
+  }
+
   // pays is what a fee costs customers now, as a table says it: "3%", "2.9% + $0.30", or "No fee".
   const pays = (fee: Fee | null, currency: string): string =>
     fee?.on ? feeTerms(fee.percent, fee.fixed, currency, locale.value) : t("reports.noFee");
@@ -67,5 +86,5 @@ export function useWayWords() {
     return pays(w.method === "card" ? terms.card : null, currency);
   }
 
-  return { provider, through, brand, keptLine, pays, paysOn };
+  return { provider, through, brand, keptLine, disputesLine, pays, paysOn };
 }

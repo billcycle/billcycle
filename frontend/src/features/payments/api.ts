@@ -284,7 +284,9 @@ export interface Refund {
 // when it is saved for autopay and who agreed; null for any other payment.
 //
 // provider_fee is what the payment provider kept of it as its own fee, in minor units of provider_fee_currency, which
-// may not be the payment's: null for one recorded by hand, and until the provider says. fields are the business's own
+// may not be the payment's: null for one recorded by hand, and until the provider says. dispute_fee is what it kept
+// besides for the payment's disputes, as their movements of money say now, in minor units of dispute_fee_currency,
+// which may not be the payment's either: null for a payment never disputed at a cost. fields are the business's own
 // fields on payments, every one in its order, with what it holds in each ("" or [] for nothing), as staff see them all.
 export interface Payment extends Listed {
   provider_payment: string;
@@ -292,6 +294,8 @@ export interface Payment extends Listed {
   payer_email: string;
   provider_fee: number | null;
   provider_fee_currency: string;
+  dispute_fee: number | null;
+  dispute_fee_currency: string;
   fee_percent: number;
   fee_fixed: number;
   created_at: string;

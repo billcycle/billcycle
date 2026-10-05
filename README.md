@@ -231,8 +231,15 @@ What Stripe's dashboard would do is an API call for an Admin signed in:
 `POST /api/v1/admin/dev/payments/{number}/events` with `{"kind": "refund",
 "amount": 1000}` (in cents; 0 for all of it) or `{"kind": "dispute"}`, and
 then `{"kind": "dispute_won"}` or `{"kind": "dispute_lost"}` for the bank's
-decision. A payment made with PayPal takes the same four, as PayPal's own
-pages and PayPal's decision would do them. `PUT /api/v1/admin/dev/outage`
+decision, and `{"kind": "dispute_reversed"}` for a loss the bank undoes
+later. `{"kind": "inquiry"}` has the bank ask first, which takes no money:
+`dispute_won` closes it, and `dispute` escalates it into a chargeback of
+its own. A chargeback costs a $15.00 fee, 1,500 of the smallest unit of
+any other currency, which the stand-in keeps however it ends, but gives
+back on a win in Mexican pesos, as Stripe does. A payment made with
+PayPal takes the first four, as PayPal's own pages and PayPal's decision
+would do them, and PayPal's stand-in keeps the same fee for its dispute,
+however it ends. `PUT /api/v1/admin/dev/outage`
 with `{"on": true}` puts the stand-in out of reach, to see what fails; and
 `POST /api/v1/admin/dev/payment-events/tries` tries the events waiting for
 another try at once, rather than in 5 or 25 minutes.

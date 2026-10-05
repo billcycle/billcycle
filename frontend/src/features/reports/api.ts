@@ -71,7 +71,8 @@ export interface Aging extends Of {
 
 // Way is what came one way (wayResponse): a method, through the provider named ("" for staff), in how many payments,
 // how many autopay charged, the fees customers paid on top, what the provider kept of the payments whose fee it said
-// and what those came to (kept_of), and how many it has yet to say of (not_known), which count for nothing kept.
+// and what those came to (kept_of), how many it has yet to say of (not_known), which count for nothing kept, and what it
+// kept besides for their disputes (disputes).
 export interface Way {
   method: string;
   provider: string;
@@ -82,6 +83,7 @@ export interface Way {
   kept: number;
   kept_of: number;
   not_known: number;
+  disputes: number;
 }
 
 // Methods is how customers paid over the period (methodsResponse).
@@ -132,13 +134,14 @@ export interface Fee {
   fixed: number;
 }
 
-// Fees is the processing fees customers paid over the period against what the providers kept (feesResponse), and the
-// fees customers pay now: by card through card_provider, and from a PayPal account through paypal_provider while PayPal
-// is offered.
+// Fees is the processing fees customers paid over the period against what the providers kept (feesResponse), what the
+// providers kept besides for disputes, and the fees customers pay now: by card through card_provider, and from a PayPal
+// account through paypal_provider while PayPal is offered.
 export interface Fees extends Of {
   fees: number;
   kept: number;
   not_known: number;
+  disputes: number;
   months: { month: string; fees: number; kept: number }[];
   ways: Way[];
   terms: { card_provider: string; card: Fee; paypal_provider: string; paypal: boolean; paypal_fee: Fee };

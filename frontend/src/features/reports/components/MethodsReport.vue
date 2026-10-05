@@ -15,7 +15,8 @@ import { useWayWords } from "@/features/reports/composables/useWayWords";
 // autopay charged and what staff recorded; each method as a bar, card payments by brand; and each way money came, a
 // method through its provider or recorded by staff, with its share, autopay's part, the fees customers paid on top and
 // what the provider kept. Under the table, what each provider kept of what was paid through it before the fee, as a
-// share, of the payments whose fee it has said.
+// share, of the payments whose fee it has said, and what each kept besides for disputes, which the drawing has no
+// words for, said as what it kept is.
 const props = defineProps<{ report: Methods }>();
 const { t } = useI18n();
 const words = useReportWords();
@@ -84,6 +85,15 @@ const autopay = computed(() => props.report.ways.reduce((s, w) => s + w.autopay,
 const fees = computed(() => props.report.ways.reduce((s, w) => s + w.fees, 0));
 const kept = computed(() => props.report.ways.reduce((s, w) => s + w.kept, 0));
 const keptLine = computed(() => ways.keptLine(props.report.ways));
+// The line under the table: what each provider kept, when any has said, and for disputes, when any did.
+const footLine = computed(() =>
+  [
+    keptLine.value ? t("reports.methods.keptBefore", { kept: keptLine.value }) : "",
+    ways.disputesLine(props.report.ways, props.report.currency),
+  ]
+    .filter(Boolean)
+    .join(" "),
+);
 </script>
 
 <template>
@@ -202,9 +212,9 @@ const keptLine = computed(() => ways.keptLine(props.report.ways));
             </tfoot>
           </table>
         </div>
-        <div v-if="keptLine" class="card-footer bg-transparent">
+        <div v-if="footLine" class="card-footer bg-transparent">
           <p class="small text-body-secondary mb-0">
-            {{ t("reports.methods.keptBefore", { kept: keptLine }) }}
+            {{ footLine }}
             <RouterLink :to="{ name: 'admin-reports', params: { report: 'fees' }, query: $route.query }">{{
               t("reports.methods.seeFees")
             }}</RouterLink>.

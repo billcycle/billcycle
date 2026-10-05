@@ -14,7 +14,7 @@ import { startWithAdmin, type Started } from "./start";
 // handled. Putting the stand-in out of reach would fail any other test paying meanwhile, so this one has a server to
 // itself, with its first Admin, on a port no other test running at once has. A dispute lost, then decided for the
 // business after all, keeps its loss on the payment, marked Reversed with the day its money came back, and on the
-// customer's statement, the money going and coming back.
+// customer's statement, the money going and coming back. Each dispute's payment says what the stand-in kept for it.
 
 let server: Started | undefined;
 
@@ -157,6 +157,10 @@ test("payment events are processed as they come, and one that failed is replayed
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Disputed");
   await expect(page.getByText("Stripe stand-in: charge.dispute.created")).toBeVisible();
   await expect(page.getByText("Stripe stand-in confirmed it: payment_intent.succeeded")).toBeVisible();
+  // The money says what the stand-in kept for the dispute, as Stripe keeps its fee when a chargeback takes the money.
+  await expect(page.locator("[data-test=dispute-kept]")).toHaveText(
+    "What the Stripe stand-in kept for the dispute−$15.00",
+  );
 
   // With the stand-in out of reach, two refunds made in its dashboard fail to process, and once their waits have
   // passed, they wait for staff.
@@ -272,6 +276,10 @@ test("a lost dispute the bank reverses stays on the payment, marked Reversed, an
   await expect(refunds.locator("[data-test=refund-reversed]")).toContainText(/^Reversed .+: the money came back$/);
   await expect(refunds).toContainText("can still be refunded.");
   await expect(page.locator(".alert-secondary")).toHaveCount(0);
+  // What the stand-in kept for the dispute stays, as Stripe keeps its fee outside Mexico however a dispute ends.
+  await expect(page.locator("[data-test=dispute-kept]")).toHaveText(
+    "What the Stripe stand-in kept for the dispute−$15.00",
+  );
   const payment = (await (await api.get(`/api/v1/admin/payments/${paid}`)).json()) as {
     amount: number;
     fee: number;

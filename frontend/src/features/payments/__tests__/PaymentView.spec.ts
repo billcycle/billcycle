@@ -953,6 +953,81 @@ describe("what the payment provider kept of a payment", () => {
     );
     expect(lines()).toEqual(["Toward invoices€200.00", "Card processing fee, 3%€6.00", "What Stripe kept−$6.50"]);
   });
+
+  it("for a dispute is said under what it kept of it, in the same words, and comes off what the business keeps", async () => {
+    await opened(
+      paidOnline({
+        status: "disputed",
+        provider_fee: 2868,
+        provider_fee_currency: "USD",
+        dispute_fee: 1500,
+        dispute_fee_currency: "USD",
+      }),
+    );
+    expect(lines()).toEqual([
+      "Toward invoices$950.00",
+      "Card processing fee, 3%$28.50",
+      "What Stripe kept−$28.68",
+      "What Stripe kept for the dispute−$15.00",
+      "Fjord Works keeps$934.82",
+    ]);
+    expect(money().get("[data-test=dispute-kept] .bc-money").text()).toBe("−$15.00");
+  });
+
+  it("for a dispute names each stand-in, and any provider the words do not know, and says one given back as nothing", async () => {
+    for (const [provider, said] of [
+      ["paypal", "What PayPal kept for the dispute"],
+      ["dev", "What the Stripe stand-in kept for the dispute"],
+      ["dev_paypal", "What the PayPal stand-in kept for the dispute"],
+      ["square", "What the provider kept for the dispute"],
+    ]) {
+      await opened(paidOnline({ provider, dispute_fee: 0, dispute_fee_currency: "" }));
+      expect(lines().slice(2)).toEqual([`${said}$0.00`, "Fjord Works keeps$978.50"]);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("for a dispute is said in its own currency, never converted, and leaves what the business keeps unsaid", async () => {
+    await opened(
+      paidOnline({
+        currency: "EUR",
+        amount: 20000,
+        fee: 600,
+        dispute_fee: 1500,
+        dispute_fee_currency: "USD",
+        paid: all(20000),
+      }),
+    );
+    expect(lines()).toEqual([
+      "Toward invoices€200.00",
+      "Card processing fee, 3%€6.00",
+      "What Stripe kept for the dispute−$15.00",
+    ]);
+  });
+
+  it("for a dispute stays once it was lost and its money came back, as the money that came back does", async () => {
+    await opened(
+      paidOnline({
+        status: "succeeded",
+        dispute_fee: 1500,
+        dispute_fee_currency: "USD",
+        refunds: [
+          {
+            amount: 97850,
+            fee: 2850,
+            reason: "dispute_lost",
+            note: "",
+            refunded_on: "2026-12-04",
+            refunded_by: "Stripe",
+            invoices: [],
+            reversed_on: "2026-12-06",
+          },
+        ],
+      }),
+    );
+    expect(lines().slice(2)).toEqual(["What Stripe kept for the dispute−$15.00", "Fjord Works keeps$963.50"]);
+  });
 });
 
 const refunder: Staff = { ...sam, role: "billing", permissions: ["customers.read", "payments.refund"] };
