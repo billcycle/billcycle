@@ -63,6 +63,8 @@ import (
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/maildomain"
+	"github.com/billcycle/billcycle/services/maildomain/devdns"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
@@ -408,6 +410,18 @@ func runContext(ctx context.Context) error {
 	configureMail(store.Current())
 	mailService := mail.NewService(gdb, renderer, mailer,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
+	// The domain check, for Settings › Sending mail: whether the domain email
+	// is from lets the mail server send for it, asked of DNS as the servers
+	// that receive the email ask it. A development server, which writes its
+	// email to its log and sends none, asks a stand-in instead, which answers
+	// as a domain set up for its server would.
+	var resolver maildomain.Resolver = net.DefaultResolver
+	if cfg.App.MailSender == config.MailLog {
+		resolver = devdns.New()
+	}
+	domainCheck := maildomain.New(resolver, store, maildomain.Options{
+		Runs: runs, StandIn: cfg.App.MailSender == config.MailLog,
+	}, log)
 	// The templates staff wrote under Settings › Email templates take the
 	// place of BillCycle's own as each email is written: compiled now,
 	// before anything can queue one. One that no longer compiles is passed
@@ -734,10 +748,11 @@ func runContext(ctx context.Context) error {
 
 	// From here on, a change to the settings, made through this instance or
 	// another, reaches whatever goes by it.
-	watchSettings(store, logLevel, configureMail, providerKeys, staffService)
+	watchSettings(store, logLevel, configureMail, domainCheck.Changed, providerKeys, staffService)
 	workers.Go(func() { store.Run(workCtx) })
 	workers.Go(func() { staffService.Run(workCtx) })
 	workers.Go(func() { mailer.Run(workCtx) })
+	workers.Go(func() { domainCheck.Run(workCtx) })
 	workers.Go(func() { invoiceService.RunScheduled(workCtx) })
 	workers.Go(func() { invoiceService.RunReminders(workCtx) })
 	workers.Go(func() { paymentService.RunEvents(workCtx) })
@@ -760,15 +775,18 @@ func runContext(ctx context.Context) error {
 // watchSettings hands each change to the settings to what goes by them. Each
 // section that something is built from has its hook here, beside the others,
 // so what a change to it reaches can be read in one place.
-func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMail func(settings.Values),
+func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMail, checkDomain func(settings.Values),
 	providerKeys *connect.Service, staffService *staff.Service) {
 	store.OnChange(settings.SectionServer, func(v settings.Values) {
 		logLevel.Set(v.Server.Level())
 	})
 	// Email is from the business, by its name and billing email, unless
-	// Sending mail says otherwise, so a change to either reaches it.
+	// Sending mail says otherwise, so a change to either reaches it, and the
+	// domain check, which checks the domain it is from again.
 	store.OnChange(settings.SectionMail, configureMail)
 	store.OnChange(settings.SectionGeneral, configureMail)
+	store.OnChange(settings.SectionMail, checkDomain)
+	store.OnChange(settings.SectionGeneral, checkDomain)
 	// Stripe's keys, and PayPal's, are put in force as they are saved, or
 	// taken away.
 	store.OnChange(settings.SectionStripe, providerKeys.Apply)

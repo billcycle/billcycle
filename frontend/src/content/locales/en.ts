@@ -10288,6 +10288,13 @@ export const en = {
         name: "Mail",
         what: "Sends what is in the outbox, and tries again when the server is down. Every 10 seconds.",
       },
+      // The check of the domain email is from, not drawn. The time is where the business is.
+      domain_check: {
+        name: "Domain check",
+        what: "Checks that your domain lets the mail server send for it: SPF, DKIM and DMARC. Daily at 6:00 AM.",
+        // What its last check found, by how many of SPF, DKIM and DMARC need a look on Sending mail.
+        result: "Nothing needs a look | {n} record needs a look | {n} records need a look",
+      },
       payment_events: {
         name: "Payment events",
         what: "Records what Stripe and PayPal report, and retries any that failed. As events arrive.",

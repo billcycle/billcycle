@@ -24,6 +24,11 @@
 // its server would. Nothing here reaches DNS any other way, so the tests
 // answer from a zone of their own.
 //
+// A Checker keeps the answer for the settings as they stand, in memory, and
+// checks again as the server starts, each morning, whenever what it checks
+// is saved, and when staff ask; and, while DNS does not answer, after a
+// wait that doubles from a minute up to an hour.
+//
 // What cannot be answered rightly is not guessed at. An SPF record whose
 // answer turns on the email itself (a macro, exists or ptr) cannot be
 // evaluated without one, a relay on this server sends from an address

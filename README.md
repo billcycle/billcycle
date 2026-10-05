@@ -79,7 +79,7 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | `DB_CONNECT_BACKOFF` | `2s` | The wait between those tries |
 | `DB_SLOW_QUERY_THRESHOLD` | `200ms` | A query that takes longer is logged as a warning; `0` logs none |
 | `SECRET_KEY` | *(empty)* | Base64 of at least 32 bytes that seals the secrets saved in the database; required in production, and kept, with the other settings, off the server and apart from the database's backups |
-| `MAIL_SENDER` | `log` in development, `smtp` in production | `smtp` sends email; `log` writes it to the log instead (refusing an address at `.invalid`, as a mail server would), and production refuses it |
+| `MAIL_SENDER` | `log` in development, `smtp` in production | `smtp` sends email; `log` writes it to the log instead (refusing an address at `.invalid`, as a mail server would), and has the domain check on Settings › Sending mail ask a stand-in in place of DNS; production refuses it |
 | `BILLING_PROVIDER` | `dev` in development, `stripe` in production | `stripe` takes payments online through Stripe, once Settings › Payments has its keys, and through PayPal beside it, once PayPal is connected there; `dev` stands in for both and moves no money, and production refuses it |
 | `METRICS_TOKEN` | *(empty)* | Bearer token required on `/metrics` |
 
@@ -243,6 +243,16 @@ however it ends. `PUT /api/v1/admin/dev/outage`
 with `{"on": true}` puts the stand-in out of reach, to see what fails; and
 `POST /api/v1/admin/dev/payment-events/tries` tries the events waiting for
 another try at once, rather than in 5 or 25 minutes.
+
+### Sending mail in development
+
+A development server writes each email to its log (`MAIL_SENDER=log`)
+rather than sending it, and its domain check, which says on Settings ›
+Sending mail whether the domain email is from lets the mail server send
+for it, asks a stand-in in place of DNS, so that it looks nothing up.
+Whatever the from address and the server, the stand-in answers as the
+page is drawn: SPF allows the server, DKIM finds a key under any
+selector, and DMARC is `p=none`, which needs a look.
 
 ### The interface
 

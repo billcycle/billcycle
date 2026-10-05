@@ -72,11 +72,19 @@ func (z *zone) ask(kind, name string) (string, error) {
 	name = strings.ToLower(strings.TrimSuffix(name, "."))
 	z.mu.Lock()
 	z.asked = append(z.asked, kind+" "+name)
+	down := z.down[name]
 	z.mu.Unlock()
-	if z.down[name] {
+	if down {
 		return name, &net.DNSError{Err: "i/o timeout", Name: name, Server: "192.0.2.53:53", IsTimeout: true}
 	}
 	return name, nil
+}
+
+// setDown has DNS stop answering for name, or answer for it again.
+func (z *zone) setDown(name string, down bool) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	z.down[name] = down
 }
 
 func missing(name string) error {
