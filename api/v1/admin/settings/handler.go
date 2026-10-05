@@ -36,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/services/files"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/maildomain"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/paypal"
@@ -84,15 +85,19 @@ type Handler struct {
 	// those it names are served.
 	files *files.Service
 	brand *brand.Service
+	// domain checks the domain email is from, which Sending mail shows as
+	// Your domain, and checks it again at Check again.
+	domain *maildomain.Checker
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
 	cs *customers.Service, cn *connect.Service, ps *payments.Service, inv *invoices.Service,
-	subs *subscriptions.Service, ptl *portal.Service, fs *files.Service, b *brand.Service) *Handler {
+	subs *subscriptions.Service, ptl *portal.Service, fs *files.Service, b *brand.Service,
+	md *maildomain.Checker) *Handler {
 	return &Handler{
 		settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps, invoices: inv,
-		subscriptions: subs, portal: ptl, files: fs, brand: b,
+		subscriptions: subs, portal: ptl, files: fs, brand: b, domain: md,
 	}
 }
 
@@ -537,6 +542,80 @@ type mailTestResponse struct {
 	Setting string `json:"setting"`
 	// TookMS is how long the server took to answer, in milliseconds.
 	TookMS int64 `json:"took_ms"`
+}
+
+// mailDomainResponse is the check of the domain email is from, which
+// Settings › Sending mail shows as Your domain: whether the domain lets the
+// mail server send for it, as the servers that receive the email check it.
+// Each part's result and why are services/maildomain's, which admin has
+// words for, and its state how its dot is drawn: "ok", "warn", "danger", or
+// "" for neither, when it could not be told.
+type mailDomainResponse struct {
+	// State is "checked", or why nothing was: "no_server" with no mail
+	// server, "no_from" with no address to send from.
+	State string `json:"state"`
+	// From is the address email is from, Domain its domain, and Server the
+	// mail server it leaves through.
+	From   string `json:"from"`
+	Domain string `json:"domain"`
+	Server string `json:"server"`
+	// CheckedAt is when the check was made.
+	CheckedAt time.Time `json:"checked_at"`
+	// StandIn is whether the development stand-in answered rather than DNS,
+	// as it does under MAIL_SENDER=log.
+	StandIn bool          `json:"stand_in"`
+	SPF     spfResponse   `json:"spf"`
+	DKIM    dkimResponse  `json:"dkim"`
+	DMARC   dmarcResponse `json:"dmarc"`
+}
+
+// spfResponse is what the domain's SPF record says of the mail server: the
+// term that decided it, in the record of the domain named, for the server's
+// address named when its addresses came to different results, or what DNS
+// said when it did not answer.
+type spfResponse struct {
+	Result  string `json:"result"`
+	State   string `json:"state"`
+	Why     string `json:"why"`
+	Term    string `json:"term"`
+	Domain  string `json:"domain"`
+	Address string `json:"address"`
+	Problem string `json:"problem"`
+}
+
+// dkimResponse is whether DNS holds DKIM's key under the selector, at Name.
+type dkimResponse struct {
+	Result   string `json:"result"`
+	State    string `json:"state"`
+	Selector string `json:"selector"`
+	Name     string `json:"name"`
+	Problem  string `json:"problem"`
+}
+
+// dmarcResponse is the policy the DMARC record asks for, and the domain whose
+// record it is.
+type dmarcResponse struct {
+	Result  string `json:"result"`
+	State   string `json:"state"`
+	Domain  string `json:"domain"`
+	Problem string `json:"problem"`
+}
+
+func newMailDomainResponse(c maildomain.Check) mailDomainResponse {
+	return mailDomainResponse{
+		State: c.State, From: c.From, Domain: c.Domain, Server: c.Server, CheckedAt: c.At, StandIn: c.StandIn,
+		SPF: spfResponse{
+			Result: c.SPF.Result, State: c.SPF.State(), Why: c.SPF.Why, Term: c.SPF.Term, Domain: c.SPF.Domain,
+			Address: c.SPF.Address, Problem: c.SPF.Problem,
+		},
+		DKIM: dkimResponse{
+			Result: c.DKIM.Result, State: c.DKIM.State(), Selector: c.DKIM.Selector, Name: c.DKIM.Name,
+			Problem: c.DKIM.Problem,
+		},
+		DMARC: dmarcResponse{
+			Result: c.DMARC.Result, State: c.DMARC.State(), Domain: c.DMARC.Domain, Problem: c.DMARC.Problem,
+		},
+	}
 }
 
 // byDays is counts by days, keyed as text.

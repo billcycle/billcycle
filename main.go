@@ -703,6 +703,7 @@ func runContext(ctx context.Context) error {
 		Staff:          staffService,
 		Settings:       store,
 		Mail:           mailService,
+		MailDomain:     domainCheck,
 		EmailTemplates: templates,
 		Status:         serverStatus,
 		Home:           homeService,
