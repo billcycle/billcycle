@@ -84,10 +84,26 @@ type Refund struct {
 	// back the credit, not the payment's invoices: none of them is owed
 	// anything again, and it has no RefundAllocation.
 	CreditNoteID *uint64 `gorm:"column:credit_note_id;index:idx_refunds_credit_note_id"`
+	// ReversedOn is the day the money a lost dispute took came back, as
+	// YYYY-MM-DD in the business's time, once the card holder's bank
+	// decided for the business after all, by a late win or a dispute
+	// withdrawn late, and ReversedAt the moment BillCycle learned of it; ""
+	// and nil for every other refund, and for a loss that stands. A loss
+	// reversed is kept, so that a statement shows the money going back on
+	// its day and coming back on the reversal's, and its payment's page
+	// lists it, marked reversed; nothing else counts its money as gone
+	// (Reversed).
+	ReversedOn string     `gorm:"column:reversed_on;size:10;not null;default:''"`
+	ReversedAt *time.Time `gorm:"column:reversed_at"`
 }
 
 // TableName is the refunds table.
 func (Refund) TableName() string { return "refunds" }
+
+// Reversed reports whether the refund is a lost dispute's money that came
+// back: money the business has again, which counts as given back nowhere
+// but on a statement, on the day it went, and on its payment's page.
+func (r *Refund) Reversed() bool { return r.ReversedOn != "" }
 
 // RefundAllocation is how much of a refund came off one invoice. A refund of
 // a payment that paid several invoices has a row for each it came off.

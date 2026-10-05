@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -508,34 +509,69 @@ func (p *Provider) Charge(ctx context.Context, id string) (provider.Charge, erro
 	if !ch.Disputed {
 		return out, nil
 	}
-	if out.Dispute, err = p.disputeOf(ctx, id); err != nil {
+	if out.Dispute, out.Disputes, err = p.disputesOf(ctx, id); err != nil {
 		return provider.Charge{}, err
 	}
 	return out, nil
 }
 
-// disputeOf is the latest dispute of the charge with id, as it stands now:
-// Stripe's charge says only that it was disputed. A charge is disputed once,
-// but its dispute is listed all the same, the latest taken, should the bank
-// ever dispute it again.
-func (p *Provider) disputeOf(ctx context.Context, id string) (*provider.Dispute, error) {
+// disputesOf is the latest dispute of the charge with id, as it stands now,
+// and all of its disputes, the oldest first: Stripe's charge says only that
+// it was disputed. A charge's chargeback is disputed once, but an inquiry
+// the bank escalates is a dispute of its own before it, so they are listed
+// all the same, and the latest taken for where the charge stands.
+func (p *Provider) disputesOf(ctx context.Context, id string) (*provider.Dispute, []provider.Dispute, error) {
 	params := &sdk.DisputeListParams{Charge: sdk.String(id)}
 	params.Limit = sdk.Int64(100)
-	var latest *sdk.Dispute
+	var listed []*sdk.Dispute
 	for d, err := range p.client.V1Disputes.List(ctx, params).All(ctx) {
 		if err != nil {
-			return nil, wrap("list the disputes of charge "+id, err)
+			return nil, nil, wrap("list the disputes of charge "+id, err)
 		}
-		if latest == nil || d.Created > latest.Created {
-			latest = d
+		listed = append(listed, d)
+	}
+	if len(listed) == 0 {
+		return nil, nil, nil
+	}
+	// Stripe lists the newest first; ties keep its order, reversed.
+	slices.Reverse(listed)
+	sort.SliceStable(listed, func(i, j int) bool { return listed[i].Created < listed[j].Created })
+	all := make([]provider.Dispute, len(listed))
+	for i, d := range listed {
+		all[i] = provider.Dispute{
+			ID: d.ID, Amount: d.Amount, Currency: string(d.Currency), Status: disputeStatus(d.Status),
 		}
+		all[i].Fee, all[i].FeeCurrency, all[i].Moves = disputeFee(d.BalanceTransactions)
 	}
-	if latest == nil {
-		return nil, nil
+	latest := all[len(all)-1]
+	return &latest, all, nil
+}
+
+// disputeFee is what Stripe kept for a dispute, from its balance
+// transactions: the fees of each, which Stripe gives as positive when it
+// takes one, as it does with the money a chargeback withdraws, and below
+// zero when it gives one back, as it can with the money a dispute won
+// reinstates; the currency they are in, which is the business's balance's,
+// and so can be another than the charge's; and how many there are. A
+// dispute that moved no money, as an inquiry, has no fee: nil. Stripe
+// takes the fee for countering a dispute, and its own for Smart Disputes,
+// in balance transactions of their own, which the dispute does not list,
+// so they are not among them. A dispute whose transactions were in more
+// than one currency, which Stripe never makes, says no fee, as they cannot
+// be added up, with how many there were.
+func disputeFee(txs []*sdk.BalanceTransaction) (*int64, string, int) {
+	if len(txs) == 0 {
+		return nil, "", 0
 	}
-	return &provider.Dispute{
-		ID: latest.ID, Amount: latest.Amount, Currency: string(latest.Currency), Status: disputeStatus(latest.Status),
-	}, nil
+	var fee int64
+	currency := strings.ToUpper(string(txs[0].Currency))
+	for _, tx := range txs {
+		if !strings.EqualFold(string(tx.Currency), currency) {
+			return nil, "", len(txs)
+		}
+		fee += tx.Fee
+	}
+	return &fee, currency, len(txs)
 }
 
 // disputeStatus is where a dispute at Stripe stands, in BillCycle's words. An

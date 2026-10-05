@@ -34,8 +34,11 @@ import (
 // owed when it began, each invoice sent to them since, by the day it was
 // issued, each payment from them, by the day it came in, each refund, by the
 // day it went back, and each credit note, by the day it was issued, and what
-// is still open. A void invoice owes nothing and is left out, and one issued
-// after today is not on the account yet.
+// is still open. A refund a lost dispute made whose money came back, once
+// the card holder's bank decided for the business after all, is there on
+// the day it went back, and the money again on the day it came back. A
+// void invoice owes nothing and is left out, and one issued after today is
+// not on the account yet.
 // Without a day to start, it starts at the beginning of last month, as the
 // drawing's statement does; it can start no later than today.
 //
@@ -136,10 +139,11 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 	// own line leaves it out too: only the rest of the refund is owed again.
 	// A credit note's credit given back is a refund of the credit note,
 	// which the customer knows it by, rather than of the payment it went
-	// back through.
+	// back through. A lost dispute's money that came back lowers what is
+	// owed again by as much, on the day it came back.
 	var back []givenBack
 	if err := s.db.WithContext(ctx).Model(&models.Refund{}).
-		Select("refunds.refunded_on, refunds.amount - refunds.fee AS amount, "+
+		Select("refunds.refunded_on, refunds.reversed_on, refunds.amount - refunds.fee AS amount, "+
 			"COALESCE(credit_notes.number, payments.number) AS number").
 		Joins("JOIN payments ON payments.id = refunds.payment_id").
 		Joins("LEFT JOIN credit_notes ON credit_notes.id = refunds.credit_note_id").
@@ -149,11 +153,20 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 	for _, r := range back {
 		if r.RefundedOn < from {
 			st.Opening += r.Amount
-			continue
+		} else {
+			st.Lines = append(st.Lines, documents.StatementLine{
+				Day: r.RefundedOn, Number: r.Number, Amount: r.Amount, Refund: true,
+			})
 		}
-		st.Lines = append(st.Lines, documents.StatementLine{
-			Day: r.RefundedOn, Number: r.Number, Amount: r.Amount, Refund: true,
-		})
+		switch {
+		case r.ReversedOn == "":
+		case r.ReversedOn < from:
+			st.Opening -= r.Amount
+		default:
+			st.Lines = append(st.Lines, documents.StatementLine{
+				Day: r.ReversedOn, Number: r.Number, Amount: -r.Amount, Reversed: true,
+			})
+		}
 	}
 	credits, err := s.creditNoteLines(ctx, c, today)
 	if err != nil {
@@ -168,7 +181,8 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 	}
 	// By day, and on one day the invoices and their late fees before the
 	// payments, as the balance rises before it falls, a credit note's credit
-	// after them, and money given back last, as it went back after it came in.
+	// after them, and money given back last, as it went back after it came
+	// in, and what came back of it after that.
 	slices.SortStableFunc(st.Lines, func(a, b documents.StatementLine) int {
 		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(rank(a), rank(b)))
 	})
@@ -201,9 +215,11 @@ func (s *Service) openOn(ctx context.Context, v settings.Values, inv *models.Inv
 
 // givenBack is money given back from a payment, as a statement lists it: the
 // day it went back, how much, but for the card fee, and the number of the
-// payment it came from, or of the credit note whose credit it was.
+// payment it came from, or of the credit note whose credit it was; and for
+// a lost dispute's money that came back, the day it came back.
 type givenBack struct {
 	RefundedOn string
+	ReversedOn string
 	Amount     int64
 	Number     string
 }
@@ -218,9 +234,11 @@ var paidIn = []string{
 
 // rank is where a line goes among a day's: the invoices, then the late fees,
 // then the payments, then the credit notes, then the refunds, then what
-// voiding credit notes took back.
+// voiding credit notes took back, then what came back of lost disputes.
 func rank(l documents.StatementLine) int {
 	switch {
+	case l.Reversed:
+		return 6
 	case l.Fee:
 		return 1
 	case l.Payment:

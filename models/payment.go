@@ -193,6 +193,23 @@ type Payment struct {
 	// kept, and Payments adds it up for each provider.
 	ProviderFee         *int64 `gorm:"column:provider_fee"`
 	ProviderFeeCurrency string `gorm:"column:provider_fee_currency;size:3;not null;default:''"`
+	// DisputeFee is what the payment provider charged the business for the
+	// payment's disputes, less any of it given back, as the provider's own
+	// records of the disputes' money say, in minor units of
+	// DisputeFeeCurrency, the currency it was charged in, never converted:
+	// Stripe's, from each dispute's balance transactions, or PayPal's, from
+	// each dispute's fund movements. Each read of the disputes takes the
+	// place of the last, so that each dispute is counted once however many
+	// of its events arrive, and a fee given back on a win leaves what is
+	// left. DisputeFeeMoves is how many of those records the fee was read
+	// from: they are only ever added to, so a read with fewer, made before
+	// another instance's newer one, never takes its place. nil until a
+	// provider says: for a payment never disputed, and for a dispute that
+	// has moved no money yet, as an inquiry has not. Its page says what the
+	// provider kept for its disputes, and Reports add it up.
+	DisputeFee         *int64 `gorm:"column:dispute_fee"`
+	DisputeFeeCurrency string `gorm:"column:dispute_fee_currency;size:3;not null;default:''"`
+	DisputeFeeMoves    int    `gorm:"column:dispute_fee_moves;not null;default:0"`
 }
 
 // TableName is the payments table.

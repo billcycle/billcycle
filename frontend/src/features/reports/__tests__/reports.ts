@@ -130,6 +130,7 @@ export const way = (method: string, provider: string, more: Partial<Way> = {}): 
   kept: 0,
   kept_of: 0,
   not_known: 0,
+  disputes: 0,
   ...more,
 });
 
@@ -277,6 +278,7 @@ export const fees = (more: Partial<Fees> = {}): Fees => ({
   fees: 34_200,
   kept: 36_528,
   not_known: 0,
+  disputes: 0,
   months: MONTHS.map((month, i) => ({ month, fees: i === 11 ? 34_200 : 0, kept: i === 11 ? 36_528 : 0 })),
   ways: online,
   terms: {

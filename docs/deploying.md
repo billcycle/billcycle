@@ -1197,6 +1197,65 @@ change from time to time.
    says which events it lacks; all being well, it says the app sends
    them all. Save PayPal's answer.
 
+### What a dispute costs
+
+When a dispute takes a payment's money, the payment provider keeps a fee
+for it besides, which leaves the provider's balance without an invoice
+to show it. BillCycle reads what each dispute cost from the provider
+every time an event of the dispute comes, and keeps what the payment's
+disputes cost now on the payment, in the currency the provider kept it
+in, as it keeps the provider's processing fee. A later read replaces an
+earlier one, so a fee given back when a dispute is won leaves what is
+left of it. It shows:
+
+- on the payment's page, in its money, under what the provider kept of
+  the payment: **What Stripe kept for the dispute**, which comes off
+  what the business keeps when it is in the payment's currency;
+- in **Reports**: under the table of **By method**, and in **Fees
+  collected**, beside the providers' fees but not in them, as the fees
+  customers pay are set to cover the processing fees alone;
+- in an export, as the **Dispute fee** and **Dispute fee currency**
+  columns of `payments.csv`, and in the import file, which carries it
+  to another BillCycle.
+
+From Stripe, it is the fees of the dispute's balance transactions, which
+are the money the dispute withdrew from the balance and put back
+([the Dispute object](https://docs.stripe.com/api/disputes/object)):
+Stripe's dispute fee is taken with the disputed amount, and is given
+back on a win only in some countries, such as Mexico ([How disputes
+work](https://docs.stripe.com/disputes/how-disputes-work)). An inquiry
+takes no money and costs nothing; if the bank escalates it, the
+chargeback is a dispute of its own, and each fee is counted once.
+
+From PayPal, it is its dispute fee and its chargeback fee among the
+money a dispute moved from the business's account, less any given back,
+as PayPal's dispute lists them ([Disputes
+API](https://developer.paypal.com/docs/api/customer-disputes/v1/)).
+
+What BillCycle does not know:
+
+- **Stripe's fee for countering a dispute**, which Stripe charges in some
+  countries when evidence is submitted, and gives back on a win, and the
+  fee for **Smart Disputes**. Neither is among a dispute's balance
+  transactions, as Stripe says of the first ([Dispute countered
+  fees](https://support.stripe.com/questions/calculate-dispute-countered-fees)):
+  look for them in Stripe's balance.
+- **A fee Stripe takes after a dispute opened**, until the dispute's next
+  event, when it closes at the latest: BillCycle asks Stripe for the
+  events it listens to, and the money moving alone is not one.
+- **PayPal's fees it does not list on the dispute.** PayPal's fee page
+  says it may charge a dispute fee or a chargeback fee, and its
+  reference lists them among a dispute's movements of money, but not when
+  they appear there. A fee PayPal does not list on the dispute, BillCycle
+  does not know: PayPal's activity shows it. Try a sandbox dispute before
+  relying on what the payment's page says.
+- **Fees in two currencies** for one payment's disputes, which cannot be
+  added up: nothing is recorded, and BillCycle's log says so.
+
+The reports add up a fee only in the report's currency, under the day
+its payment came in, not the day of the dispute; the payment's page
+shows any.
+
 ## Directory sign-in
 
 Staff can sign in with their account in the company's directory, Active

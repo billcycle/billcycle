@@ -2,6 +2,7 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { typeCard } from "./card";
+import { pdfText } from "./pdf";
 import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
@@ -11,7 +12,9 @@ import { startWithAdmin, type Started } from "./start";
 // through the stand-in's routes, as they take half an hour), they wait for staff: on the rail, on Home and on Failed.
 // The stand-in back, one is replayed, and both refunds are on the payment; the other, with nothing left to do, is marked
 // handled. Putting the stand-in out of reach would fail any other test paying meanwhile, so this one has a server to
-// itself, with its first Admin, on a port no other test running at once has.
+// itself, with its first Admin, on a port no other test running at once has. A dispute lost, then decided for the
+// business after all, keeps its loss on the payment, marked Reversed with the day its money came back, and on the
+// customer's statement, the money going and coming back. Each dispute's payment says what the stand-in kept for it.
 
 let server: Started | undefined;
 
@@ -154,6 +157,10 @@ test("payment events are processed as they come, and one that failed is replayed
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Disputed");
   await expect(page.getByText("Stripe stand-in: charge.dispute.created")).toBeVisible();
   await expect(page.getByText("Stripe stand-in confirmed it: payment_intent.succeeded")).toBeVisible();
+  // The money says what the stand-in kept for the dispute, as Stripe keeps its fee when a chargeback takes the money.
+  await expect(page.locator("[data-test=dispute-kept]")).toHaveText(
+    "What the Stripe stand-in kept for the dispute−$15.00",
+  );
 
   // With the stand-in out of reach, two refunds made in its dashboard fail to process, and once their waits have
   // passed, they wait for staff.
@@ -232,5 +239,61 @@ test("payment events are processed as they come, and one that failed is replayed
   const refunds = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Refunds" }) });
   await expect(refunds).toContainText("$200.00");
   await expect(refunds).toContainText("$50.00");
+  await api.dispose();
+});
+
+test("a lost dispute the bank reverses stays on the payment, marked Reversed, and the statement shows both", async ({
+  page,
+}) => {
+  const api = await staff();
+  const added = await api.post("/api/v1/admin/customers", {
+    data: { name: "Harbor Pine Dental", contact: "Dana Whitlock", email: "dana@harborpine.example" },
+  });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const laptops = await owing(api, slug, "Laptop replacements", 80_000);
+  const paid = await pays(page, api, laptops, "4242 4242 4242 4242");
+
+  // The card holder's bank disputes it, decides for them, and then, late, for the business.
+  for (const kind of ["dispute", "dispute_lost", "dispute_reversed"]) {
+    const done = await api.post(`/api/v1/admin/dev/payments/${paid}/events`, { data: { kind } });
+    expect(done.status(), kind).toBe(204);
+  }
+  await expect
+    .poll(() => events(api), { message: "the events processed", timeout: 15_000 })
+    .toContain("charge.dispute.funds_reinstated processed");
+
+  // The payment stands as it came in, all of it to refund; the loss stays in Refunds, marked Reversed.
+  await page.goto(at(`/admin/payments/${paid}`));
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Succeeded");
+  const refunds = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Refunds" }) });
+  await expect(refunds.locator(".list-group-item")).toHaveCount(1);
+  await expect(refunds.locator(".list-group-item")).toContainText("Dispute lost");
+  await expect(refunds.locator(".bc-badge")).toHaveText("Reversed");
+  await expect(refunds.locator("[data-test=refund-reversed]")).toContainText(/^Reversed .+: the money came back$/);
+  await expect(refunds).toContainText("can still be refunded.");
+  await expect(page.locator(".alert-secondary")).toHaveCount(0);
+  // What the stand-in kept for the dispute stays, as Stripe keeps its fee outside Mexico however a dispute ends.
+  await expect(page.locator("[data-test=dispute-kept]")).toHaveText(
+    "What the Stripe stand-in kept for the dispute−$15.00",
+  );
+  const payment = (await (await api.get(`/api/v1/admin/payments/${paid}`)).json()) as {
+    amount: number;
+    fee: number;
+    refundable: number;
+  };
+  expect(payment.refundable, "what can still go back").toBe(payment.amount + payment.fee);
+  const invoice = (await (await api.get(`/api/v1/admin/invoices/${laptops.number}`)).json()) as { status: string };
+  expect(invoice.status, "the invoice the loss had left owing").toBe("paid");
+
+  // The statement shows the money going back, and coming back.
+  const statement = await api.get(`/api/v1/admin/customers/${slug}/statement`);
+  expect(statement.status()).toBe(200);
+  const said = pdfText(await statement.body());
+  expect(said).toContain(`Refund of ${paid}`);
+  expect(said).toContain(`Refund of ${paid} reversed`);
   await api.dispose();
 });

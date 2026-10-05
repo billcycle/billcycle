@@ -86,6 +86,34 @@ func lostOnline(t *testing.T, w *world, prov online, box *outbox) (*payments.Ser
 	return svc, sooner, w.payment(t, p.ID)
 }
 
+// reversedOf splits the refunds rs of a payment into those that stand and
+// those a lost dispute made whose money came back since, which are kept,
+// reversed.
+func reversedOf(rs []models.Refund) (standing, reversed []models.Refund) {
+	for _, r := range rs {
+		if r.Reversed() {
+			reversed = append(reversed, r)
+		} else {
+			standing = append(standing, r)
+		}
+	}
+	return standing, reversed
+}
+
+// keptReversed fails the test unless the refunds of p are its dispute's
+// loss, kept, reversed on the day the money came back and at the moment
+// BillCycle learned it, which is today, and besides it, standing, as many
+// as standing says.
+func (w *world) keptReversed(t *testing.T, p models.Payment, standing int) {
+	t.Helper()
+	stood, reversed := reversedOf(w.refundsOf(t, p))
+	if len(stood) != standing || len(reversed) != 1 || reversed[0].Reason != models.RefundDisputeLost ||
+		reversed[0].ReversedOn != "2026-12-08" || reversed[0].ReversedAt == nil || !reversed[0].ReversedAt.Equal(now) {
+		t.Errorf("the refunds stand as %+v, with %+v reversed; want the loss kept, reversed today, beside %d",
+			stood, reversed, standing)
+	}
+}
+
 // latestEvent is the event kept last.
 func (w *world) latestEvent(t *testing.T) models.PaymentEvent {
 	t.Helper()
@@ -108,8 +136,9 @@ func notes(t *testing.T, svc *payments.Service) []payments.DisputeNote {
 
 // A dispute lost, and then decided for the business after all, by a late
 // win or a dispute withdrawn late, gave the money back: what the loss
-// recorded is undone. The refund is gone, the invoice is paid again on the
-// day it was paid, and the payment is as it came in; the trail says the
+// recorded is undone. The refund is kept, reversed today, the invoice is
+// paid again on the day it was paid, and the payment is as it came in; the
+// trail says the
 // money came back and what it paid again, Home lists it, and Home's
 // disputes lost no longer do. Read as open again after the loss, the
 // dispute never takes the payment back into dispute, and lost again it
@@ -146,14 +175,15 @@ func TestALostDisputeDecidedAgain(t *testing.T) {
 					t.Fatal(err)
 				}
 				if !won {
-					if got.Status != models.PaymentRefunded || len(w.refundsOf(t, p)) != 1 ||
+					if stood, _ := reversedOf(w.refundsOf(t, p)); got.Status != models.PaymentRefunded || len(stood) != 1 ||
 						inv.Status != models.InvoiceDue || len(reversed) != 0 || len(lost) != 1 {
 						t.Fatalf("lost again: the payment is %s, the invoice %s, the trail %+v", got.Status, inv.Status,
 							reversed)
 					}
 					return
 				}
-				if got.Status != models.PaymentSucceeded || got.Unapplied != 0 || len(w.refundsOf(t, p)) != 0 ||
+				w.keptReversed(t, p, 0)
+				if got.Status != models.PaymentSucceeded || got.Unapplied != 0 ||
 					inv.Status != models.InvoicePaid || inv.PaidOn != p.ReceivedOn || inv.AmountPaid != soonerPaid ||
 					len(reversed) != 1 || reversed[0].ActorName != "Stripe stand-in" || len(lost) != 0 {
 					t.Fatalf("told %d times: the payment is %+v, the invoice %+v, the trail %+v, lost %+v", told, got,
@@ -199,7 +229,8 @@ func TestALostDisputeReversedAfterARefund(t *testing.T) {
 	box.takeIn(t, prov, svc, "charge.dispute.closed")
 	apply(t, svc, 1)
 	toldOf(t, w, prov, p, provider.DisputeWon, 0)
-	rs := w.refundsOf(t, p)
+	w.keptReversed(t, p, 1)
+	rs, _ := reversedOf(w.refundsOf(t, p))
 	if got := w.payment(t, p.ID); got.Status != models.PaymentPartRefunded || len(rs) != 1 ||
 		rs[0].Reason != models.RefundCustomerAsked {
 		t.Errorf("the payment is %s, with refunds %+v", got.Status, rs)
@@ -277,8 +308,9 @@ func TestALostDisputeReversedGivesTheCreditBack(t *testing.T) {
 			}
 			toldOf(t, w, prov, p, provider.DisputeWon, 0)
 			got, inv := w.payment(t, p.ID), w.reread(t, later)
+			w.keptReversed(t, p, 0)
 			if got.Status != models.PaymentSucceeded || got.Unapplied != p.Unapplied || inv.Status != models.InvoicePaid ||
-				inv.AmountPaid != later.Total || len(w.refundsOf(t, p)) != 0 {
+				inv.AmountPaid != later.Total {
 				t.Errorf("won: the payment is %s keeping %d of %d, and the later invoice %s, paid %d", got.Status,
 					got.Unapplied, p.Unapplied, inv.Status, inv.AmountPaid)
 			}
@@ -512,7 +544,8 @@ func TestAPartRefundThenADisputeForAllLostThenWonLate(t *testing.T) {
 		t.Errorf("lost: Home lists %+v; want %d recorded lost", n, left)
 	}
 	toldAs(t, w, prov, p, provider.DisputeWon, whole, 1)
-	rs := w.refundsOf(t, p)
+	w.keptReversed(t, p, 1)
+	rs, _ := reversedOf(w.refundsOf(t, p))
 	if inv, got := w.reread(t, sooner), w.payment(t, p.ID); inv.Balance() != 100000 ||
 		got.Status != models.PaymentPartRefunded || len(rs) != 1 || rs[0].Reason != models.RefundCustomerAsked {
 		t.Errorf("won late: the invoice owes %d, the payment is %s, with refunds %+v", inv.Balance(), got.Status, rs)
@@ -551,15 +584,19 @@ func TestALossWonLateAndLostAgainOnAutopay(t *testing.T) {
 		t.Fatalf("lost: the invoice is %s, autopay %q", got.Status, got.AutopayState)
 	}
 	toldOf(t, w, prov, p, provider.DisputeWon, 0)
-	if got := w.reread(t, inv); got.Status != models.InvoicePaid || len(w.refundsOf(t, p)) != 0 {
+	w.keptReversed(t, p, 0)
+	if got := w.reread(t, inv); got.Status != models.InvoicePaid {
 		t.Fatalf("won late: the invoice is %s, with refunds %+v", got.Status, w.refundsOf(t, p))
 	}
+	// Lost again, the dispute makes a loss of its own, beside the first,
+	// which stays reversed.
 	toldOf(t, w, prov, p, provider.DisputeLost, 1)
 	for told := 1; told <= 2; told++ {
 		got := w.reread(t, inv)
 		lost, err := svc.LostDisputes(t.Context(), "2026-11-17")
+		w.keptReversed(t, p, 1)
 		if err != nil || got.Status != models.InvoiceDue || got.AutopayState != models.AutopayStopped ||
-			len(w.refundsOf(t, p)) != 1 || w.payment(t, p.ID).Status != models.PaymentRefunded || len(lost) != 1 {
+			w.payment(t, p.ID).Status != models.PaymentRefunded || len(lost) != 1 {
 			t.Fatalf("lost again, told %d times: the invoice is %s, autopay %q, refunds %+v, Home lists %+v lost, %v",
 				told, got.Status, got.AutopayState, w.refundsOf(t, p), lost, err)
 		}
@@ -651,9 +688,9 @@ func TestALostDisputeDecidedAgainWhenTheDatabaseFails(t *testing.T) {
 		{"won, taking back what it came off", false, provider.DisputeWon,
 			testsupport.Fault{Op: testsupport.Delete, Table: "refund_allocations"},
 			"take back what the dispute of PAY-2026-0001 took off its invoices"},
-		{"won, taking back the refund", false, provider.DisputeWon,
-			testsupport.Fault{Op: testsupport.Delete, Table: "refunds"},
-			"take back the refund the dispute of PAY-2026-0001 made"},
+		{"won, marking the refund reversed", false, provider.DisputeWon,
+			testsupport.Fault{Op: testsupport.Update, Table: "refunds"},
+			"mark the refund the dispute of PAY-2026-0001 made reversed"},
 		{"won, the payment", false, provider.DisputeWon,
 			testsupport.Fault{Op: testsupport.Update, Table: "payments"},
 			"give PAY-2026-0001 back what its dispute took"},
@@ -701,8 +738,8 @@ func TestALostDisputeDecidedAgainWhenTheDatabaseFails(t *testing.T) {
 			if tt.fault.Table == "refunds" && tt.fault.Op == testsupport.Query {
 				return
 			}
-			if rs := w.refundsOf(t, p); len(rs) != 1 || rs[0].Reason != models.RefundDisputeLost {
-				t.Errorf("the refunds are %+v", rs)
+			if rs := w.refundsOf(t, p); len(rs) != 1 || rs[0].Reason != models.RefundDisputeLost || rs[0].Reversed() {
+				t.Errorf("the refunds are %+v; want the loss standing", rs)
 			}
 		})
 	}
@@ -815,5 +852,70 @@ func TestDisputeNotesLately(t *testing.T) {
 	if !reflect.DeepEqual(kinds, want) || got[0].Customer != "Copperline Logistics" || got[0].Slug == "" ||
 		!got[0].At.Equal(now.Add(-time.Hour)) {
 		t.Errorf("notes = %v (%+v); want %v", kinds, got, want)
+	}
+}
+
+// A lost dispute reversed is money that came back, which nothing counts as
+// gone but its payment's page, which lists the loss, marked reversed: the
+// Refunds tab neither lists it nor adds it up, nor counts it among the
+// payments' refunds, all of the payment can go back again, and Home lists
+// no dispute lost. A refund given since stands beside it, and is all the
+// tab lists. The stand-in reverses the loss as Stripe does, with
+// charge.dispute.funds_reinstated.
+func TestALostDisputeReversedIsNoRefund(t *testing.T) {
+	w := newWorld(t)
+	prov := stand()
+	box := catching(prov)
+	svc, _, p := lostOnline(t, w, prov, box)
+	simulate(t, prov, p, devpay.SimulateDisputeReversed)
+	box.takeIn(t, prov, svc, "charge.dispute.funds_reinstated")
+	apply(t, svc, 1)
+	if lost, err := svc.LostDisputes(t.Context(), "2026-11-17"); err != nil || len(lost) != 0 {
+		t.Errorf("Home lists %+v lost, %v", lost, err)
+	}
+
+	f, err := svc.Get(t.Context(), p.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Refunds) != 1 || !f.Refunds[0].Refund.Reversed() || f.Refunds[0].Refund.Amount != p.Gross() ||
+		len(f.Refunds[0].Off) != 0 {
+		t.Errorf("its page lists %+v; want the loss, reversed, off no invoice", f.Refunds)
+	}
+	if amount, fee := f.Left(); f.Refunded() != 0 || amount != p.Amount || fee != p.Fee {
+		t.Errorf("refunded %d, with %d and %d left; want none gone and all of it left", f.Refunded(), amount, fee)
+	}
+	page, err := svc.Refunds(t.Context(), 25, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 0 || len(page.Items) != 0 || len(page.ThisYear) != 1 || page.ThisYear[0].Amount != 0 {
+		t.Errorf("the Refunds tab lists %d of %d, this year's coming to %+v; want none", len(page.Items), page.Total,
+			page.ThisYear)
+	}
+	figures, err := svc.Figures(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if figures.Refunds != 0 {
+		t.Errorf("Payments counts %d refunds; want none", figures.Refunds)
+	}
+
+	if _, err := svc.Refund(t.Context(), sam, p.Number, payments.RefundInput{
+		Amount: 1000, Reason: models.RefundCustomerAsked,
+	}); err != nil {
+		t.Fatalf("a refund since: %v", err)
+	}
+	w.keptReversed(t, p, 1)
+	if page, err = svc.Refunds(t.Context(), 25, 0); err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].Refund.Amount != 1000 ||
+		page.ThisYear[0].Amount != 1000 {
+		t.Errorf("the Refunds tab lists %+v of %d, this year's coming to %+v; want the refund since alone",
+			page.Items, page.Total, page.ThisYear)
+	}
+	if got := w.payment(t, p.ID); got.Status != models.PaymentPartRefunded {
+		t.Errorf("the payment is %s; want part refunded by the refund since", got.Status)
 	}
 }

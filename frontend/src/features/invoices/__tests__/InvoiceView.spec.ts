@@ -154,6 +154,8 @@ const payment: Payment = {
   payer_email: "",
   provider_fee: null,
   provider_fee_currency: "",
+  dispute_fee: null,
+  dispute_fee_currency: "",
   fee_percent: 0,
   fee_fixed: 0,
   created_at: "2026-12-08T17:00:00Z",
@@ -1106,6 +1108,7 @@ describe("money given back from an invoice", () => {
           note: "",
           refunded_on: "2026-12-08",
           refunded_by: "Sam Ortiz",
+          reversed_on: "",
           invoices: [
             {
               number: "INV-2026-0004",

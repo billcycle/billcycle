@@ -724,11 +724,13 @@ func (c *carrier) time() {
 // as they recorded it, which is no credit. One still clearing, or one that
 // failed, brought nothing. The card fee a payment carried on top is not
 // the file's: its amount is what it paid, and its refunds what they gave
-// back of that (net).
+// back of that (net), but for a lost dispute's money that came back.
 func (c *carrier) payments() {
 	refunded := map[uint64]int64{}
 	for i := range c.r.refunds {
-		refunded[c.r.refunds[i].PaymentID] += net(&c.r.refunds[i])
+		if rf := &c.r.refunds[i]; !rf.Reversed() {
+			refunded[rf.PaymentID] += net(rf)
+		}
 	}
 	for _, p := range inOrder(c.r.payments, func(p *models.Payment) uint64 { return p.ID }) {
 		if !paymentCarried(p.Status) {
@@ -762,6 +764,11 @@ func (c *carrier) payments() {
 		// receipt still says it was to be given back.
 		if p.LeftOver == models.LeftGiveBack || p.GiveBack > 0 {
 			f.GiveBack = amount(p.GiveBack, cur)
+		}
+		// What the provider kept for the payment's disputes, in the
+		// currency it kept it in, as the payment's page shows it.
+		if p.DisputeFee != nil {
+			f.DisputeFee, f.DisputeFeeCurrency = amount(*p.DisputeFee, p.DisputeFeeCurrency), p.DisputeFeeCurrency
 		}
 		c.totals.received[cur] += p.Amount
 		c.totals.unapplied[cur] += left
@@ -861,7 +868,8 @@ func (c *carrier) creditNotes() {
 // refunds are the refunds of the payments the file carries, each with
 // what it came off; a credit note's credit given back comes off none. One
 // that gave back the card fee alone, of which the file carries nothing,
-// comes not at all.
+// comes not at all. A lost dispute's money that came back comes with the
+// day it came back, off no invoice, and gives nothing back of the payment.
 func (c *carrier) refunds() {
 	for _, rf := range inOrder(c.r.refunds, func(rf *models.Refund) uint64 { return rf.ID }) {
 		if !c.carried[held{"payment", rf.PaymentID}] || net(rf) == 0 {
@@ -872,6 +880,14 @@ func (c *carrier) refunds() {
 			ID: ref("refund", rf.ID), Payment: ref("payment", rf.PaymentID), Amount: amount(net(rf), cur),
 			Reason: rf.Reason, Note: rf.Note, RefundedOn: rf.RefundedOn, RefundedBy: c.user(rf.RefundedBy),
 			CreatedAt: c.instant(rf.CreatedAt), CreditNote: refOf("credit-note", rf.CreditNoteID),
+		}
+		if rf.Reversed() {
+			f.ReversedOn = rf.ReversedOn
+			if rf.ReversedAt != nil {
+				f.ReversedAt = c.instant(*rf.ReversedAt)
+			}
+			c.file.Refunds = append(c.file.Refunds, f)
+			continue
 		}
 		if rf.CreditNoteID == nil {
 			rest := net(rf)

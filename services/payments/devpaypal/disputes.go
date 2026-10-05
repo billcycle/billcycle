@@ -37,6 +37,13 @@ const (
 	outcomeLost = "RESOLVED_BUYER_FAVOUR"
 )
 
+// disputeFee is what the stand-in has PayPal keep for a dispute, in the
+// capture's currency's smallest unit: taken from the business as the payer
+// disputes, and kept however the dispute ends, as PayPal's business fees say
+// of its dispute fee, which is 15.00 in the payment's currency at its
+// standard rate.
+const disputeFee = 1500
+
 // dispute is the payer's dispute of a capture, as the stand-in keeps it:
 // its ID, what was disputed, which is all that was left of the capture
 // then, and PayPal's words for where it stands and, once resolved, how it
@@ -62,15 +69,21 @@ func (o *order) lost() int64 {
 
 // disputeRead is o's dispute as PayPal's adapter reads it back with the
 // capture: where it stands in BillCycle's words, read from PayPal's as the
-// adapter reads them (paypal.DisputeStatus), and what it is for; nil when
-// the payer never disputed the capture.
+// adapter reads them (paypal.DisputeStatus), what it is for, and what PayPal
+// kept for it, from the business's money it moved: its fee, taken as the
+// payer disputed, and, once lost, what went back to the payer, a second
+// movement; nil when the payer never disputed the capture.
 func (o *order) disputeRead() *provider.Dispute {
 	if o.dispute == nil {
 		return nil
 	}
-	d := o.dispute
+	d, fee, moves := o.dispute, int64(disputeFee), 1
+	if d.outcome == outcomeLost {
+		moves++
+	}
 	return &provider.Dispute{
 		ID: d.id, Amount: d.amount, Currency: o.currency, Status: paypal.DisputeStatus(d.status, d.outcome, ""),
+		Fee: &fee, FeeCurrency: o.currency, Moves: moves,
 	}
 }
 

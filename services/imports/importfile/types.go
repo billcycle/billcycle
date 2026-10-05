@@ -322,8 +322,14 @@ type Payment struct {
 	// give back to the customer as they recorded the payment, rather than
 	// keep as their account credit, less what its refunds gave back of it
 	// since: given, even as 0.00, it says that money was so marked.
-	GiveBack Money  `json:"give_back,omitempty" import:"money"`
-	Fields   Fields `json:"fields,omitempty" import:"fields"`
+	GiveBack Money `json:"give_back,omitempty" import:"money"`
+	// DisputeFee is what the payment provider kept for the payment's
+	// disputes, in DisputeFeeCurrency, which is its balance's and can be
+	// other than the payment's: a cost, which takes nothing off the
+	// payment or its invoices.
+	DisputeFee         Money  `json:"dispute_fee,omitempty" import:"money"`
+	DisputeFeeCurrency string `json:"dispute_fee_currency,omitempty" import:"text 3"`
+	Fields             Fields `json:"fields,omitempty" import:"fields"`
 }
 
 // Allocation is what of a payment went to one invoice: when it came, or,
@@ -488,6 +494,12 @@ type Refund struct {
 	CreatedAt   string             `json:"created_at,omitempty" import:"instant"`
 	CreditNote  string             `json:"credit_note,omitempty" import:"ref(credit_notes)"`
 	Allocations []RefundAllocation `json:"allocations,omitempty" import:"list"`
+	// ReversedOn is the day the money a lost dispute took came back, for a
+	// refund its loss made that the card holder's bank undid, by a late
+	// win or a dispute withdrawn late, and ReversedAt the moment that was
+	// recorded: the money is the payment's again, and came off no invoice.
+	ReversedOn string `json:"reversed_on,omitempty" import:"day"`
+	ReversedAt string `json:"reversed_at,omitempty" import:"instant"`
 }
 
 // RefundAllocation is what of a refund came off one invoice its payment

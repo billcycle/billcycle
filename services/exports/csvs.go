@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -144,7 +145,8 @@ func (s *Service) besides(ctx context.Context, q *gorm.DB, r *records) (*beside,
 // ("2026-12-07").
 func (s *Service) tables(r *records, b *beside) []table {
 	return []table{
-		s.customersTable(r, b), invoicesTable(r), paymentsTable(r, r.payments), refundsTable(r, r.refunds), quotesTable(r),
+		s.customersTable(r, b), invoicesTable(r), paymentsTable(r, r.payments), refundsTable(r, givenRows(r.refunds, nil)),
+		quotesTable(r),
 		creditNotesTable("credit-notes.csv", r, r.creditNotes), subscriptionsTable(r), productsTable(r),
 		projectsTable(r), timeTable(r),
 	}
@@ -335,11 +337,16 @@ func (r *records) standing(inv *models.Invoice) string {
 // receipt's; whose it is, the day it came in, how it came and by what, what
 // it paid towards invoices and the fee on top, and where it stands, with
 // the day a bank payment should clear about or why its bank returned it.
+// Beside them, which the list leaves to each payment's page, is what the
+// payment provider kept for the payment's disputes, in the currency it
+// kept it in, which can be other than the payment's: blank for a payment
+// never disputed at a cost.
 func paymentsTable(r *records, payments []models.Payment) table {
 	return table{
 		name: "payments.csv",
-		head: heads("payments.csv", "payment", "receipt", "customer", "date", "came", "method", "currency", "amount",
-			"fee", "status", "clears", "failure"),
+		head: append(heads("payments.csv", "payment", "receipt", "customer", "date", "came", "method", "currency",
+			"amount", "fee", "status", "clears", "failure"), heads("exports.csv.payments", "disputeFee",
+			"disputeFeeCurrency")...),
 		n: len(payments),
 		row: func(i int) []string {
 			p := &payments[i]
@@ -347,10 +354,15 @@ func paymentsTable(r *records, payments []models.Payment) table {
 			if p.Status != models.PaymentPending && p.Status != models.PaymentFailed {
 				receipt = p.Receipt()
 			}
+			disputes, in := "", ""
+			if p.DisputeFee != nil {
+				disputes, in = money(*p.DisputeFee, p.DisputeFeeCurrency), p.DisputeFeeCurrency
+			}
 			return []string{
 				p.Number, receipt, r.customerName(&p.CustomerID), p.ReceivedOn, came(p),
 				how(p.Method, p.Reference, p.CardBrand, p.BankName, p.Last4), p.Currency, money(p.Amount, p.Currency),
 				money(p.Fee, p.Currency), status("payments.statuses", p.Status), paysvc.ClearsOn(*p), r.failures[p.ID],
+				disputes, in,
 			}
 		},
 	}
@@ -371,17 +383,63 @@ func came(p *models.Payment) string {
 	return say("payments.paidOnline")
 }
 
+// given is a line of refunds.csv: a refund, on the day it went back, or,
+// when back, a lost dispute's money that came back, on the day it did.
+type given struct {
+	refund *models.Refund
+	back   bool
+}
+
+// day is the day g happened.
+func (g given) day() string {
+	if g.back {
+		return g.refund.ReversedOn
+	}
+	return g.refund.RefundedOn
+}
+
+// givenRows are the lines of refunds.csv for refunds, those of the days in
+// says, all of them for in nil: each refund on the day it went back, in the
+// order refunds come in, the latest first, and the money of a lost dispute
+// that came back again on the day it came back, among them by that day, so
+// that the file, as a statement does, shows the money going and coming back
+// each on its own day, and adds up to none of it gone.
+func givenRows(refunds []models.Refund, in func(day string) bool) []given {
+	var backs []given
+	for i := range refunds {
+		if g := (given{refund: &refunds[i], back: true}); g.refund.Reversed() && (in == nil || in(g.day())) {
+			backs = append(backs, g)
+		}
+	}
+	slices.SortStableFunc(backs, func(a, b given) int { return strings.Compare(b.day(), a.day()) })
+	out := make([]given, 0, len(refunds)+len(backs))
+	for i := range refunds {
+		g := given{refund: &refunds[i]}
+		if in != nil && !in(g.day()) {
+			continue
+		}
+		for len(backs) > 0 && backs[0].day() >= g.day() {
+			out, backs = append(out, backs[0]), backs[1:]
+		}
+		out = append(out, g)
+	}
+	return append(out, backs...)
+}
+
 // refundsTable is refunds.csv of refunds, as the Refunds tab exports them:
 // the payment each was of, or the credit note whose credit it was, whose it
 // was, the day it went back and where to, how much, in the payment's
-// currency, why, and who gave it back.
-func refundsTable(r *records, refunds []models.Refund) table {
+// currency, why, and who gave it back. A lost dispute's money that came
+// back, which the tab lists no more, is in it twice (givenRows): the loss,
+// as it went back, and the money coming back, below zero, on the day it
+// came back, why saying so.
+func refundsTable(r *records, rows []given) table {
 	return table{
 		name: "refunds.csv",
 		head: heads("payments.csv", "refundOf", "customer", "date", "to", "currency", "amount", "why", "by"),
-		n:    len(refunds),
+		n:    len(rows),
 		row: func(i int) []string {
-			ref := &refunds[i]
+			ref, back := rows[i].refund, rows[i].back
 			p, ok := r.payment[ref.PaymentID]
 			if !ok {
 				p = &models.Payment{}
@@ -403,8 +461,12 @@ func refundsTable(r *records, refunds []models.Refund) table {
 			if why == "" {
 				why = refundReason(ref.Reason)
 			}
+			amount := ref.Amount
+			if back {
+				amount, why = -amount, say("exports.csv.refunds.reversed")
+			}
 			return []string{
-				of, r.customerName(&p.CustomerID), ref.RefundedOn, to, p.Currency, money(ref.Amount, p.Currency), why,
+				of, r.customerName(&p.CustomerID), rows[i].day(), to, p.Currency, money(amount, p.Currency), why,
 				ref.RefundedBy,
 			}
 		},

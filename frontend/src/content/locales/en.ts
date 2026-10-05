@@ -6112,6 +6112,15 @@ export const en = {
         dev_paypal: "What the PayPal stand-in kept",
       },
       keptUnnamed: "What the provider kept",
+      // What the payment provider kept besides for the payment's disputes, said as what it kept of it is: "What Stripe
+      // kept for the dispute −$15.00"; for a provider the words do not know, the provider.
+      keptForDisputes: {
+        stripe: "What Stripe kept for the dispute",
+        dev: "What the Stripe stand-in kept for the dispute",
+        paypal: "What PayPal kept for the dispute",
+        dev_paypal: "What the PayPal stand-in kept for the dispute",
+      },
+      keptForDisputesUnnamed: "What the provider kept for the dispute",
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
@@ -6220,6 +6229,11 @@ export const en = {
       refundLine: "{date} · by {who} · {why}",
       // Of one paid online, with the card it went back to: "Jul 18, 2026 · to Mastercard ••8812 · by Sam Ortiz · …".
       refundLineTo: "{date} · to {card} · by {who} · {why}",
+      // Under a lost dispute's refund whose money came back, the card holder's bank having decided for the business
+      // after all, which the drawing never shows: "Reversed Dec 6, 2026: the money came back", and its badge, in green,
+      // in place of Refunded.
+      reversedLine: "Reversed {date}: the money came back",
+      reversed: "Reversed",
       stillRefundable: "{amount} can still be refunded.",
       details: "Details",
       customer: "Customer",
@@ -8572,6 +8586,10 @@ export const en = {
         bank_account: "{rate} on bank accounts",
       },
       keptTwo: "{first}, and {second}",
+      // After it: what each provider kept besides for the disputes of what was paid through it, which is no part of
+      // the processing fee: "Stripe kept $15.00 more for disputes."
+      disputesLine: "{kept}.",
+      keptForDisputes: "{provider} kept {amount} more for disputes",
       seeFees: "See fees collected",
     },
     tax: {
@@ -8637,6 +8655,11 @@ export const en = {
       keptBy: "What {providers} kept",
       // Payments whose fee their provider has yet to say, which count for nothing kept.
       notKnown: "every fee known | {n} payment's fee not yet known | {n} payments' fees not yet known",
+      // What the providers kept besides for disputes, which is none of their fees for the payments: "$15.00 more for
+      // disputes".
+      forDisputes: "{amount} more for disputes",
+      // The CSV's line of it.
+      forDisputesHead: "Providers' fees for disputes",
       notCovered: "Not covered",
       notCoveredSub: "Providers' fees less the fees collected",
       covered: "Costs covered",

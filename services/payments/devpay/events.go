@@ -186,7 +186,7 @@ func kindOf(typ string) provider.EventKind {
 		return provider.EventRefunded
 	case "charge.dispute.created":
 		return provider.EventDisputed
-	case "charge.dispute.closed":
+	case "charge.dispute.closed", "charge.dispute.funds_reinstated":
 		return provider.EventDisputeClosed
 	case "payment_method.detached":
 		return provider.EventMethodRemoved

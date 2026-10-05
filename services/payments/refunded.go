@@ -50,15 +50,18 @@ type RefundPage struct {
 // Refunds is a page of every refund, the latest given back first, and the
 // last recorded first of those given back on the same day, with every
 // payment that has money marked to give back, however many there are: each
-// is something staff are still to do.
+// is something staff are still to do. A lost dispute's money that came
+// back is no refund the tab lists or adds up (standingRefunds): it is the
+// business's again, and its payment's page tells of it.
 func (s *Service) Refunds(ctx context.Context, limit, offset int) (*RefundPage, error) {
 	out := &RefundPage{Items: []RefundListed{}}
-	if err := s.db.WithContext(ctx).Model(&models.Refund{}).Count(&out.Total).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&models.Refund{}).Scopes(standingRefunds).Count(&out.Total).
+		Error; err != nil {
 		return nil, fmt.Errorf("count the refunds: %w", err)
 	}
 	var found []models.Refund
-	if err := s.db.WithContext(ctx).Order("refunded_on DESC").Order("id DESC").Limit(limit).Offset(offset).
-		Find(&found).Error; err != nil {
+	if err := s.db.WithContext(ctx).Scopes(standingRefunds).Order("refunded_on DESC").Order("id DESC").
+		Limit(limit).Offset(offset).Find(&found).Error; err != nil {
 		return nil, fmt.Errorf("list the refunds: %w", err)
 	}
 	if len(found) > 0 {
@@ -100,7 +103,7 @@ func (s *Service) Refunds(ctx context.Context, limit, offset int) (*RefundPage, 
 	}
 	if err := s.db.WithContext(ctx).Model(&models.Refund{}).Select("payments.currency, refunds.amount").
 		Joins("JOIN payments ON payments.id = refunds.payment_id").
-		Where("refunds.refunded_on >= ? AND refunds.refunded_on <= ?", year[0], year[1]).
+		Where("refunds.refunded_on >= ? AND refunds.refunded_on <= ?", year[0], year[1]).Scopes(standingRefunds).
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find this year's refunds: %w", err)
 	}
@@ -153,4 +156,11 @@ func (s *Service) notesOf(ctx context.Context, rs []models.Refund) (map[uint64]s
 // back that no refund has taken yet, while their money is in hand.
 func toGiveBack(q *gorm.DB) *gorm.DB {
 	return q.Where("payments.give_back > 0 AND payments.status IN ?", models.HoldingCredit)
+}
+
+// standingRefunds narrows a query of refunds to the money that stays given
+// back: every refund but a lost dispute's money that came back, once the
+// card holder's bank decided for the business after all (lossReversed).
+func standingRefunds(q *gorm.DB) *gorm.DB {
+	return q.Where("refunds.reversed_on = ?", "")
 }

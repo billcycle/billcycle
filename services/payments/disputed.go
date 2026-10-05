@@ -103,7 +103,8 @@ type LostDispute struct {
 // found from the refunds the disputes made (disputeLost), by the day each
 // was made on, as Home counts its days, and not by the moment it was
 // written: a refund an import brought in was written as it came, whatever
-// day it was made on.
+// day it was made on. A loss reversed since is money that came back, which
+// Home tells of apart (DisputeNotes), and is not listed.
 func (s *Service) LostDisputes(ctx context.Context, since string) ([]LostDispute, error) {
 	rows := []LostDispute{}
 	if err := s.db.WithContext(ctx).Table("refunds").
@@ -111,7 +112,8 @@ func (s *Service) LostDisputes(ctx context.Context, since string) ([]LostDispute
 			"payments.provider, refunds.refunded_on AS lost_on").
 		Joins("JOIN payments ON payments.id = refunds.payment_id").
 		Joins("JOIN customers ON customers.id = payments.customer_id").
-		Where("refunds.reason = ? AND refunds.refunded_on >= ?", models.RefundDisputeLost, since).
+		Where("refunds.reason = ? AND refunds.refunded_on >= ? AND refunds.reversed_on = ?",
+			models.RefundDisputeLost, since, "").
 		Order("refunds.refunded_on DESC").Order("refunds.id DESC").
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find the disputes lost lately: %w", err)

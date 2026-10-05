@@ -243,6 +243,7 @@ export function useReportCsv() {
       [t("reports.feesCollected"), n(r.fees)],
       [t("reports.fees.providersFees"), n(r.kept)],
       [t("reports.fees.notCovered"), n(r.kept - r.fees)],
+      [t("reports.fees.forDisputesHead"), n(r.disputes)],
       [],
       ...section(
         t("reports.fees.byProvider"),

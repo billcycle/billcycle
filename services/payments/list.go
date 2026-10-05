@@ -498,7 +498,8 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 	}
 	out.ClearingCount = int64(len(rows))
 	out.Clearing = inOrder(added(rows), first)
-	refunds := s.db.WithContext(ctx).Model(&models.Refund{}).Joins("JOIN payments ON payments.id = refunds.payment_id")
+	refunds := s.db.WithContext(ctx).Model(&models.Refund{}).Joins("JOIN payments ON payments.id = refunds.payment_id").
+		Scopes(standingRefunds)
 	if customer != "" {
 		refunds = refunds.Joins("JOIN customers ON customers.id = payments.customer_id").
 			Where("customers.slug = ?", customer)
@@ -601,8 +602,10 @@ func (s *Service) Received(ctx context.Context, from, to string) ([]Received, er
 // day it came in, which for a bank payment is the day it cleared, what went
 // to invoices and the processing fee on top, in its currency; whose it is;
 // how it came, through which provider and with which card, and whether
-// autopay charged it; and what the provider kept of it as its own fee, in
-// the currency it kept it in, nil until the provider says.
+// autopay charged it; what the provider kept of it as its own fee, in the
+// currency it kept it in, nil until the provider says; and what it kept
+// for the payment's disputes, in theirs, nil for a payment never disputed
+// at a cost.
 type CameIn struct {
 	ID                  uint64
 	CustomerID          uint64
@@ -616,6 +619,8 @@ type CameIn struct {
 	Autopay             bool
 	ProviderFee         *int64
 	ProviderFeeCurrency string
+	DisputeFee          *int64
+	DisputeFeeCurrency  string
 }
 
 // CameIn is every payment whose money came in from from to to, both days as
@@ -626,7 +631,7 @@ func (s *Service) CameIn(ctx context.Context, from, to string) ([]CameIn, error)
 	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
 		Select("payments.id, payments.customer_id, "+inOn+" AS came_on, payments.currency, payments.amount, "+
 			"payments.fee, payments.method, payments.provider, payments.card_brand, payments.autopay, "+
-			"payments.provider_fee, payments.provider_fee_currency").
+			"payments.provider_fee, payments.provider_fee_currency, payments.dispute_fee, payments.dispute_fee_currency").
 		Where("payments.status IN ? AND "+inOn+" >= ? AND "+inOn+" <= ?", collected, from, to).
 		Order(inOn).Order("payments.id").Scan(&out).Error; err != nil {
 		return nil, fmt.Errorf("find how the money came in: %w", err)

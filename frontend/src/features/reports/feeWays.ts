@@ -17,6 +17,7 @@ export function feeWays(r: Fees): Way[] {
     kept: 0,
     kept_of: 0,
     not_known: 0,
+    disputes: 0,
   });
   const offered: [string, string][] = [
     ["card", r.terms.card_provider],

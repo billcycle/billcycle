@@ -316,6 +316,31 @@ func TestStatementRefunds(t *testing.T) {
 	}
 }
 
+// The money a lost dispute took is a refund on the day it went back, and
+// the money coming back once the loss was reversed is under Payments, above
+// zero, on the day it came back, lowering the balance as a payment does:
+// the period's payments are what came in, less what went, and what came
+// back again.
+func TestStatementRefundsReversed(t *testing.T) {
+	st := statement()
+	st.Lines = append(st.Lines,
+		StatementLine{Day: "2026-12-04", Number: "PAY-2026-0412", Amount: -95000, Payment: true,
+			Method: models.MethodCheck, Reference: "3134"},
+		StatementLine{Day: "2026-12-05", Number: "PAY-2026-0412", Amount: 20000, Refund: true},
+		StatementLine{Day: "2026-12-06", Number: "PAY-2026-0412", Amount: -20000, Reversed: true},
+	)
+	got := saidOn(statementPages(t, st, stamped))
+	for _, want := range [][]string{
+		{"Dec 5", "Refund of PAY-2026-0412", "\u2212$200.00", "$5,444.80"},
+		{"Dec 6", "Refund of PAY-2026-0412 reversed", "$200.00", "$5,244.80"},
+		{"Invoices and fees", "$6,194.80", "Payments", "\u2212$950.00", "Balance due", "$5,244.80"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the statement does not say %q in\n%q", want, got)
+		}
+	}
+}
+
 // A customer whose payments came to more than they were billed has account
 // credit, which the statement ends in, by its name, rather than in less than
 // nothing due; the balance after each line still runs below zero, as it is

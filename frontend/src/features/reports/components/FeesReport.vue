@@ -15,8 +15,10 @@ import { feeWays } from "@/features/reports/feeWays";
 // Fees collected, as drawn: the processing fees customers paid over the period against what the payment providers
 // kept of their payments; by month, as bars and as figures; and by provider, each way it takes payments with what
 // customers pay on it now. A payment whose fee its provider has yet to say counts for nothing kept, as the Payments
-// list counts it, and the tile says how many there are. Under the table, in place of the drawing's providers' price
-// lists, which BillCycle does not keep, is what each provider kept, then what customers pay now and where it is set.
+// list counts it, and the tile says how many there are. What the providers kept besides for disputes is no part of
+// their fees, which the fees customers pay are set to cover, so the tile says it apart. Under the table, in place of
+// the drawing's providers' price lists, which BillCycle does not keep, is what each provider kept, and for disputes,
+// then what customers pay now and where it is set.
 const props = defineProps<{ report: Fees }>();
 const { t, locale } = useI18n();
 const words = useReportWords();
@@ -67,7 +69,10 @@ const tiles = computed(() => {
       value: say(r.kept),
       sub: t("reports.fees.keptBy", { providers: list(providers) }),
       icon: "lightning-charge",
-      extra: r.not_known > 0 ? [t("reports.fees.notKnown", { n: words.count(r.not_known) }, r.not_known)] : [],
+      extra: [
+        r.not_known > 0 ? t("reports.fees.notKnown", { n: words.count(r.not_known) }, r.not_known) : "",
+        r.disputes > 0 ? t("reports.fees.forDisputes", { amount: say(r.disputes) }) : "",
+      ].filter(Boolean),
     },
     {
       label: t("reports.fees.notCovered"),
@@ -105,10 +110,12 @@ const customersPay = computed(() => {
   parts.push(t("reports.fees.payNothingFromBank"));
   return list(parts);
 });
-// The line under the table: what each provider kept, when any has said, then what customers pay now.
+// The line under the table: what each provider kept, when any has said, and for disputes, when any did, then what
+// customers pay now.
 const footLine = computed(() =>
   [
     keptLine.value ? t("reports.methods.keptBefore", { kept: keptLine.value }) : "",
+    ways.disputesLine(rows.value, props.report.currency),
     t("reports.fees.customersPayLine", { parts: customersPay.value }),
   ]
     .filter(Boolean)

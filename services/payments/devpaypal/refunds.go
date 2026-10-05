@@ -108,9 +108,9 @@ func (p *Provider) giveBack(ctx context.Context, o *order, amount int64) (provid
 
 // Charge reads a capture back, with the order it took the money of, its
 // refunds, the oldest first, and its dispute as it stands, as PayPal's
-// adapter reads one with its order's and its latest dispute. What a dispute
-// lost gave back is the dispute's, not a refund, as the adapter leaves it
-// out of the refunds.
+// adapter reads one with its order's and its disputes, the one the stand-in
+// keeps being the latest. What a dispute lost gave back is the dispute's,
+// not a refund, as the adapter leaves it out of the refunds.
 func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -122,7 +122,9 @@ func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error)
 		ID: o.captureID, PaymentID: o.id, Amount: o.amount, Currency: o.currency, Refunds: []provider.Refund{},
 		Dispute: o.disputeRead(),
 	}
-	out.Disputed = out.Dispute != nil
+	if out.Disputed = out.Dispute != nil; out.Disputed {
+		out.Disputes = []provider.Dispute{*out.Dispute}
+	}
 	for _, g := range o.given {
 		out.Refunds = append(out.Refunds, provider.Refund{ID: g.id, Amount: g.amount, Currency: o.currency})
 		out.AmountRefunded += g.amount

@@ -173,8 +173,9 @@ func unappliedAddsUp(t *testing.T, gdb *gorm.DB) {
 	}
 	for _, r := range refunds {
 		// A credit note's credit that went back through the payment came
-		// off none of what it holds.
-		if r.CreditNoteID == nil {
+		// off none of what it holds, and a lost dispute's money that came
+		// back is the payment's again.
+		if r.CreditNoteID == nil && !r.Reversed() {
 			left[r.PaymentID] -= r.Amount - r.Fee
 		}
 	}

@@ -137,6 +137,32 @@ describe("the ways' words", () => {
     expect(inPage(useWayWords).keptLine(ways)).toBe(line);
   });
 
+  it.each([
+    ["no provider", online, ""],
+    [
+      "one provider, each of its ways once",
+      [way("card", "stripe", { disputes: 1_500 }), way("bank_account", "stripe", { disputes: 1_500 })],
+      "Stripe kept $30.00 more for disputes.",
+    ],
+    [
+      "two providers",
+      [way("card", "stripe", { disputes: 1_500 }), way("paypal", "paypal", { disputes: 2_000 })],
+      "Stripe kept $15.00 more for disputes, and PayPal kept $20.00 more for disputes.",
+    ],
+    [
+      "three providers",
+      [
+        way("card", "stripe", { disputes: 1_500 }),
+        way("card", "dev", { disputes: 1_500 }),
+        way("paypal", "paypal", { disputes: 2_000 }),
+      ],
+      "Stripe kept $15.00 more for disputes, Stripe stand-in kept $15.00 more for disputes, and PayPal kept $20.00 more for disputes.",
+    ],
+    ["staff, who recorded no dispute", [way("check", "", { disputes: 1_500 })], ""],
+  ])("say what %s kept for disputes", (_, ways, line) => {
+    expect(inPage(useWayWords).disputesLine(ways, "USD")).toBe(line);
+  });
+
   it("say what customers pay now on each way", () => {
     const ways = inPage(useWayWords);
     const terms: Fees["terms"] = {

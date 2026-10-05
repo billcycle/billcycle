@@ -378,6 +378,34 @@ describe("By method", () => {
     expect(w.get("[data-test=by-method] .card-footer a").attributes("href")).toBe("/reports/fees");
   });
 
+  it("says what each provider kept besides for disputes, apart from what it kept of the payments", async () => {
+    const [card, bank, paypal] = online;
+    const w = await open("/reports/methods", {
+      "GET /admin/reports/methods": methods({
+        ways: [
+          { ...card!, disputes: 1_500 },
+          { ...bank!, disputes: 1_500 },
+          { ...paypal!, disputes: 2_000 },
+        ],
+      }),
+    });
+    expect(foot(w, "by-method")).toEqual(["Total", "37", "$18,700.50", "100%", "8", "$342.00", "$365.28"]);
+    expect(w.get("[data-test=by-method] .card-footer").text()).toBe(
+      "Of what was paid before the processing fee, Stripe kept 3.03% on cards and 0.45% on bank accounts, and PayPal kept 3.69%. Stripe kept $30.00 more for disputes, and PayPal kept $20.00 more for disputes. See fees collected.",
+    );
+  });
+
+  it("says what was kept for disputes while no provider has said what it kept of the payments", async () => {
+    const w = await open("/reports/methods", {
+      "GET /admin/reports/methods": methods({
+        ways: [way("card", "dev", { payments: 1, amount: 2_000, disputes: 1_500 })],
+      }),
+    });
+    expect(w.get("[data-test=by-method] .card-footer").text()).toBe(
+      "Stripe stand-in kept $15.00 more for disputes. See fees collected.",
+    );
+  });
+
   it("says when nothing came in, and says nothing of what was kept while no provider has said", async () => {
     const w = await open("/reports/methods", {
       "GET /admin/reports/methods": methods({
@@ -542,6 +570,23 @@ describe("Fees collected", () => {
     ]);
     expect(w.get("[data-test=by-provider] .card-footer").text()).toBe(
       "Customers pay nothing on cards and nothing from a bank account; Settings › Payments sets the rates.",
+    );
+  });
+
+  it("says what the providers kept besides for disputes, apart from their fees", async () => {
+    const [card, bank, paypal] = online;
+    const w = await open("/reports/fees", {
+      "GET /admin/reports/fees": fees({
+        disputes: 3_500,
+        ways: [{ ...card!, disputes: 1_500 }, bank!, { ...paypal!, disputes: 2_000 }],
+      }),
+    });
+    expect(tiles(w).slice(1, 3)).toEqual([
+      ["Providers' fees", "$365.28", "What Stripe and PayPal kept", "$35.00 more for disputes"],
+      ["Not covered", "$23.28", "Providers' fees less the fees collected"],
+    ]);
+    expect(w.get("[data-test=by-provider] .card-footer").text()).toBe(
+      "Of what was paid before the processing fee, Stripe kept 3.03% on cards and 0.45% on bank accounts, and PayPal kept 3.69%. Stripe kept $15.00 more for disputes, and PayPal kept $20.00 more for disputes. Customers pay 3% on cards, 3.5% with PayPal, and nothing from a bank account; Settings › Payments sets the rates.",
     );
   });
 });
@@ -936,5 +981,6 @@ describe("Download CSV", () => {
     expect(lines).toContain('"Stripe","Card","20","3%","300.00","303.00","-3.00"');
     expect(lines).toContain('"Total","","28","","342.00","365.28","-23.28"');
     expect(lines).toContain('"Not covered","23.28"');
+    expect(lines).toContain('"Providers\' fees for disputes","0.00"');
   });
 });

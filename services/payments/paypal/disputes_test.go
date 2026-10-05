@@ -65,6 +65,20 @@ func disputeJSON(id, capture, status, outcome, reason, refunded string, refunds 
 		`"dispute_life_cycle_stage":"CHARGEBACK","dispute_channel":"INTERNAL"}`, id, capture, status, out, details)
 }
 
+// moved is dispute, as disputeJSON answers it, with the money it moved, each
+// as PayPal lists it under fund_movements, or under list.
+func moved(dispute, list string, movements ...string) string {
+	return strings.Replace(dispute, `"dispute_life_cycle_stage"`,
+		fmt.Sprintf(`%q:[%s],"dispute_life_cycle_stage"`, list, strings.Join(movements, ",")), 1)
+}
+
+// movement is money a dispute moved, as PayPal lists it: whose, which way,
+// why, and how much, in currency.
+func movement(party, typ, reason, value, currency string) string {
+	return fmt.Sprintf(`{"party":%q,"type":%q,"reason":%q,"amount":{"currency_code":%q,"value":%q},`+
+		`"initiated_time":"2026-12-12T10:00:00Z"}`, party, typ, reason, currency, value)
+}
+
 // listedDisputes is a capture's disputes as PayPal lists them: each by its ID
 // and when it was made.
 func listedDisputes(made ...[2]string) string {
@@ -123,7 +137,12 @@ func TestChargeReadsItsDispute(t *testing.T) {
 		ID: captureID, PaymentID: orderID, Amount: 233730, Currency: "USD", Disputed: true,
 		Refunds: []provider.Refund{{ID: refundID, Amount: 50000, Currency: "USD"}}, AmountRefunded: 50000,
 	}
-	with := func(d provider.Dispute) provider.Charge { c := charge; c.Dispute = &d; return c }
+	with := func(ds ...provider.Dispute) provider.Charge {
+		c := charge
+		c.Dispute, c.Disputes = &ds[len(ds)-1], ds
+		return c
+	}
+	fee := func(n int64) *int64 { return &n }
 	tests := []struct {
 		name     string
 		capture  string
@@ -157,6 +176,16 @@ func TestChargeReadsItsDispute(t *testing.T) {
 			answer(http.StatusOK, refundedOrder(first, reversal)),
 			with(provider.Dispute{ID: disputeID, Amount: 183730, Currency: "USD", Status: provider.DisputeLost}),
 			nil, false, disputeID, ""},
+		{"lost, with PayPal's fee for it", capturedJSON("REVERSED", "", orderID), one,
+			answer(http.StatusOK, moved(disputeJSON(disputeID, captureID, "RESOLVED", "RESOLVED_BUYER_FAVOUR", "",
+				"1837.30", reversalID), "fund_movements",
+				movement("SELLER", "DEBIT", "DISPUTE_SETTLEMENT", "1837.30", "USD"),
+				movement("SELLER", "DEBIT", "DISPUTE_FEE", "15.00", "USD"),
+				movement("BUYER", "CREDIT", "DISPUTE_SETTLEMENT", "1837.30", "USD"))),
+			answer(http.StatusOK, refundedOrder(first, reversal)),
+			with(provider.Dispute{ID: disputeID, Amount: 183730, Currency: "USD", Status: provider.DisputeLost,
+				Fee: fee(1500), FeeCurrency: "USD", Moves: 2}),
+			nil, false, disputeID, ""},
 		{"lost, for all it was without an amount given back", capturedJSON("REVERSED", "", orderID), one,
 			answer(http.StatusOK, disputeJSON(disputeID, captureID, "RESOLVED", "RESOLVED_BUYER_FAVOUR", "", "")),
 			answer(http.StatusOK, refundedOrder(first)),
@@ -169,12 +198,16 @@ func TestChargeReadsItsDispute(t *testing.T) {
 			answer(http.StatusOK, refundedOrder(first)),
 			with(provider.Dispute{ID: disputeID, Amount: 233730, Currency: "USD", Status: provider.DisputeClosed}),
 			nil, false, disputeID, ""},
-		{"the latest of two, listed first or not", capturedJSON("PENDING", "BUYER_COMPLAINT", orderID),
+		{"the latest of two, listed first or not, both read", capturedJSON("PENDING", "BUYER_COMPLAINT", orderID),
 			answer(http.StatusOK, listedDisputes([2]string{disputeID, "2026-12-10T09:00:00Z"},
 				[2]string{disputeID2, "2026-12-15T09:00:00Z"}, [2]string{"no/id", "2026-12-16T09:00:00Z"})),
-			answer(http.StatusOK, disputeJSON(disputeID2, captureID, "WAITING_FOR_SELLER_RESPONSE", "", "", "")),
+			answer(http.StatusOK, moved(disputeJSON(disputeID2, captureID, "WAITING_FOR_SELLER_RESPONSE", "", "", ""),
+				"fund_movements", movement("SELLER", "DEBIT", "CHARGEBACK_FEE", "20.00", "USD"))),
 			answer(http.StatusOK, refundedOrder(first)),
-			with(provider.Dispute{ID: disputeID2, Amount: 233730, Currency: "USD", Status: provider.DisputeOpen}),
+			with(provider.Dispute{ID: disputeID, Amount: 233730, Currency: "USD", Status: provider.DisputeWon,
+				Fee: fee(1500), FeeCurrency: "USD", Moves: 1},
+				provider.Dispute{ID: disputeID2, Amount: 233730, Currency: "USD", Status: provider.DisputeOpen,
+					Fee: fee(2000), FeeCurrency: "USD", Moves: 1}),
 			nil, false, disputeID2, ""},
 		{"ended in a way BillCycle does not know", capturedJSON("COMPLETED", "", orderID), one,
 			answer(http.StatusOK, disputeJSON(disputeID, captureID, "RESOLVED", "RESOLVED_SOME_NEW_WAY", "", "")),
@@ -209,6 +242,15 @@ func TestChargeReadsItsDispute(t *testing.T) {
 			answer(http.StatusOK, disputeJSON(disputeID, captureID, "RESOLVED", "RESOLVED_BUYER_FAVOUR", "", "1.234")),
 			nil, provider.Charge{}, nil, true, disputeID, ""},
 	}
+	// earlier is, by case, the read of the capture's earlier dispute,
+	// disputeID, where it has two: won, though PayPal kept its fee, which it
+	// writes under the money_movements it has since replaced.
+	earlier := map[string]route{
+		"the latest of two, listed first or not, both read": answer(http.StatusOK,
+			moved(disputeJSON(disputeID, captureID, "RESOLVED", "RESOLVED_SELLER_FAVOUR", "", ""), "money_movements",
+				`{"affected_party":"SELLER","type":"DEBIT","reason":"DISPUTE_FEE",`+
+					`"amount":{"currency_code":"USD","value":"15.00"}}`)),
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFake(t)
@@ -216,6 +258,9 @@ func TestChargeReadsItsDispute(t *testing.T) {
 			f.on(http.MethodGet, disputesPath, tt.list)
 			if tt.read != nil {
 				f.on(http.MethodGet, disputesPath+"/"+tt.readOf, tt.read)
+			}
+			if r, ok := earlier[tt.name]; ok {
+				f.on(http.MethodGet, disputesPath+"/"+disputeID, r)
 			}
 			if tt.order != nil {
 				f.on(http.MethodGet, orderPath, tt.order)
@@ -244,6 +289,80 @@ func TestChargeReadsItsDispute(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestWhatPayPalKeptForADispute reads a dispute's fee from the money it
+// moved: the business's fees for the dispute, less any given back, in their
+// currency, with every movement of the business's money counted, and no fee
+// where the fees cannot be read or are in more than one currency.
+func TestWhatPayPalKeptForADispute(t *testing.T) {
+	fee := func(n int64) *int64 { return &n }
+	tests := []struct {
+		name     string
+		fund     []fundMovement
+		money    []fundMovement
+		want     *int64
+		currency string
+		moves    int
+	}{
+		{"nothing moved", nil, nil, nil, "", 0},
+		{"only the payer's money moved", []fundMovement{
+			{Party: "BUYER", Type: "CREDIT", Reason: "DISPUTE_SETTLEMENT", Amount: money{"USD", "10.00"}},
+		}, nil, nil, "", 0},
+		{"the business's money held, at no fee", []fundMovement{
+			{Party: "SELLER", Type: "DEBIT", Reason: "HOLD_PLACED", Amount: money{"USD", "10.00"}},
+		}, nil, fee(0), "", 1},
+		{"a dispute fee", []fundMovement{
+			{Party: "SELLER", Type: "DEBIT", Reason: "DISPUTE_SETTLEMENT", Amount: money{"USD", "10.00"}},
+			{Party: "SELLER", Type: "DEBIT", Reason: "DISPUTE_FEE", Amount: money{"usd", "15.00"}},
+		}, nil, fee(1500), "USD", 2},
+		{"a chargeback fee", []fundMovement{
+			{Party: "SELLER", Type: "DEBIT", Reason: "CHARGEBACK_FEE", Amount: money{"EUR", "20"}},
+		}, nil, fee(2000), "EUR", 1},
+		{"a fee given back", []fundMovement{
+			{Party: "SELLER", Type: "DEBIT", Reason: "DISPUTE_FEE", Amount: money{"USD", "15.00"}},
+			{Party: "SELLER", Type: "CREDIT", Reason: "DISPUTE_FEE", Amount: money{"USD", "15.00"}},
+		}, nil, fee(0), "USD", 2},
+		{"the payment's own fee given back, no fee for the dispute", []fundMovement{
+			{Party: "SELLER", Type: "CREDIT", Reason: "REVERSED_TRANSACTION_FEE", Amount: money{"USD", "0.79"}},
+		}, nil, fee(0), "", 1},
+		{"as money_movements wrote it", nil, []fundMovement{
+			{AffectedParty: "SELLER", Type: "DEBIT", Reason: "DISPUTE_SETTLEMENT_FEE", Amount: money{"USD", "15.00"}},
+			{AffectedParty: "BUYER", Type: "CREDIT", Reason: "DISPUTE_SETTLEMENT", Amount: money{"USD", "10.00"}},
+		}, fee(1500), "USD", 1},
+		{"fund_movements before money_movements", []fundMovement{
+			{Party: "SELLER", Type: "DEBIT", Reason: "DISPUTE_FEE", Amount: money{"USD", "30.00"}},
+		}, []fundMovement{
+			{AffectedParty: "SELLER", Type: "DEBIT", Reason: "DISPUTE_FEE", Amount: money{"USD", "15.00"}},
+		}, fee(3000), "USD", 1},
+		{"fees in two currencies", []fundMovement{
+			{Party: "SELLER", Type: "DEBIT", Reason: "DISPUTE_FEE", Amount: money{"USD", "15.00"}},
+			{Party: "SELLER", Type: "DEBIT", Reason: "CHARGEBACK_FEE", Amount: money{"EUR", "20.00"}},
+		}, nil, nil, "", 2},
+		{"a fee PayPal writes wrong", []fundMovement{
+			{Party: "SELLER", Type: "DEBIT", Reason: "DISPUTE_FEE", Amount: money{"USD", "15.001"}},
+		}, nil, nil, "", 1},
+		{"a fee moved a way BillCycle does not know", []fundMovement{
+			{Party: "SELLER", Type: "HELD", Reason: "DISPUTE_FEE", Amount: money{"USD", "15.00"}},
+		}, nil, nil, "", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := dispute{FundMovements: tt.fund, MoneyMovements: tt.money}
+			got, currency, moves := d.fee()
+			if !reflect.DeepEqual(got, tt.want) || currency != tt.currency || moves != tt.moves {
+				t.Errorf("fee = %v %q %d, want %v %q %d", show(got), currency, moves, show(tt.want), tt.currency, tt.moves)
+			}
+		})
+	}
+}
+
+// show is a fee for a test's message: its amount, or nil.
+func show(fee *int64) any {
+	if fee == nil {
+		return nil
+	}
+	return *fee
 }
 
 // loggedProvider is testProvider with a log that keeps what it writes.

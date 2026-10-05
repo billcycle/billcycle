@@ -414,6 +414,12 @@ type Charge struct {
 	// says how its disputes end, as Stripe does; nil for a charge never
 	// disputed, or a provider that says only that it was.
 	Dispute *Dispute
+	// Disputes are all its disputes, the latest among them, each as it
+	// stands now, for what the provider kept for each (Dispute.Fee): an
+	// inquiry the bank escalated is one dispute, and the chargeback it
+	// became another, as Stripe has them. Empty for a charge never
+	// disputed, or a provider that lists none.
+	Disputes []Dispute
 }
 
 // DisputeStatus is where a dispute stands, in BillCycle's words.
@@ -444,6 +450,17 @@ type Dispute struct {
 	Amount   int64
 	Currency string
 	Status   DisputeStatus
+	// Fee is what the provider kept for the dispute, the fees it took less
+	// any it gave back, in minor units of FeeCurrency, as the movements of
+	// money the dispute made say now: Stripe's balance transactions of the
+	// dispute, PayPal's fund movements of the business. Moves is how many
+	// movements it was read from; they are only ever added to, so a read
+	// with fewer is an older one. Fee is nil, and Moves 0, while the
+	// dispute has moved no money, as an inquiry has not, and for a
+	// provider that says nothing of its fees.
+	Fee         *int64
+	FeeCurrency string
+	Moves       int
 }
 
 // EventKind is what an event is about, in BillCycle's words.

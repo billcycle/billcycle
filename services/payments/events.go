@@ -576,7 +576,9 @@ const (
 // inquiry, or ended without being decided, it no longer is (undisputed),
 // and a loss recorded before is undone; lost, its money went back to the
 // payer (disputeLost). A provider that says only that a charge was disputed
-// tells of a dispute that came, which is open.
+// tells of a dispute that came, which is open. Whatever it says, what the
+// provider kept for the charge's disputes is recorded as it says it now
+// (disputeFee).
 //
 // A payment still clearing cannot be disputed yet, and the event fails until
 // it has cleared, as the drawing's does. A payment BillCycle never took is
@@ -597,12 +599,19 @@ func (s *Service) applyDispute(ctx context.Context, tx *gorm.DB, e *models.Payme
 	case p.Status == models.PaymentPending:
 		return "", apierr.Conflict("%s was still clearing when the dispute arrived, so it could not be attached. "+
 			"Once the payment has cleared, a replay attaches it.", p.Number)
-	case d == nil || d.Status == provider.DisputeOpen:
-		return models.EventProcessed, s.disputed(ctx, tx, *p, d)
-	case d.Status == provider.DisputeLost:
-		return models.EventProcessed, s.disputeLost(ctx, tx, e, *p, *d)
 	}
-	return models.EventProcessed, s.undisputed(ctx, tx, *p, *d)
+	switch {
+	case d == nil || d.Status == provider.DisputeOpen:
+		err = s.disputed(ctx, tx, *p, d)
+	case d.Status == provider.DisputeLost:
+		err = s.disputeLost(ctx, tx, e, *p, *d)
+	default:
+		err = s.undisputed(ctx, tx, *p, *d)
+	}
+	if err != nil {
+		return "", err
+	}
+	return models.EventProcessed, s.disputeFee(ctx, tx, *p, *f.charge)
 }
 
 // disputed marks p disputed, with the trail's entry, which Home lists for
@@ -796,9 +805,13 @@ func (s *Service) outOfDispute(ctx context.Context, tx *gorm.DB, p models.Paymen
 	return nil
 }
 
-// lostTo matches the refund that dispute id made as it was lost.
+// lostTo matches the refund that dispute id made as it was lost, while the
+// loss stands: one reversed since is money that came back, and a dispute
+// lost again after its late win makes another.
 func lostTo(id string) func(models.Refund) bool {
-	return func(r models.Refund) bool { return r.Reason == models.RefundDisputeLost && r.ProviderRefund == id }
+	return func(r models.Refund) bool {
+		return r.Reason == models.RefundDisputeLost && r.ProviderRefund == id && !r.Reversed()
+	}
 }
 
 // standing is where p stands as its refunds rs leave it, out of dispute
@@ -811,12 +824,13 @@ func standing(p models.Payment, rs []models.Refund) string {
 }
 
 // refundedBy is where p stands as its refunds rs leave it, whatever it
-// stands at now: as it came in when none of it went back, refunded once all
+// stands at now: as it came in when none of it went back, or all that did
+// was a lost dispute's money that came back (Reversed), refunded once all
 // of it has, and part refunded in between.
 func refundedBy(p models.Payment, rs []models.Refund) string {
 	amount, fee := left(p, rs)
 	switch {
-	case len(rs) == 0:
+	case !slices.ContainsFunc(rs, func(r models.Refund) bool { return !r.Reversed() }):
 		return models.PaymentSucceeded
 	case amount+fee <= 0:
 		return models.PaymentRefunded

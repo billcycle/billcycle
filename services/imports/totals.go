@@ -158,14 +158,16 @@ func (w *work) compareCreditNotes(ctx context.Context, tx *gorm.DB) error {
 }
 
 // compareRefunds compares the refunds' totals: what they gave back, in the
-// currency of the payments they gave it back from.
+// currency of the payments they gave it back from, but for a lost
+// dispute's money that came back, which is the payments' again.
 func (w *work) compareRefunds(ctx context.Context, tx *gorm.DB) error {
 	var rows []struct {
 		Currency string
 		Amount   int64
 	}
 	if err := tx.WithContext(ctx).Model(&models.Refund{}).Select("payments.currency", "refunds.amount").
-		Joins("JOIN payments ON payments.id = refunds.payment_id").Find(&rows).Error; err != nil {
+		Joins("JOIN payments ON payments.id = refunds.payment_id").Where("refunds.reversed_on = ?", "").
+		Find(&rows).Error; err != nil {
 		return fmt.Errorf("add up the refunds imported: %w", err)
 	}
 	amount := map[string]int64{}

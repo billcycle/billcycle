@@ -184,6 +184,96 @@ func TestRefundsOfCreditAndOfCreditNotes(t *testing.T) {
 	}
 }
 
+// A lost dispute's money that came back is written as BillCycle keeps it:
+// the loss, with the day the money came back and the moment that was
+// recorded, the moment of the import when the file gives none, off no
+// invoice; the payment and the invoice it paid stand as though the money
+// had never gone, and the refunds' totals, which the file's manifest gives
+// unchanged, count it for nothing.
+func TestALostDisputesMoneyThatCameBack(t *testing.T) {
+	for _, tc := range []struct {
+		name, at string
+		want     time.Time
+	}{
+		{"recorded as it came back", "2026-04-20T10:30:00-04:00", time.Date(2026, 4, 20, 14, 30, 0, 0, time.UTC)},
+		{"recorded at the import", "", testNow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			f.Refunds = append(f.Refunds, importfile.Refund{
+				ID: "ref-juniper", Payment: "pay-juniper-website", Amount: "645.00", Reason: models.RefundDisputeLost,
+				RefundedOn: "2026-04-02", ReversedOn: "2026-04-20", ReversedAt: tc.at,
+			})
+			w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+				p := paymentsOf(t, tx)["PAY-2026-0004"]
+				if p.Status != models.PaymentSucceeded || p.Unapplied != 0 {
+					t.Errorf("Juniper Ridge's payment: %+v", p)
+				}
+				var r models.Refund
+				if err := tx.Where("payment_id = ?", p.ID).Take(&r).Error; err != nil {
+					t.Fatal(err)
+				}
+				if r.Amount != 64500 || r.RefundedOn != "2026-04-02" || r.ReversedOn != "2026-04-20" ||
+					r.ReversedAt == nil || !r.ReversedAt.Equal(tc.want) {
+					t.Errorf("the loss: %+v", r)
+				}
+				var offs int64
+				tx.Model(&models.RefundAllocation{}).Where("refund_id = ?", r.ID).Count(&offs)
+				if offs != 0 {
+					t.Errorf("the loss came off %d invoices", offs)
+				}
+				if inv := invoicesOf(t, tx)["INV-2026-0004"]; inv.Status != models.InvoicePaid || inv.AmountPaid != 64500 {
+					t.Errorf("INV-2026-0004: %+v", inv)
+				}
+			})
+			if got := said(w); got != "" {
+				t.Errorf("problems:\n%s", got)
+			}
+		})
+	}
+}
+
+// A refund that says money came back is one a lost dispute made, after
+// the loss, off no invoice, and for no more than the payment.
+func TestALostDisputesMoneyThatCameBackThatStopsTheImport(t *testing.T) {
+	lost := func(f *importfile.File) *importfile.Refund {
+		f.Refunds = append(f.Refunds, importfile.Refund{
+			ID: "ref-juniper", Payment: "pay-juniper-website", Amount: "645.00", Reason: models.RefundDisputeLost,
+			RefundedOn: "2026-04-02", ReversedOn: "2026-04-20",
+		})
+		return &f.Refunds[len(f.Refunds)-1]
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(r *importfile.Refund)
+		says   string
+	}{
+		{"recorded, with no day", func(r *importfile.Refund) { r.ReversedOn, r.ReversedAt = "", "2026-04-20T10:30:00Z" },
+			"refunds.jsonl, line 3, ref-juniper: reversed_at is given, and reversed_on is missing: a lost dispute's " +
+				"money that came back says the day it did."},
+		{"no dispute's loss", func(r *importfile.Refund) { r.Reason = models.RefundCustomerAsked },
+			"reversed_on is given, and reason is customer_asked: only the money a lost dispute took comes back."},
+		{"back before it went", func(r *importfile.Refund) { r.ReversedOn = "2026-04-01" },
+			"reversed_on is before refunded_on: a lost dispute's money comes back after it went."},
+		{"off an invoice", func(r *importfile.Refund) {
+			r.Allocations = []importfile.RefundAllocation{{Invoice: "inv-2026-0004", Amount: "645.00"}}
+		}, "allocations are given, and a lost dispute's money that came back comes off no invoice."},
+		{"more than the payment", func(r *importfile.Refund) { r.Amount = "700.00" },
+			"amount is 700.00, more than pay-juniper-website's 645.00: a dispute takes no more than its payment."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			tc.change(lost(f))
+			w := l.workOut(t, fileOf(t, f), Choices{}, func(*gorm.DB, *work) { t.Error("written") })
+			if got := said(w); !strings.Contains(got, tc.says) {
+				t.Errorf("problems:\n%s\nwant %q", got, tc.says)
+			}
+		})
+	}
+}
+
 // Left out, the refunds take the payments they gave back from with them, as
 // BillCycle knows what can still go back of a payment from its refunds
 // alone: the invoices those paid keep what was paid of them, and the credit

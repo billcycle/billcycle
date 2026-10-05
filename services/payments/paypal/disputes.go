@@ -69,6 +69,81 @@ type dispute struct {
 			ID string `json:"id"`
 		} `json:"transactions"`
 	} `json:"refund_details"`
+	// FundMovements are the money the dispute moved, whose, which way and
+	// why, PayPal's fees for the dispute among them (fee); MoneyMovements
+	// are the same as PayPal listed them before, which its reference keeps
+	// as deprecated, and a dispute may carry instead.
+	FundMovements  []fundMovement `json:"fund_movements"`
+	MoneyMovements []fundMovement `json:"money_movements"`
+}
+
+// fundMovement is money a dispute moved, as PayPal lists it: whose it was,
+// SELLER or BUYER (Party, which money_movements named AffectedParty), DEBIT
+// for money taken from them or CREDIT for money given them, how much, and
+// why.
+type fundMovement struct {
+	Party         string `json:"party"`
+	AffectedParty string `json:"affected_party"`
+	Type          string `json:"type"`
+	Reason        string `json:"reason"`
+	Amount        money  `json:"amount"`
+}
+
+// feeReasons are PayPal's reasons for money a dispute moved that are its
+// fees for the dispute: its dispute fee, for one made through the payer's
+// PayPal account or its guest checkout, and its chargeback fee, for one the
+// payer's card issuer made; DISPUTE_SETTLEMENT_FEE is the dispute's fee as
+// money_movements named it. REVERSED_TRANSACTION_FEE, which PayPal's
+// reference calls the fee amount given back to the seller as part of the
+// dispute's resolution, is taken for the payment's own processing fee
+// given back, which is no fee for the dispute, and is left out. Verify:
+// each reason, and the sign of a fee given back, against a sandbox
+// dispute and chargeback that end each way.
+var feeReasons = map[string]bool{"DISPUTE_FEE": true, "CHARGEBACK_FEE": true, "DISPUTE_SETTLEMENT_FEE": true}
+
+// fee is what PayPal kept for d, from the money it moved of the business's
+// (the SELLER's): its fees for the dispute (feeReasons), each taken (DEBIT)
+// less each given back (CREDIT), in the currency they are in; and how many
+// movements of the business's money there were, which PayPal only ever
+// adds to. A dispute that moved none of the business's money has no fee:
+// nil. One whose fees were in more than one currency, or that BillCycle
+// cannot read, says no fee, with how many movements there were.
+func (d *dispute) fee() (*int64, string, int) {
+	movements := d.FundMovements
+	if len(movements) == 0 {
+		movements = d.MoneyMovements
+	}
+	var (
+		fee      int64
+		currency string
+		moves    int
+		known    = true
+	)
+	for _, m := range movements {
+		if m.Party != "SELLER" && (m.Party != "" || m.AffectedParty != "SELLER") {
+			continue
+		}
+		moves++
+		if !feeReasons[m.Reason] {
+			continue
+		}
+		amount, in, err := minor(m.Amount)
+		switch {
+		case err != nil, currency != "" && in != currency:
+			known = false
+			continue
+		case m.Type == "CREDIT":
+			amount = -amount
+		case m.Type != "DEBIT":
+			known = false
+			continue
+		}
+		fee, currency = fee+amount, in
+	}
+	if moves == 0 || !known {
+		return nil, "", moves
+	}
+	return &fee, currency, moves
 }
 
 // disputedTransaction is a payment a dispute is about, by the capture that
@@ -114,20 +189,21 @@ func DisputeStatus(status, outcome, reason string) provider.DisputeStatus {
 	return provider.DisputeOpen
 }
 
-// latestDispute is the latest dispute of capture id, as PayPal has it now,
-// or nil when the capture was never disputed. PayPal lists a capture's
-// disputes by the capture, the latest first, and says how one ended only
-// when it is read on its own, so the latest is read again; one that does
-// not name the capture among its transactions is not taken for its
-// dispute. Verify: the list's filter, and that its items name their
-// disputes by dispute_id, with create_time.
+// disputesOf is every dispute of capture id, as PayPal has each now, the
+// oldest first, so that the latest is the last; none when the capture was
+// never disputed. PayPal lists a capture's disputes by the capture, the
+// latest first, and says how one ended, and what money it moved, only when
+// it is read on its own, so each is read again: a capture has one dispute,
+// or a few at most. One that does not name the capture among its
+// transactions is not taken for its dispute. Verify: the list's filter,
+// and that its items name their disputes by dispute_id, with create_time.
 //
 // An app PayPal refuses the list to, as it does one without Disputes among
-// its features, reads the capture without its dispute, as before disputes'
+// its features, reads the capture without its disputes, as before disputes'
 // ends were read: a refund of it is still read, and a dispute still marks
 // the payment disputed, while a dispute's end, unread, fails until
 // Disputes is turned on and the event replayed. The log says so each time.
-func (p *Provider) latestDispute(ctx context.Context, id string) (*dispute, error) {
+func (p *Provider) disputesOf(ctx context.Context, id string) ([]*dispute, error) {
 	var list struct {
 		Items []struct {
 			ID         string `json:"dispute_id"`
@@ -148,33 +224,47 @@ func (p *Provider) latestDispute(ctx context.Context, id string) (*dispute, erro
 	case err != nil:
 		return nil, err
 	}
-	latest, at := "", time.Time{}
+	type listed struct {
+		id string
+		at time.Time
+	}
+	var found []listed
 	for _, item := range list.Items {
 		created, _ := time.Parse(time.RFC3339, item.CreateTime)
-		if objectID.MatchString(item.ID) && (latest == "" || created.After(at)) {
-			latest, at = item.ID, created
+		if objectID.MatchString(item.ID) {
+			found = append(found, listed{item.ID, created})
 		}
 	}
-	if latest == "" {
-		return nil, nil
+	// The latest first, as PayPal lists them, turned round: of two made at
+	// once, the one listed first stays the later.
+	slices.Reverse(found)
+	slices.SortStableFunc(found, func(a, b listed) int { return a.at.Compare(b.at) })
+	out := make([]*dispute, 0, len(found))
+	for _, f := range found {
+		var d dispute
+		if err := p.client.do(ctx, call{
+			op: "read the dispute", method: http.MethodGet, path: disputesPath + "/" + f.id,
+		}, &d); err != nil {
+			return nil, err
+		}
+		if !slices.ContainsFunc(d.Transactions, func(tx disputedTransaction) bool {
+			return tx.SellerTransactionID == id
+		}) {
+			return nil, fmt.Errorf("paypal: PayPal read dispute %s as one of another payment than capture %s", f.id,
+				id)
+		}
+		out = append(out, &d)
 	}
-	var d dispute
-	if err := p.client.do(ctx, call{
-		op: "read the dispute", method: http.MethodGet, path: disputesPath + "/" + latest,
-	}, &d); err != nil {
-		return nil, err
-	}
-	if !slices.ContainsFunc(d.Transactions, func(tx disputedTransaction) bool { return tx.SellerTransactionID == id }) {
-		return nil, fmt.Errorf("paypal: PayPal read dispute %s as one of another payment than capture %s", latest, id)
-	}
-	return &d, nil
+	return out, nil
 }
 
-// disputeOf is d in BillCycle's words. A dispute lost is for what PayPal
-// gave the payer back, which can be less than they disputed; any other is
-// for what they disputed, which BillCycle reads only for the log.
+// disputeOf is d in BillCycle's words, with what PayPal kept for it (fee).
+// A dispute lost is for what PayPal gave the payer back, which can be less
+// than they disputed; any other is for what they disputed, which BillCycle
+// reads only for the log.
 func disputeOf(d *dispute) (provider.Dispute, error) {
 	out := provider.Dispute{ID: d.ID, Status: DisputeStatus(d.Status, d.Outcome.Code, d.Outcome.Reason)}
+	out.Fee, out.FeeCurrency, out.Moves = d.fee()
 	amount := d.Amount
 	switch {
 	case out.Status == provider.DisputeLost && d.Outcome.Refunded.Value != "":

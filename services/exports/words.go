@@ -120,6 +120,8 @@ var english = map[string]string{ //nolint:gosec // words, a credit note's among 
 	"payments.csv.refundOf":                     "Refund of",
 	"payments.csv.to":                           "To",
 	"payments.csv.by":                           "By",
+	"exports.csv.payments.disputeFee":           "Dispute fee",
+	"exports.csv.payments.disputeFeeCurrency":   "Dispute fee currency",
 	"payments.recordedBy":                       "Recorded by {who}",
 	"payments.paidOnline":                       "Paid online",
 	"payments.chargedBy":                        "Charged by {who}",
@@ -154,6 +156,7 @@ var english = map[string]string{ //nolint:gosec // words, a credit note's among 
 	"payments.refund.reasons.other":             "Other",
 	"payments.refund.reasons.at_provider":       "Given back at the payment provider",
 	"payments.refund.reasons.dispute_lost":      "Dispute lost",
+	"exports.csv.refunds.reversed":              "Lost dispute reversed: the money came back",
 	"payments.refund.reasons.credit_note":       "A credit note's credit given back",
 
 	"quotes.quote":             "Quote",

@@ -27,10 +27,11 @@ import (
 // Fees collected adds up the processing fees customers paid on payments
 // online and what the providers kept of them, as By method counts them, a
 // payment whose provider has yet to say what it kept, or said it in another
-// currency, counting for nothing and counted apart; in each month, by the
-// day each payment came in; and each way payments came online, the card
-// provider's first, cards before bank accounts, then PayPal's, then any
-// other's. With them come the fees customers pay now.
+// currency, counting for nothing and counted apart, and what the providers
+// kept besides for disputes, apart from it; in each month, by the day each
+// payment came in; and each way payments came online, the card provider's
+// first, cards before bank accounts, then PayPal's, then any other's. With
+// them come the fees customers pay now.
 func TestFees(t *testing.T) {
 	w := paidWorld(t)
 	w.rules.v.Payments = settings.Payments{
@@ -40,8 +41,8 @@ func TestFees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Fees != 1510 || f.Kept != 1498 || f.NotKnown != 3 {
-		t.Fatalf("Fees = %d, kept %d, not known %d", f.Fees, f.Kept, f.NotKnown)
+	if f.Fees != 1510 || f.Kept != 1498 || f.NotKnown != 3 || f.Disputes != 3500 {
+		t.Fatalf("Fees = %d, kept %d, not known %d, for disputes %d", f.Fees, f.Kept, f.NotKnown, f.Disputes)
 	}
 	var months []string
 	for _, m := range f.Months {
@@ -55,14 +56,14 @@ func TestFees(t *testing.T) {
 	}
 	var ways []string
 	for _, w := range f.Ways {
-		ways = append(ways, fmt.Sprintf("%s %s %d %d/%d of %d, %d not known", w.Provider, w.Method, w.Payments, w.Fees,
-			w.Kept, w.KeptOf, w.NotKnown))
+		ways = append(ways, fmt.Sprintf("%s %s %d %d/%d of %d, %d not known, %d for disputes", w.Provider, w.Method,
+			w.Payments, w.Fees, w.Kept, w.KeptOf, w.NotKnown, w.Disputes))
 	}
 	if got, want := strings.Join(ways, "\n"), strings.Join([]string{
-		"stripe card 4 1170/930 of 30000, 2 not known",
-		"stripe bank_account 1 0/240 of 30000, 0 not known",
-		"paypal paypal 1 280/328 of 8000, 0 not known",
-		"dev card 1 60/0 of 0, 1 not known",
+		"stripe card 4 1170/930 of 30000, 2 not known, 1500 for disputes",
+		"stripe bank_account 1 0/240 of 30000, 0 not known, 0 for disputes",
+		"paypal paypal 1 280/328 of 8000, 0 not known, 2000 for disputes",
+		"dev card 1 60/0 of 0, 1 not known, 0 for disputes",
 	}, "\n"); got != want {
 		t.Fatalf("ways =\n%s\nwant\n%s", got, want)
 	}

@@ -101,6 +101,7 @@ type reportWayBody struct {
 	Kept     int64  `json:"kept"`
 	KeptOf   int64  `json:"kept_of"`
 	NotKnown int    `json:"not_known"`
+	Disputes int64  `json:"disputes"`
 }
 
 type methodsReportBody struct {
@@ -182,6 +183,7 @@ type feesReportBody struct {
 	Fees     int64 `json:"fees"`
 	Kept     int64 `json:"kept"`
 	NotKnown int   `json:"not_known"`
+	Disputes int64 `json:"disputes"`
 	Months   []struct {
 		Month string `json:"month"`
 		Fees  int64  `json:"fees"`
@@ -393,12 +395,14 @@ func TestReportsAgreeWithHome(t *testing.T) {
 
 // A payment made online is counted by its card, through its provider, with
 // the fee its customer paid on top, as one whose kept fee the provider has
-// yet to say, which the stand-in never does. Tax charged at one rate is
-// counted at it, and a customer marked exempt is listed with their
-// certificate.
+// yet to say, which the stand-in never does, and, once disputed, with what
+// the provider kept for the dispute, as the stand-in says. Tax charged at
+// one rate is counted at it, and a customer marked exempt is listed with
+// their certificate.
 func TestReportsOfAPaymentOnline(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
+	a.intake()
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/taxes/rates", cookie: sam,
 		body: map[string]any{"name": "Sales tax", "rate": "6"}}), http.StatusCreated, "")
 	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/taxes", cookie: sam,
@@ -413,8 +417,11 @@ func TestReportsOfAPaymentOnline(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: a.kestrelSignedIn(),
 		body: paying(sent.Number, cardPays)}), http.StatusCreated, "")
 	fee := payments.CardFee(a.settings.Current().Payments, sent.Total)
+	expect(t, a.do(request{method: http.MethodPost, path: devPayments + payNumber("0001") + "/events", cookie: sam,
+		body: map[string]any{"kind": devpay.SimulateDispute}}), http.StatusNoContent, "")
 	card := reportWayBody{
 		Method: models.MethodCard, Provider: devpay.Name, Payments: 1, Amount: sent.Total, Fees: fee, NotKnown: 1,
+		Disputes: 1500,
 	}
 
 	m := report[methodsReportBody](a, sam, "methods")
@@ -426,9 +433,10 @@ func TestReportsOfAPaymentOnline(t *testing.T) {
 
 	f := report[feesReportBody](a, sam, "fees")
 	month := slices.Index(f.Period.Months, time.Now().UTC().Format("2006-01"))
-	if f.Fees != fee || f.Kept != 0 || f.NotKnown != 1 || !slices.Equal(f.Ways, []reportWayBody{card}) ||
-		f.Months[month].Fees != fee || f.Terms.CardProvider != devpay.Name ||
-		f.Terms.Card != (reportFeeBody{On: true, Percent: 3}) || f.Terms.PayPalProvider != devpaypal.Name {
+	if f.Fees != fee || f.Kept != 0 || f.NotKnown != 1 || f.Disputes != 1500 ||
+		!slices.Equal(f.Ways, []reportWayBody{card}) || f.Months[month].Fees != fee ||
+		f.Terms.CardProvider != devpay.Name || f.Terms.Card != (reportFeeBody{On: true, Percent: 3}) ||
+		f.Terms.PayPalProvider != devpaypal.Name {
 		t.Fatalf("fees collected: %+v", f)
 	}
 

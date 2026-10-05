@@ -32,10 +32,13 @@ type Fees struct {
 	// Fees are what customers paid on top of their payments, and Kept what
 	// the providers kept of them, as By method counts them; NotKnown is how
 	// many payments online count for nothing kept, the provider having yet
-	// to say what it kept in this currency.
+	// to say what it kept in this currency. Disputes is what the providers
+	// kept besides for the payments' disputes, no part of Kept, which the
+	// fees on top are set to cover.
 	Fees     int64
 	Kept     int64
 	NotKnown int
+	Disputes int64
 	// Months are what each month's payments paid in fees and the providers
 	// kept of them, by the day each came in, the first month first.
 	Months []FeeMonth
@@ -136,6 +139,7 @@ func (s *Service) Fees(ctx context.Context, name, currency string) (Fees, error)
 		out.Fees += w.Fees
 		out.Kept += w.Kept
 		out.NotKnown += w.NotKnown
+		out.Disputes += w.Disputes
 	}
 	return out, nil
 }

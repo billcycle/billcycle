@@ -29,19 +29,18 @@ import (
 
 // lossReversed undoes what the loss of p's dispute d recorded, refund r,
 // now that the dispute was decided for the business after all, by a late
-// win or a dispute withdrawn late: the money came back. The refund, and
-// what it came off each invoice, are deleted, as if the money had never
-// gone back: each invoice is paid that much again, and paid once that
-// leaves it owing nothing; the credit it took off them, and what it took of
-// the payment's own credit, are the payment's again; and the payment stands
-// where its other refunds leave it. The trail says the money came back, how
-// much, and what it paid again, and Home lists it. Its other refunds are
-// rs.
-//
-// Nothing but the trail keeps the loss once it is undone: the refund is
-// gone from the payment's refunds, and so from a statement or a report
-// made after, which no longer show the money going back and coming back
-// again. The trail keeps both: the refund the loss made, and the reversal.
+// win or a dispute withdrawn late: the money came back. The refund is
+// kept, reversed on today, where the business is, so that a statement
+// still shows the money going back on the day it went, and shows it
+// coming back on this one, and the payment's page lists the loss, marked
+// reversed. What it came off each invoice is deleted, as the money is
+// back: each invoice is paid that much again, and paid once that leaves it
+// owing nothing; the credit it took off them, and what it took of the
+// payment's own credit, are the payment's again; and the payment stands
+// where its other refunds leave it. Nothing else counts a reversed loss as
+// money gone (models.Refund.Reversed). The trail says the money came back,
+// how much, and what it paid again, and Home lists it. Its other refunds
+// are rs.
 //
 // That holds while each invoice still owes at least what came off it, as
 // nothing else paid it meanwhile. One the customer paid again since, voided,
@@ -108,18 +107,20 @@ func (s *Service) lossReversed(ctx context.Context, tx *gorm.DB, p models.Paymen
 	for _, b := range back {
 		gone[b.InvoiceID] += b.Amount
 	}
+	now := s.now()
 	if err := tx.WithContext(ctx).Where("refund_id = ?", r.ID).Delete(&models.RefundAllocation{}).Error; err != nil {
 		return fmt.Errorf("take back what the dispute of %s took off its invoices: %w", p.Number, err)
 	}
-	if err := tx.WithContext(ctx).Delete(&models.Refund{}, r.ID).Error; err != nil {
-		return fmt.Errorf("take back the refund the dispute of %s made: %w", p.Number, err)
+	if err := tx.WithContext(ctx).Model(&models.Refund{}).Where("id = ?", r.ID).
+		Updates(map[string]any{"reversed_on": s.Today(), "reversed_at": now}).Error; err != nil {
+		return fmt.Errorf("mark the refund the dispute of %s made reversed: %w", p.Number, err)
 	}
 	// What the refund took of what no invoice took is the payment's credit
 	// again. The payment stands where its other refunds leave it, and only
 	// then are the invoices paid, so that one paid in full again is paid on
 	// the day the payment came in (PaidInFullOn).
 	unapplied := r.Amount - r.Fee - onInvoices
-	now, status := s.now(), refundedBy(p, slices.DeleteFunc(slices.Clone(rs), func(x models.Refund) bool {
+	status := refundedBy(p, slices.DeleteFunc(slices.Clone(rs), func(x models.Refund) bool {
 		return x.ID == r.ID
 	}))
 	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
@@ -212,12 +213,14 @@ func (s *Service) noteLoss(ctx context.Context, tx *gorm.DB, p models.Payment, a
 }
 
 // lostBefore reports whether BillCycle recorded p's dispute id as lost: by
-// the refund the loss made, or, for one that took nothing, by the trail's
-// last word on it (lastWord), which a late win since takes the place of.
+// the refund the loss made, while it stands, or, for one that took
+// nothing, by the trail's last word on it (lastWord), which a late win
+// since takes the place of.
 func lostBefore(ctx context.Context, tx *gorm.DB, p models.Payment, id string) (bool, error) {
 	var n int64
 	if err := tx.WithContext(ctx).Model(&models.Refund{}).
-		Where("payment_id = ? AND reason = ? AND provider_refund = ?", p.ID, models.RefundDisputeLost, id).
+		Where("payment_id = ? AND reason = ? AND provider_refund = ? AND reversed_on = ?", p.ID,
+			models.RefundDisputeLost, id, "").
 		Count(&n).Error; err != nil {
 		return false, fmt.Errorf("read the refunds of %s: %w", p.Number, err)
 	}

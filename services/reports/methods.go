@@ -53,6 +53,12 @@ type Methods struct {
 // is how many came through the provider without its saying what it kept,
 // or saying it in another currency, which cannot be added to this one: each
 // counts for nothing kept, as the Payments list counts it.
+//
+// Disputes is what the provider kept besides for those payments' disputes,
+// as it said in the report's currency: kept apart from Kept, as no part of
+// what was paid, so that the share the provider kept stays its rate. A
+// dispute's fee said in another currency counts for nothing, as a fee kept
+// in one does.
 type Way struct {
 	Method   string
 	Provider string
@@ -63,6 +69,7 @@ type Way struct {
 	Kept     int64
 	KeptOf   int64
 	NotKnown int
+	Disputes int64
 }
 
 // Brand is what came by card with one brand, and in how many payments.
@@ -150,6 +157,16 @@ func (w *Way) count(c payments.CameIn, currency string) {
 	case c.Provider != "":
 		w.NotKnown++
 	}
+	w.Disputes += disputesOf(c, currency)
+}
+
+// disputesOf is what the provider kept for the disputes of c, a payment in
+// currency, where it said so in that currency, and otherwise nothing.
+func disputesOf(c payments.CameIn, currency string) int64 {
+	if c.DisputeFee == nil || !strings.EqualFold(c.DisputeFeeCurrency, currency) {
+		return 0
+	}
+	return *c.DisputeFee
 }
 
 // keptOf is what the provider kept of c, a payment in currency, as its own
