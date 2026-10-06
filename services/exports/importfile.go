@@ -718,19 +718,21 @@ func (c *carrier) time() {
 }
 
 // payments are the payments whose money came: each with what it paid, as
-// it came and from the credit it left, its status as its refunds leave
-// it, the day its money came in, which for a bank payment is the day it
-// cleared, what of what went to no invoice staff marked to give back as
-// they recorded it, which is no credit, and what the payment provider kept
-// of it and for its disputes. One still clearing, or one that failed,
-// brought nothing. The card fee a payment carried on top is not the
-// file's: its amount is what it paid, and its refunds what they gave back
-// of that (net), but for a lost dispute's money that came back.
+// it came and from the credit it left, the card fee it carried on top and
+// the terms it was worked out by, its status as its refunds leave it, the
+// day its money came in, which for a bank payment is the day it cleared,
+// what of what went to no invoice staff marked to give back as they
+// recorded it, which is no credit, and what the payment provider kept of
+// it and for its disputes. One still clearing, or one that failed, brought
+// nothing. Its amount is what it paid, without the fee, as its refunds'
+// amounts are what they gave back of that (net), each with what it gave
+// back of the fee beside it.
 func (c *carrier) payments() {
-	refunded := map[uint64]int64{}
+	refunded, feeBack := map[uint64]int64{}, map[uint64]int64{}
 	for i := range c.r.refunds {
 		if rf := &c.r.refunds[i]; !rf.Reversed() {
 			refunded[rf.PaymentID] += net(rf)
+			feeBack[rf.PaymentID] += rf.Fee
 		}
 	}
 	for _, p := range inOrder(c.r.payments, func(p *models.Payment) uint64 { return p.ID }) {
@@ -742,8 +744,19 @@ func (c *carrier) payments() {
 		f := importfile.Payment{
 			ID: ref("payment", p.ID), Customer: ref("customer", p.CustomerID), Number: p.Number, Method: p.Method,
 			Reference: p.Reference, Amount: amount(p.Amount, cur), Currency: cur, ReceivedOn: p.CameInOn(),
-			Status: paymentStatus(p.Amount, refunded[p.ID]), RecordedBy: c.user(p.RecordedBy),
+			Status: paymentStatus(p.Amount, p.Fee, refunded[p.ID], feeBack[p.ID]), RecordedBy: c.user(p.RecordedBy),
 			CreatedAt: c.instant(p.CreatedAt), Fields: c.values(models.FieldOnPayment, p.ID),
+		}
+		// The fee on top, named on its page and receipt by its terms as
+		// they were when it was paid.
+		if p.Fee > 0 {
+			f.Fee = amount(p.Fee, cur)
+			if p.FeeRate > 0 {
+				f.FeeRate = importfile.PctOf(p.FeeRate)
+			}
+			if p.FeeFixed > 0 {
+				f.FeeFixed = amount(p.FeeFixed, cur)
+			}
 		}
 		left := p.Amount
 		for _, a := range c.r.allocations[p.ID] {
@@ -788,26 +801,26 @@ func paymentCarried(status string) bool {
 	return status != models.PaymentPending && status != models.PaymentFailed
 }
 
-// paymentStatus is the status the file gives a payment of amount, of which
-// refunded went back, as the import holds it to: succeeded while none did,
-// refunded once all of it did, and part refunded between. A payment
-// disputed stands so too, as the file has no place for a dispute; and one
-// whose money all went back but its card fee is refunded, as the file
-// carries no fee.
-func paymentStatus(amount, refunded int64) string {
-	switch refunded {
-	case 0:
+// paymentStatus is the status the file gives a payment of amount, with fee
+// on top, of which refunded and feeBack went back, as the import holds it
+// to: succeeded while none of either did, refunded once all of both did,
+// and part refunded between, as BillCycle marks a payment refunded. A
+// payment disputed stands so too, as the file has no place for a dispute.
+func paymentStatus(amount, fee, refunded, feeBack int64) string {
+	switch {
+	case refunded == 0 && feeBack == 0:
 		return models.PaymentSucceeded
-	case amount:
+	case refunded == amount && feeBack == fee:
 		return models.PaymentRefunded
 	}
 	return models.PaymentPartRefunded
 }
 
 // net is what refund rf gave back of its payment's own money, which the
-// file says it gave: all of it but the card fee the payment carried on
-// top, which went back with it when staff asked for that too, as BillCycle
-// takes a refund off the invoices and the credit (payments' takeOff).
+// file's amount says it gave: all of it but the card fee the payment
+// carried on top, which went back with it when staff asked for that too,
+// and which the file gives beside it, as BillCycle takes a refund off the
+// invoices and the credit (payments' takeOff).
 func net(rf *models.Refund) int64 { return rf.Amount - rf.Fee }
 
 // credit notes what came to the invoice with id towards what it owes:
@@ -871,13 +884,15 @@ func (c *carrier) creditNotes() {
 }
 
 // refunds are the refunds of the payments the file carries, each with
-// what it came off; a credit note's credit given back comes off none. One
-// that gave back the card fee alone, of which the file carries nothing,
-// comes not at all. A lost dispute's money that came back comes with the
-// day it came back, off no invoice, and gives nothing back of the payment.
+// what it came off, and what it gave back besides of the card fee its
+// payment carried on top, which came off nothing: one of the fee alone
+// gave back none of the payment's own money. A credit note's credit given
+// back comes off none. A lost dispute's money that came back comes with
+// the day it came back, off no invoice, and gives nothing back of the
+// payment.
 func (c *carrier) refunds() {
 	for _, rf := range inOrder(c.r.refunds, func(rf *models.Refund) uint64 { return rf.ID }) {
-		if !c.carried[held{"payment", rf.PaymentID}] || net(rf) == 0 {
+		if !c.carried[held{"payment", rf.PaymentID}] {
 			continue
 		}
 		cur := c.r.payment[rf.PaymentID].Currency
@@ -885,6 +900,9 @@ func (c *carrier) refunds() {
 			ID: ref("refund", rf.ID), Payment: ref("payment", rf.PaymentID), Amount: amount(net(rf), cur),
 			Reason: rf.Reason, Note: rf.Note, RefundedOn: rf.RefundedOn, RefundedBy: c.user(rf.RefundedBy),
 			CreatedAt: c.instant(rf.CreatedAt), CreditNote: refOf("credit-note", rf.CreditNoteID),
+		}
+		if rf.Fee > 0 {
+			f.Fee = amount(rf.Fee, cur)
 		}
 		if rf.Reversed() {
 			f.ReversedOn = rf.ReversedOn

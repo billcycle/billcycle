@@ -442,12 +442,11 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 	t.Run("carries every record", func(t *testing.T) {
 		// Left out are the draft deposit held for its quote, with its
 		// line; the payments still clearing and returned, with what each
-		// was to pay; the refund of a card fee alone; and the field on
-		// projects, with what a project holds in it. The late fee is a
-		// line of its own, with its tax, and the deposit taken off is a
-		// line too.
+		// was to pay; and the field on projects, with what a project holds
+		// in it. The late fee is a line of its own, with its tax, and the
+		// deposit taken off is a line too.
 		less := map[string]int64{"invoices": -1, "invoice_lines": -1 + 2, "invoice_taxes": 1, "payments": -2,
-			"payment_allocations": -2, "refunds": -1, "custom_fields": -1, "custom_values": -1}
+			"payment_allocations": -2, "custom_fields": -1, "custom_values": -1}
 		for _, table := range tables {
 			var got int64
 			if err := fresh.db.Table(table).Count(&got).Error; err != nil {
@@ -525,7 +524,7 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 		}
 	})
 
-	t.Run("refunds give back what was paid, a card fee not", func(t *testing.T) {
+	t.Run("a card fee comes, and what refunds gave back of it", func(t *testing.T) {
 		paid := func(number string) (models.Payment, []models.Refund) {
 			t.Helper()
 			var p models.Payment
@@ -538,18 +537,22 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 			}
 			return p, rs
 		}
+		// All of it went back, its fee too, the last of which alone.
 		p, rs := paid(odd.feeBack.Number)
-		var back int64
+		var back, fees int64
 		for _, r := range rs {
-			back += r.Amount
+			back, fees = back+r.Amount, fees+r.Fee
 		}
-		if p.Amount != odd.feeBack.Amount || p.Fee != 0 || p.Status != models.PaymentRefunded || len(rs) != 2 ||
-			back != p.Amount {
+		if p.Amount != odd.feeBack.Amount || p.Fee != odd.feeBack.Fee || p.FeeRate != 3000 || p.FeeFixed != 30 ||
+			p.Status != models.PaymentRefunded || len(rs) != 3 || back != p.Gross() || fees != p.Fee ||
+			rs[0].Fee == 0 || rs[1].Fee != 0 || rs[2].Amount != rs[2].Fee {
 			t.Errorf("the payment given back with its fee comes as %+v, its refunds %+v", p, rs)
 		}
+		// 500.00 went back at the provider, a share of the fee in it.
 		p, rs = paid(odd.atProvider.Number)
-		if p.Status != models.PaymentPartRefunded || len(rs) != 1 || rs[0].Reason != models.RefundAtProvider ||
-			rs[0].Amount >= 50000 || rs[0].Amount <= 50000-odd.atProvider.Fee {
+		if p.Fee != odd.atProvider.Fee || p.Status != models.PaymentPartRefunded || len(rs) != 1 ||
+			rs[0].Reason != models.RefundAtProvider || rs[0].Amount != 50000 || rs[0].Fee == 0 ||
+			rs[0].Fee >= odd.atProvider.Fee {
 			t.Errorf("the payment refunded at the provider comes as %+v, its refunds %+v", p, rs)
 		}
 	})
@@ -722,9 +725,10 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 // back to them, as the list of customers and Payments' Refunds tab say
 // them; each sent invoice's status, total, what was paid of it and what
 // account credit paid; and each payment whose money came, what it came to,
-// what of it went to no invoice and is left, what of that is to go back,
-// the account credit it leaves, and what staff said becomes of what it
-// left.
+// the card fee on top and its terms, what of it went to no invoice and is
+// left, what of that is to go back, the account credit it leaves, what
+// staff said becomes of what it left, and what each of its refunds gave
+// back, of the fee too, on which day, and whether its money came back.
 func standing(t *testing.T, w *world) map[string]string {
 	t.Helper()
 	log := testsupport.Logger()
@@ -763,14 +767,24 @@ func standing(t *testing.T, w *world) map[string]string {
 		out["invoice "+*inv.Number] = fmt.Sprintf("%s, total %d, paid %d, by credit %d", inv.Status, inv.Total,
 			inv.AmountPaid, inv.AmountCredit)
 	}
+	var rs []models.Refund
+	if err := w.db.Order("refunded_on, id").Find(&rs).Error; err != nil {
+		t.Fatal(err)
+	}
+	given := map[uint64][]string{}
+	for _, r := range rs {
+		given[r.PaymentID] = append(given[r.PaymentID], fmt.Sprintf("%d of which fee %d on %s, back on %q", r.Amount,
+			r.Fee, r.RefundedOn, r.ReversedOn))
+	}
 	var ps []models.Payment
 	if err := w.db.Where("status NOT IN ?", []string{models.PaymentPending, models.PaymentFailed}).Find(&ps).
 		Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range ps {
-		out["payment "+p.Number] = fmt.Sprintf("amount %d, unapplied %d, to give back %d, credit %d, left over %q",
-			p.Amount, p.Unapplied, p.GiveBack, p.Credit(), p.LeftOver)
+		out["payment "+p.Number] = fmt.Sprintf("amount %d, fee %d at %d and %d, unapplied %d, to give back %d, "+
+			"credit %d, left over %q, refunds %q", p.Amount, p.Fee, p.FeeRate, p.FeeFixed, p.Unapplied, p.GiveBack,
+			p.Credit(), p.LeftOver, given[p.ID])
 	}
 	return out
 }
@@ -796,11 +810,11 @@ func linesOf(t *testing.T, w *world, id uint64) []models.InvoiceLine {
 }
 
 // A payment whose dispute was lost and then won back late is carried with
-// its loss, kept, and the day the money came back: imported into a fresh
-// BillCycle, the refund stands reversed on that day, off no invoice, the
-// payment, its invoice and every customer stand as they did, as though the
-// money had never gone, and the refunds' totals, which count it for
-// nothing, agree.
+// its loss, kept, its card fee in it, and the day the money came back:
+// imported into a fresh BillCycle, the refund stands reversed on that day,
+// off no invoice, the payment, its invoice and every customer stand as
+// they did, as though the money had never gone, and the refunds' totals,
+// which count it for nothing, agree.
 func TestALostDisputeReversedImportsWhole(t *testing.T) {
 	w := newWorld(t, 0)
 	w.imported(t)
@@ -853,7 +867,8 @@ func TestALostDisputeReversedImportsWhole(t *testing.T) {
 		t.Errorf("imported, the payment keeps %v %s for its dispute", after.DisputeFee, after.DisputeFeeCurrency)
 	}
 	if after.Status != models.PaymentSucceeded || after.Amount != before.Amount || after.Unapplied != 0 ||
-		len(got) != 1 || got[0].Reason != models.RefundDisputeLost || got[0].Amount != before.Amount ||
+		len(got) != 1 || got[0].Reason != models.RefundDisputeLost || got[0].Amount != before.Gross() ||
+		got[0].Fee != before.Fee || before.Fee == 0 || rs[0].Amount != before.Gross() ||
 		got[0].RefundedOn != "2026-12-04" || got[0].ReversedOn != "2026-12-06" || got[0].ReversedAt == nil ||
 		!got[0].ReversedAt.Equal(*rs[0].ReversedAt) || offs != 0 {
 		t.Errorf("imported, the payment is %+v, its refunds %+v, off %d invoices", after, got, offs)

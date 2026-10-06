@@ -296,7 +296,8 @@ func TestEveryValueKeptIsOneTheImportTakes(t *testing.T) {
 			models.MethodPayPal), as},
 		// A payment still clearing, or one that failed, brought no money and
 		// is left out; any other stands as its refunds leave it, a disputed
-		// one too: none, some or all of it given back.
+		// one too: none, some or all of it given back, and its card fee
+		// with it, or kept.
 		{"Payment.Status", []string{
 			models.PaymentPending, models.PaymentSucceeded, models.PaymentFailed, models.PaymentRefunded,
 			models.PaymentPartRefunded, models.PaymentDisputed,
@@ -304,7 +305,10 @@ func TestEveryValueKeptIsOneTheImportTakes(t *testing.T) {
 			if !paymentCarried(v) {
 				return nil
 			}
-			return []string{paymentStatus(10000, 0), paymentStatus(10000, 2500), paymentStatus(10000, 10000)}
+			return []string{
+				paymentStatus(10000, 300, 0, 0), paymentStatus(10000, 300, 2500, 75),
+				paymentStatus(10000, 300, 10000, 0), paymentStatus(10000, 300, 10000, 300),
+			}
 		}},
 		{"CreditNote.Status", []string{
 			models.CreditNoteOpen, models.CreditNoteApplied, models.CreditNoteRefunded, models.CreditNoteVoid,

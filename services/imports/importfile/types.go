@@ -98,7 +98,8 @@ type CreditNoteTotals struct {
 }
 
 // RefundTotals are what the refunds in one currency gave back, of the
-// payments' money and of credit notes' credit.
+// payments' own money, as their amounts say, the card fee given back with
+// it left out, and of credit notes' credit.
 type RefundTotals struct {
 	Amount Money `json:"amount" import:"money,required"`
 }
@@ -323,6 +324,13 @@ type Payment struct {
 	// keep as their account credit, less what its refunds gave back of it
 	// since: given, even as 0.00, it says that money was so marked.
 	GiveBack Money `json:"give_back,omitempty" import:"money"`
+	// Fee is the processing fee its customer paid on top of Amount, by card
+	// or with PayPal, which went to no invoice, and FeeRate and FeeFixed the
+	// terms it was worked out by, which its receipt names it by: given with
+	// a fee above 0 alone, which gives one of them.
+	Fee      Money `json:"fee,omitempty" import:"money"`
+	FeeRate  Pct   `json:"fee_rate,omitempty" import:"pct"`
+	FeeFixed Money `json:"fee_fixed,omitempty" import:"money"`
 	// ProviderFee is what the payment provider kept of the payment as its
 	// own fee, in ProviderFeeCurrency, which is its balance's and can be
 	// other than the payment's: a cost, as DisputeFee is, which takes
@@ -489,10 +497,14 @@ type SubscriptionLine struct {
 // the invoices it paid and the account credit it left, or a credit note's
 // credit given back through it.
 type Refund struct {
-	At          int                `json:"-"`
-	ID          string             `json:"id" import:"id,required"`
-	Payment     string             `json:"payment" import:"ref(payments),required"`
-	Amount      Money              `json:"amount" import:"money,required"`
+	At      int    `json:"-"`
+	ID      string `json:"id" import:"id,required"`
+	Payment string `json:"payment" import:"ref(payments),required"`
+	Amount  Money  `json:"amount" import:"money,required"`
+	// Fee is what of the card fee its payment carried on top went back
+	// with it, besides Amount, what it gave back of the payment's own
+	// money: a refund of the fee alone has an Amount of 0.
+	Fee         Money              `json:"fee,omitempty" import:"money"`
 	Reason      string             `json:"reason" import:"one of,required" words:"billed_by_mistake not_delivered customer_asked other dispute_lost credit_note at_provider"`
 	Note        string             `json:"note,omitempty" import:"text 1000"`
 	RefundedOn  string             `json:"refunded_on" import:"day,required"`

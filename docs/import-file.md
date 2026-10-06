@@ -166,7 +166,7 @@ and left out, it is none.
 <!-- importfile: RefundTotals -->
 | Field | Type | Required | What it holds |
 |---|---|---|---|
-| `amount` | money | yes | what the refunds gave back, of payments and of credit notes' credit, but for the money of lost disputes that came back |
+| `amount` | money | yes | what the refunds gave back, of payments' own money, as their `amount`s say, the card fee given back with it left out, and of credit notes' credit, but for the money of lost disputes that came back |
 
 <!-- importfile: QuoteTotals -->
 | Field | Type | Required | What it holds |
@@ -478,15 +478,18 @@ draft BillCycle adds it to does.
 
 A payment by card, bank account or PayPal comes across as one made that
 way, with no record of it at the payment provider: a refund of it is made
-by hand, as the dry run says. Its status says how much of it went back,
-as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
-`part_refunded` when some, and `refunded` when all of it. What the
-provider kept of it as its own fee, and for its disputes, comes across
-with it, each in the currency the provider kept it in, which can be other
-than the payment's: a cost, shown on the payment's page, which takes
-nothing off the payment or its invoices. As it came through no payment
-provider of this BillCycle, Payments' figures and the reports, which add
-fees up by provider, leave its fees out.
+by hand, as the dry run says. One by card or with PayPal brings the
+processing fee its customer paid on top of its amount, which went to no
+invoice, with the terms it was worked out by, as its receipt names it.
+Its status says how much of it went back, as its refunds in
+`refunds.jsonl` do: `succeeded` when none of it did, `part_refunded` when
+some, and `refunded` when all of it did, its fee too. What the provider
+kept of it as its own fee, and for its disputes, comes across with it,
+each in the currency the provider kept it in, which can be other than
+the payment's: a cost, shown on the payment's page, which takes nothing
+off the payment or its invoices. As it came through no payment provider
+of this BillCycle, Payments' figures and the reports, which add fees up
+by provider, leave its fees out.
 
 <!-- importfile: Payment -->
 | Field | Type | Required | What it holds |
@@ -504,6 +507,9 @@ fees up by provider, leave its fees out.
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
 | `give_back` | money | no | what of the money that went to no invoice staff marked to give back to the customer as they recorded it, rather than keep as their account credit, less what its refunds gave back of it since, which take it first: at most what is left of that money. It is no credit, and Payments' Refunds lists it until a refund takes it. Given, even as 0.00 once all of it went back, the payment's receipt says that money is to be given back; left out, all of it is account credit |
+| `fee` | money | no | the processing fee the customer paid on top of `amount`, from 0, on a payment by `card` or `paypal` alone: no invoice's, and no account credit |
+| `fee_rate` | pct | no | the percent `fee` was worked out by, as Settings › Payments set it when it was paid. Given with a `fee` above 0 alone, which gives `fee_rate` or `fee_fixed` above 0 |
+| `fee_fixed` | money | no | the fixed part `fee` was worked out by, from 0. Given with a `fee` above 0 alone |
 | `provider_fee` | money | no | what the payment provider kept of the payment as its own fee, from 0, in `provider_fee_currency`. Given with `provider_fee_currency` alone |
 | `provider_fee_currency` | text 3 | no | the currency `provider_fee` is in, its ISO 4217 code: the provider's balance's, which can be other than the payment's |
 | `dispute_fee` | money | no | what the payment provider kept for the payment's disputes, from 0, in `dispute_fee_currency`: what is left of their fees once any given back on a dispute won. Given with `dispute_fee_currency` alone |
@@ -612,12 +618,14 @@ the rest off the account credit the payment left. A refund that names a
 credit note gave back that credit note's credit through the payment: it
 comes off no invoice, and the credit note holds that much less.
 
-Together, a payment's refunds come to its amount at most. What comes off
-an invoice comes to what the payment paid it at most, and what comes off
-its credit to what it left. What comes off invoices and what credit
-notes' credit took come, together, to what the payment paid invoices at
-most, as BillCycle gives a credit note's credit back only through money
-that paid an invoice.
+Together, a payment's refunds come to its amount at most, and what they
+gave back of the card fee it carried on top, which came off nothing, to
+that fee at most: a refund of the fee alone has an `amount` of 0.00.
+What comes off an invoice comes to what the payment paid it at most, and
+what comes off its credit to what it left. What comes off invoices and
+what credit notes' credit took come, together, to what the payment paid
+invoices at most, as BillCycle gives a credit note's credit back only
+through money that paid an invoice.
 
 Money given back for a credit note names the credit note, and goes back
 through a payment of its customer's, as the payment that paid the
@@ -649,7 +657,8 @@ dispute took all of it, won back late, which is `succeeded`:
 |---|---|---|---|
 | `id` | id | yes | |
 | `payment` | ref(payments) | yes | the payment it gave back from, or through |
-| `amount` | money | yes | above 0 |
+| `amount` | money | yes | what it gave back of the payment's own money, above 0; 0 on a refund of the card fee alone |
+| `fee` | money | no | what it gave back besides of the card fee the payment carried on top, from 0: none on a credit note's refund |
 | `reason` | one of | yes | why: `billed_by_mistake`, `not_delivered`, `customer_asked` or `other`; `dispute_lost` for money a payment's dispute took back, the card holder's bank having decided for them; `credit_note` for a credit note's credit, and for that alone; and `at_provider` for one made in the payment provider's own dashboard, as BillCycle records those |
 | `note` | text 1000 | no | what was written with it: given with `other`. A credit note's refund takes the credit note's reason if left out |
 | `refunded_on` | day | yes | the day it was given back: on or after the payment's `received_on`, and for a credit note's refund on or after its `issued_on` and on or before its `voided_on` |
@@ -1177,11 +1186,7 @@ BillCycle would have it:
   has no place for one, so what of it went to no invoice comes back as
   account credit, or to give back as staff marked it: it is best to
   settle disputes before moving;
-- the card fee a payment carried on top is not the file's: a refund
-  gives back what it gave of the payment's own money, its amount less
-  the share of the fee that went back with it, and the payment's status
-  and the credit are as those leave them; a refund of the fee alone is
-  left out; one made in Stripe's or PayPal's dashboard is `at_provider`;
+- a refund made in Stripe's or PayPal's dashboard is `at_provider`;
 - a custom field on projects is left out, with what projects hold in
   it, as the file has no place for projects: `projects.csv` holds those
   values, a column for each field;

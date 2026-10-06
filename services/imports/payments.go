@@ -40,11 +40,13 @@ type payment struct {
 	// rooms are what of what it paid each invoice can still go back, as
 	// its refunds are checked in turn; toInvoices is what it paid invoices
 	// that has not gone back, a credit note's credit given back through it
-	// counted, which is all such credit can go back through; and refunded
-	// is all its refunds gave back.
+	// counted, which is all such credit can go back through; refunded is
+	// all its refunds gave back of its own money, and feeBack all they gave
+	// back of the card fee it carried on top.
 	rooms      map[*invoice]*room
 	toInvoices int64
 	refunded   int64
+	feeBack    int64
 	values     []value
 }
 
@@ -64,9 +66,10 @@ type share struct {
 // works out each payment as it will be written, as recording it by hand
 // leaves one, and what it brought each invoice it paid; and notes what
 // stops the import: a number another payment has, an amount that is not
-// above 0, a currency other than its customer's, and allocations that pass
-// what they may. What is left of a payment is its customer's account
-// credit, but for what the file marks to give back (checkGiveBack).
+// above 0, a currency other than its customer's, allocations that pass
+// what they may, and a fee on top other than paying online leaves
+// (cardFee). What is left of a payment is its customer's account credit,
+// but for what the file marks to give back (checkGiveBack).
 func (w *work) checkPayments() {
 	if w.batch.CSV != nil {
 		// A CSV file's payments were read as they pay what BillCycle
@@ -101,6 +104,7 @@ func (w *work) checkPayments() {
 		if read && amount <= 0 {
 			bad("amount is %s: a payment is above 0.", f.Amount)
 		}
+		read = w.cardFee(p, bad) && read
 		switch f.Method {
 		case models.MethodCard, models.MethodBankAccount, models.MethodPayPal:
 			byProvider[f.Method]++
@@ -133,6 +137,50 @@ func (w *work) checkPayments() {
 		w.paymentByID[f.ID] = p
 	}
 	w.warnProviders(byProvider)
+}
+
+// cardFee keeps the processing fee payment p's customer paid on top of what
+// it paid, by card or with PayPal, and the terms it was worked out by, as
+// paying online leaves a payment: none, where the file gives none. It
+// notes through bad what stops the import, and then keeps nothing: a fee,
+// or its fixed part, below 0; a fee on a payment that came another way,
+// which pays none; terms without a fee above 0, which are no fee's; and a
+// fee above 0 without them, as its receipt and its page name it by them.
+// It reports whether the fee was read, which what its refunds gave back of
+// it is held to.
+func (w *work) cardFee(p *payment, bad func(string, ...any)) bool {
+	f := p.file
+	var fee, fixed int64
+	read := true
+	if f.Fee != "" {
+		fee, read = w.amount(bad, "fee", f.Fee, f.Currency)
+	}
+	if f.FeeFixed != "" {
+		var ok bool
+		fixed, ok = w.amount(bad, "fee_fixed", f.FeeFixed, f.Currency)
+		read = read && ok
+	}
+	// The reader has checked it is a percentage, and one left out is none.
+	rate, _ := f.FeeRate.Thousandths()
+	switch {
+	case !read:
+		return false
+	case fee < 0:
+		bad("fee is %s: a fee is 0 or more.", f.Fee)
+	case fixed < 0:
+		bad("fee_fixed is %s: a fee's fixed part is 0 or more.", f.FeeFixed)
+	case fee > 0 && f.Method != models.MethodCard && f.Method != models.MethodPayPal:
+		bad("fee is %s, and method is %s: a fee is paid on top by card or with PayPal alone.", f.Fee, f.Method)
+	case fee == 0 && (f.FeeRate != "" || f.FeeFixed != ""):
+		bad("fee_rate or fee_fixed is given without a fee above 0: they are a fee's terms.")
+	case fee > 0 && rate == 0 && fixed == 0:
+		bad("fee is %s, and neither fee_rate nor fee_fixed is above 0: a fee says the terms it was worked "+
+			"out by.", f.Fee)
+	default:
+		p.row.Fee, p.row.FeeRate, p.row.FeeFixed = fee, rate, fixed
+		return true
+	}
+	return false
 }
 
 // kept is a fee the payment provider kept, as a payment's field of the file

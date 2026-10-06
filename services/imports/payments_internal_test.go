@@ -84,6 +84,31 @@ func TestPaymentsThatStopTheImport(t *testing.T) {
 			})
 		}, "pay-mapleton-back: give_back is 80.00, and 50.00 of it went to no invoice and is left once its refunds " +
 			"are taken off."},
+		{"a card fee below nothing", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate = "-28.80", "3"
+		}, "pay-2025-0388: fee is -28.80: a fee is 0 or more."},
+		{"a card fee with too many places", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate = "28.801", "3"
+		}, "pay-2025-0388: fee has more places than USD has."},
+		{"a fixed part below nothing", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate, f.Payments[0].FeeFixed = "28.20", "3", "-0.30"
+		}, "pay-2025-0388: fee_fixed is -0.30: a fee's fixed part is 0 or more."},
+		{"a fixed part with too many places", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeFixed = "0.30", "0.305"
+		}, "pay-2025-0388: fee_fixed has more places than USD has."},
+		{"a fee on a check", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-2025-0397")
+			p.Fee, p.FeeRate = "54.00", "3"
+		}, "pay-2025-0397: fee is 54.00, and method is check: a fee is paid on top by card or with PayPal alone."},
+		{"a fee's terms without the fee", func(f *importfile.File) { f.Payments[0].FeeRate = "3" },
+			"pay-2025-0388: fee_rate or fee_fixed is given without a fee above 0: they are a fee's terms."},
+		{"a fee's terms with a fee of nothing", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeFixed = "0.00", "0.30"
+		}, "pay-2025-0388: fee_rate or fee_fixed is given without a fee above 0: they are a fee's terms."},
+		{"a fee without its terms", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate, f.Payments[0].FeeFixed = "28.80", "0", "0.00"
+		}, "pay-2025-0388: fee is 28.80, and neither fee_rate nor fee_fixed is above 0: a fee says the terms it " +
+			"was worked out by."},
 		{"a processing fee without its currency", func(f *importfile.File) { f.Payments[0].ProviderFee = "28.85" },
 			"pay-2025-0388: provider_fee and provider_fee_currency are given together, or neither is."},
 		{"a processing fee's currency without the fee", func(f *importfile.File) {
