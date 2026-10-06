@@ -68,9 +68,11 @@ type made struct {
 	// the payment provider's dashboard; disputed was paid by card after a
 	// bank payment, returned, failed to pay the same invoice, and its card
 	// holder disputed it. cleared came from a bank account and cleared
-	// three days after it started, and clearing still is. giveBack is a
-	// check that paid nothing, all of which staff marked to give back, and
-	// partBack another, 30.00 of which has gone back since.
+	// three days after it started, and clearing still is. The provider
+	// kept a fee of feeBack in euros, and of atProvider and cleared in
+	// dollars. giveBack is a check that paid nothing, all of which staff
+	// marked to give back, and partBack another, 30.00 of which has gone
+	// back since.
 	feeBack, atProvider, returned, disputed, cleared, clearing, giveBack, partBack models.Payment
 }
 
@@ -81,7 +83,9 @@ type made struct {
 // whose deposit is still a draft held for it, and one declined for a
 // reason of a thousand characters, accented; payments by card with a fee
 // on top, given back with and without it, at the payment provider, and
-// disputed; bank payments cleared days after they started, returned, and
+// disputed, and what the provider kept of them as its own fee, as the
+// development stand-in keeps none, in a currency of its own too; bank
+// payments cleared days after they started, returned, and
 // still clearing; checks that paid nothing, marked to give back, part of
 // one given back; a custom field on projects, and one required only while
 // a customer's own says yes. Then, as BillCycle would have kept them: a
@@ -255,6 +259,10 @@ func (w *world) odd(t *testing.T) made {
 	d.ok(err)
 	out.partBack = recorded.Payment
 	d.refund(out.partBack.Number, 3000, false)
+	// Stripe keeps its fee in the currency it pays the business out in.
+	update("payments", out.feeBack.ID, map[string]any{"provider_fee": 1820, "provider_fee_currency": "EUR"})
+	update("payments", out.atProvider.ID, map[string]any{"provider_fee": 3220, "provider_fee_currency": "USD"})
+	update("payments", out.cleared.ID, map[string]any{"provider_fee": 500, "provider_fee_currency": "USD"})
 	for _, p := range []*models.Payment{
 		&out.feeBack, &out.atProvider, &out.returned, &out.disputed, &out.cleared, &out.clearing, &out.giveBack,
 		&out.partBack,
@@ -332,6 +340,19 @@ func (w *world) odd(t *testing.T) made {
 
 // of is v's address, for the fields that hold one.
 func of[T any](v T) *T { return &v }
+
+// samePtr reports whether a and b are both nil, or both hold the same.
+func samePtr[T comparable](a, b *T) bool {
+	return a == nil && b == nil || a != nil && b != nil && *a == *b
+}
+
+// shown is what p holds, "none" for nothing, as a failure says it.
+func shown[T any](p *T) any {
+	if p == nil {
+		return "none"
+	}
+	return *p
+}
 
 // An export of everything holds the import file of everything, which
 // imports into a fresh BillCycle whole, with no problem found: every
@@ -530,6 +551,23 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 		if p.Status != models.PaymentPartRefunded || len(rs) != 1 || rs[0].Reason != models.RefundAtProvider ||
 			rs[0].Amount >= 50000 || rs[0].Amount <= 50000-odd.atProvider.Fee {
 			t.Errorf("the payment refunded at the provider comes as %+v, its refunds %+v", p, rs)
+		}
+	})
+
+	t.Run("what the provider kept comes with each payment", func(t *testing.T) {
+		for _, was := range []models.Payment{odd.feeBack, odd.atProvider, odd.cleared, odd.giveBack} {
+			var p models.Payment
+			if err := fresh.db.Where("number = ?", was.Number).Take(&p).Error; err != nil {
+				t.Fatal(err)
+			}
+			if !samePtr(p.ProviderFee, was.ProviderFee) || p.ProviderFeeCurrency != was.ProviderFeeCurrency {
+				t.Errorf("%s kept %v %s of it, and comes keeping %v %s", was.Number, shown(was.ProviderFee),
+					was.ProviderFeeCurrency, shown(p.ProviderFee), p.ProviderFeeCurrency)
+			}
+		}
+		if odd.feeBack.ProviderFee == nil || odd.feeBack.ProviderFeeCurrency != "EUR" || odd.giveBack.ProviderFee != nil {
+			t.Errorf("made %v %s and %v", odd.feeBack.ProviderFee, odd.feeBack.ProviderFeeCurrency,
+				odd.giveBack.ProviderFee)
 		}
 	})
 

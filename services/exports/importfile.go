@@ -720,11 +720,12 @@ func (c *carrier) time() {
 // payments are the payments whose money came: each with what it paid, as
 // it came and from the credit it left, its status as its refunds leave
 // it, the day its money came in, which for a bank payment is the day it
-// cleared, and what of what went to no invoice staff marked to give back
-// as they recorded it, which is no credit. One still clearing, or one that
-// failed, brought nothing. The card fee a payment carried on top is not
-// the file's: its amount is what it paid, and its refunds what they gave
-// back of that (net), but for a lost dispute's money that came back.
+// cleared, what of what went to no invoice staff marked to give back as
+// they recorded it, which is no credit, and what the payment provider kept
+// of it and for its disputes. One still clearing, or one that failed,
+// brought nothing. The card fee a payment carried on top is not the
+// file's: its amount is what it paid, and its refunds what they gave back
+// of that (net), but for a lost dispute's money that came back.
 func (c *carrier) payments() {
 	refunded := map[uint64]int64{}
 	for i := range c.r.refunds {
@@ -765,8 +766,12 @@ func (c *carrier) payments() {
 		if p.LeftOver == models.LeftGiveBack || p.GiveBack > 0 {
 			f.GiveBack = amount(p.GiveBack, cur)
 		}
-		// What the provider kept for the payment's disputes, in the
-		// currency it kept it in, as the payment's page shows it.
+		// What the provider kept of the payment as its own fee, and for its
+		// disputes, each in the currency it kept it in, as the payment's page
+		// shows them.
+		if p.ProviderFee != nil {
+			f.ProviderFee, f.ProviderFeeCurrency = amount(*p.ProviderFee, p.ProviderFeeCurrency), p.ProviderFeeCurrency
+		}
 		if p.DisputeFee != nil {
 			f.DisputeFee, f.DisputeFeeCurrency = amount(*p.DisputeFee, p.DisputeFeeCurrency), p.DisputeFeeCurrency
 		}

@@ -53,7 +53,9 @@ func disputed(amount int64, currency string) func(*models.Payment) {
 // which cleared, and another still clearing. PayPal took a payment, part
 // refunded since, disputed at a cost. The development stand-in for Stripe
 // took a Visa, and keeps nothing. Staff recorded a check, a bank transfer
-// and cash. A card declined brought nothing.
+// and cash. A PayPal payment was imported from another BillCycle, through
+// no provider here, with the fee on top it carried, what PayPal kept of it,
+// and a fee for its dispute. A card declined brought nothing.
 func paidWorld(t *testing.T) *world {
 	t.Helper()
 	w := newWorld(t)
@@ -76,6 +78,8 @@ func paidWorld(t *testing.T) *world {
 	w.pay(t, harbor, "2026-08-01", 7000)
 	w.pay(t, harbor, "2026-09-01", 6000, method(models.MethodTransfer))
 	w.pay(t, harbor, "2026-10-01", 1000, method(models.MethodCash))
+	w.pay(t, harbor, "2026-10-15", 2500, online("", models.MethodPayPal, 90, ""), kept(117, "USD"),
+		disputed(2000, "USD"))
 	w.pay(t, harbor, "2026-11-01", 9999, online("stripe", card, 300, "visa"), status(models.PaymentFailed))
 	w.pay(t, nordlicht, "2026-05-05", 70000, method(models.MethodTransfer))
 	return w
@@ -87,13 +91,15 @@ func paidWorld(t *testing.T) *world {
 // autopay charged, the fees customers paid, what the provider kept of the
 // payments whose fee it said in the report's currency, and what it kept
 // besides for their disputes, said in it; and what came by card, by brand.
+// A payment that came through no provider here counts no fee, as its way
+// shows none: one imported carries its fees for its own page.
 func TestMethods(t *testing.T) {
 	w := paidWorld(t)
 	m, err := w.svc.Methods(t.Context(), "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Collected != (reports.Sum{Amount: 93000, Count: 10}) || m.Online != 79000 || m.ByStaff != 14000 ||
+	if m.Collected != (reports.Sum{Amount: 95500, Count: 11}) || m.Online != 79000 || m.ByStaff != 16500 ||
 		m.Autopay != (reports.Sum{Amount: 40000, Count: 2}) {
 		t.Fatalf("Methods = collected %+v, online %d, by staff %d, autopay %+v", m.Collected, m.Online, m.ByStaff,
 			m.Autopay)
@@ -111,6 +117,7 @@ func TestMethods(t *testing.T) {
 			"Disputes:2000}",
 		"{Method:check Provider: Payments:1 Amount:7000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0 Disputes:0}",
 		"{Method:transfer Provider: Payments:1 Amount:6000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0 Disputes:0}",
+		"{Method:paypal Provider: Payments:1 Amount:2500 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0 Disputes:0}",
 		"{Method:card Provider:dev Payments:1 Amount:2000 Autopay:0 Fees:60 Kept:0 KeptOf:0 NotKnown:1 Disputes:0}",
 		"{Method:cash Provider: Payments:1 Amount:1000 Autopay:0 Fees:0 Kept:0 KeptOf:0 NotKnown:0 Disputes:0}",
 	}, "\n"); got != want {

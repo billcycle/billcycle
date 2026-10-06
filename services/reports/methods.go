@@ -142,19 +142,26 @@ func (s *Service) came(ctx context.Context, of Of) ([]payments.CameIn, error) {
 	return slices.DeleteFunc(all, func(c payments.CameIn) bool { return c.Currency != of.Currency }), nil
 }
 
-// count adds c, a payment in currency, to the way it came.
+// count adds c, a payment in currency, to the way it came. The fees of one
+// that came through no provider here count for nothing, as By method shows
+// none for its way: one staff recorded has none, and one imported from
+// another BillCycle carries its provider's for its own page, as Payments'
+// figures leave them too.
 func (w *Way) count(c payments.CameIn, currency string) {
 	w.Payments++
 	w.Amount += c.Amount
-	w.Fees += c.Fee
 	if c.Autopay {
 		w.Autopay++
 	}
+	if c.Provider == "" {
+		return
+	}
+	w.Fees += c.Fee
 	switch kept, known := keptOf(c, currency); {
 	case known:
 		w.Kept += kept
 		w.KeptOf += c.Amount
-	case c.Provider != "":
+	default:
 		w.NotKnown++
 	}
 	w.Disputes += disputesOf(c, currency)

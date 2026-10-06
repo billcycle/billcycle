@@ -323,6 +323,12 @@ type Payment struct {
 	// keep as their account credit, less what its refunds gave back of it
 	// since: given, even as 0.00, it says that money was so marked.
 	GiveBack Money `json:"give_back,omitempty" import:"money"`
+	// ProviderFee is what the payment provider kept of the payment as its
+	// own fee, in ProviderFeeCurrency, which is its balance's and can be
+	// other than the payment's: a cost, as DisputeFee is, which takes
+	// nothing off the payment or its invoices.
+	ProviderFee         Money  `json:"provider_fee,omitempty" import:"money"`
+	ProviderFeeCurrency string `json:"provider_fee_currency,omitempty" import:"text 3"`
 	// DisputeFee is what the payment provider kept for the payment's
 	// disputes, in DisputeFeeCurrency, which is its balance's and can be
 	// other than the payment's: a cost, which takes nothing off the

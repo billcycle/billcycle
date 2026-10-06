@@ -125,7 +125,9 @@ func (w *work) checkPayments() {
 		if amount > direct {
 			p.row.LeftOver = models.LeftCredit
 		}
-		w.checkDisputeFee(p, bad)
+		p.row.ProviderFee, p.row.ProviderFeeCurrency = w.kept(bad, "provider_fee", f.ProviderFee,
+			f.ProviderFeeCurrency)
+		p.row.DisputeFee, p.row.DisputeFeeCurrency = w.kept(bad, "dispute_fee", f.DisputeFee, f.DisputeFeeCurrency)
 		p.values = w.values("payments", f.At, f.ID, models.FieldOnPayment, f.Fields)
 		w.payments = append(w.payments, p)
 		w.paymentByID[f.ID] = p
@@ -133,33 +135,35 @@ func (w *work) checkPayments() {
 	w.warnProviders(byProvider)
 }
 
-// checkDisputeFee keeps what the payment provider kept for the disputes of
-// payment p, in the currency it kept it in, as a payment's page and the
-// reports show it; and notes through bad what stops the import: a fee
-// without its currency or a currency without its fee, a currency that is
-// no three letters, and a fee below 0. It is a cost, which takes nothing
-// off the payment or its invoices.
-func (w *work) checkDisputeFee(p *payment, bad func(string, ...any)) {
-	f := p.file
-	cur := utils.NormalizeCurrency(f.DisputeFeeCurrency)
+// kept is a fee the payment provider kept, as a payment's field of the file
+// and its currency give it, fee in currency: what it kept of the payment as
+// its own fee (provider_fee), or for the payment's disputes (dispute_fee),
+// in the currency it kept it in, which can be other than the payment's, as
+// a payment's page shows it. Either is a cost, which takes nothing off the
+// payment or its invoices. It is nil and "" when the file gives neither,
+// and when it notes through bad what stops the import: a fee without its
+// currency or a currency without its fee, a currency that is no three
+// letters, and a fee below 0.
+func (w *work) kept(bad func(string, ...any), field string, fee importfile.Money, currency string) (*int64, string) {
+	cur := utils.NormalizeCurrency(currency)
 	switch {
-	case f.DisputeFee == "" && cur == "":
-		return
-	case f.DisputeFee == "" || cur == "":
-		bad("dispute_fee and dispute_fee_currency are given together, or neither is.")
-		return
+	case fee == "" && cur == "":
+		return nil, ""
+	case fee == "" || cur == "":
+		bad("%s and %s_currency are given together, or neither is.", field, field)
+		return nil, ""
 	case len(cur) != 3 || strings.Trim(cur, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "":
-		bad("dispute_fee_currency is %s: a currency is its three letters, as ISO 4217 writes it.",
-			f.DisputeFeeCurrency)
-		return
+		bad("%s_currency is %s: a currency is its three letters, as ISO 4217 writes it.", field, currency)
+		return nil, ""
 	}
-	switch fee, read := w.amount(bad, "dispute_fee", f.DisputeFee, cur); {
+	switch n, read := w.amount(bad, field, fee, cur); {
 	case !read:
-	case fee < 0:
-		bad("dispute_fee is %s: what was kept is 0 or more.", f.DisputeFee)
+	case n < 0:
+		bad("%s is %s: what was kept is 0 or more.", field, fee)
 	default:
-		p.row.DisputeFee, p.row.DisputeFeeCurrency = &fee, cur
+		return &n, cur
 	}
+	return nil, ""
 }
 
 // warnProviders says how many payments were made through a payment

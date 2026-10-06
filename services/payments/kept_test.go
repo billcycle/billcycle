@@ -339,7 +339,9 @@ func inProduction(w *world) *payments.Service {
 // year's payments online to add up: by card and with PayPal, in dollars and
 // in euros, one part refunded since, a bank payment cleared and one still
 // clearing, one through a provider the server no longer has, last year's,
-// one that failed, and a check.
+// one that failed, and a check; and a card payment imported from another
+// BillCycle, through no provider here, with the fee on top it carried and
+// what its provider kept of it.
 func feesWorld(t *testing.T) *payments.Service {
 	t.Helper()
 	w := newWorld(t)
@@ -396,6 +398,7 @@ func feesWorld(t *testing.T) *payments.Service {
 		"status": models.PaymentFailed,
 	}))
 	paid(dollars, "INV-2026-0410", 7500, map[string]any{})
+	paid(dollars, "INV-2026-0411", 30000, card("", 900, 1170, "USD"))
 	return svc
 }
 
@@ -404,8 +407,9 @@ func feesWorld(t *testing.T) *payments.Service {
 // each provider kept, in the currency it kept it in: the server's own
 // providers first, there even at nothing, then any other, by name. A payment
 // part refunded since counts, as the provider kept its fee; a bank payment
-// counts once it has cleared; one still clearing, last year's and one that
-// failed do not. A customer's are theirs alone, in their own currency first.
+// counts once it has cleared; one still clearing, last year's, one that
+// failed and one imported, which came through no provider here, do not. A
+// customer's are theirs alone, in their own currency first.
 func TestFeesAndWhatTheProvidersKept(t *testing.T) {
 	svc := feesWorld(t)
 	usd := func(n int64) payments.Sum { return payments.Sum{Currency: "USD", Amount: n} }

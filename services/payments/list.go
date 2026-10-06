@@ -369,7 +369,8 @@ type Figures struct {
 	// provider's first, there even at nothing, then any other that kept
 	// some, by name. Both count as Paid does, whatever went back since,
 	// as a provider keeps its fee on a refund; a payment whose provider has
-	// yet to say what it kept counts for nothing.
+	// yet to say what it kept counts for nothing, and one that came through
+	// no provider here, as one imported, counts for nothing in either.
 	Fees      []Sum
 	FeesBy    []MethodSums
 	Kept      []Sum
@@ -526,9 +527,12 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 // fees works out the figures' processing fees and what the providers kept,
 // of the payments whose() are, that came in over year, each sum in first
 // first. A fee of nothing adds nothing, and is left out, so that a currency
-// is named only where there is some.
+// is named only where there is some. Only the payments that came through a
+// provider count, as the reports count them: one imported from another
+// BillCycle came through none here, and carries its fees for its own page,
+// which no provider could be named beside.
 func (s *Service) fees(whose func() *gorm.DB, year [2]string, first string, out *Figures) error {
-	in := "payments.status IN ? AND " + inOn + " >= ? AND " + inOn + " <= ?"
+	in := "payments.provider <> '' AND payments.status IN ? AND " + inOn + " >= ? AND " + inOn + " <= ?"
 	var rows []feeRow
 	if err := whose().Select("payments.method AS way, payments.currency AS currency, payments.fee AS amount").
 		Where(in+" AND payments.method IN ? AND payments.fee <> 0", collected, year[0], year[1], feeMethods).

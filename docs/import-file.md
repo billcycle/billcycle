@@ -481,10 +481,12 @@ way, with no record of it at the payment provider: a refund of it is made
 by hand, as the dry run says. Its status says how much of it went back,
 as its refunds in `refunds.jsonl` do: `succeeded` when none of it did,
 `part_refunded` when some, and `refunded` when all of it. What the
-provider kept for its disputes comes across with it, in the currency the
-provider kept it in, which can be other than the payment's: a cost, shown
-on the payment's page and in the reports, which takes nothing off the
-payment or its invoices.
+provider kept of it as its own fee, and for its disputes, comes across
+with it, each in the currency the provider kept it in, which can be other
+than the payment's: a cost, shown on the payment's page, which takes
+nothing off the payment or its invoices. As it came through no payment
+provider of this BillCycle, Payments' figures and the reports, which add
+fees up by provider, leave its fees out.
 
 <!-- importfile: Payment -->
 | Field | Type | Required | What it holds |
@@ -502,6 +504,8 @@ payment or its invoices.
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
 | `give_back` | money | no | what of the money that went to no invoice staff marked to give back to the customer as they recorded it, rather than keep as their account credit, less what its refunds gave back of it since, which take it first: at most what is left of that money. It is no credit, and Payments' Refunds lists it until a refund takes it. Given, even as 0.00 once all of it went back, the payment's receipt says that money is to be given back; left out, all of it is account credit |
+| `provider_fee` | money | no | what the payment provider kept of the payment as its own fee, from 0, in `provider_fee_currency`. Given with `provider_fee_currency` alone |
+| `provider_fee_currency` | text 3 | no | the currency `provider_fee` is in, its ISO 4217 code: the provider's balance's, which can be other than the payment's |
 | `dispute_fee` | money | no | what the payment provider kept for the payment's disputes, from 0, in `dispute_fee_currency`: what is left of their fees once any given back on a dispute won. Given with `dispute_fee_currency` alone |
 | `dispute_fee_currency` | text 3 | no | the currency `dispute_fee` is in, its ISO 4217 code: the provider's balance's, which can be other than the payment's |
 | `fields` | fields | no | what it holds in custom fields on payments |
@@ -1194,11 +1198,11 @@ BillCycle would have it:
 It leaves out what anyone signs in with: password hashes, sessions and
 the links documents were sent with. It leaves out Stripe's and PayPal's
 keys and their IDs for customers, payments and refunds, the cards and
-bank accounts saved, and processing fees and what a payment was made
-with beyond its method. It leaves out mail, sent and waiting; the time a
-draft was to be sent at, as it comes as a draft; and each subscription's
-history, which the import works out again from the days it was paused,
-ended and cancelled. Nor does it carry what [What does not come
+bank accounts saved, and what a payment was made with beyond its
+method. It leaves out mail, sent and waiting; the time a draft was to be
+sent at, as it comes as a draft; and each subscription's history, which
+the import works out again from the days it was paused, ended and
+cancelled. Nor does it carry what [What does not come
 across](#what-does-not-come-across) names.
 
 ## What does not come across
