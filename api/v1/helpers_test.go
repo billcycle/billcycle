@@ -15,10 +15,14 @@ package v1_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,6 +49,8 @@ import (
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/maildomain"
+	"github.com/billcycle/billcycle/services/maildomain/devdns"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
@@ -116,6 +122,113 @@ type api struct {
 	// exports takes them back out, whose files no one makes until a test
 	// starts the maker (runExports).
 	exports *exports.Service
+	// dns is DNS as the domain check asks it on a server that sends its
+	// email; on a development server, the stand-in answers in its place.
+	dns *testDNS
+}
+
+// testDNS is DNS as a test has it, so that the domain check reaches no
+// network: the TXT records and addresses of each name, which a test sets.
+// A name with nothing of the kind asked for is not found, as DNS says of one,
+// and a name that is down is not answered for.
+type testDNS struct {
+	mu    sync.Mutex
+	txt   map[string][]string
+	addrs map[string][]string
+	down  map[string]bool
+	// held is a name whose TXT records are not answered until release is
+	// closed; reached is told each time it is asked for.
+	held    string
+	reached func()
+	release chan struct{}
+}
+
+func newTestDNS() *testDNS {
+	return &testDNS{txt: map[string][]string{}, addrs: map[string][]string{}, down: map[string]bool{}}
+}
+
+// set has name hold the TXT records given, or none.
+func (d *testDNS) set(name string, records ...string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.txt[name] = records
+}
+
+// at has the name host at the addresses given.
+func (d *testDNS) at(host string, addrs ...string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.addrs[host] = addrs
+}
+
+// fail has DNS stop answering for name.
+func (d *testDNS) fail(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.down[name] = true
+}
+
+// hold has the TXT records of name wait, telling reached each time they are
+// asked for, until the release returned is called.
+func (d *testDNS) hold(name string, reached func()) (release func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.held, d.reached, d.release = name, reached, make(chan struct{})
+	ch := d.release
+	return sync.OnceFunc(func() {
+		d.mu.Lock()
+		d.held = ""
+		d.mu.Unlock()
+		close(ch)
+	})
+}
+
+// answer is what DNS says of name: an error when it is down, and otherwise
+// the records the test gave it, or that it has none.
+func (d *testDNS) answer(name string, records map[string][]string) ([]string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	name = strings.TrimSuffix(name, ".")
+	if d.down[name] {
+		return nil, &net.DNSError{Err: "i/o timeout", Name: name, Server: "192.0.2.53:53", IsTimeout: true}
+	}
+	if got := records[name]; len(got) > 0 {
+		return got, nil
+	}
+	return nil, &net.DNSError{Err: "no such host", Name: name, Server: "192.0.2.53:53", IsNotFound: true}
+}
+
+func (d *testDNS) LookupTXT(ctx context.Context, name string) ([]string, error) {
+	d.mu.Lock()
+	held, reached, release := d.held != "" && d.held == strings.TrimSuffix(name, "."), d.reached, d.release
+	d.mu.Unlock()
+	if held {
+		reached()
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+	}
+	return d.answer(name, d.txt)
+}
+
+func (d *testDNS) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
+	_, err := d.answer(name, nil)
+	return nil, err
+}
+
+func (d *testDNS) LookupNetIP(_ context.Context, network, host string) ([]netip.Addr, error) {
+	found, err := d.answer(host, d.addrs)
+	var out []netip.Addr
+	for _, s := range found {
+		if a := netip.MustParseAddr(s); network == "ip" || a.Is4() == (network == "ip4") {
+			out = append(out, a)
+		}
+	}
+	if err == nil && len(out) == 0 {
+		_, err = d.answer(host, nil)
+	}
+	return out, err
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -173,6 +286,19 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		t.Fatal(err)
 	}
 	runs := jobs.New(gdb, jobs.Options{}, log)
+	// The domain check as main builds it, its worker never run: each answer
+	// is a check made as it is asked for. A development server asks the
+	// stand-in, and any other the test's own DNS.
+	zone := newTestDNS()
+	var resolver maildomain.Resolver = zone
+	if cfg.App.MailSender == config.MailLog {
+		resolver = devdns.New()
+	}
+	domain := maildomain.New(resolver, store, maildomain.Options{
+		Runs: runs, StandIn: cfg.App.MailSender == config.MailLog,
+	}, log)
+	store.OnChange(settings.SectionMail, domain.Changed)
+	store.OnChange(settings.SectionGeneral, domain.Changed)
 
 	taxEngine := taxes.New(gdb, store, taxes.Options{}, log)
 	counts := counters.New(gdb, store, counters.Options{}, log)
@@ -252,7 +378,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
-		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
+		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, MailDomain: domain, Status: report,
 		Home: home.New(store, mailer, svc, bills, pays, online, payPal, recurs, people), Customers: people, Files: kept,
 		EmailTemplates: templates, Brand: looks,
 		CustomFields: customfields.New(gdb, customfields.Options{Templates: templates}, log),
@@ -277,7 +403,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	})
 	return &api{
 		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
-		paypal: payPal, pal: pal, files: kept, imports: brought, exports: taken,
+		paypal: payPal, pal: pal, files: kept, imports: brought, exports: taken, dns: zone,
 	}
 }
 
@@ -326,6 +452,12 @@ type request struct {
 
 func (a *api) do(req request) *httptest.ResponseRecorder {
 	a.t.Helper()
+	return a.doWith(a.t.Context(), req)
+}
+
+// doWith is do as a browser whose request ends with ctx: one that hangs up.
+func (a *api) doWith(ctx context.Context, req request) *httptest.ResponseRecorder {
+	a.t.Helper()
 	var body bytes.Buffer
 	switch {
 	case req.raw != nil:
@@ -335,7 +467,7 @@ func (a *api) do(req request) *httptest.ResponseRecorder {
 			a.t.Fatal(err)
 		}
 	}
-	r := httptest.NewRequestWithContext(a.t.Context(), req.method, req.path, &body)
+	r := httptest.NewRequestWithContext(ctx, req.method, req.path, &body)
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("User-Agent", computerUA)
 	for k, v := range req.header {

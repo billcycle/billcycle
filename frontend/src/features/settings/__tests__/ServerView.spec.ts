@@ -102,6 +102,7 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
       subscriptions: 86_400,
       milestones: 86_400,
       card_expiry: 86_400,
+      domain_check: 86_400,
     }[name] ?? 3600,
   state: "ok",
   last_run_at:
@@ -112,11 +113,12 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
       subscriptions: at(7, 6, 0),
       milestones: at(7, 6, 0),
       card_expiry: at(7, 9, 0),
+      domain_check: at(7, 6, 0),
     }[name] ?? at(7, 16, 0),
   failing_since: null,
   problem: "",
   late: false,
-  count: { reminders: 3, subscriptions: 12, milestones: 2, card_expiry: 1 }[name] ?? 0,
+  count: { reminders: 3, subscriptions: 12, milestones: 2, card_expiry: 1, domain_check: 1 }[name] ?? 0,
   ...more,
 });
 
@@ -163,6 +165,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       worker("milestones"),
       worker("reminders"),
       worker("mail"),
+      worker("domain_check"),
       worker("payment_events"),
       worker("card_expiry"),
       worker("sending"),
@@ -285,6 +288,7 @@ describe("Settings › Server", () => {
       "Milestones | Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM. | Last run today, 6:00 AM | 2 invoices drafted",
       "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
+      "Domain check | Checks that your domain lets the mail server send for it: SPF, DKIM and DMARC. Daily at 6:00 AM. | Last run today, 6:00 AM | 1 record needs a look",
       "Payment events | Records what Stripe and PayPal report, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
       "Card expiry | Reminds customers whose saved card is about to expire. Daily at 9:00 AM. | Last run today, 9:00 AM | 1 card ending this month",
       "Scheduled sends | Sends the invoices scheduled to be sent later, when their time comes. Every minute. | Last run today, 4:00 PM | Done",
@@ -619,6 +623,30 @@ describe("Settings › Server", () => {
       "2 cards ending this month",
       "No card ends this month",
     ]);
+  });
+
+  it("says how many records the domain check found need a look, leading to Sending mail, and when none do", async () => {
+    const w = await open(
+      admin,
+      report({
+        workers: [
+          worker("domain_check", { count: 2 }),
+          worker("domain_check", { count: 0 }),
+          worker("domain_check", {
+            state: "danger",
+            failing_since: at(7, 6, 0),
+            problem: "SPF could not be looked up: lookup example.com on 192.0.2.53:53: i/o timeout",
+          }),
+        ],
+      }),
+    );
+    expect(items(w, "Workers").map((i) => i.split(" | ").slice(3))).toEqual([
+      ["2 records need a look"],
+      ["Nothing needs a look"],
+      ["Failing since 6:00 AM", "SPF could not be looked up: lookup example.com on 192.0.2.53:53: i/o timeout"],
+    ]);
+    const links = section(w, "Workers").findAll(".bc-set-run a");
+    expect(links.map((a) => [a.text(), a.attributes("href")])).toEqual([["2 records need a look", "/settings/mail"]]);
   });
 
   it("checks again at Check now, and every minute on its own", async () => {

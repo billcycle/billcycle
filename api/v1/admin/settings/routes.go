@@ -15,8 +15,9 @@ package settings
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the settings. see may read every one, and what
-// Settings › Customer portal says beside its own; billing may change the
+// RegisterRoutes adds the settings. see may read every one, what Settings ›
+// Customer portal says beside its own, and the check of the domain email is
+// from, which Sending mail shows; billing may change the
 // business's own (Settings › General), how it looks to its customers, and
 // the pictures it uploads for that (Settings › Branding), how its invoices
 // are numbered and drawn (Settings › Invoices & quotes), how it charges tax
@@ -27,7 +28,7 @@ import "github.com/gin-gonic/gin"
 // providers may change how mail is sent (Settings › Sending mail), which
 // decides where every email, a password reset link among them, goes, and the
 // payment providers' keys, which decide where the money goes, and try either
-// before saving; team may change how staff sign in (Settings › Staff
+// before saving, and check the domain email is from again; team may change how staff sign in (Settings › Staff
 // sign-in), as it may change who they are, and test the directory before
 // saving; server may change how the server logs (Settings › Server).
 // revoke, billing with the password typed lately, may stop every link sent
@@ -50,6 +51,8 @@ func RegisterRoutes(see, billing, revoke, payments, providers, team, server *gin
 	payments.PATCH("/settings/autopay", h.patchAutopay)
 	providers.PATCH("/settings/mail", h.patchMail)
 	providers.POST("/settings/mail/tests", h.postMailTests)
+	see.GET("/settings/mail/domain", h.getMailDomain)
+	providers.POST("/settings/mail/domain/checks", h.postMailDomainChecks)
 	providers.PATCH("/settings/stripe", h.patchStripe)
 	providers.POST("/settings/stripe/checks", h.postStripeChecks)
 	providers.PATCH("/settings/paypal", h.patchPayPal)

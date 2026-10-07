@@ -36,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/maildomain"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/projects"
 	"github.com/billcycle/billcycle/services/settings"
@@ -75,15 +76,17 @@ type Schedule struct {
 // run once a day first, the subscriptions' runs and the milestones' drafts,
 // made at the same hour, before autopay, which charges what the runs issue an
 // hour later, mail and the payment events next, card expiry after them, and
-// the clean-up last, as the page is drawn. The catch-ups on the payment
-// events have no rows of their own: each one's trouble is its provider's,
-// which that provider's row of Health says (Events).
+// the clean-up last, as the page is drawn. The domain check, which the
+// drawing has not, follows mail, whose delivery it is about. The catch-ups on
+// the payment events have no rows of their own: each one's trouble is its
+// provider's, which that provider's row of Health says (Events).
 var Workers = []Schedule{
 	{Name: jobs.Subscriptions, Every: subscriptions.RunDaily},
 	{Name: jobs.Milestones, Every: projects.RunDaily},
 	{Name: jobs.Autopay, Every: payments.AutopayDaily},
 	{Name: jobs.Reminders, Every: invoices.RemindDaily},
 	{Name: jobs.Mail, Every: mail.Poll},
+	{Name: jobs.DomainCheck, Every: maildomain.CheckDaily},
 	{Name: jobs.PaymentEvents, Every: payments.EventsPoll},
 	{Name: jobs.CardExpiry, Every: payments.ExpiryDaily},
 	{Name: jobs.Sending, Every: invoices.ScheduleEvery},

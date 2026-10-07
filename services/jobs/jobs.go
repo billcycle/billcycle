@@ -76,6 +76,11 @@ const (
 	// days have come, each morning (services/projects). Its runs say which
 	// days it has drafted, so that it drafts each milestone once.
 	Milestones = "milestones"
+	// DomainCheck checks that the domain email is from lets the mail server
+	// send for it, by SPF, DKIM and DMARC, as the server starts, each
+	// morning and whenever what it checks is saved (services/maildomain).
+	// Its runs count what needs a look.
+	DomainCheck = "domain_check"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any

@@ -469,6 +469,73 @@ export function testMail(to: string, settings: Changes): Promise<MailTest> {
   return call<MailTest>("POST", "/admin/settings/mail/tests", { to, settings });
 }
 
+// How a part of the domain check is drawn: as it should be, worth a look, wrong, or "" for neither, when it could not
+// be told.
+export type DomainState = "ok" | "warn" | "danger" | "";
+
+// MailDomain is the check of the domain email is from (mailDomainResponse): whether it lets the mail server send for
+// it, as the servers that receive the email check it, with SPF, DKIM and DMARC. state is "checked", or why nothing was:
+// "no_server" with no mail server, "no_from" with no address to send from, when the parts' results are "". stand_in is
+// that the development stand-in answered rather than DNS, as it does under MAIL_SENDER=log. A part that DNS did not
+// answer for is "unanswered", with what DNS said (problem).
+export interface MailDomain {
+  state: "checked" | "no_server" | "no_from";
+  from: string;
+  domain: string;
+  server: string;
+  checked_at: string;
+  stand_in: boolean;
+  // What the domain's SPF record says of the server: why it is broken or cannot tell, the term that decided it, in the
+  // record of the domain named, and the server's address it is for when its addresses came to different results.
+  spf: {
+    result:
+      | ""
+      | "pass"
+      | "fail"
+      | "softfail"
+      | "neutral"
+      | "none"
+      | "too_many_lookups"
+      | "too_many_void"
+      | "two_records"
+      | "broken"
+      | "cannot_tell"
+      | "unanswered";
+    state: DomainState;
+    why: "" | "syntax" | "no_record" | "macros" | "exists" | "ptr" | "relay" | "no_address" | "provider";
+    term: string;
+    domain: string;
+    address: string;
+    problem: string;
+  };
+  // Whether DNS holds DKIM's key under the selector, at name ("s1._domainkey.example.com").
+  dkim: {
+    result: "" | "key" | "no_key" | "revoked" | "broken" | "no_selector" | "unanswered";
+    state: DomainState;
+    selector: string;
+    name: string;
+    problem: string;
+  };
+  // The policy the DMARC record asks for, and the domain whose record it is: the from address's, or its organization's.
+  dmarc: {
+    result: "" | "reject" | "quarantine" | "none" | "no_record" | "two_records" | "broken" | "unanswered";
+    state: DomainState;
+    domain: string;
+    problem: string;
+  };
+}
+
+// getMailDomain reads the domain check as it last came out, or, when what it checks has been saved since, waits for one
+// of what is saved now.
+export function getMailDomain(signal?: AbortSignal): Promise<MailDomain> {
+  return call<MailDomain>("GET", "/admin/settings/mail/domain", undefined, signal);
+}
+
+// checkMailDomain checks the domain again, as saved, and answers how it came out.
+export function checkMailDomain(): Promise<MailDomain> {
+  return call<MailDomain>("POST", "/admin/settings/mail/domain/checks");
+}
+
 // A step of Test with my account (Settings › Staff sign-in): each server's (reach, bind, base), then the person's
 // (person, password, groups), with how it went, why it failed, as the server names the reasons, and what the directory
 // said.

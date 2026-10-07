@@ -156,6 +156,42 @@ test("a test of Sending mail is written to the server's log, and says so", async
   expect(email.text).toContain(`${ADMIN.name} sent this test from Settings › Sending mail`);
 });
 
+// The domain check, on a server of its own (ownServer), whose mail server it sets: a development server's stand-in
+// answers in place of DNS, as drawn, whatever the names.
+test("Your domain is checked once there is a server, again with a selector, and when asked", async ({ page }) => {
+  ownServer = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  await page.goto(`${ownServer.address}/admin/settings/mail`);
+  await signIn(page, ADMIN.username, ADMIN.password);
+  const domain = row(page, "Your domain");
+  await expect(domain).toContainText("Whether example.com lets this server send as billing@example.com.");
+  await expect(domain).toContainText("Checked once a server is set");
+
+  // A server, tried and saved, is checked as it is saved.
+  await page.getByRole("textbox", { name: "Server", exact: true }).fill("mail.example.com");
+  await page.getByRole("button", { name: "Send a test" }).click();
+  await expect(page.getByText("Written to the server's log.")).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(domain.locator("li")).toHaveText([
+    "SPF allows mail.example.com",
+    "DKIM needs the selector your mail server signs with: set it below",
+    "DMARC is p=none: mail that fails is delivered anyway",
+  ]);
+  await expect(domain.locator(".src")).toContainText("a stand-in answered, not DNS");
+
+  // The selector it signs with, once saved, finds its key; until then Check again waits for the save.
+  await domain.getByRole("textbox", { name: "The DKIM selector" }).fill("s1");
+  await expect(domain.locator(".src")).toContainText("Not saved yet");
+  await expect(domain.getByRole("button", { name: "Check again" })).toBeDisabled();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(domain.locator("li").nth(1)).toHaveText("DKIM signs with the key in DNS");
+  await expect(domain.locator(".src")).toHaveText(/^Checked today, \d{1,2}:\d{2}\s[AP]M/);
+
+  await domain.getByRole("button", { name: "Check again" }).click();
+  await expect(domain.getByRole("button", { name: "Check again" })).toBeEnabled();
+  await expect(domain.locator("li").first()).toHaveText("SPF allows mail.example.com");
+});
+
 test("an Admin sees how the server stands, with the level the environment sets locked", async ({ page }) => {
   await page.goto("/admin/settings/server");
   await signIn(page, ADMIN.username, ADMIN.password);
@@ -170,8 +206,11 @@ test("an Admin sees how the server stands, with the level the environment sets l
       .filter({ has: page.getByText(name, { exact: true }) });
   await expect(item("Health", "Database")).toContainText("Its tables are up to date.");
   await expect(item("Health", "Mail")).toContainText("Running");
-  await expect(card("Workers").locator(".list-group-item")).toHaveCount(9);
+  await expect(card("Workers").locator(".list-group-item")).toHaveCount(10);
   await expect(item("Workers", "Subscriptions")).toContainText("Daily at 6:00 AM.");
+  // The domain check ran as the server started: with no mail server, nothing needs a look.
+  await expect(item("Workers", "Domain check")).toContainText("Daily at 6:00 AM.");
+  await expect(item("Workers", "Domain check")).toContainText("Nothing needs a look");
   await expect(item("Workers", "Milestones")).toContainText("Daily at 6:00 AM.");
   await expect(item("Workers", "Autopay")).toContainText("Daily at 7:00 AM.");
   await expect(item("Workers", "Reminders and late fees")).toContainText("Daily at 7:00 AM.");

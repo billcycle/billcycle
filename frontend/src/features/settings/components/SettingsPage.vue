@@ -11,9 +11,9 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // A settings section, beside the settings' own sections: the page's head says Settings, the sections are listed down the
 // side (across the top, below 992px), and the section's own head and body are beside them.
 //
-// A section is listed once its page is built: the rest of the drawing's Business, Billing and Customers groups, and the
-// rest of System, join as their pages do. Every section listed here needs only settings.read, which the page itself
-// needs, but Import & export, which only those who may change the server's settings see (settings.server): Admins.
+// Every section the drawing has is listed, in its groups: Business, Billing, Customers and System. Each needs only
+// settings.read, which the page itself needs, but Import & export, which only those who may change the server's
+// settings see (settings.server): Admins.
 //
 // A section that reports on something has a dot beside it saying how it stands (health): Sending mail warns while
 // email has nowhere to go and fails while the mail server does; Staff sign-in, while the directory is on, warns while

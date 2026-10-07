@@ -73,7 +73,7 @@ func TestTheSettings(t *testing.T) {
 		"portal.notice text", "portal.notice_from text", "portal.notice_until text",
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
-		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",
+		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration", "mail.dkim_selector text",
 		"signin.directory boolean", "signin.directory_servers text", "signin.directory_ca text",
 		"signin.bind_dn text", "signin.bind_password text", "signin.base_dn text", "signin.user_filter text",
 		"signin.directory_groups text",

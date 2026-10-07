@@ -9,6 +9,7 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { getEmails } from "@/features/emails/api";
 import { testMail, type MailTest, type Value } from "@/features/settings/api";
+import DomainCheck from "@/features/settings/components/DomainCheck.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SecretField from "@/features/settings/components/SecretField.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
@@ -29,7 +30,9 @@ import { startSentence } from "@/utils/words";
 // the server or the password cannot stop every email until somebody notices. The server and the password ask for the
 // person's password again (recent) when saved; the server's own test does not, as it goes only where a save could send.
 //
-// The drawing's check of the domain (SPF, DKIM and DMARC) is not here yet.
+// Your domain, under Delivery, is whether the domain email is from lets the server send for it (SPF, DKIM and DMARC),
+// as the server last checked it as saved (DomainCheck). The selector DKIM signs with, which the check looks for DKIM's
+// key under, is typed in its row and saved with the rest of the page.
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
@@ -88,6 +91,8 @@ function said(name: string, value: Value | null | undefined): string {
       return Number.isNaN(seconds(v)) ? v : secondsSaid(seconds(v));
     case "keep_trying":
       return keptFor(v);
+    case "dkim_selector":
+      return v || t("mail.none");
     default:
       return v;
   }
@@ -254,6 +259,21 @@ function resetServer(): void {
   SERVER.forEach((n) => form.reset(n));
 }
 
+// ---- Your domain
+// What the domain check is of, as saved: the address email is from, the server and how it is reached, and the selector.
+// The row reads the check again whenever any of them is saved.
+const savedFrom = computed(() => String(settings.value.from_address?.value ?? "").trim() || billingEmail.value);
+const checks = computed(() =>
+  JSON.stringify([
+    savedFrom.value,
+    ...["smtp_host", "smtp_security", "dkim_selector"].map((n) => settings.value[n]?.value),
+  ]),
+);
+const selector = computed({
+  get: () => text("dkim_selector"),
+  set: (typed: string) => (values.dkim_selector = typed),
+});
+
 // What the line under the password says: whether one is sealed, and what a save would do to it.
 const passwordSource = computed(() => {
   const s = settings.value.smtp_password;
@@ -301,7 +321,7 @@ const why = computed(() => {
   return pass ? t("mail.whyPassword") : "";
 });
 // A refusal the server named no row for is said above the bar.
-const ROWS = ["from_name", "from_address", "reply_to", "copy_to", ...TRIED, "keep_trying"];
+const ROWS = ["from_name", "from_address", "reply_to", "copy_to", ...TRIED, "keep_trying", "dkim_selector"];
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
 // So is a test's refusal of nothing in particular, such as a role that may not send one.
 const testUnplaced = computed(() => {
@@ -626,6 +646,14 @@ async function submit(): Promise<void> {
               <span>{{ t("mail.counted") }}</span>
             </template>
           </SettingRow>
+          <DomainCheck
+            v-model:selector="selector"
+            :from="savedFrom"
+            :subject="checks"
+            :dirty="form.isDirty('dkim_selector')"
+            :was="said('dkim_selector', settings.dkim_selector?.value)"
+            :error="errorFor('dkim_selector')"
+          />
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>
           </div>

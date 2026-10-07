@@ -79,6 +79,10 @@ func TestMailIsTidied(t *testing.T) {
 		// Spaces may be part of a password, so it is kept as typed.
 		{"a password with spaces around it", func(m *Mail) { m.SMTPPassword = " pass word " },
 			func(m Mail) bool { return m.SMTPPassword == " pass word " }},
+		{"a selector in capitals", func(m *Mail) { m.DKIMSelector = " S1 " },
+			func(m Mail) bool { return m.DKIMSelector == "s1" }},
+		{"a selector pasted as the name its key is under", func(m *Mail) { m.DKIMSelector = "s1._domainkey.example.com" },
+			func(m Mail) bool { return m.DKIMSelector == "s1" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,6 +137,13 @@ func TestMailIsChecked(t *testing.T) {
 		{"a wait over five minutes", func(m *Mail) { m.SMTPTimeout = 6 * time.Minute }, "smtp_timeout"},
 		{"trying for three days", func(m *Mail) { m.KeepTrying = 72 * time.Hour }, ""},
 		{"trying for a week", func(m *Mail) { m.KeepTrying = 7 * 24 * time.Hour }, "keep_trying"},
+		{"a selector", func(m *Mail) { m.DKIMSelector = "s1" }, ""},
+		{"a selector of two labels", func(m *Mail) { m.DKIMSelector = "2026.mail" }, ""},
+		{"a selector with a space", func(m *Mail) { m.DKIMSelector = "s 1" }, "dkim_selector"},
+		{"a selector with an empty label", func(m *Mail) { m.DKIMSelector = "s1..mail" }, "dkim_selector"},
+		{"a selector longer than its key's name has room for", func(m *Mail) {
+			m.DKIMSelector = strings.Repeat("s.", maxSelector/2) + "s"
+		}, "dkim_selector"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

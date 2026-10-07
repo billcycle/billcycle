@@ -33,11 +33,13 @@ import { startSentence } from "@/utils/words";
 // settings are read again too unless a change is being made. The report keeps the side nav's dots as current as
 // itself. Debug logging goes back to info on its own after the time chosen, which the page says once it is saved.
 //
-// Health and Workers have what is built: the other workers join them when they are, as admin's own address joins the
-// environment with its listener (ADMIN_ADDR). The directory has a row while it is on. Each payment provider's row,
-// Stripe's and PayPal's, or the development stand-ins', says how its events stand, and the trouble the hourly catch-up
-// on them is in, which has no row of its own. The milestones' run, which drafts the invoices of the day's dated
-// milestones, has a row the drawing has not, beside the subscriptions' runs, which run at the same hour.
+// Workers have every worker the drawing has; admin's own address joins the environment once its listener is built
+// (ADMIN_ADDR). The directory has a row while it is on. Each payment provider's row, Stripe's and PayPal's, or the
+// development stand-ins', says how its events stand, and the trouble the hourly catch-up on them is in, which has no
+// row of its own. Two workers have rows the drawing has not: the milestones' run, which drafts the invoices of the
+// day's dated milestones, beside the subscriptions' runs, which run at the same hour; and the domain check, which
+// checks each morning that the domain email is from lets the mail server send for it, beside mail, leading to Sending
+// mail when something there needs a look.
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
 const JOBS = [
@@ -46,6 +48,7 @@ const JOBS = [
   "autopay",
   "reminders",
   "mail",
+  "domain_check",
   "payment_events",
   "card_expiry",
   "sending",
@@ -250,7 +253,7 @@ interface Job {
   result: string;
   resultClass: string;
   // Where what it did leads: the payment events waiting for a replay, on Payment events, for a role that may read
-  // them, as the drawing has it; null for the rest.
+  // them, as the drawing has it, and what the domain check found worth a look, on Sending mail; null for the rest.
   to: RouteLocationRaw | null;
   // What went wrong, for a worker whose trouble Health does not already say.
   problem: string;
@@ -294,6 +297,11 @@ function job(w: ServerWorker, r: ServerReport): Job {
     out.result = t("server.jobs.autopay.result", w.count);
   } else if (w.name === "card_expiry") {
     out.result = t("server.jobs.card_expiry.result", w.count);
+  } else if (w.name === "domain_check") {
+    out.result = t("server.jobs.domain_check.result", w.count);
+    if (w.count > 0) {
+      out.to = { name: "admin-settings-mail" };
+    }
   } else if (w.name === "payment_events") {
     out.result =
       r.failed_events > 0

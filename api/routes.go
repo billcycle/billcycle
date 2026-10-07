@@ -50,6 +50,7 @@ import (
 	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/maildomain"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
@@ -77,6 +78,8 @@ type Deps struct {
 	Staff    *staff.Service
 	Settings *settings.Service
 	Mail     *mail.Service
+	// MailDomain checks the domain email is from, for Sending mail.
+	MailDomain *maildomain.Checker
 	// EmailTemplates are the templates staff write for emails.
 	EmailTemplates *mail.Templates
 	Status         *status.Service
@@ -144,6 +147,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Staff:          d.Staff,
 		Settings:       d.Settings,
 		Mail:           d.Mail,
+		MailDomain:     d.MailDomain,
 		EmailTemplates: d.EmailTemplates,
 		Status:         d.Status,
 		Home:           d.Home,

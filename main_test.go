@@ -26,6 +26,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -512,8 +513,11 @@ func TestTheServerFollowsTheSettings(t *testing.T) {
 	level := new(slog.LevelVar)
 	online := provider.NewSwitch(config.ProviderStripe, nil)
 	payPal := provider.NewSwitch(paypal.Name, nil)
-	watchSettings(store, level, func(settings.Values) {}, connect.New(online, payPal, "https://billing.example.com",
-		connect.Options{}, testsupport.Logger()), staff.New(gdb, staff.Options{Settings: store}, testsupport.Logger()))
+	var checked []string
+	checkDomain := func(v settings.Values) { checked = append(checked, v.From().Address) }
+	watchSettings(store, level, func(settings.Values) {}, checkDomain, connect.New(online, payPal,
+		"https://billing.example.com", connect.Options{}, testsupport.Logger()),
+		staff.New(gdb, staff.Options{Settings: store}, testsupport.Logger()))
 
 	for _, want := range []slog.Level{slog.LevelDebug, slog.LevelError} {
 		name, _ := json.Marshal(strings.ToLower(want.String()))
@@ -554,6 +558,25 @@ func TestTheServerFollowsTheSettings(t *testing.T) {
 	}
 	if !payPal.Ready() {
 		t.Fatal("PayPal's keys were saved, and PayPal is not ready")
+	}
+
+	// The domain check is told of a change to the address email is from,
+	// whether Sending mail gives it or the billing email is it.
+	for _, edit := range []settings.Edit{
+		{Section: settings.SectionGeneral, Values: map[string]json.RawMessage{
+			"billing_email": json.RawMessage(`"accounts@example.com"`),
+		}},
+		{Section: settings.SectionMail, Values: map[string]json.RawMessage{
+			"from_address": json.RawMessage(`"billing@example.com"`),
+		}},
+	} {
+		edit.Actor = audit.Staff(7, "Sam Ortiz")
+		if _, err := store.Save(t.Context(), edit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(checked, []string{"accounts@example.com", "billing@example.com"}) {
+		t.Fatalf("the domain check was told of %q", checked)
 	}
 
 	subject := strings.Repeat("ab", 32)

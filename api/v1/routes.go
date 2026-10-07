@@ -87,6 +87,7 @@ import (
 	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/maildomain"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
@@ -120,6 +121,8 @@ type Deps struct {
 	Settings *settings.Service
 	// Mail is the record of what was sent, and Sending mail's test.
 	Mail *mail.Service
+	// MailDomain checks the domain email is from, which Sending mail shows.
+	MailDomain *maildomain.Checker
 	// EmailTemplates are the templates staff write for emails, which
 	// Settings › Email templates keeps.
 	EmailTemplates *mail.Templates
@@ -281,7 +284,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), recent(staff.BillingSettings),
 		can(staff.PaymentSettings), can(staff.ProviderSettings), can(staff.TeamSettings), can(staff.ServerSettings),
 		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers, d.Connect, d.Payments,
-			d.Invoices, d.Subscriptions, d.Portal, d.Files, d.Brand))
+			d.Invoices, d.Subscriptions, d.Portal, d.Files, d.Brand, d.MailDomain))
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	adminimports.RegisterRoutes(can(staff.ServerSettings), recent(staff.ServerSettings),
