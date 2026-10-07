@@ -14,11 +14,13 @@
 package imports
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -169,7 +171,7 @@ func found(f *importfile.File, in settings.Invoicing) Found {
 
 // firstAndLast are the first and last numbers the invoices hold: of those
 // that fit form at digits, by year and place, or else the lowest and
-// highest as text sorts them; empty when none is numbered.
+// highest in natural order (natural); empty when none is numbered.
 func firstAndLast(invoices []importfile.Invoice, form string, digits int) (string, string) {
 	var numbers []string
 	for _, inv := range invoices {
@@ -183,8 +185,51 @@ func firstAndLast(invoices []importfile.Invoice, form string, digits int) (strin
 	if fits := fitting(numbers, form, digits); len(fits) > 0 {
 		return fits[0], fits[len(fits)-1]
 	}
-	return slices.Min(numbers), slices.Max(numbers)
+	return slices.MinFunc(numbers, natural), slices.MaxFunc(numbers, natural)
 }
+
+// natural compares a and b as a person orders numbers: from the left, a
+// run of digits against a run of digits by its value, so that
+// FJORD-2026-100 comes after FJORD-2026-80, and anything else as text, a
+// number that runs out first coming first. Two that read the same, as 007
+// and 7 do, are ordered as text, so that no two numbers are equal but the
+// same.
+func natural(a, b string) int {
+	x, y := a, b
+	for x != "" && y != "" {
+		var p, q string
+		p, x = firstRun(x)
+		q, y = firstRun(y)
+		if c := compareRuns(p, q); c != 0 {
+			return c
+		}
+	}
+	return cmp.Or(cmp.Compare(len(x), len(y)), strings.Compare(a, b))
+}
+
+// firstRun splits s, which is not empty, at the end of its first run: of
+// digits, or of anything else.
+func firstRun(s string) (string, string) {
+	digit := isDigit(s[0])
+	i := 1
+	for i < len(s) && isDigit(s[i]) == digit {
+		i++
+	}
+	return s[:i], s[i:]
+}
+
+// compareRuns compares two runs, p and q: two of digits by their value, in
+// as many digits as they hold, and any other two as text.
+func compareRuns(p, q string) int {
+	if !isDigit(p[0]) || !isDigit(q[0]) {
+		return strings.Compare(p, q)
+	}
+	p, q = strings.TrimLeft(p, "0"), strings.TrimLeft(q, "0")
+	return cmp.Or(cmp.Compare(len(p), len(q)), strings.Compare(p, q))
+}
+
+// isDigit reports whether c is a decimal digit.
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
 
 // writtenAt is when the manifest says its file was written, which the
 // reader has checked is an instant.
