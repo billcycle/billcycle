@@ -103,13 +103,51 @@ func TestFirstAndLast(t *testing.T) {
 	}{
 		{"those that fit, by year and place", numbered("INV-2026-0100", "2024-001", "INV-2025-0418", "INV-2026-0099",
 			""), "INV-2025-0418", "INV-2026-0100"},
-		{"as text when none fits", numbered("B-2", "A-10", "C-1"), "A-10", "C-1"},
+		{"in natural order when none fits", numbered("FJORD-2024-10", "FJORD-2026-80", "FJORD-2026-100"),
+			"FJORD-2024-10", "FJORD-2026-100"},
+		{"each part in turn", numbered("B-2", "A-10", "C-1"), "A-10", "C-1"},
+		{"runs of digits by their value, leading zeros and all", numbered("A-010", "A-9", "A-0011"), "A-9",
+			"A-0011"},
+		{"numbers with no digits, as text", numbered("Spring", "Autumn", "Winter"), "Autumn", "Winter"},
 		{"none numbered", numbered(""), "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			first, last := firstAndLast(tc.invoices, "INV-{year}-{number}", 4)
 			if first != tc.first || last != tc.last {
 				t.Errorf("first %q, last %q; want %q, %q", first, last, tc.first, tc.last)
+			}
+		})
+	}
+}
+
+// Numbers are ordered as a person orders them: runs of digits by their
+// value, however many digits or leading zeros they have, anything else as
+// text, and a number that runs out first before one that goes on; two
+// that read the same, as text.
+func TestNaturalOrder(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want int
+	}{
+		{"FJORD-2026-80", "FJORD-2026-100", -1},
+		{"FJORD-2024-10", "FJORD-2026-80", -1},
+		{"A-9", "A-010", -1},
+		{"A-0011", "A-010", 1},
+		{"A-007", "A-7", -1},
+		{"A-7", "A-7", 0},
+		{"Autumn", "Spring", -1},
+		{"spring", "Spring", 1},
+		{"A-2", "A-2b", -1},
+		{"A-2b", "A-2-1", 1},
+		{"2026", "A-1", -1},
+		{"N-99999999999999999999", "N-100000000000000000000", -1},
+	} {
+		t.Run(tc.a+" and "+tc.b, func(t *testing.T) {
+			if got := natural(tc.a, tc.b); got != tc.want {
+				t.Errorf("natural(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
+			}
+			if got := natural(tc.b, tc.a); got != -tc.want {
+				t.Errorf("natural(%q, %q) = %d, want %d", tc.b, tc.a, got, -tc.want)
 			}
 		})
 	}

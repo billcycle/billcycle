@@ -17,6 +17,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -84,6 +85,59 @@ func TestPaymentsThatStopTheImport(t *testing.T) {
 			})
 		}, "pay-mapleton-back: give_back is 80.00, and 50.00 of it went to no invoice and is left once its refunds " +
 			"are taken off."},
+		{"a card fee below nothing", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate = "-28.80", "3"
+		}, "pay-2025-0388: fee is -28.80: a fee is 0 or more."},
+		{"a card fee with too many places", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate = "28.801", "3"
+		}, "pay-2025-0388: fee has more places than USD has."},
+		{"a fixed part below nothing", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate, f.Payments[0].FeeFixed = "28.20", "3", "-0.30"
+		}, "pay-2025-0388: fee_fixed is -0.30: a fee's fixed part is 0 or more."},
+		{"a fixed part with too many places", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeFixed = "0.30", "0.305"
+		}, "pay-2025-0388: fee_fixed has more places than USD has."},
+		{"a fee on a check", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-2025-0397")
+			p.Fee, p.FeeRate = "54.00", "3"
+		}, "pay-2025-0397: fee is 54.00, and method is check: a fee is paid on top by card or with PayPal alone."},
+		{"a fee's terms without the fee", func(f *importfile.File) { f.Payments[0].FeeRate = "3" },
+			"pay-2025-0388: fee_rate or fee_fixed is given without a fee above 0: they are a fee's terms."},
+		{"a fee's terms with a fee of nothing", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeFixed = "0.00", "0.30"
+		}, "pay-2025-0388: fee_rate or fee_fixed is given without a fee above 0: they are a fee's terms."},
+		{"a fee without its terms", func(f *importfile.File) {
+			f.Payments[0].Fee, f.Payments[0].FeeRate, f.Payments[0].FeeFixed = "28.80", "0", "0.00"
+		}, "pay-2025-0388: fee is 28.80, and neither fee_rate nor fee_fixed is above 0: a fee says the terms it " +
+			"was worked out by."},
+		{"a moment cleared without the day it started", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-copperline-december")
+			p.Method, p.ClearedAt = models.MethodBankAccount, "2026-12-03T15:20:00-05:00"
+		}, "pay-copperline-december: cleared_at is given, and started_on is missing: a bank payment that cleared " +
+			"says the day it started."},
+		{"a transfer that started", func(f *importfile.File) {
+			paymentOf(t, f, "pay-copperline-december").StartedOn = "2026-11-30"
+		}, "pay-copperline-december: started_on is given, and method is transfer: only a bank payment clears after " +
+			"it starts."},
+		{"a start after it cleared", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-copperline-december")
+			p.Method, p.StartedOn = models.MethodBankAccount, "2026-12-04"
+		}, "pay-copperline-december: started_on is after received_on: a bank payment clears on or after the day it " +
+			"started."},
+		{"a processing fee without its currency", func(f *importfile.File) { f.Payments[0].ProviderFee = "28.85" },
+			"pay-2025-0388: provider_fee and provider_fee_currency are given together, or neither is."},
+		{"a processing fee's currency without the fee", func(f *importfile.File) {
+			f.Payments[0].ProviderFeeCurrency = "USD"
+		}, "pay-2025-0388: provider_fee and provider_fee_currency are given together, or neither is."},
+		{"a processing fee in no currency", func(f *importfile.File) {
+			f.Payments[0].ProviderFee, f.Payments[0].ProviderFeeCurrency = "28.85", "US"
+		}, "pay-2025-0388: provider_fee_currency is US: a currency is its three letters, as ISO 4217 writes it."},
+		{"a processing fee below nothing", func(f *importfile.File) {
+			f.Payments[0].ProviderFee, f.Payments[0].ProviderFeeCurrency = "-28.85", "USD"
+		}, "pay-2025-0388: provider_fee is -28.85: what was kept is 0 or more."},
+		{"a processing fee with too many places", func(f *importfile.File) {
+			f.Payments[0].ProviderFee, f.Payments[0].ProviderFeeCurrency = "28.5", "JPY"
+		}, "pay-2025-0388: provider_fee has more places than JPY has."},
 		{"a dispute fee without its currency", func(f *importfile.File) { f.Payments[0].DisputeFee = "15.00" },
 			"pay-2025-0388: dispute_fee and dispute_fee_currency are given together, or neither is."},
 		{"a dispute fee's currency without the fee", func(f *importfile.File) { f.Payments[0].DisputeFeeCurrency = "USD" },
@@ -110,31 +164,43 @@ func TestPaymentsThatStopTheImport(t *testing.T) {
 	}
 }
 
-// What a payment provider kept for a payment's disputes comes across with
-// it, in the currency the provider kept it in, even one other than the
-// payment's, as a cost that takes nothing off the payment or its invoices;
-// a payment without one has none.
-func TestWhatAProviderKeptForDisputes(t *testing.T) {
+// What a payment provider kept of a payment as its own fee, and for its
+// disputes, comes across with it, each in the currency the provider kept it
+// in, even one other than the payment's, as a cost that takes nothing off
+// the payment or its invoices; a payment without either has neither.
+func TestWhatAProviderKept(t *testing.T) {
 	l := newLab(t)
 	f := sample(t)
 	juniper := paymentOf(t, f, "pay-juniper-website")
+	juniper.ProviderFee, juniper.ProviderFeeCurrency = "19.01", "usd"
 	juniper.DisputeFee, juniper.DisputeFeeCurrency = "15.00", "usd"
+	f.Payments[0].ProviderFee, f.Payments[0].ProviderFeeCurrency = "1234", "JPY"
 	f.Payments[0].DisputeFee, f.Payments[0].DisputeFeeCurrency = "0.00", "EUR"
 	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
 		payments := paymentsOf(t, tx)
-		for number, want := range map[string]struct {
+		type fee struct {
 			fee      int64
 			currency string
-		}{"PAY-2026-0004": {1500, "USD"}, f.Payments[0].Number: {0, "EUR"}} {
+		}
+		for number, want := range map[string]struct{ kept, disputes fee }{
+			"PAY-2026-0004":      {fee{1901, "USD"}, fee{1500, "USD"}},
+			f.Payments[0].Number: {fee{1234, "JPY"}, fee{0, "EUR"}},
+		} {
 			p := payments[number]
-			if p.DisputeFee == nil || *p.DisputeFee != want.fee || p.DisputeFeeCurrency != want.currency ||
-				p.DisputeFeeMoves != 0 {
+			if p.ProviderFee == nil || *p.ProviderFee != want.kept.fee || p.ProviderFeeCurrency != want.kept.currency {
+				t.Errorf("%s kept %v %q of it, want %d %s", number, p.ProviderFee, p.ProviderFeeCurrency,
+					want.kept.fee, want.kept.currency)
+			}
+			if p.DisputeFee == nil || *p.DisputeFee != want.disputes.fee ||
+				p.DisputeFeeCurrency != want.disputes.currency || p.DisputeFeeMoves != 0 {
 				t.Errorf("%s kept %v %q from %d movements, want %d %s", number, p.DisputeFee, p.DisputeFeeCurrency,
-					p.DisputeFeeMoves, want.fee, want.currency)
+					p.DisputeFeeMoves, want.disputes.fee, want.disputes.currency)
 			}
 		}
-		if p := payments[f.Payments[1].Number]; p.DisputeFee != nil || p.DisputeFeeCurrency != "" {
-			t.Errorf("%s kept %v %q", p.Number, p.DisputeFee, p.DisputeFeeCurrency)
+		if p := payments[f.Payments[1].Number]; p.ProviderFee != nil || p.ProviderFeeCurrency != "" ||
+			p.DisputeFee != nil || p.DisputeFeeCurrency != "" {
+			t.Errorf("%s kept %v %q, and %v %q", p.Number, p.ProviderFee, p.ProviderFeeCurrency, p.DisputeFee,
+				p.DisputeFeeCurrency)
 		}
 		if inv := invoicesOf(t, tx)["INV-2026-0004"]; inv.Status != models.InvoicePaid || inv.AmountPaid != 64500 {
 			t.Errorf("INV-2026-0004: %+v", inv)
@@ -142,6 +208,52 @@ func TestWhatAProviderKeptForDisputes(t *testing.T) {
 	})
 	if got := said(w); got != "" {
 		t.Errorf("problems:\n%s", got)
+	}
+}
+
+// A bank payment that cleared after it started comes as BillCycle keeps one
+// its bank cleared: started on its started_on, and cleared on the day its
+// money came in, at the moment the file says, or at the start of that day
+// where the business is, never before it was recorded; one whose file says
+// no start, as a file written before, came in as it started.
+func TestABankPaymentThatCleared(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		started, at, created  string
+		receivedOn, clearedOn string
+		// clearedAt is the moment it cleared, and the zero time none.
+		clearedAt time.Time
+	}{
+		{"at the moment it says", "2026-11-30", "2026-12-03T15:20:00-05:00", "2026-11-30T09:00:00-05:00",
+			"2026-11-30", "2026-12-03", time.Date(2026, 12, 3, 20, 20, 0, 0, time.UTC)},
+		{"at the start of its day", "2026-11-30", "", "2026-11-30T09:00:00-05:00",
+			"2026-11-30", "2026-12-03", time.Date(2026, 12, 3, 5, 0, 0, 0, time.UTC)},
+		{"as it was made", "2026-12-03", "", "2026-12-03T10:00:00-05:00",
+			"2026-12-03", "2026-12-03", time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)},
+		{"with no start", "", "", "2026-12-03T10:00:00-05:00", "2026-12-03", "", time.Time{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			copperline := paymentOf(t, f, "pay-copperline-december")
+			copperline.Method, copperline.StartedOn, copperline.ClearedAt = models.MethodBankAccount, tc.started, tc.at
+			copperline.CreatedAt = tc.created
+			w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+				p := paymentsOf(t, tx)["PAY-2026-0011"]
+				cleared := p.ClearedAt == nil && tc.clearedAt.IsZero() ||
+					p.ClearedAt != nil && p.ClearedAt.Equal(tc.clearedAt)
+				if p.Method != models.MethodBankAccount || p.Status != models.PaymentSucceeded ||
+					p.ReceivedOn != tc.receivedOn || p.ClearedOn != tc.clearedOn || !cleared {
+					t.Errorf("Copperline's payment: %+v", p)
+				}
+				if inv := invoicesOf(t, tx)["INV-2026-0009"]; inv.Status != models.InvoiceDue || inv.AmountPaid == 0 {
+					t.Errorf("INV-2026-0009: %+v", inv)
+				}
+			})
+			if got := said(w); got != "" {
+				t.Errorf("problems:\n%s", got)
+			}
+		})
 	}
 }
 

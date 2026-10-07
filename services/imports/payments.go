@@ -40,11 +40,13 @@ type payment struct {
 	// rooms are what of what it paid each invoice can still go back, as
 	// its refunds are checked in turn; toInvoices is what it paid invoices
 	// that has not gone back, a credit note's credit given back through it
-	// counted, which is all such credit can go back through; and refunded
-	// is all its refunds gave back.
+	// counted, which is all such credit can go back through; refunded is
+	// all its refunds gave back of its own money, and feeBack all they gave
+	// back of the card fee it carried on top.
 	rooms      map[*invoice]*room
 	toInvoices int64
 	refunded   int64
+	feeBack    int64
 	values     []value
 }
 
@@ -64,8 +66,10 @@ type share struct {
 // works out each payment as it will be written, as recording it by hand
 // leaves one, and what it brought each invoice it paid; and notes what
 // stops the import: a number another payment has, an amount that is not
-// above 0, a currency other than its customer's, and allocations that pass
-// what they may. What is left of a payment is its customer's account
+// above 0, a currency other than its customer's, allocations that pass
+// what they may, a fee on top other than paying online leaves (cardFee),
+// and the start of a bank payment that could not have started so
+// (checkCleared). What is left of a payment is its customer's account
 // credit, but for what the file marks to give back (checkGiveBack).
 func (w *work) checkPayments() {
 	if w.batch.CSV != nil {
@@ -101,6 +105,8 @@ func (w *work) checkPayments() {
 		if read && amount <= 0 {
 			bad("amount is %s: a payment is above 0.", f.Amount)
 		}
+		read = w.cardFee(p, bad) && read
+		w.checkCleared(p, bad)
 		switch f.Method {
 		case models.MethodCard, models.MethodBankAccount, models.MethodPayPal:
 			byProvider[f.Method]++
@@ -125,7 +131,9 @@ func (w *work) checkPayments() {
 		if amount > direct {
 			p.row.LeftOver = models.LeftCredit
 		}
-		w.checkDisputeFee(p, bad)
+		p.row.ProviderFee, p.row.ProviderFeeCurrency = w.kept(bad, "provider_fee", f.ProviderFee,
+			f.ProviderFeeCurrency)
+		p.row.DisputeFee, p.row.DisputeFeeCurrency = w.kept(bad, "dispute_fee", f.DisputeFee, f.DisputeFeeCurrency)
 		p.values = w.values("payments", f.At, f.ID, models.FieldOnPayment, f.Fields)
 		w.payments = append(w.payments, p)
 		w.paymentByID[f.ID] = p
@@ -133,33 +141,103 @@ func (w *work) checkPayments() {
 	w.warnProviders(byProvider)
 }
 
-// checkDisputeFee keeps what the payment provider kept for the disputes of
-// payment p, in the currency it kept it in, as a payment's page and the
-// reports show it; and notes through bad what stops the import: a fee
-// without its currency or a currency without its fee, a currency that is
-// no three letters, and a fee below 0. It is a cost, which takes nothing
-// off the payment or its invoices.
-func (w *work) checkDisputeFee(p *payment, bad func(string, ...any)) {
+// cardFee keeps the processing fee payment p's customer paid on top of what
+// it paid, by card or with PayPal, and the terms it was worked out by, as
+// paying online leaves a payment: none, where the file gives none. It
+// notes through bad what stops the import, and then keeps nothing: a fee,
+// or its fixed part, below 0; a fee on a payment that came another way,
+// which pays none; terms without a fee above 0, which are no fee's; and a
+// fee above 0 without them, as its receipt and its page name it by them.
+// It reports whether the fee was read, which what its refunds gave back of
+// it is held to.
+func (w *work) cardFee(p *payment, bad func(string, ...any)) bool {
 	f := p.file
-	cur := utils.NormalizeCurrency(f.DisputeFeeCurrency)
+	var fee, fixed int64
+	read := true
+	if f.Fee != "" {
+		fee, read = w.amount(bad, "fee", f.Fee, f.Currency)
+	}
+	if f.FeeFixed != "" {
+		var ok bool
+		fixed, ok = w.amount(bad, "fee_fixed", f.FeeFixed, f.Currency)
+		read = read && ok
+	}
+	// The reader has checked it is a percentage, and one left out is none.
+	rate, _ := f.FeeRate.Thousandths()
 	switch {
-	case f.DisputeFee == "" && cur == "":
-		return
-	case f.DisputeFee == "" || cur == "":
-		bad("dispute_fee and dispute_fee_currency are given together, or neither is.")
-		return
-	case len(cur) != 3 || strings.Trim(cur, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "":
-		bad("dispute_fee_currency is %s: a currency is its three letters, as ISO 4217 writes it.",
-			f.DisputeFeeCurrency)
-		return
-	}
-	switch fee, read := w.amount(bad, "dispute_fee", f.DisputeFee, cur); {
 	case !read:
+		return false
 	case fee < 0:
-		bad("dispute_fee is %s: what was kept is 0 or more.", f.DisputeFee)
+		bad("fee is %s: a fee is 0 or more.", f.Fee)
+	case fixed < 0:
+		bad("fee_fixed is %s: a fee's fixed part is 0 or more.", f.FeeFixed)
+	case fee > 0 && f.Method != models.MethodCard && f.Method != models.MethodPayPal:
+		bad("fee is %s, and method is %s: a fee is paid on top by card or with PayPal alone.", f.Fee, f.Method)
+	case fee == 0 && (f.FeeRate != "" || f.FeeFixed != ""):
+		bad("fee_rate or fee_fixed is given without a fee above 0: they are a fee's terms.")
+	case fee > 0 && rate == 0 && fixed == 0:
+		bad("fee is %s, and neither fee_rate nor fee_fixed is above 0: a fee says the terms it was worked "+
+			"out by.", f.Fee)
 	default:
-		p.row.DisputeFee, p.row.DisputeFeeCurrency = &fee, cur
+		p.row.Fee, p.row.FeeRate, p.row.FeeFixed = fee, rate, fixed
+		return true
 	}
+	return false
+}
+
+// checkCleared keeps the day bank payment p started, where the file says
+// it cleared later, its money having come in on received_on, as BillCycle
+// keeps one its bank cleared: started that day, cleared on received_on, at
+// cleared_at, or where the file gives no moment, at the start of that day
+// where the business is, never before the payment was recorded. It notes
+// through bad what stops the import: a moment it cleared without the day
+// it started, a start on a payment that came any other way, which comes
+// in as it starts, and a start after the day it cleared.
+func (w *work) checkCleared(p *payment, bad func(string, ...any)) {
+	f := p.file
+	switch {
+	case f.StartedOn == "" && f.ClearedAt == "":
+	case f.StartedOn == "":
+		bad("cleared_at is given, and started_on is missing: a bank payment that cleared says the day it started.")
+	case f.Method != models.MethodBankAccount:
+		bad("started_on is given, and method is %s: only a bank payment clears after it starts.", f.Method)
+	case f.StartedOn > f.ReceivedOn:
+		bad("started_on is after received_on: a bank payment clears on or after the day it started.")
+	default:
+		at := instant(f.ClearedAt, w.appliedAt(f.ReceivedOn, p.row.CreatedAt))
+		p.row.ReceivedOn, p.row.ClearedOn, p.row.ClearedAt = f.StartedOn, f.ReceivedOn, &at
+	}
+}
+
+// kept is a fee the payment provider kept, as a payment's field of the file
+// and its currency give it, fee in currency: what it kept of the payment as
+// its own fee (provider_fee), or for the payment's disputes (dispute_fee),
+// in the currency it kept it in, which can be other than the payment's, as
+// a payment's page shows it. Either is a cost, which takes nothing off the
+// payment or its invoices. It is nil and "" when the file gives neither,
+// and when it notes through bad what stops the import: a fee without its
+// currency or a currency without its fee, a currency that is no three
+// letters, and a fee below 0.
+func (w *work) kept(bad func(string, ...any), field string, fee importfile.Money, currency string) (*int64, string) {
+	cur := utils.NormalizeCurrency(currency)
+	switch {
+	case fee == "" && cur == "":
+		return nil, ""
+	case fee == "" || cur == "":
+		bad("%s and %s_currency are given together, or neither is.", field, field)
+		return nil, ""
+	case len(cur) != 3 || strings.Trim(cur, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "":
+		bad("%s_currency is %s: a currency is its three letters, as ISO 4217 writes it.", field, currency)
+		return nil, ""
+	}
+	switch n, read := w.amount(bad, field, fee, cur); {
+	case !read:
+	case n < 0:
+		bad("%s is %s: what was kept is 0 or more.", field, fee)
+	default:
+		return &n, cur
+	}
+	return nil, ""
 }
 
 // warnProviders says how many payments were made through a payment

@@ -15,6 +15,7 @@ package imports
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -234,8 +235,96 @@ func TestALostDisputesMoneyThatCameBack(t *testing.T) {
 	}
 }
 
+// The processing fee a payment by card or with PayPal carried on top comes
+// with it, with the terms it was worked out by, and what its refunds gave
+// back of it with them, as BillCycle keeps a refund: all that went back,
+// the fee in it, though only what the file's amount says came off the
+// invoices and the credit, and the refunds' totals, which the file's
+// manifest gives unchanged, count what they gave of the payments' own
+// money. A refund of the fee alone, and a lost dispute's money that came
+// back, its fee in it, come too; a payment without a fee has none.
+func TestCardFeesAndWhatWentBackOfThem(t *testing.T) {
+	l := newLab(t)
+	f := sample(t)
+	twice := paymentOf(t, f, "pay-bluebird-twice")
+	twice.Fee, twice.FeeRate, twice.FeeFixed = "19.80", "3", "0.30"
+	refundOf(t, f, "ref-bluebird-twice").Fee = "15.00"
+	juniper := paymentOf(t, f, "pay-juniper-website")
+	juniper.Fee, juniper.FeeRate, juniper.FeeFixed = "19.65", "3", "0.30"
+	november := paymentOf(t, f, "pay-bluebird-november")
+	november.Method, november.Fee, november.FeeRate, november.FeeFixed = models.MethodPayPal, "23.18", "3.49", "0.49"
+	f.Payments[0].Fee, f.Payments[0].FeeFixed = "0.50", "0.50"
+	f.Refunds = append(f.Refunds, importfile.Refund{
+		ID: "ref-bluebird-fee", Payment: "pay-bluebird-twice", Amount: "0.00", Fee: "4.80",
+		Reason: models.RefundCustomerAsked, RefundedOn: "2026-11-05",
+	}, importfile.Refund{
+		ID: "ref-juniper", Payment: "pay-juniper-website", Amount: "645.00", Fee: "19.65",
+		Reason: models.RefundDisputeLost, RefundedOn: "2026-04-02", ReversedOn: "2026-04-20",
+	})
+	w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+		pays := paymentsOf(t, tx)
+		// The fee is no account credit: each paid its invoice whole.
+		for number, want := range map[string]struct {
+			fee    int64
+			rate   int
+			fixed  int64
+			status string
+		}{
+			"PAY-2026-0010": {1980, 3000, 30, models.PaymentRefunded},
+			"PAY-2026-0004": {1965, 3000, 30, models.PaymentSucceeded},
+			"PAY-2026-0009": {2318, 3490, 49, models.PaymentSucceeded},
+			"PAY-2025-0388": {50, 0, 50, models.PaymentSucceeded},
+			"PAY-2025-0397": {0, 0, 0, models.PaymentSucceeded},
+		} {
+			p := pays[number]
+			if p.Fee != want.fee || p.FeeRate != want.rate || p.FeeFixed != want.fixed || p.Status != want.status ||
+				p.Unapplied != 0 {
+				t.Errorf("%s: %+v, want %+v", number, p, want)
+			}
+		}
+		var rs []models.Refund
+		tx.Order("id").Find(&rs)
+		type back struct {
+			payment     string
+			amount, fee int64
+			reversedOn  string
+		}
+		got := make([]back, len(rs))
+		for i, r := range rs {
+			for number, p := range pays {
+				if p.ID == r.PaymentID {
+					got[i] = back{number, r.Amount, r.Fee, r.ReversedOn}
+				}
+			}
+		}
+		want := []back{
+			{"PAY-2026-0002", 12000, 0, ""}, {"PAY-2026-0010", 66500, 1500, ""}, {"PAY-2026-0010", 480, 480, ""},
+			{"PAY-2026-0004", 66465, 1965, "2026-04-20"},
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("the refunds: %+v, want %+v", got, want)
+		}
+		var offs []models.RefundAllocation
+		tx.Order("id").Find(&offs)
+		if len(offs) != 1 || offs[0].RefundID != rs[1].ID || offs[0].Amount != 65000 {
+			t.Errorf("what the refunds came off: %+v", offs)
+		}
+		invs := invoicesOf(t, tx)
+		if inv := invs["INV-2026-0015"]; inv.Status != models.InvoiceVoid || inv.AmountPaid != 0 {
+			t.Errorf("INV-2026-0015: %+v", inv)
+		}
+		if inv := invs["INV-2026-0004"]; inv.Status != models.InvoicePaid || inv.AmountPaid != 64500 {
+			t.Errorf("INV-2026-0004: %+v", inv)
+		}
+	})
+	if got := said(w); got != "" {
+		t.Errorf("problems:\n%s", got)
+	}
+}
+
 // A refund that says money came back is one a lost dispute made, after
-// the loss, off no invoice, and for no more than the payment.
+// the loss, off no invoice, and for no more than the payment and its card
+// fee.
 func TestALostDisputesMoneyThatCameBackThatStopsTheImport(t *testing.T) {
 	lost := func(f *importfile.File) *importfile.Refund {
 		f.Refunds = append(f.Refunds, importfile.Refund{
@@ -261,6 +350,9 @@ func TestALostDisputesMoneyThatCameBackThatStopsTheImport(t *testing.T) {
 		}, "allocations are given, and a lost dispute's money that came back comes off no invoice."},
 		{"more than the payment", func(r *importfile.Refund) { r.Amount = "700.00" },
 			"amount is 700.00, more than pay-juniper-website's 645.00: a dispute takes no more than its payment."},
+		{"more than the payment's card fee", func(r *importfile.Refund) { r.Fee = "1.00" },
+			"fee is 1.00, more than pay-juniper-website's card fee of 0.00: a dispute takes no more than its " +
+				"payment."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -365,6 +457,13 @@ func TestRefundsThatStopTheImport(t *testing.T) {
 			},
 		}}, f.Refunds[at:]...)...)
 	}
+	// twiceFee gives Bluebird's payment of an invoice billed twice the card
+	// fee it carried on top, 15.00 of which went back with it.
+	twiceFee := func(f *importfile.File) {
+		p := paymentOf(t, f, "pay-bluebird-twice")
+		p.Fee, p.FeeRate, p.FeeFixed = "19.80", "3", "0.30"
+		refundOf(t, f, "ref-bluebird-twice").Fee = "15.00"
+	}
 	for _, tc := range []struct {
 		name   string
 		change func(f *importfile.File)
@@ -372,6 +471,42 @@ func TestRefundsThatStopTheImport(t *testing.T) {
 	}{
 		{"an amount of nothing", func(f *importfile.File) { refundOf(t, f, "ref-kestrel-closed").Amount = "0.00" },
 			"refunds.jsonl, line 1, ref-kestrel-closed: amount is 0.00: a refund is above 0."},
+		{"an amount and a fee of nothing", func(f *importfile.File) {
+			r := refundOf(t, f, "ref-bluebird-twice")
+			r.Amount, r.Fee, r.Allocations = "0.00", "0.00", nil
+		}, "refunds.jsonl, line 2, ref-bluebird-twice: amount is 0.00: a refund is above 0."},
+		{"an amount below nothing beside a fee", func(f *importfile.File) {
+			twiceFee(f)
+			r := refundOf(t, f, "ref-bluebird-twice")
+			r.Amount, r.Allocations = "-1.00", nil
+		}, "ref-bluebird-twice: amount is -1.00: a refund is above 0."},
+		{"a fee below nothing", func(f *importfile.File) { refundOf(t, f, "ref-bluebird-twice").Fee = "-1.00" },
+			"ref-bluebird-twice: fee is -1.00: what went back of a card fee is 0 or more."},
+		{"a fee with too many places", func(f *importfile.File) { refundOf(t, f, "ref-bluebird-twice").Fee = "1.001" },
+			"ref-bluebird-twice: fee has more places than USD has."},
+		{"a fee with a credit note's credit", func(f *importfile.File) {
+			refundOf(t, f, "ref-kestrel-closed").Fee = "1.00"
+		}, "ref-kestrel-closed: fee is 1.00, and a credit note's credit goes back with no card fee."},
+		{"a fee its payment never carried", func(f *importfile.File) {
+			refundOf(t, f, "ref-bluebird-twice").Fee = "1.00"
+		}, "ref-bluebird-twice: fee is 1.00, and 0.00 of pay-bluebird-twice's card fee is left to go back."},
+		{"more of the fee than is left", func(f *importfile.File) {
+			twiceFee(f)
+			f.Refunds = append(f.Refunds, importfile.Refund{
+				ID: "ref-bluebird-fee", Payment: "pay-bluebird-twice", Amount: "0.00", Fee: "5.00",
+				Reason: models.RefundCustomerAsked, RefundedOn: "2026-11-05",
+			})
+		}, "refunds.jsonl, line 3, ref-bluebird-fee: fee is 5.00, and 4.80 of pay-bluebird-twice's card fee is " +
+			"left to go back."},
+		{"the fee alone, off an invoice", func(f *importfile.File) {
+			twiceFee(f)
+			f.Refunds = append(f.Refunds, importfile.Refund{
+				ID: "ref-bluebird-fee", Payment: "pay-bluebird-twice", Amount: "0.00", Fee: "4.80",
+				Reason: models.RefundCustomerAsked, RefundedOn: "2026-11-05",
+				Allocations: []importfile.RefundAllocation{{Invoice: "inv-2026-0015", Amount: "1.00"}},
+			})
+		}, "ref-bluebird-fee: allocations[1].amount is 1.00, and 0.00 of what pay-bluebird-twice paid INV-2026-0015 " +
+			"is left to come off."},
 		{"an amount with too many places", func(f *importfile.File) {
 			refundOf(t, f, "ref-kestrel-closed").Amount = "120.001"
 		}, "amount has more places than USD has."},
@@ -452,6 +587,26 @@ func TestRefundsThatStopTheImport(t *testing.T) {
 		{"part refunded, and refunded in full", func(f *importfile.File) {
 			paymentOf(t, f, "pay-bluebird-twice").Status = models.PaymentPartRefunded
 		}, "status is part_refunded, and its refunds gave back all of its 650.00: it is refunded."},
+		{"refunded, and its card fee kept", func(f *importfile.File) {
+			twiceFee(f)
+			refundOf(t, f, "ref-bluebird-twice").Fee = ""
+		}, "pay-bluebird-twice: status is refunded, and its refunds gave back 650.00 of its 650.00 and 0.00 of its " +
+			"card fee of 19.80: it is part_refunded."},
+		{"part refunded, and refunded in full with its card fee", func(f *importfile.File) {
+			twiceFee(f)
+			refundOf(t, f, "ref-bluebird-twice").Fee = "19.80"
+			paymentOf(t, f, "pay-bluebird-twice").Status = models.PaymentPartRefunded
+		}, "pay-bluebird-twice: status is part_refunded, and its refunds gave back all of its 650.00 and its card " +
+			"fee: it is refunded."},
+		{"succeeded, and its card fee given back", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-juniper-website")
+			p.Fee, p.FeeRate, p.FeeFixed = "19.65", "3", "0.30"
+			f.Refunds = append(f.Refunds, importfile.Refund{
+				ID: "ref-juniper-fee", Payment: "pay-juniper-website", Amount: "0.00", Fee: "19.65",
+				Reason: models.RefundCustomerAsked, RefundedOn: "2026-03-21",
+			})
+		}, "pay-juniper-website: status is succeeded, and its refunds gave back 0.00 of its 645.00 and 19.65 of its " +
+			"card fee of 19.65: it is part_refunded."},
 		{"refunded, and none given back", func(f *importfile.File) {
 			paymentOf(t, f, "pay-highline-july").Status = models.PaymentRefunded
 		}, "status is refunded, and none of it went back: it is succeeded."},

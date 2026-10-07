@@ -44,9 +44,11 @@ type refundOff struct {
 // checkRefunds works out each refund as it will be written, as giving one
 // in BillCycle leaves it: what it took off each invoice its payment paid
 // and off the account credit the payment left, or, for a credit note's
-// credit, off the credit note; and notes what stops the import: an amount
-// that is not above 0, a day before its payment came in, a reason that
-// does not say what it gave back, and more than could go back. A payment's
+// credit, off the credit note; and what it gave back besides of the card
+// fee the payment carried on top, which came off nothing; and notes what
+// stops the import: an amount that is not above 0, but for a refund of the
+// fee alone, a day before its payment came in, a reason that does not say
+// what it gave back, and more than could go back, of either. A payment's
 // refunds are checked in the file's order, each against what those before
 // it left, which comes to the same as the sum of them would, as each only
 // takes away. A lost dispute's money that came back takes nothing away
@@ -61,10 +63,13 @@ func (w *work) checkRefunds() {
 			CreatedAt: instant(f.CreatedAt, w.now),
 		}}
 		amount, read := w.amount(bad, "amount", f.Amount, p.file.Currency)
-		if read && amount <= 0 {
+		fee, feeRead := w.refundFee(r, bad)
+		// A refund of the card fee alone gave back none of the payment's
+		// own money.
+		if read && (amount < 0 || amount == 0 && fee == 0) {
 			bad("amount is %s: a refund is above 0.", f.Amount)
 		}
-		r.row.Amount = amount
+		r.row.Amount, r.row.Fee = amount, fee
 		if f.RefundedOn < p.file.ReceivedOn {
 			bad("refunded_on is before %s's received_on: a payment is refunded once it came in.", p.file.ID)
 		}
@@ -77,19 +82,44 @@ func (w *work) checkRefunds() {
 		case f.Reason == models.RefundOther && r.row.Note == "":
 			bad("note is missing: a refund for another reason says what it was.")
 		}
-		read = read && amount > 0 && p.read
-		if f.ReversedOn != "" || f.ReversedAt != "" {
+		read = read && feeRead && amount >= 0 && amount+fee > 0 && p.read
+		switch {
+		case f.ReversedOn != "" || f.ReversedAt != "":
 			w.checkReversed(r, read, bad)
-			w.refunds = append(w.refunds, r)
-			continue
-		}
-		if f.CreditNote != "" {
+		case f.CreditNote != "":
 			w.checkNoteBack(r, read, bad)
-		} else {
+		default:
 			w.checkRefundOffs(r, read, bad)
 		}
+		// BillCycle keeps all that went back as the refund's amount, the
+		// card fee in it, as the payment provider gave the two back
+		// together; the checks above held what it gave of each to what
+		// was left of it.
+		r.row.Amount += r.row.Fee
 		w.refunds = append(w.refunds, r)
 	}
+}
+
+// refundFee is what refund r gave back of the card fee its payment carried
+// on top, as the file gives it, 0 where it gives none; noting through bad a
+// fee below 0, and one given back with a credit note's credit, which
+// carries none. It reports whether the fee was read.
+func (w *work) refundFee(r *refund, bad func(string, ...any)) (int64, bool) {
+	f := r.file
+	if f.Fee == "" {
+		return 0, true
+	}
+	fee, read := w.amount(bad, "fee", f.Fee, r.payment.file.Currency)
+	switch {
+	case !read:
+	case fee < 0:
+		bad("fee is %s: what went back of a card fee is 0 or more.", f.Fee)
+	case fee > 0 && f.CreditNote != "":
+		bad("fee is %s, and a credit note's credit goes back with no card fee.", f.Fee)
+	default:
+		return fee, true
+	}
+	return 0, false
 }
 
 // checkReversed works out refund r, a lost dispute's money that came back,
@@ -99,8 +129,9 @@ func (w *work) checkRefunds() {
 // import when the file gives none; it comes off no invoice and takes
 // nothing of the payment, as the money is its again. It notes through bad
 // a day it came back without the day, a refund that was no dispute's
-// loss, a day before the loss, allocations, and, its amount read, more
-// than the payment, which no dispute takes.
+// loss, a day before the loss, allocations, and, its amounts read, more
+// than the payment, or than the card fee it carried, which no dispute
+// takes.
 func (w *work) checkReversed(r *refund, read bool, bad func(string, ...any)) {
 	f, p := r.file, r.payment
 	switch {
@@ -116,6 +147,9 @@ func (w *work) checkReversed(r *refund, read bool, bad func(string, ...any)) {
 	case read && r.row.Amount > p.row.Amount:
 		bad("amount is %s, more than %s's %s: a dispute takes no more than its payment.", f.Amount, p.file.ID,
 			importfile.MoneyOf(p.row.Amount, p.file.Currency))
+	case read && r.row.Fee > p.row.Fee:
+		bad("fee is %s, more than %s's card fee of %s: a dispute takes no more than its payment.", f.Fee,
+			p.file.ID, importfile.MoneyOf(p.row.Fee, p.file.Currency))
 	}
 	at := instant(f.ReversedAt, w.now)
 	r.row.ReversedOn, r.row.ReversedAt = f.ReversedOn, &at
@@ -126,10 +160,11 @@ func (w *work) checkReversed(r *refund, read bool, bad func(string, ...any)) {
 // the rest, which came off the account credit the payment left; noting
 // through bad an allocation to an invoice the payment did not pay, or of
 // more than is left of what it paid it, allocations that come to more than
-// r, and more off the credit than is left of it. What comes off an invoice
-// comes off what the payment paid it as it came in first, then off the
-// credit it applied, as BillCycle's refunds take it (payments' takeOff).
-// read says r's amount, and its payment's, were read.
+// r, more off the credit than is left of it, and more of the card fee
+// than is left of that. What comes off an invoice comes off what the
+// payment paid it as it came in first, then off the credit it applied, as
+// BillCycle's refunds take it (payments' takeOff); the fee comes off
+// nothing. read says r's amounts, and its payment's, were read.
 func (w *work) checkRefundOffs(r *refund, read bool, bad func(string, ...any)) {
 	f, p := r.file, r.payment
 	money := func(x int64) importfile.Money { return importfile.MoneyOf(x, p.file.Currency) }
@@ -176,10 +211,14 @@ func (w *work) checkRefundOffs(r *refund, read bool, bad func(string, ...any)) {
 	case rest > p.row.Unapplied:
 		bad("%s of it comes off no invoice, and %s of the credit %s left is left to give back.", money(rest),
 			money(p.row.Unapplied), p.file.ID)
+	case r.row.Fee > p.row.Fee-p.feeBack:
+		bad("fee is %s, and %s of %s's card fee is left to go back.", money(r.row.Fee),
+			money(p.row.Fee-p.feeBack), p.file.ID)
 	default:
 		p.row.Unapplied -= rest
 		p.toInvoices -= off
 		p.refunded += r.row.Amount
+		p.feeBack += r.row.Fee
 	}
 }
 
@@ -234,8 +273,8 @@ func (w *work) checkNoteBack(r *refund, read bool, bad func(string, ...any)) {
 // checkRefunded notes each payment whose status disagrees with what its
 // refunds gave back, once they are checked, as BillCycle marks a payment
 // as it is refunded: one none of which went back succeeded, one some of
-// which went back is part refunded, and one all of which went back is
-// refunded. It keeps the status.
+// which went back is part refunded, and one all of which went back, the
+// card fee it carried on top too, is refunded. It keeps the status.
 func (w *work) checkRefunded() {
 	for _, p := range w.payments {
 		f := p.file
@@ -243,14 +282,19 @@ func (w *work) checkRefunded() {
 		if !p.read {
 			continue
 		}
-		money := func(x int64) importfile.Money { return importfile.MoneyOf(x, f.Currency) }
-		want, went := models.PaymentPartRefunded, "its refunds gave back "+string(money(p.refunded))+" of its "+
-			string(money(p.row.Amount))
-		switch p.refunded {
-		case 0:
+		money := func(x int64) string { return string(importfile.MoneyOf(x, f.Currency)) }
+		want, went := models.PaymentPartRefunded, "its refunds gave back "+money(p.refunded)+" of its "+
+			money(p.row.Amount)
+		fee := ""
+		if p.row.Fee > 0 {
+			went += " and " + money(p.feeBack) + " of its card fee of " + money(p.row.Fee)
+			fee = " and its card fee"
+		}
+		switch {
+		case p.refunded == 0 && p.feeBack == 0:
 			want, went = models.PaymentSucceeded, "none of it went back"
-		case p.row.Amount:
-			want, went = models.PaymentRefunded, "its refunds gave back all of its "+string(money(p.row.Amount))
+		case p.refunded == p.row.Amount && p.feeBack == p.row.Fee:
+			want, went = models.PaymentRefunded, "its refunds gave back all of its "+money(p.row.Amount)+fee
 		}
 		if f.Status != want {
 			w.problem("payments", f.At, f.ID, "status is %s, and %s: it is %s.", f.Status, went, want)
