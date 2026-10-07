@@ -664,10 +664,11 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 			t.Errorf("the disputed payment comes as %+v (%v)", disputed, err)
 		}
 		// A bank payment came in the day it cleared, three days after it
-		// started.
+		// started, at the moment it did.
 		if err := fresh.db.Where("number = ?", odd.cleared.Number).Take(&cleared).Error; err != nil ||
-			cleared.Status != models.PaymentSucceeded || cleared.ReceivedOn != "2026-12-04" ||
-			odd.cleared.ReceivedOn != "2026-12-01" {
+			cleared.Status != models.PaymentSucceeded || cleared.ReceivedOn != "2026-12-01" ||
+			cleared.ClearedOn != "2026-12-04" || odd.cleared.ReceivedOn != "2026-12-01" ||
+			cleared.ClearedAt == nil || odd.cleared.ClearedAt == nil || !cleared.ClearedAt.Equal(*odd.cleared.ClearedAt) {
 			t.Errorf("the bank payment comes as %+v (%v)", cleared, err)
 		}
 	})
@@ -724,8 +725,9 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 // what is overdue, the account credit they hold, and the money to give
 // back to them, as the list of customers and Payments' Refunds tab say
 // them; each sent invoice's status, total, what was paid of it and what
-// account credit paid; and each payment whose money came, what it came to,
-// the card fee on top and its terms, what of it went to no invoice and is
+// account credit paid, and the day it was paid; and each payment whose
+// money came, what it came to, the card fee on top and its terms, the day
+// it came, or started and cleared, what of it went to no invoice and is
 // left, what of that is to go back, the account credit it leaves, what
 // staff said becomes of what it left, and what each of its refunds gave
 // back, of the fee too, on which day, and whether its money came back.
@@ -764,8 +766,8 @@ func standing(t *testing.T, w *world) map[string]string {
 		t.Fatal(err)
 	}
 	for _, inv := range invs {
-		out["invoice "+*inv.Number] = fmt.Sprintf("%s, total %d, paid %d, by credit %d", inv.Status, inv.Total,
-			inv.AmountPaid, inv.AmountCredit)
+		out["invoice "+*inv.Number] = fmt.Sprintf("%s, total %d, paid %d, by credit %d, paid on %q", inv.Status,
+			inv.Total, inv.AmountPaid, inv.AmountCredit, inv.PaidOn)
 	}
 	var rs []models.Refund
 	if err := w.db.Order("refunded_on, id").Find(&rs).Error; err != nil {
@@ -782,9 +784,9 @@ func standing(t *testing.T, w *world) map[string]string {
 		t.Fatal(err)
 	}
 	for _, p := range ps {
-		out["payment "+p.Number] = fmt.Sprintf("amount %d, fee %d at %d and %d, unapplied %d, to give back %d, "+
-			"credit %d, left over %q, refunds %q", p.Amount, p.Fee, p.FeeRate, p.FeeFixed, p.Unapplied, p.GiveBack,
-			p.Credit(), p.LeftOver, given[p.ID])
+		out["payment "+p.Number] = fmt.Sprintf("amount %d, fee %d at %d and %d, on %s, cleared %q, unapplied %d, "+
+			"to give back %d, credit %d, left over %q, refunds %q", p.Amount, p.Fee, p.FeeRate, p.FeeFixed,
+			p.ReceivedOn, p.ClearedOn, p.Unapplied, p.GiveBack, p.Credit(), p.LeftOver, given[p.ID])
 	}
 	return out
 }

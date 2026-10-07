@@ -17,6 +17,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -109,6 +110,20 @@ func TestPaymentsThatStopTheImport(t *testing.T) {
 			f.Payments[0].Fee, f.Payments[0].FeeRate, f.Payments[0].FeeFixed = "28.80", "0", "0.00"
 		}, "pay-2025-0388: fee is 28.80, and neither fee_rate nor fee_fixed is above 0: a fee says the terms it " +
 			"was worked out by."},
+		{"a moment cleared without the day it started", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-copperline-december")
+			p.Method, p.ClearedAt = models.MethodBankAccount, "2026-12-03T15:20:00-05:00"
+		}, "pay-copperline-december: cleared_at is given, and started_on is missing: a bank payment that cleared " +
+			"says the day it started."},
+		{"a transfer that started", func(f *importfile.File) {
+			paymentOf(t, f, "pay-copperline-december").StartedOn = "2026-11-30"
+		}, "pay-copperline-december: started_on is given, and method is transfer: only a bank payment clears after " +
+			"it starts."},
+		{"a start after it cleared", func(f *importfile.File) {
+			p := paymentOf(t, f, "pay-copperline-december")
+			p.Method, p.StartedOn = models.MethodBankAccount, "2026-12-04"
+		}, "pay-copperline-december: started_on is after received_on: a bank payment clears on or after the day it " +
+			"started."},
 		{"a processing fee without its currency", func(f *importfile.File) { f.Payments[0].ProviderFee = "28.85" },
 			"pay-2025-0388: provider_fee and provider_fee_currency are given together, or neither is."},
 		{"a processing fee's currency without the fee", func(f *importfile.File) {
@@ -193,6 +208,52 @@ func TestWhatAProviderKept(t *testing.T) {
 	})
 	if got := said(w); got != "" {
 		t.Errorf("problems:\n%s", got)
+	}
+}
+
+// A bank payment that cleared after it started comes as BillCycle keeps one
+// its bank cleared: started on its started_on, and cleared on the day its
+// money came in, at the moment the file says, or at the start of that day
+// where the business is, never before it was recorded; one whose file says
+// no start, as a file written before, came in as it started.
+func TestABankPaymentThatCleared(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		started, at, created  string
+		receivedOn, clearedOn string
+		// clearedAt is the moment it cleared, and the zero time none.
+		clearedAt time.Time
+	}{
+		{"at the moment it says", "2026-11-30", "2026-12-03T15:20:00-05:00", "2026-11-30T09:00:00-05:00",
+			"2026-11-30", "2026-12-03", time.Date(2026, 12, 3, 20, 20, 0, 0, time.UTC)},
+		{"at the start of its day", "2026-11-30", "", "2026-11-30T09:00:00-05:00",
+			"2026-11-30", "2026-12-03", time.Date(2026, 12, 3, 5, 0, 0, 0, time.UTC)},
+		{"as it was made", "2026-12-03", "", "2026-12-03T10:00:00-05:00",
+			"2026-12-03", "2026-12-03", time.Date(2026, 12, 3, 15, 0, 0, 0, time.UTC)},
+		{"with no start", "", "", "2026-12-03T10:00:00-05:00", "2026-12-03", "", time.Time{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t)
+			f := sample(t)
+			copperline := paymentOf(t, f, "pay-copperline-december")
+			copperline.Method, copperline.StartedOn, copperline.ClearedAt = models.MethodBankAccount, tc.started, tc.at
+			copperline.CreatedAt = tc.created
+			w := l.workOut(t, fileOf(t, f), Choices{}, func(tx *gorm.DB, _ *work) {
+				p := paymentsOf(t, tx)["PAY-2026-0011"]
+				cleared := p.ClearedAt == nil && tc.clearedAt.IsZero() ||
+					p.ClearedAt != nil && p.ClearedAt.Equal(tc.clearedAt)
+				if p.Method != models.MethodBankAccount || p.Status != models.PaymentSucceeded ||
+					p.ReceivedOn != tc.receivedOn || p.ClearedOn != tc.clearedOn || !cleared {
+					t.Errorf("Copperline's payment: %+v", p)
+				}
+				if inv := invoicesOf(t, tx)["INV-2026-0009"]; inv.Status != models.InvoiceDue || inv.AmountPaid == 0 {
+					t.Errorf("INV-2026-0009: %+v", inv)
+				}
+			})
+			if got := said(w); got != "" {
+				t.Errorf("problems:\n%s", got)
+			}
+		})
 	}
 }
 

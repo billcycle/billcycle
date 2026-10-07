@@ -319,6 +319,11 @@ type Payment struct {
 	RecordedBy  string       `json:"recorded_by,omitempty" import:"user"`
 	CreatedAt   string       `json:"created_at,omitempty" import:"instant"`
 	Allocations []Allocation `json:"allocations,omitempty" import:"list"`
+	// StartedOn is the day a bank payment that cleared started, its money
+	// having come in on ReceivedOn, the day it cleared, and ClearedAt the
+	// moment it cleared: its page and its receipt say both days.
+	StartedOn string `json:"started_on,omitempty" import:"day"`
+	ClearedAt string `json:"cleared_at,omitempty" import:"instant"`
 	// GiveBack is what of the money that went to no invoice staff marked to
 	// give back to the customer as they recorded the payment, rather than
 	// keep as their account credit, less what its refunds gave back of it

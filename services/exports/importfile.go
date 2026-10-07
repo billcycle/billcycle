@@ -721,12 +721,13 @@ func (c *carrier) time() {
 // it came and from the credit it left, the card fee it carried on top and
 // the terms it was worked out by, its status as its refunds leave it, the
 // day its money came in, which for a bank payment is the day it cleared,
-// what of what went to no invoice staff marked to give back as they
-// recorded it, which is no credit, and what the payment provider kept of
-// it and for its disputes. One still clearing, or one that failed, brought
-// nothing. Its amount is what it paid, without the fee, as its refunds'
-// amounts are what they gave back of that (net), each with what it gave
-// back of the fee beside it.
+// with the day it started and the moment it cleared, what of what went to
+// no invoice staff marked to give back as they recorded it, which is no
+// credit, and what the payment provider kept of it and for its disputes.
+// One still clearing, or one that failed, brought nothing. Its amount is
+// what it paid, without the fee, as its refunds' amounts are what they
+// gave back of that (net), each with what it gave back of the fee beside
+// it.
 func (c *carrier) payments() {
 	refunded, feeBack := map[uint64]int64{}, map[uint64]int64{}
 	for i := range c.r.refunds {
@@ -746,6 +747,11 @@ func (c *carrier) payments() {
 			Reference: p.Reference, Amount: amount(p.Amount, cur), Currency: cur, ReceivedOn: p.CameInOn(),
 			Status: paymentStatus(p.Amount, p.Fee, refunded[p.ID], feeBack[p.ID]), RecordedBy: c.user(p.RecordedBy),
 			CreatedAt: c.instant(p.CreatedAt), Fields: c.values(models.FieldOnPayment, p.ID),
+		}
+		// A bank payment that cleared came in that day, and its page and its
+		// receipt say the day it started too.
+		if p.ClearedOn != "" {
+			f.StartedOn, f.ClearedAt = p.ReceivedOn, c.instantOf(p.ClearedAt)
 		}
 		// The fee on top, named on its page and receipt by its terms as
 		// they were when it was paid.

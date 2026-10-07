@@ -67,9 +67,10 @@ type share struct {
 // leaves one, and what it brought each invoice it paid; and notes what
 // stops the import: a number another payment has, an amount that is not
 // above 0, a currency other than its customer's, allocations that pass
-// what they may, and a fee on top other than paying online leaves
-// (cardFee). What is left of a payment is its customer's account credit,
-// but for what the file marks to give back (checkGiveBack).
+// what they may, a fee on top other than paying online leaves (cardFee),
+// and the start of a bank payment that could not have started so
+// (checkCleared). What is left of a payment is its customer's account
+// credit, but for what the file marks to give back (checkGiveBack).
 func (w *work) checkPayments() {
 	if w.batch.CSV != nil {
 		// A CSV file's payments were read as they pay what BillCycle
@@ -105,6 +106,7 @@ func (w *work) checkPayments() {
 			bad("amount is %s: a payment is above 0.", f.Amount)
 		}
 		read = w.cardFee(p, bad) && read
+		w.checkCleared(p, bad)
 		switch f.Method {
 		case models.MethodCard, models.MethodBankAccount, models.MethodPayPal:
 			byProvider[f.Method]++
@@ -181,6 +183,30 @@ func (w *work) cardFee(p *payment, bad func(string, ...any)) bool {
 		return true
 	}
 	return false
+}
+
+// checkCleared keeps the day bank payment p started, where the file says
+// it cleared later, its money having come in on received_on, as BillCycle
+// keeps one its bank cleared: started that day, cleared on received_on, at
+// cleared_at, or where the file gives no moment, at the start of that day
+// where the business is, never before the payment was recorded. It notes
+// through bad what stops the import: a moment it cleared without the day
+// it started, a start on a payment that came any other way, which comes
+// in as it starts, and a start after the day it cleared.
+func (w *work) checkCleared(p *payment, bad func(string, ...any)) {
+	f := p.file
+	switch {
+	case f.StartedOn == "" && f.ClearedAt == "":
+	case f.StartedOn == "":
+		bad("cleared_at is given, and started_on is missing: a bank payment that cleared says the day it started.")
+	case f.Method != models.MethodBankAccount:
+		bad("started_on is given, and method is %s: only a bank payment clears after it starts.", f.Method)
+	case f.StartedOn > f.ReceivedOn:
+		bad("started_on is after received_on: a bank payment clears on or after the day it started.")
+	default:
+		at := instant(f.ClearedAt, w.appliedAt(f.ReceivedOn, p.row.CreatedAt))
+		p.row.ReceivedOn, p.row.ClearedOn, p.row.ClearedAt = f.StartedOn, f.ReceivedOn, &at
+	}
 }
 
 // kept is a fee the payment provider kept, as a payment's field of the file

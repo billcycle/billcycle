@@ -501,11 +501,13 @@ by provider, leave its fees out.
 | `reference` | text 200 | no | the check's number, or the transfer's reference |
 | `amount` | money | yes | above 0 |
 | `currency` | text 3 | yes | its customer's currency |
-| `received_on` | day | yes | the day it came in |
+| `received_on` | day | yes | the day it came in: for a bank payment that cleared, the day it cleared |
 | `status` | one of | yes | `succeeded`, `part_refunded` or `refunded`, as its refunds say |
 | `recorded_by` | user | no | who recorded it; the importing Admin if left out |
 | `created_at` | instant | no | when it was recorded; the moment of the import if left out |
 | `allocations` | list | no | what it paid, below |
+| `started_on` | day | no | the day a `bank_account` payment that cleared started, on or before `received_on`, as its page and its receipt say both days; left out, it came in as it started |
+| `cleared_at` | instant | no | when it cleared, with `started_on`; the start of `received_on` if left out, never before `created_at` |
 | `give_back` | money | no | what of the money that went to no invoice staff marked to give back to the customer as they recorded it, rather than keep as their account credit, less what its refunds gave back of it since, which take it first: at most what is left of that money. It is no credit, and Payments' Refunds lists it until a refund takes it. Given, even as 0.00 once all of it went back, the payment's receipt says that money is to be given back; left out, all of it is account credit |
 | `fee` | money | no | the processing fee the customer paid on top of `amount`, from 0, on a payment by `card` or `paypal` alone: no invoice's, and no account credit |
 | `fee_rate` | pct | no | the percent `fee` was worked out by, as Settings › Payments set it when it was paid. Given with a `fee` above 0 alone, which gives `fee_rate` or `fee_fixed` above 0 |
@@ -1181,11 +1183,12 @@ BillCycle would have it:
   `one_time_as` is `invoice`, and its one-time lines are billed whole,
   on an invoice of their own, once it is approved;
 - a payment still clearing, or one that failed, brought no money and is
-  left out; a bank payment is received on the day it cleared; a payment
-  under dispute is written as it stood before the dispute, as the file
-  has no place for one, so what of it went to no invoice comes back as
-  account credit, or to give back as staff marked it: it is best to
-  settle disputes before moving;
+  left out; a bank payment that cleared is received on the day it
+  cleared, and started on its `started_on`; a payment under dispute is
+  written as it stood before the dispute, as the file has no place for
+  one, so what of it went to no invoice comes back as account credit, or
+  to give back as staff marked it: it is best to settle disputes before
+  moving;
 - a refund made in Stripe's or PayPal's dashboard is `at_provider`;
 - a custom field on projects is left out, with what projects hold in
   it, as the file has no place for projects: `projects.csv` holds those
