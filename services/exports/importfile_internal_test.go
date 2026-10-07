@@ -40,8 +40,9 @@ import (
 // one its quote stands on. What the history does not say is said as it
 // can be: a subscription paused with no pause kept was paused once it
 // started, and one ended with no end kept ended when it last changed. A
-// late fee whose price included its tax adds its price alone, the tax
-// within it.
+// late fee is the invoice's own, not a line of it, and names the rate its
+// tax was charged at as the invoice's taxes do, whose subtotal and tax are
+// their own: one whose price included its tax adds its price alone.
 func TestCarryingWhatIsOdd(t *testing.T) {
 	s := service(t, 0)
 	s.sources.Words = countries{}
@@ -84,7 +85,7 @@ func TestCarryingWhatIsOdd(t *testing.T) {
 		}},
 		taxes: []models.InvoiceTax{func() models.InvoiceTax { x := vermont; x.Base, x.Amount = 10000, 600; return x }()},
 		fees: []models.LateFee{{
-			InvoiceID: 30, FeeNo: 1, AddedOn: "2026-11-30", Amount: 2500, Tax: 142, Total: 2500,
+			InvoiceID: 30, FeeNo: 1, AddedOn: "2026-11-30", AddedAt: at, Amount: 2500, Tax: 142, Total: 2500,
 			Taxes: []models.LateFeeTax{{Kind: "state", Region: "VT", Name: "Vermont sales tax", Rate: 6000, Amount: 142}},
 		}},
 		allocations: []models.PaymentAllocation{
@@ -119,11 +120,18 @@ func TestCarryingWhatIsOdd(t *testing.T) {
 		inv := f.Invoices[0]
 		var bases []string
 		for _, x := range inv.Taxes {
-			bases = append(bases, string(x.Base)+" "+string(x.Amount))
+			bases = append(bases, x.TaxRate+" "+string(x.Base)+" "+string(x.Amount))
 		}
-		if !slices.Equal(bases, []string{"100.00 6.00", "23.58 1.42"}) || inv.Subtotal != "123.58" ||
-			inv.Tax != "7.42" || inv.Total != "131.00" || len(inv.Lines) != 2 || inv.Lines[1].Amount != "25.00" {
+		if !slices.Equal(bases, []string{"tax-1 100.00 6.00"}) || inv.Subtotal != "100.00" || inv.Tax != "6.00" ||
+			inv.Total != "131.00" || len(inv.Lines) != 1 || len(f.TaxRates) != 1 {
 			t.Errorf("INV-1 is %+v", inv)
+		}
+		want := []importfile.LateFee{{
+			Number: 1, AddedOn: "2026-11-30", AddedAt: "2026-12-01T10:00:00-05:00", Amount: "25.00", Tax: "1.42",
+			Taxes: []importfile.LateFeeTax{{TaxRate: "tax-1", Amount: "1.42"}}, Total: "25.00",
+		}}
+		if !reflect.DeepEqual(inv.LateFees, want) {
+			t.Errorf("its late fees are %+v", inv.LateFees)
 		}
 	})
 	t.Run("what paid what is not carried", func(t *testing.T) {

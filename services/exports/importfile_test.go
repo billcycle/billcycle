@@ -384,7 +384,7 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 	tables := []string{
 		"customers", "people", "customer_people", "customer_notes", "products", "custom_fields", "custom_values",
 		"quotes", "quote_lines", "quote_taxes", "quote_decisions", "subscriptions", "subscription_lines",
-		"invoices", "invoice_lines", "invoice_taxes", "projects", "project_tasks", "project_milestones",
+		"invoices", "invoice_lines", "invoice_taxes", "late_fees", "projects", "project_tasks", "project_milestones",
 		"time_entries", "payments", "payment_allocations", "credit_notes", "credit_note_taxes",
 		"credit_note_allocations", "refunds", "refund_allocations", "earlier_links",
 	}
@@ -443,10 +443,10 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 		// Left out are the draft deposit held for its quote, with its
 		// line; the payments still clearing and returned, with what each
 		// was to pay; and the field on projects, with what a project holds
-		// in it. The late fee is a line of its own, with its tax, and the
-		// deposit taken off is a line too.
-		less := map[string]int64{"invoices": -1, "invoice_lines": -1 + 2, "invoice_taxes": 1, "payments": -2,
-			"payment_allocations": -2, "custom_fields": -1, "custom_values": -1}
+		// in it. The deposit taken off is a line of the invoice that takes
+		// it off.
+		less := map[string]int64{"invoices": -1, "invoice_lines": -1 + 1, "payments": -2, "payment_allocations": -2,
+			"custom_fields": -1, "custom_values": -1}
 		for _, table := range tables {
 			var got int64
 			if err := fresh.db.Table(table).Count(&got).Error; err != nil {
@@ -458,13 +458,19 @@ func TestTheImportFileImportsWhole(t *testing.T) {
 		}
 	})
 
-	t.Run("a late fee is a line", func(t *testing.T) {
+	t.Run("a late fee is the invoice's own", func(t *testing.T) {
 		inv := invoiceIn(t, fresh, "INV-2026-0010")
 		lines := linesOf(t, fresh, inv.ID)
-		last := lines[len(lines)-1]
-		if inv.Total != 116880 || inv.TaxTotal-taxed != 150 ||
-			last.Description != "Late fee, added Dec 3, 2026" || last.Amount != 2500 || !last.Taxable {
-			t.Errorf("INV-2026-0010 is %+v, its last line %+v", inv, last)
+		var fees []models.LateFee
+		if err := fresh.db.Where("invoice_id = ?", inv.ID).Find(&fees).Error; err != nil {
+			t.Fatal(err)
+		}
+		if inv.Total != 116880 || inv.AmountFees != 2650 || inv.TaxTotal != taxed || len(lines) != 2 {
+			t.Errorf("INV-2026-0010 is %+v, its lines %+v", inv, lines)
+		}
+		if len(fees) != 1 || fees[0].FeeNo != 1 || fees[0].AddedOn != "2026-12-03" || fees[0].Amount != 2500 ||
+			fees[0].Tax != 150 || fees[0].Total != 2650 || len(fees[0].Taxes) != 1 || fees[0].Taxes[0].Amount != 150 {
+			t.Errorf("its late fees are %+v", fees)
 		}
 	})
 

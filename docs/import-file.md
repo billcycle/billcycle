@@ -363,13 +363,13 @@ A customer's, for example:
 
 ## invoices.jsonl
 
-Lines and taxes are taken as written, and never worked out again. They
-must add up exactly:
+Lines, taxes and late fees are taken as written, and never worked out
+again. They must add up exactly:
 
-- the lines add up to `subtotal`, or to `total` where the prices included
-  the tax;
+- the lines add up to `subtotal`, or, where the prices included the tax,
+  to `total` less the late fees standing on it;
 - the taxes add up to `tax`;
-- `subtotal` and `tax` add up to `total`.
+- `subtotal`, `tax` and the late fees standing on it add up to `total`.
 
 An item whose amount is not its quantity times its price, rounded, is
 kept as written, and the dry run says so.
@@ -388,7 +388,15 @@ agree with it:
 Whether an invoice is overdue BillCycle works out itself. An invoice
 sent keeps the business as Settings › General has it at the import, and
 the customer as imported, as one BillCycle sends does. It takes no late
-fee, and no reminder is sent for a reminder's day before the import.
+fee but those it comes with, and no reminder is sent for a reminder's day
+before the import.
+
+An invoice sent comes with the late fees added to it (`late_fees`), those
+staff removed since among them, as BillCycle keeps them: its page, its
+PDF, the customer's statement and the reports show each on the day it
+was added. Those standing, 12 at most, are part of its `total`, as they
+are of what it owes, and of none of its other sums; a fee removed is
+part of none. A draft has none.
 
 An invoice a subscription's run made names the subscription and the day
 of the run (`run_on`), and the subscription's page lists it among its
@@ -427,11 +435,11 @@ draft BillCycle adds it to does.
 | `send_to` | list of email | no | where it goes, 20 at most; where its customer's invoices go if left out |
 | `note` | text 1000 | no | printed on it |
 | `terms_text` | text 1000 | no | its terms, printed on it |
-| `lines` | list | yes | from 1 to 213, below: 200 of its own, as its editor allows, and room for a line for each of its late fees, 12 at most, and one for the deposit it takes off, as BillCycle's export of everything writes them |
+| `lines` | list | yes | from 1 to 213, below: 200 of its own, as its editor allows, and room for one for the deposit it takes off, as BillCycle's export of everything writes it, and for one for each of 12 late fees, as it wrote them before files had `late_fees` |
 | `taxes` | list | no | below, in the order they apply |
 | `subtotal` | money | yes | |
 | `tax` | money | yes | |
-| `total` | money | yes | from 0 |
+| `total` | money | yes | from 0: what it comes to, the late fees standing on it among it |
 | `sent_at` | instant | no | when it was sent: given on every invoice but a draft |
 | `sent_by` | user | no | who sent it |
 | `voided_at` | instant | no | when it was voided: given on a void invoice alone |
@@ -447,6 +455,7 @@ draft BillCycle adds it to does.
 | `project` | ref(projects) | no | the project whose work it bills, as above |
 | `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
 | `earlier_link_hashes` | list of hash | no | earlier links by their hashes alone, as BillCycle keeps them and its export of everything gives them, which go on opening it as the paths would ([Earlier links](#earlier-links)); none on a draft |
+| `late_fees` | list | no | the late fees added to it, below, the first added first; none on a draft |
 | `fields` | fields | no | what it holds in custom fields on invoices. A sent invoice keeps them, and its customer's, as one BillCycle sends does |
 
 ### lines
@@ -473,6 +482,38 @@ draft BillCycle adds it to does.
 | `tax_rate` | ref(tax_rates) | yes | the rate, whose name and rate the tax keeps |
 | `base` | money | yes | what it is on, from 0 |
 | `amount` | money | yes | what it comes to, from 0 |
+
+### late_fees
+
+Each late fee was added once the invoice was overdue, by the rule it was
+sent under, and is numbered by its place among the invoice's, from 1,
+those removed counted, as the next fee is numbered after them. A fee
+staff removed is kept, with when and by whom, and adds nothing to the
+invoice from then on. No more than 12 stand on an invoice.
+
+<!-- importfile: LateFee -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `number` | int | yes | its place among the invoice's late fees, from 1, those removed counted: the first is 1, and each after it one more |
+| `added_on` | day | yes | the day it was added, which the invoice and the customer's statement print beside it |
+| `added_at` | instant | no | when it was added; the start of `added_on` if left out, never before the invoice was sent |
+| `base` | money | no | what `rate` was a percent of, from 0: what the invoice owed that day, less the late fees standing then |
+| `rate` | pct | no | the percent of `base` it was worked out by, as the rule said it |
+| `smallest` | money | no | the smallest fee it was worked out by, from 0, as the rule said it |
+| `amount` | money | yes | the fee, above 0 |
+| `tax` | money | no | the tax on it, from 0: what its `taxes` come to |
+| `taxes` | list | no | the rates it was taxed at, below |
+| `total` | money | yes | what it added to the invoice: `amount` and `tax`, or `amount` alone where the prices included the tax, `tax` within it |
+| `removed_at` | instant | no | when staff removed it, after which it adds nothing to the invoice |
+| `removed_by` | user | no | who removed it: given with `removed_at` alone |
+
+Each of a late fee's `taxes`:
+
+<!-- importfile: LateFeeTax -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `tax_rate` | ref(tax_rates) | yes | the rate, whose name and rate the fee's tax keeps |
+| `amount` | money | yes | what it came to, from 0 |
 
 ## payments.jsonl
 
@@ -1174,9 +1215,6 @@ record as this document says one does, and the manifest's totals are
 what they come to. What the file has no place for of its own comes as
 BillCycle would have it:
 
-- a late fee standing on an invoice is a line of it, "Late fee, added
-  Dec 3, 2026", taxed as it was, after the invoice's own lines; the
-  invoice's total is what it was;
 - the deposit an invoice took off is a discount line of it, "Deposit,
   INV-2026-0101"; a deposit still a draft, waiting on its quote's
   answer, is left out, as the quote comes without its deposit: its

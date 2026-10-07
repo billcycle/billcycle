@@ -608,7 +608,7 @@ func TestWriteTableThatCannotWrite(t *testing.T) {
 
 // The records are looked up by their IDs: a send counts only for a draft
 // still waiting to go, why a payment failed only for one that failed, and
-// a late fee removed as one added, never as one standing.
+// a late fee removed as one added, in its place among its invoice's.
 func TestIndex(t *testing.T) {
 	failedAt := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
 	r := &records{
@@ -637,8 +637,8 @@ func TestIndex(t *testing.T) {
 	if !maps.Equal(r.failures, map[uint64]string{7: "Declined"}) {
 		t.Errorf("failures = %v", r.failures)
 	}
-	if standing, added := r.fees[3], r.feesAdded[3]; len(standing) != 1 || standing[0].ID != 2 || len(added) != 2 {
-		t.Errorf("late fees standing: %v, added: %v", standing, added)
+	if added := r.feesAdded[3]; len(added) != 2 || added[0].ID != 1 || added[1].ID != 2 {
+		t.Errorf("late fees added: %v", added)
 	}
 	if r.staff[3] != "Alex Rivera" || r.tasks[5] != "Wiring" || r.invoiceNumber(of(uint64(4))) != "" ||
 		r.customerName(nil) != "" || r.customerName(of(uint64(1))) != "" || r.day(nil) != "" {

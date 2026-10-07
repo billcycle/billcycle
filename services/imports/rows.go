@@ -74,6 +74,7 @@ var carried = []table{
 	{"invoices", models.Invoice{}},
 	{"invoice_lines", models.InvoiceLine{}},
 	{"invoice_taxes", models.InvoiceTax{}},
+	{"late_fees", models.LateFee{}},
 	{"time_entries", models.TimeEntry{}},
 	{"payments", models.Payment{}},
 	{"payment_allocations", models.PaymentAllocation{}},

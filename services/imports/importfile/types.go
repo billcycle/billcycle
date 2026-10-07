@@ -279,7 +279,11 @@ type Invoice struct {
 	// EarlierLinkHashes are earlier links by their hashes alone, as
 	// BillCycle keeps them, and so as its export of everything gives them.
 	EarlierLinkHashes []string `json:"earlier_link_hashes,omitempty" import:"list of hash"`
-	Fields            Fields   `json:"fields,omitempty" import:"fields"`
+	// LateFees are the late fees added to it, the first added first, those
+	// staff removed since among them, as BillCycle keeps them: Total counts
+	// those standing, which Subtotal and Tax do not.
+	LateFees []LateFee `json:"late_fees,omitempty" import:"list"`
+	Fields   Fields    `json:"fields,omitempty" import:"fields"`
 }
 
 // Line is one of a document's lines: an item, or a discount on the lines
@@ -301,6 +305,33 @@ type Line struct {
 type Tax struct {
 	TaxRate string `json:"tax_rate" import:"ref(tax_rates),required"`
 	Base    Money  `json:"base" import:"money,required"`
+	Amount  Money  `json:"amount" import:"money,required"`
+}
+
+// LateFee is one of an invoice's late fees: its place among them (Number),
+// the day it was added and when, the rule's percent and smallest fee it was
+// worked out by and what the percent was of (Base), the fee, the tax on it
+// and the rates it was taxed at, and what it added to the invoice (Total);
+// and, once staff removed it, when and who, as it then adds nothing.
+type LateFee struct {
+	Number    int          `json:"number" import:"int,required"`
+	AddedOn   string       `json:"added_on" import:"day,required"`
+	AddedAt   string       `json:"added_at,omitempty" import:"instant"`
+	Base      Money        `json:"base,omitempty" import:"money"`
+	Rate      Pct          `json:"rate,omitempty" import:"pct"`
+	Smallest  Money        `json:"smallest,omitempty" import:"money"`
+	Amount    Money        `json:"amount" import:"money,required"`
+	Tax       Money        `json:"tax,omitempty" import:"money"`
+	Taxes     []LateFeeTax `json:"taxes,omitempty" import:"list"`
+	Total     Money        `json:"total" import:"money,required"`
+	RemovedAt string       `json:"removed_at,omitempty" import:"instant"`
+	RemovedBy string       `json:"removed_by,omitempty" import:"user"`
+}
+
+// LateFeeTax is one of the rates a late fee was taxed at, and what it came
+// to.
+type LateFeeTax struct {
+	TaxRate string `json:"tax_rate" import:"ref(tax_rates),required"`
 	Amount  Money  `json:"amount" import:"money,required"`
 }
 

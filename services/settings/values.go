@@ -1672,8 +1672,8 @@ const (
 // charge for paying late rather than a second bill; a smallest fee that is a
 // few hundred at most; and days within a year. A dozen fees, a year's at a
 // fee a month, is the most one invoice may take before it is a matter for a
-// person rather than a rule; an import file of everything carries each as a
-// line of its invoice, which its import makes room for.
+// person rather than a rule, and the most an import file's invoice may have
+// standing.
 const (
 	maxLateFeePercent = 25
 	maxLateFeeLeast   = 100_000

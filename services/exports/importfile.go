@@ -42,16 +42,15 @@ const importName = "billcycle-import.zip"
 // no problem with it: a draft deposit, held for its quote, comes not at
 // all, as a quote that asked for a deposit comes without one, billing its
 // one-time lines whole once approved (oneTimeAs); the deposit a later
-// invoice takes off is a discount on it, and the late fees standing on an
-// invoice are lines of it, as the file has no place for either of their
-// own; a payment still clearing, or one that failed, brought no money, and
-// comes not at all; the card fee a payment carried on top is not the
-// file's, so a refund gives back what it gave of the payment's own (net),
-// and one that gave back the fee alone comes not at all; a custom field on
-// projects, which the file has no place for the values of, comes not at
-// all, as projects.csv holds them (fieldCarried); and a link from one
-// record to another that the import would refuse, which BillCycle would
-// not have kept, is left out rather than the record.
+// invoice takes off is a discount on it, as the file has no place for one
+// of its own; a payment still clearing, or one that failed, brought no
+// money, and comes not at all; the card fee a payment carried on top is
+// not the file's, so a refund gives back what it gave of the payment's own
+// (net), and one that gave back the fee alone comes not at all; a custom
+// field on projects, which the file has no place for the values of, comes
+// not at all, as projects.csv holds them (fieldCarried); and a link from
+// one record to another that the import would refuse, which BillCycle
+// would not have kept, is left out rather than the record.
 type carrier struct {
 	r     *records
 	words Words
@@ -393,9 +392,15 @@ func (c *carrier) line(l models.InvoiceLine, currency string) importfile.Line {
 	return out
 }
 
-// tax is a document's tax in currency, which names its rate by the name
-// and rate it was charged at.
+// tax is a document's tax in currency, which names its rate (rateOf).
 func (c *carrier) tax(x models.InvoiceTax, base, taxed int64, currency string) importfile.Tax {
+	return importfile.Tax{TaxRate: c.rateOf(x), Base: amount(base, currency), Amount: amount(taxed, currency)}
+}
+
+// rateOf is the file's id of the rate a tax was charged at, x, which names
+// it by the name and rate it was charged at: the first tax that names it
+// adds it to the file's rates.
+func (c *carrier) rateOf(x models.InvoiceTax) string {
 	k := rateKey{c.words.TaxName("en", x), x.Rate}
 	id, ok := c.rates[k]
 	if !ok {
@@ -403,7 +408,7 @@ func (c *carrier) tax(x models.InvoiceTax, base, taxed int64, currency string) i
 		c.rates[k] = id
 		c.file.TaxRates = append(c.file.TaxRates, importfile.TaxRate{ID: id, Name: k.name, Rate: importfile.PctOf(x.Rate)})
 	}
-	return importfile.Tax{TaxRate: id, Base: amount(base, currency), Amount: amount(taxed, currency)}
+	return id
 }
 
 // quotes are the quotes, each with its lines, taxes and answer.
@@ -568,14 +573,15 @@ func (c *carrier) invoices() {
 	}
 }
 
-// sum gives f inv's lines and taxes, and what they come to. The late fees
-// standing on inv are lines of their own after its lines, each with the
-// taxes it was charged, and the deposit it takes off a discount after
-// them, as the file has no place for either: what it comes to stays as it
-// is, its subtotal what is left of it once its taxes are taken off.
+// sum gives f inv's lines, taxes and late fees, and what they come to. Every
+// fee added to inv is carried, those removed among them, as BillCycle
+// keeps them; the deposit inv takes off is a discount after its lines, as
+// the file has no place for one. What it comes to stays as it is, the fees
+// standing among it, and its subtotal is what is left of that once they
+// and its taxes are taken off.
 func (c *carrier) sum(f *importfile.Invoice, inv *models.Invoice) {
 	cur := inv.Currency
-	var taxed int64
+	var taxed, fees int64
 	for _, l := range c.r.lines[inv.ID] {
 		f.Lines = append(f.Lines, c.line(l, cur))
 	}
@@ -583,23 +589,10 @@ func (c *carrier) sum(f *importfile.Invoice, inv *models.Invoice) {
 		f.Taxes = append(f.Taxes, c.tax(x, x.Base, x.Amount, cur))
 		taxed += x.Amount
 	}
-	for _, fee := range c.r.fees[inv.ID] {
-		f.Lines = append(f.Lines, importfile.Line{
-			Kind: models.LineItem, Description: say("exports.file.lateFee", "date", utils.ShortDay(fee.AddedOn)),
-			Quantity: importfile.QtyOf(1000), UnitPrice: amount(fee.Amount, cur), Taxable: len(fee.Taxes) > 0,
-			Amount: amount(fee.Amount, cur),
-		})
-		// A fee whose prices include the tax adds its amount alone to the
-		// invoice, the tax within it.
-		base := fee.Amount
-		if fee.Total == fee.Amount {
-			base -= fee.Tax
-		}
-		for _, x := range fee.Taxes {
-			f.Taxes = append(f.Taxes, c.tax(models.InvoiceTax{
-				Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate,
-			}, base, x.Amount, cur))
-			taxed += x.Amount
+	for _, fee := range c.r.feesAdded[inv.ID] {
+		f.LateFees = append(f.LateFees, c.lateFee(fee, cur))
+		if fee.Standing() {
+			fees += fee.Total
 		}
 	}
 	if inv.Deposit > 0 {
@@ -612,7 +605,40 @@ func (c *carrier) sum(f *importfile.Invoice, inv *models.Invoice) {
 			Amount: amount(-inv.Deposit, cur),
 		})
 	}
-	f.Subtotal, f.Tax, f.Total = amount(inv.Total-taxed, cur), amount(taxed, cur), amount(inv.Total, cur)
+	f.Subtotal, f.Tax, f.Total = amount(inv.Total-fees-taxed, cur), amount(taxed, cur), amount(inv.Total, cur)
+}
+
+// lateFee is the late fee fee of an invoice in currency, as the file writes
+// it: what the rule it was worked out by gave, and its tax, where it had
+// any; each rate it was taxed at named as the invoice's own taxes name
+// theirs; and, once removed, when and by whom.
+func (c *carrier) lateFee(fee models.LateFee, currency string) importfile.LateFee {
+	out := importfile.LateFee{
+		Number: fee.FeeNo, AddedOn: fee.AddedOn, AddedAt: c.instant(fee.AddedAt), Amount: amount(fee.Amount, currency),
+		Total: amount(fee.Total, currency), RemovedAt: c.instantOf(fee.RemovedAt),
+	}
+	if fee.Base > 0 {
+		out.Base = amount(fee.Base, currency)
+	}
+	if fee.Rate > 0 {
+		out.Rate = importfile.PctOf(fee.Rate)
+	}
+	if fee.Smallest > 0 {
+		out.Smallest = amount(fee.Smallest, currency)
+	}
+	if fee.Tax > 0 {
+		out.Tax = amount(fee.Tax, currency)
+	}
+	for _, x := range fee.Taxes {
+		out.Taxes = append(out.Taxes, importfile.LateFeeTax{
+			TaxRate: c.rateOf(models.InvoiceTax{Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate}),
+			Amount:  amount(x.Amount, currency),
+		})
+	}
+	if fee.RemovedAt != nil {
+		out.RemovedBy = c.user(fee.RemovedBy)
+	}
+	return out
 }
 
 // deref64 is the ID id names, 0 for none.

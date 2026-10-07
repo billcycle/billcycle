@@ -16,7 +16,6 @@ package exports
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -69,11 +68,10 @@ type records struct {
 	scheduled map[uint64]bool
 	lines     map[uint64][]models.InvoiceLine
 	taxes     map[uint64][]models.InvoiceTax
-	// fees are the late fees standing on each invoice, the first added
-	// first; feesAdded are all that were ever added to it, those staff
-	// removed since among them, as the accountant's late-fees.csv counts
-	// each in the period it was added whatever became of it.
-	fees      map[uint64][]models.LateFee
+	// feesAdded are the late fees ever added to each invoice, the first
+	// added first, those staff removed since among them, as the import
+	// file carries them and the accountant's late-fees.csv counts each in
+	// the period it was added whatever became of it.
 	feesAdded map[uint64][]models.LateFee
 
 	payments []models.Payment
@@ -307,8 +305,6 @@ func (r *records) index(rd *read) {
 	r.lines = byParent(rd.lines, func(l *models.InvoiceLine) uint64 { return l.InvoiceID })
 	r.taxes = byParent(rd.taxes, func(x *models.InvoiceTax) uint64 { return x.InvoiceID })
 	r.feesAdded = byParent(rd.fees, func(f *models.LateFee) uint64 { return f.InvoiceID })
-	standing := slices.DeleteFunc(slices.Clone(rd.fees), func(f models.LateFee) bool { return !f.Standing() })
-	r.fees = byParent(standing, func(f *models.LateFee) uint64 { return f.InvoiceID })
 	r.payment = byID(r.payments, func(p *models.Payment) uint64 { return p.ID })
 	r.failures = map[uint64]string{}
 	for _, t := range rd.tries {
