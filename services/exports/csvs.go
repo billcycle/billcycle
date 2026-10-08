@@ -337,16 +337,18 @@ func (r *records) standing(inv *models.Invoice) string {
 // receipt's; whose it is, the day it came in, how it came and by what, what
 // it paid towards invoices and the fee on top, and where it stands, with
 // the day a bank payment should clear about or why its bank returned it.
-// Beside them, which the list leaves to each payment's page, is what the
-// payment provider kept for the payment's disputes, in the currency it
-// kept it in, which can be other than the payment's: blank for a payment
-// never disputed at a cost.
+// Beside them, which the list leaves to each payment's page, are what the
+// payment provider kept of the payment as its processing fee, and what it
+// kept for the payment's disputes, each in the currency it kept it in,
+// which can be other than the payment's: blank for a payment the provider
+// has said no fee of, as one recorded by hand, and for one never disputed
+// at a cost.
 func paymentsTable(r *records, payments []models.Payment) table {
 	return table{
 		name: "payments.csv",
 		head: append(heads("payments.csv", "payment", "receipt", "customer", "date", "came", "method", "currency",
-			"amount", "fee", "status", "clears", "failure"), heads("exports.csv.payments", "disputeFee",
-			"disputeFeeCurrency")...),
+			"amount", "fee", "status", "clears", "failure"), heads("exports.csv.payments", "providerFee",
+			"providerFeeCurrency", "disputeFee", "disputeFeeCurrency")...),
 		n: len(payments),
 		row: func(i int) []string {
 			p := &payments[i]
@@ -354,18 +356,26 @@ func paymentsTable(r *records, payments []models.Payment) table {
 			if p.Status != models.PaymentPending && p.Status != models.PaymentFailed {
 				receipt = p.Receipt()
 			}
-			disputes, in := "", ""
-			if p.DisputeFee != nil {
-				disputes, in = money(*p.DisputeFee, p.DisputeFeeCurrency), p.DisputeFeeCurrency
-			}
+			kept, keptIn := keptOf(p.ProviderFee, p.ProviderFeeCurrency)
+			disputes, in := keptOf(p.DisputeFee, p.DisputeFeeCurrency)
 			return []string{
 				p.Number, receipt, r.customerName(&p.CustomerID), p.ReceivedOn, came(p),
 				how(p.Method, p.Reference, p.CardBrand, p.BankName, p.Last4), p.Currency, money(p.Amount, p.Currency),
 				money(p.Fee, p.Currency), status("payments.statuses", p.Status), paysvc.ClearsOn(*p), r.failures[p.ID],
-				disputes, in,
+				kept, keptIn, disputes, in,
 			}
 		},
 	}
+}
+
+// keptOf is a fee the payment provider kept, in minor units of currency,
+// and that currency, as payments.csv writes them: both blank while the
+// provider has said none.
+func keptOf(fee *int64, currency string) (string, string) {
+	if fee == nil {
+		return "", ""
+	}
+	return money(*fee, currency), currency
 }
 
 // came is how payment p came in, as the list says it under its number:
