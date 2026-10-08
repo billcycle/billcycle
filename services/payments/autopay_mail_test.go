@@ -21,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/mail"
@@ -30,14 +32,21 @@ import (
 )
 
 // coming are the runs to come a test says autopay charges, whatever the day,
-// or the trouble reading them.
+// or the trouble reading them; and the day it says autopay next charges any
+// customer, or the trouble reading that.
 type coming struct {
-	runs []payments.ComingCharge
-	err  error
+	runs    []payments.ComingCharge
+	err     error
+	next    string
+	nextErr error
 }
 
 func (c coming) AutopayComing(context.Context, string) ([]payments.ComingCharge, error) {
 	return c.runs, c.err
+}
+
+func (c coming) AutopayNext(context.Context, *gorm.DB, models.Customer) (string, error) {
+	return c.next, c.nextErr
 }
 
 // Staff may ask the customer for another card for an invoice autopay was

@@ -216,7 +216,9 @@ func TestCardReceipt(t *testing.T) {
 		{"a fee of a percent", card(3000, 0, 8775, "stripe"), [][]string{
 			{"Paid with", "Visa ••4242", "Paid online", "Charged Dec 6, 2026", "Invoice"},
 			{"Paid to invoices", "$2,925.00", "Card processing fee, 3%", "$87.75", "Total charged", "$3,012.75"},
-			{"Payment", "Paid with Visa ••4242 on December 6, 2026.", "Reference", "Stripe payment pi_3Qd1h7o4cp7304"},
+			// The card is named beside it already, as the drawing's note
+			// leaves it out.
+			{"Payment", "Paid online on December 6, 2026.", "Reference", "Stripe payment pi_3Qd1h7o4cp7304"},
 		}},
 		{"a fee of a percent and a fixed part", card(2900, 30, 8513, "stripe"), [][]string{
 			// The sums' column is narrow, and the longer name wraps in it.
@@ -330,29 +332,136 @@ func TestBankAccountReceipt(t *testing.T) {
 		{"Receipt", "RCT-2026-0415", "Date", "Dec 6, 2026", "Payment", "PAY-2026-0415"},
 		{"Paid with", "Ledyard Bank ••3307", "Paid online", "Started Dec 2, 2026", "Cleared Dec 6, 2026", "Invoice"},
 		{"Paid to invoices", "$2,925.00", "Fee", "None on bank payments", "Total paid", "$2,925.00"},
-		{"Reference", "Stripe payment pi_3Q1yxw7eeqkmyj"},
+		{"Payment", "Paid online on December 2, 2026.", "Reference", "Stripe payment pi_3Q1yxw7eeqkmyj"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the receipt does not say %q in\n%q", want, got)
 		}
-	}
-	if all := strings.Join(got, " "); !strings.Contains(all, "Payment Paid from Ledyard Bank ••3307 on December 2, "+
-		"2026, and cleared by your bank on December 6, 2026. Bank payments carry no fee. Reference") {
-		t.Errorf("the receipt's note is not in %q", all)
 	}
 
 	got = saidOn(receiptPages(t, bank(""), stamped))
 	for _, want := range [][]string{
 		{"Date", "Dec 2, 2026"},
 		{"Paid with", "Ledyard Bank ••3307", "Paid online", "Started Dec 2, 2026", "Invoice"},
+		{"Payment", "Paid online on December 2, 2026.", "Reference"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the receipt before it cleared does not say %q in\n%q", want, got)
 		}
 	}
-	if all := strings.Join(got, " "); !strings.Contains(all, "Paid from Ledyard Bank ••3307 on December 2, 2026. "+
-		"Reference") {
-		t.Errorf("the note before it cleared is not in %q", all)
+}
+
+// A bank payment brought in by an import came through no provider BillCycle
+// knows, so its receipt does not say it was paid online, and its note says
+// the bank it came from and when it cleared, which no other line says, and
+// that bank payments carry no fee, but to a customer whose fees are waived.
+func TestImportedBankPaymentsReceipt(t *testing.T) {
+	tests := []struct {
+		name    string
+		feesOff bool
+		note    string
+	}{
+		{"with fees", false, "Payment Paid from Ledyard Bank ••3307 on December 2, 2026, and cleared by your bank on " +
+			"December 6, 2026. Bank payments carry no fee. Questions"},
+		{"with fees waived", true, "Payment Paid from Ledyard Bank ••3307 on December 2, 2026, and cleared by your " +
+			"bank on December 6, 2026. Questions"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := receipt()
+			r.FeesOff = tt.feesOff
+			r.Payment.Method, r.Payment.Reference, r.Payment.BankName, r.Payment.Last4 = models.MethodBankAccount, "",
+				"Ledyard Bank", "3307"
+			r.Payment.ReceivedOn, r.Payment.ClearedOn = "2026-12-02", "2026-12-06"
+			got := saidOn(receiptPages(t, r, stamped))
+			if want := []string{"Paid with", "Ledyard Bank ••3307", "Started Dec 2, 2026", "Cleared Dec 6, 2026"}; !follows(got, want...) {
+				t.Errorf("the receipt does not say %q in\n%q", want, got)
+			}
+			if all := strings.Join(got, " "); !strings.Contains(all, tt.note) || strings.Contains(all, "online") {
+				t.Errorf("the receipt's note is not %q, or it says it was paid online, in %q", tt.note, all)
+			}
+		})
+	}
+}
+
+// A receipt of a payment autopay charged says so where another says it was
+// paid online, as the drawing's doc-receipt:card and :bank do: Autopay under
+// what paid it, or for PayPal, Autopay on the day; and its note, headed
+// Autopay, says it was taken automatically as agreed in the customer's
+// account, and where to change the card, or the PayPal account, or turn
+// autopay off, or for a bank account when it cleared, and that bank payments
+// carry no fee, but to a customer whose fees are waived. With no address to
+// sign in at, the note says only how it was taken.
+func TestAutopayReceipt(t *testing.T) {
+	autopaid := func(method string) Receipt {
+		r := receipt()
+		r.Site = "billing.larkspur.example"
+		r.Payment.Method, r.Payment.Reference, r.Payment.Autopay = method, "", true
+		r.Payment.Provider, r.Payment.ProviderPayment = "stripe", "pi_3Qd1h7o4cp7304"
+		switch method {
+		case models.MethodCard:
+			r.Payment.CardBrand, r.Payment.Last4 = "visa", "4242"
+		case models.MethodBankAccount:
+			r.Payment.BankName, r.Payment.Last4, r.Payment.ReceivedOn = "Ledyard Bank", "3307", "2026-12-02"
+			r.Payment.ClearedOn = "2026-12-06"
+		case models.MethodPayPal:
+			r.Payment.Provider, r.Payment.ProviderCharge, r.Payment.PayerEmail = "paypal", "7KX40912TB3385519",
+				"ap@copperline.example"
+		}
+		return r
+	}
+	tests := []struct {
+		name string
+		r    Receipt
+		with []string
+		note string
+	}{
+		{"by card", autopaid(models.MethodCard), []string{"Paid with", "Visa ••4242", "Autopay", "Charged Dec 6, 2026"},
+			"Autopay Charged automatically on December 6, 2026, as agreed in your account. Change the card or turn " +
+				"autopay off at billing.larkspur.example. Reference"},
+		{"by card with no address to sign in at", func() Receipt {
+			r := autopaid(models.MethodCard)
+			r.Site = ""
+			return r
+		}(), []string{"Paid with", "Visa ••4242", "Autopay", "Charged Dec 6, 2026"},
+			"Autopay Charged automatically on December 6, 2026, as agreed in your account. Reference"},
+		{"with PayPal", autopaid(models.MethodPayPal),
+			[]string{"Paid with", "PayPal", "ap@copperline.example", "Autopay on Dec 6, 2026"},
+			"Autopay Charged automatically on December 6, 2026, as agreed in your account. Change the PayPal account " +
+				"or turn autopay off at billing.larkspur.example. Reference"},
+		{"from a bank account", autopaid(models.MethodBankAccount),
+			[]string{"Paid with", "Ledyard Bank ••3307", "Autopay", "Started Dec 2, 2026", "Cleared Dec 6, 2026"},
+			"Autopay Taken automatically on December 2, 2026, as agreed in your account, and cleared by your bank on " +
+				"December 6, 2026. Bank payments carry no fee. Reference"},
+		{"from a bank account, fees waived", func() Receipt {
+			r := autopaid(models.MethodBankAccount)
+			r.FeesOff = true
+			return r
+		}(), []string{"Paid with", "Ledyard Bank ••3307", "Autopay", "Started Dec 2, 2026"},
+			"Autopay Taken automatically on December 2, 2026, as agreed in your account, and cleared by your bank on " +
+				"December 6, 2026. Reference"},
+		{"from a bank account before it cleared", func() Receipt {
+			r := autopaid(models.MethodBankAccount)
+			r.Payment.ClearedOn = ""
+			return r
+		}(), []string{"Paid with", "Ledyard Bank ••3307", "Autopay", "Started Dec 2, 2026", "Invoice"},
+			"Autopay Taken automatically on December 2, 2026, as agreed in your account. Bank payments carry no fee. " +
+				"Reference"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := saidOn(receiptPages(t, tt.r, stamped))
+			if !follows(got, tt.with...) {
+				t.Errorf("the receipt does not say %q in\n%q", tt.with, got)
+			}
+			all := strings.Join(got, " ")
+			if !strings.Contains(all, tt.note) {
+				t.Errorf("the receipt's note is not %q in %q", tt.note, all)
+			}
+			if strings.Contains(all, "online") || strings.Contains(all, "Payment Paid") {
+				t.Errorf("the receipt says it was paid online, in %q", all)
+			}
+		})
 	}
 }
 
@@ -401,8 +510,7 @@ func TestReceiptOfAWaivedCustomer(t *testing.T) {
 		})
 	}
 	got := strings.Join(saidOn(receiptPages(t, waived(models.MethodBankAccount, 0, "2026-12-06"), stamped)), " ")
-	if !strings.Contains(got, "Payment Paid from Ledyard Bank ••3307 on December 2, 2026, and cleared by your bank on "+
-		"December 6, 2026. Reference") {
+	if !strings.Contains(got, "Payment Paid online on December 2, 2026. Reference") {
 		t.Errorf("the bank payment's note is not in %q", got)
 	}
 }

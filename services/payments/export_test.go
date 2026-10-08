@@ -13,7 +13,13 @@
 
 package payments
 
-import "context"
+import (
+	"context"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+)
 
 // LookForExpiring is the card expiry worker's look, for its tests to take one
 // at a time, at the times they choose, without waiting on the worker's
@@ -26,4 +32,13 @@ func (s *Service) LookForExpiring(ctx context.Context, done string) string {
 // another server's run would have read it.
 func (s *Service) RemindExpiry(ctx context.Context, card ExpiringCard) error {
 	return s.remindExpiry(ctx, card)
+}
+
+// AutopayNext is the day the email with p's receipt says autopay next
+// charges customer c an invoice the same way, for a test to ask it of a
+// customer whose autopay changed after p was charged, as no charge leaves
+// one in the moment its receipt is queued.
+func (s *Service) AutopayNext(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
+) (string, error) {
+	return s.autopayNext(ctx, tx, p, c)
 }

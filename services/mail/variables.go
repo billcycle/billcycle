@@ -285,6 +285,9 @@ var Kinds = []Kind{
 			v("payment.give_back", "What of it is to be given back, or nothing: $50.00."),
 			v("payment.kept", "What of it was more than was owed, kept or to be given back, or nothing."),
 			v("payment.no_fee", "Yes for a bank payment that cleared, which carries no fee."),
+			v("payment.autopay", "Yes for a payment autopay made."),
+			v("payment.autopay_next", "The day autopay next charges an invoice the same way, or nothing: "+
+				"January 1, 2027."),
 			v("payment.receipt_url", "The link that opens the receipt."),
 		},
 		Required: []string{"payment.receipt_url"},

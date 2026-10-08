@@ -700,6 +700,65 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	}
 }
 
+// The receipt of a payment autopay made says so beside how it was paid, and
+// the day autopay next charges an invoice the same way, as the drawing's
+// does: in one paragraph with a bank payment's carrying no fee, or in its
+// own. With nothing to come it says only that autopay made it.
+func TestTheReceiptOfAPaymentAutopayMade(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := receiptSample()["link"].(string)
+	next := "Autopay pays your next invoice the same way, on January 1, 2027."
+	tests := []struct {
+		name   string
+		params map[string]any
+		text   []string
+		html   string
+	}{
+		{"by card", map[string]any{"method": "Visa ••4242", "autopay": true, "autopay_next": "January 1, 2027"},
+			[]string{"Method: Visa ••4242 · autopay\n", "View receipt: " + link + "\n\n" + next + "\n\nThank you,"},
+			">" + next + "</p>"},
+		{"from a bank account", map[string]any{
+			"method": "Ledyard Bank ••3307", "cleared": "Dec 14", "autopay": true, "autopay_next": "January 1, 2027",
+		}, []string{"Method: Ledyard Bank ••3307 · autopay\n", "View receipt: " + link +
+			"\n\nBank payments carry no fee. " + next + "\n\nThank you,"}, ">Bank payments carry no fee. " + next + "</p>"},
+		{"from a bank account, fees waived", map[string]any{
+			"method": "Ledyard Bank ••3307", "cleared": "Dec 14", "fees_off": true, "autopay": true,
+			"autopay_next": "January 1, 2027",
+		}, []string{"View receipt: " + link + "\n\n" + next + "\n\nThank you,"}, ">" + next + "</p>"},
+		{"with nothing to come", map[string]any{"method": "Visa ••4242", "autopay": true},
+			[]string{"Method: Visa ••4242 · autopay\n", "View receipt: " + link + "\n\nThank you,"},
+			"Visa ••4242 · autopay</td>"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := maps.Clone(samples[TemplateReceipt])
+			maps.Copy(params, tt.params)
+			got, err := r.Render(t.Context(), "en", TemplateReceipt, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tt.text {
+				if !strings.Contains(got.Text, want) {
+					t.Errorf("%q is not in %q", want, got.Text)
+				}
+			}
+			if !strings.Contains(got.HTML, tt.html) {
+				t.Errorf("%q is not in the HTML %q", tt.html, got.HTML)
+			}
+			if _, ok := tt.params["fees_off"]; ok && strings.Contains(got.Text, "fee") {
+				t.Errorf("the receipt of a customer whose fees are waived says %q", got.Text)
+			}
+		})
+	}
+	plain, err := r.Render(t.Context(), "en", TemplateReceipt, samples[TemplateReceipt])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain.Text, "autopay") || strings.Contains(plain.Text, "Autopay") {
+		t.Errorf("a check's receipt says %q", plain.Text)
+	}
+}
+
 // A receipt for a payment that came to more than its invoices owed says what
 // of it was kept as account credit, among its facts and in a sentence of its
 // own; one for a payment that went to no invoice at all names none, and says

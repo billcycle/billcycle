@@ -42,6 +42,10 @@ func fillReceipt(f *fill) {
 	}
 	f.set("payment.kept", kept)
 	f.set("payment.no_fee", f.is("cleared") && !f.is("fees_off"))
+	// A payment autopay made says so beside how it was paid, and the day
+	// autopay next charges an invoice the same way, when one is to come.
+	f.copyIs("payment.autopay", "autopay")
+	f.copyText("payment.autopay_next", "autopay_next")
 	f.why("why.billing_contact")
 }
 

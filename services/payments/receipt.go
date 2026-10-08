@@ -157,7 +157,8 @@ func noLink() error {
 // as they stood before it, and shares how much went to each; what of p went
 // to none is kept as the customer's account credit, which the email says. A
 // bank payment's says it cleared, and on which day, beside the day it
-// started, as the drawing's does.
+// started, as the drawing's does; and one autopay made says so, and when
+// autopay next charges an invoice the same way (autopayNext).
 func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, shares []Apply,
 ) error {
@@ -173,6 +174,10 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		}
 	}
 	members, err := people.Of(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
+	next, err := s.autopayNext(ctx, tx, p, c)
 	if err != nil {
 		return err
 	}
@@ -209,6 +214,12 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		if c.FeesOff {
 			params["fees_off"] = true
 		}
+		if p.Autopay {
+			params["autopay"] = true
+		}
+		if next != "" {
+			params["autopay_next"] = utils.FullDay(next)
+		}
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateReceipt, Language: c.Language, To: who, CustomerID: &c.ID, Params: params,
 			Document:  &mailer.Document{Kind: models.LinkReceipt, ID: p.ID, AttachPDF: v.Invoicing.AttachPDF},
@@ -220,11 +231,38 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 	return nil
 }
 
+// autopayNext is the day autopay next charges customer c an invoice the way
+// it charged p, read through tx, which the email with p's receipt names: ""
+// for a payment autopay did not make, while c's autopay is off or charges
+// another method now, while nothing is to come, and while the runs to come
+// are not given (ChargeWith). A method is the one p came from when it is of
+// the same kind and ends in the same four digits, as a PayPal account, which
+// has none, is the one saved.
+func (s *Service) autopayNext(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
+) (string, error) {
+	if !p.Autopay || c.Autopay != models.AutopayOn || c.AutopayMethodID == nil || s.charging.Coming == nil {
+		return "", nil
+	}
+	var m models.PaymentMethod
+	err := tx.WithContext(ctx).Take(&m, *c.AutopayMethodID).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("find the method autopay charges: %w", err)
+	case m.Kind != p.Method || m.Last4 != p.Last4:
+		return "", nil
+	}
+	return s.charging.Coming.AutopayNext(ctx, tx, c)
+}
+
 // drawReceipt is p's receipt drawn as its PDF, read through tx: from the
 // business and the customer as they are now, with each invoice p went to and
 // what was left to pay of it once p had paid, and what p holds in the
 // business's own fields now, on the paper, with the stamps and under the
-// file name Settings › Invoices & quotes gives documents now.
+// file name Settings › Invoices & quotes gives documents now; and with the
+// address customers sign in at, where the receipt of a payment autopay made
+// says autopay can be changed or turned off.
 //
 // What was left is what the invoice was owed less what p and the payments
 // recorded before it paid, so that a receipt drawn again says what it said
@@ -260,7 +298,7 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 	v := s.settings.Current()
 	r := documents.Receipt{
 		Business: v.Sent(), Customer: c.Sent(), Language: c.Language, Payment: p, FeesOff: c.FeesOff,
-		Fields: fields,
+		Fields: fields, Site: s.site,
 	}
 	for _, x := range paid {
 		r.Lines = append(r.Lines, documents.ReceiptLine{
