@@ -100,6 +100,11 @@ export function usePaymentWords() {
     return method(w.method, w.reference);
   };
 
+  // backTo is where a refund's money went, as Payments' Refunds tab says it: back the way a payment paid online came,
+  // through the provider it came through, as a list names that way ("Visa ••4242", "Ledyard Bank ••3307", "PayPal");
+  // and "By hand" for one that came through none, recorded by hand, which staff gave back by hand.
+  const backTo = (r: Way & { provider: string }): string => (r.provider ? how(r) : t("payments.refundList.byHand"));
+
   // came is how a payment came in, as a list says it under its number: charged by autopay, by itself or when staff tried
   // it now, which the payment's page says apart; paid online; charged by whom to the customer's saved card or bank
   // account; or recorded by whom.
@@ -132,5 +137,5 @@ export function usePaymentWords() {
   const toWhom = (addresses: string[]): string =>
     t("payments.toWhom", { first: addresses[0] ?? "", n: addresses.length - 1 }, Math.max(addresses.length - 1, 0));
 
-  return { status, badge, methodName, method, card, bank, how, came, why, icon, mark, amount, toWhom };
+  return { status, badge, methodName, method, card, bank, how, backTo, came, why, icon, mark, amount, toWhom };
 }

@@ -195,6 +195,78 @@ func TestRefundsThroughTheAPI(t *testing.T) {
 	}
 }
 
+// Payments' Refunds tab is sent where each refund's money went back: through
+// the payment provider a payment paid online came through, to its card or
+// bank account, by the card's brand or the bank's name and the last four
+// digits, or to its PayPal account; one recorded by hand came through none.
+func TestTheRefundsTabSaysWhereTheMoneyWentBack(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	var inv models.Invoice
+	if err := a.db.Where("number = ?", sent.Number).Take(&inv).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	today := now.Format(time.DateOnly)
+	for _, tt := range []struct {
+		name    string
+		payment models.Payment
+		want    string
+	}{
+		{"a card", models.Payment{
+			Number: payNumber("9101"), Method: models.MethodCard, Provider: "stripe", CardBrand: "visa", Last4: "4242",
+		}, "card stripe visa  4242"},
+		{"a bank account", models.Payment{
+			Number: payNumber("9102"), Method: models.MethodBankAccount, Provider: "stripe", BankName: "Ledyard Bank",
+			Last4: "3307",
+		}, "bank_account stripe  Ledyard Bank 3307"},
+		{"PayPal", models.Payment{
+			Number: payNumber("9103"), Method: models.MethodPayPal, Provider: "paypal",
+			PayerEmail: "maya@kestrel.example",
+		}, "paypal paypal   "},
+		{"a check", models.Payment{Number: payNumber("9104"), Method: models.MethodCheck, Reference: "3134"},
+			"check    "},
+	} {
+		p := tt.payment
+		p.CustomerID, p.Status, p.Amount, p.Currency, p.ReceivedOn = inv.CustomerID, models.PaymentRefunded, 5000,
+			inv.Currency, today
+		p.CreatedAt, p.UpdatedAt = now, now
+		if err := a.db.Create(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := a.db.Create(&models.Refund{
+			PaymentID: p.ID, Amount: 5000, Reason: models.RefundCustomerAsked, RefundedOn: today, RefundedBy: "Sam Ortiz",
+			CreatedAt: now,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/refunds", cookie: sam})
+			expect(t, rec, http.StatusOK, "")
+			for _, r := range decode[struct {
+				Items []struct {
+					Payment  string `json:"payment"`
+					Method   string `json:"method"`
+					Provider string `json:"provider"`
+					Card     string `json:"card"`
+					Bank     string `json:"bank"`
+					Last4    string `json:"last4"`
+				} `json:"items"`
+			}](t, rec).Items {
+				if r.Payment != p.Number {
+					continue
+				}
+				if got := fmt.Sprintf("%s %s %s %s %s", r.Method, r.Provider, r.Card, r.Bank, r.Last4); got != tt.want {
+					t.Errorf("went back to %q, want %q", got, tt.want)
+				}
+				return
+			}
+			t.Errorf("%s's refund is not listed: %s", p.Number, rec.Body)
+		})
+	}
+}
+
 // givingBackBody is Payments' Refunds tab as staff are sent it, but for the
 // refunds themselves: the money marked to give back, and what it comes to.
 type givingBackBody struct {

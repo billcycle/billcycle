@@ -262,26 +262,33 @@ func TestPaymentsTable(t *testing.T) {
 }
 
 // Refunds are written as the Refunds tab exports them: of the credit note
-// whose credit it was, or else of the payment; to the card a payment online
-// was made with, a bank account by the way alone, and by hand otherwise;
-// in the payment's currency; and why, as staff wrote it, or else the
-// reason, as the tab says it, one made at the payment provider and one of
-// a credit note's credit among them.
+// whose credit it was, or else of the payment; back the way a payment paid
+// online came, through its provider, as the payments list names it (its
+// card, its bank account by its bank, or PayPal), and by hand for one that
+// came through none, a card payment imported among them; in the payment's
+// currency; and why, as staff wrote it, or else the reason, as the tab says
+// it, one made at the payment provider and one of a credit note's credit
+// among them.
 func TestRefundsTable(t *testing.T) {
 	r := &records{
 		today: "2026-12-08", zone: newYork(t),
 		customer: map[uint64]*models.Customer{1: {Name: "Bluebird Bakery"}},
 		payment: map[uint64]*models.Payment{
-			1: {Number: "PAY-1", CustomerID: 1, Method: models.MethodCard, CardBrand: "visa", Last4: "4242",
-				Currency: "USD"},
-			2: {Number: "PAY-2", CustomerID: 1, Method: models.MethodBankAccount, BankName: "Ledyard Bank", Last4: "3307",
-				Currency: "USD"},
+			1: {Number: "PAY-1", CustomerID: 1, Method: models.MethodCard, Provider: "stripe", CardBrand: "visa",
+				Last4: "4242", Currency: "USD"},
+			2: {Number: "PAY-2", CustomerID: 1, Method: models.MethodBankAccount, Provider: "stripe",
+				BankName: "Ledyard Bank", Last4: "3307", Currency: "USD"},
 			3: {Number: "PAY-3", CustomerID: 1, Method: models.MethodCheck, Reference: "3134", Currency: "CAD"},
+			4: {Number: "PAY-4", CustomerID: 1, Method: models.MethodPayPal, Provider: "paypal",
+				PayerEmail: "maya@bluebird.example", Currency: "USD"},
+			5: {Number: "PAY-5", CustomerID: 1, Method: models.MethodCard, Currency: "USD"},
 		},
 		creditNote: map[uint64]*models.CreditNote{7: {Number: "CN-7"}},
 		refunds: []models.Refund{
 			{PaymentID: 1, Amount: 65000, Reason: "billed_by_mistake", RefundedOn: "2026-11-03", RefundedBy: "Sam Ortiz"},
 			{PaymentID: 2, Amount: 1000, Reason: "other", Note: "Goodwill", RefundedOn: "2026-11-04"},
+			{PaymentID: 4, Amount: 2500, Reason: "customer_asked", RefundedOn: "2026-11-05", RefundedBy: "Sam Ortiz"},
+			{PaymentID: 5, Amount: 3000, Reason: "customer_asked", RefundedOn: "2026-11-06", RefundedBy: "Sam Ortiz"},
 			{PaymentID: 3, Amount: 12000, Reason: "credit_note", CreditNoteID: of(uint64(7)), RefundedOn: "2026-02-06"},
 			{PaymentID: 3, Amount: 100, Reason: "credit_note", CreditNoteID: of(uint64(8)), RefundedOn: "2026-02-07"},
 			{PaymentID: 9, Amount: 100, Reason: "customer_asked", RefundedOn: "2026-02-08"},
@@ -292,7 +299,9 @@ func TestRefundsTable(t *testing.T) {
 	wantRows(t, refundsTable(r, givenRows(r.refunds, nil)), [][]string{
 		{"Refund of", "Customer", "Date", "To", "Currency", "Amount", "Why", "By"},
 		{"PAY-1", "Bluebird Bakery", "2026-11-03", "Visa ••4242", "USD", "650.00", "Billed by mistake", "Sam Ortiz"},
-		{"PAY-2", "Bluebird Bakery", "2026-11-04", "Bank account ••3307", "USD", "10.00", "Goodwill", ""},
+		{"PAY-2", "Bluebird Bakery", "2026-11-04", "Ledyard Bank ••3307", "USD", "10.00", "Goodwill", ""},
+		{"PAY-4", "Bluebird Bakery", "2026-11-05", "PayPal", "USD", "25.00", "Customer asked", "Sam Ortiz"},
+		{"PAY-5", "Bluebird Bakery", "2026-11-06", "By hand", "USD", "30.00", "Customer asked", "Sam Ortiz"},
 		{"CN-7", "Bluebird Bakery", "2026-02-06", "By hand", "CAD", "120.00", "A credit note's credit given back", ""},
 		{"PAY-3", "Bluebird Bakery", "2026-02-07", "By hand", "CAD", "1.00", "A credit note's credit given back", ""},
 		{"", "", "2026-02-08", "By hand", "", "1.00", "Customer asked", ""},
@@ -311,10 +320,10 @@ func TestRefundsTableWithALostDisputeReversed(t *testing.T) {
 		today: "2026-12-08", zone: newYork(t),
 		customer: map[uint64]*models.Customer{1: {Name: "Bluebird Bakery"}},
 		payment: map[uint64]*models.Payment{
-			1: {Number: "PAY-1", CustomerID: 1, Method: models.MethodCard, CardBrand: "visa", Last4: "4242",
-				Currency: "USD"},
-			2: {Number: "PAY-2", CustomerID: 1, Method: models.MethodCard, CardBrand: "visa", Last4: "4242",
-				Currency: "USD"},
+			1: {Number: "PAY-1", CustomerID: 1, Method: models.MethodCard, Provider: "stripe", CardBrand: "visa",
+				Last4: "4242", Currency: "USD"},
+			2: {Number: "PAY-2", CustomerID: 1, Method: models.MethodCard, Provider: "stripe", CardBrand: "visa",
+				Last4: "4242", Currency: "USD"},
 		},
 		// As the export reads them, the latest first.
 		refunds: []models.Refund{

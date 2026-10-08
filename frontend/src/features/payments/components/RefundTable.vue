@@ -11,8 +11,9 @@ import { calendarDay } from "@/utils/dates";
 
 // A list of refunds, as the drawing's Refunds tab has it: the payment each was of, with who gave it back under it ("By
 // Sam Ortiz"); whose payment it was; the day it went back; where the money went; how much; and why, the note staff
-// wrote or else the reason it was given for. Every payment so far was recorded by hand, and its refund given back by
-// hand, outside BillCycle, which the To column says until refunds go back through a provider, to a card or an account.
+// wrote or else the reason it was given for. Where the money went is the way a payment paid online came, with its mark,
+// as the payments list names it: the card or bank account it was paid with, or PayPal; one recorded by hand, through no
+// provider, was given back by hand, outside BillCycle, which the To column says, muted.
 // On a phone the list keeps the payment and the amount, and the line under the number names the customer instead. A row
 // opens the payment's page; the number is the link to it, for the keyboard. A credit note's credit given back is listed
 // by the credit note, and opens it, as drawn.
@@ -71,8 +72,8 @@ function open(r: ListedRefund, event: MouseEvent): void {
             <span class="bc-num">{{ calendarDay(r.refunded_on) }}</span>
           </td>
           <td class="d-none d-lg-table-cell">
-            <MethodLine v-if="r.card || r.last4" :way="r" />
-            <span v-else class="text-body-secondary">{{ t("payments.refundList.byHand") }}</span>
+            <MethodLine v-if="r.provider" :way="r" />
+            <span v-else class="text-body-secondary">{{ words.backTo(r) }}</span>
           </td>
           <td class="bc-money">{{ words.amount(r.amount, r.currency) }}</td>
           <td class="d-none d-lg-table-cell">{{ why(r) }}</td>

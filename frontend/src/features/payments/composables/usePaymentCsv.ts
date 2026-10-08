@@ -83,7 +83,7 @@ export function usePaymentCsv() {
       r.credit_note || r.payment,
       r.customer.name,
       r.refunded_on,
-      r.card || r.last4 ? words.how(r) : t("payments.refundList.byHand"),
+      words.backTo(r),
       r.currency,
       moneyNumber(r.amount, r.currency),
       words.why(r),

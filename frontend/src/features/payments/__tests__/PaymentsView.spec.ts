@@ -482,7 +482,9 @@ const refundOf = (more: Partial<ListedRefund> = {}): ListedRefund => ({
   customer: { slug: "pinecrest-montessori", name: "Pinecrest Montessori" },
   method: "check",
   reference: "2210",
+  provider: "",
   card: "",
+  bank: "",
   last4: "",
   currency: "USD",
   amount: 40500,
@@ -538,6 +540,7 @@ const unoffered: ListedRefund[] = [
     customer: { slug: "willow-creek-vineyard", name: "Willow Creek Vineyard" },
     method: "card",
     reference: "",
+    provider: "stripe",
     card: "mastercard",
     last4: "8812",
     amount: 50000,
@@ -651,6 +654,7 @@ describe("Payments' Refunds tab", () => {
             customer: { slug: "willow-creek-vineyard", name: "Willow Creek Vineyard" },
             method: "card",
             reference: "",
+            provider: "stripe",
             card: "mastercard",
             last4: "8812",
             amount: 21000,
@@ -684,16 +688,31 @@ describe("Payments' Refunds tab", () => {
     ]);
   });
 
-  it("says a refund of a payment paid online went back to its card", async () => {
-    await open("/payments?show=refunds", viewer, {
-      "GET /admin/payments/refunds": twoRefunds({
-        items: [refundOf({ method: "card", reference: "", card: "visa", last4: "4242" })],
-      }),
-    });
-    const cell = wrapper!.get(".card tbody tr").findAll("td")[3]!;
-    expect(cell.text()).toBe("VISAVisa ••4242");
-    expect(cell.find(".text-body-secondary").exists()).toBe(false);
-  });
+  // A PayPal payment has no card or last four, and read "By hand"; a bank account was named without its bank.
+  it.each([
+    ["its card", { method: "card", provider: "stripe", card: "visa", last4: "4242" }, "VISAVisa ••4242", ""],
+    [
+      "its bank account",
+      { method: "bank_account", provider: "stripe", bank: "Ledyard Bank", last4: "3307" },
+      "Ledyard Bank ••3307",
+      "bank",
+    ],
+    ["PayPal", { method: "paypal", provider: "paypal" }, "PayPal", "paypal"],
+  ])(
+    "says a refund of a payment paid online went back to %s, as the payments list names it",
+    async (_, way, said, icon) => {
+      await open("/payments?show=refunds", viewer, {
+        "GET /admin/payments/refunds": twoRefunds({ items: [refundOf({ reference: "", ...way })] }),
+      });
+      const cell = wrapper!.get(".card tbody tr").findAll("td")[3]!;
+      expect(cell.text()).toBe(said);
+      expect(cell.find(".bc-brand").exists()).toBe(true);
+      expect(cell.find(".bc-brand .bi").exists() ? cell.get(".bc-brand .bi").classes() : []).toEqual(
+        icon ? ["bi", `bi-${icon}`] : [],
+      );
+      expect(cell.find(".text-body-secondary").exists()).toBe(false);
+    },
+  );
 
   it("says the money a dispute lost took back went back for that", async () => {
     await open("/payments?show=refunds", viewer, {
@@ -1093,6 +1112,7 @@ describe("Payments' export", () => {
       customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
       method: "card",
       reference: "",
+      provider: "stripe",
       card: "visa",
       last4: "4242",
       amount: 9500,
@@ -1100,9 +1120,33 @@ describe("Payments' export", () => {
       note: "",
       refunded_on: "2026-12-03",
     });
+    const bank = refundOf({
+      payment: "PAY-2026-0401",
+      customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+      method: "bank_account",
+      reference: "",
+      provider: "stripe",
+      bank: "Ledyard Bank",
+      last4: "3307",
+      amount: 12000,
+      reason: "customer_asked",
+      note: "",
+      refunded_on: "2026-12-02",
+    });
+    const payPal = refundOf({
+      payment: "PAY-2026-0400",
+      customer: kestrelRef,
+      method: "paypal",
+      reference: "",
+      provider: "paypal",
+      amount: 6000,
+      reason: "customer_asked",
+      note: "",
+      refunded_on: "2026-12-01",
+    });
     await open("/payments?show=refunds", viewer, {
       "GET /admin/payments/refunds": twoRefunds({ to_give_back: [toGiveBack()] }),
-      [EXPORT]: twoRefunds({ items: [card, ...twoRefunds().items], total: 3, limit: 500 }),
+      [EXPORT]: twoRefunds({ items: [card, bank, payPal, ...twoRefunds().items], total: 5, limit: 500 }),
     });
     const lines = await exported();
     expect(asked(fetchMock).at(-1)).toBe(EXPORT);
@@ -1110,6 +1154,9 @@ describe("Payments' export", () => {
     expect(lines).toEqual([
       '\uFEFF"Refund of","Customer","Date","To","Currency","Amount","Why","By"',
       '"CN-2026-0002","Harbor & Pine Dental","2026-12-03","Visa ••4242","USD","95.00","Billed by mistake","Sam Ortiz"',
+      '"PAY-2026-0401","Harbor & Pine Dental","2026-12-02","Ledyard Bank ••3307","USD","120.00","Customer asked",' +
+        '"Sam Ortiz"',
+      '"PAY-2026-0400","Kestrel Law","2026-12-01","PayPal","USD","60.00","Customer asked","Sam Ortiz"',
       '"PAY-2026-0414","Kestrel Law","2026-11-27","By hand","USD","210.00","Customer asked","Lee Chen"',
       '"PAY-2026-0222","Pinecrest Montessori","2026-07-18","By hand","USD","405.00",' +
         '"Booking widget dropped from the project","Sam Ortiz"',
