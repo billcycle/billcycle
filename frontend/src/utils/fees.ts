@@ -20,6 +20,15 @@ export function cardFee(percent: number, fixed: number, amount: number): number 
 // terms (payments.PayPalFee).
 export const payPalFee = cardFee;
 
+// feeName is a fee a payment kept as a page names it, by key's words and the terms the payment kept, in the reader's
+// language and the payment's currency: "Card processing fee, 3%". A fee kept with neither a percent nor a fixed part,
+// as an import may have brought one with its amount alone, is named by key's Plain words alone, "Card processing fee",
+// as its terms would say "0%" of a fee that is more.
+export function feeName(key: string, percent: number, fixed: number, currency: string, locale: string): string {
+  const { t } = i18n.global;
+  return percent > 0 || fixed > 0 ? t(key, { terms: feeTerms(percent, fixed, currency, locale) }) : t(`${key}Plain`);
+}
+
 // feeTerms is the fee's terms as a page names them beside it, in the reader's language and the payment's currency:
 // "3%", "2.9% + $0.30", or "$0.50" for a fixed amount alone.
 export function feeTerms(percent: number, fixed: number, currency: string, locale: string): string {

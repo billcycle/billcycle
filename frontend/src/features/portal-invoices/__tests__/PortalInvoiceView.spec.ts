@@ -734,6 +734,17 @@ describe("paying an invoice in the portal online", () => {
     ]);
   });
 
+  // A fee kept with neither a percent nor a fixed part, as an import may have brought one with its amount alone, is named
+  // alone rather than "0%".
+  it.each([
+    ["a card's", "card", "Card fee"],
+    ["PayPal's", "paypal", "PayPal fee"],
+  ])("names %s fee kept without its terms by its name alone", async (_, method, said) => {
+    const paid = { ...paidBy(412, "2026-12-06", method, "", 103869), fee: 3116, fee_percent: 0, fee_fixed: 0 };
+    await open({ [`GET ${INVOICE}`]: paidInFull(paid) });
+    expect(facts()[1]).toEqual([said, "$31.16"]);
+  });
+
   it("says what it comes to by card, by PayPal and by bank account, each with its fee, as drawn", async () => {
     const cases: [string, Partial<PayOffer>, [string, string][]][] = [
       [

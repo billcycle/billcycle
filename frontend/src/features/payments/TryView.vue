@@ -19,7 +19,7 @@ import { APPROVE, useTriesWords } from "@/features/payments/composables/useTries
 import { expiry } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndTime, dayYearAndTime, localDay, longDay } from "@/utils/dates";
-import { feeTerms } from "@/utils/fees";
+import { feeName } from "@/utils/fees";
 import { startSentence } from "@/utils/words";
 
 // One of autopay's tries the bank declined, at /payments/tries/{invoice}/{attempt}, as the drawing's failed try:
@@ -96,12 +96,17 @@ const way = computed<Way>(() => ({
   last4: tr.value?.last4 ?? "",
 }));
 const bank = computed(() => tr.value?.method === "bank_account");
-// The fee on top, named for the way it was tried and by its terms as they were then: a card's, or PayPal's.
+// The fee on top, named for the way it was tried and by its terms as they were then: a card's, or PayPal's; by its name
+// alone when it kept none (feeName).
 const feeLine = computed(() =>
   tr.value
-    ? t(tr.value.method === "paypal" ? "payments.view.payPalFee" : "payments.view.cardFee", {
-        terms: feeTerms(tr.value.fee_percent, tr.value.fee_fixed, tr.value.currency, locale.value),
-      })
+    ? feeName(
+        tr.value.method === "paypal" ? "payments.view.payPalFee" : "payments.view.cardFee",
+        tr.value.fee_percent,
+        tr.value.fee_fixed,
+        tr.value.currency,
+        locale.value,
+      )
     : "",
 );
 const expires = computed(() => (tr.value?.charged ? expiry(tr.value.charged) : ""));
