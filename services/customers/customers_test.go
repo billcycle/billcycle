@@ -14,15 +14,20 @@
 package customers_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -639,5 +644,57 @@ func TestArchiveAndRestore(t *testing.T) {
 	}
 	if _, err := w.svc.Archive(t.Context(), sam, "nobody"); err == nil {
 		t.Error("archived a customer nobody has")
+	}
+}
+
+// ending stands in for the subscriptions, which archiving asks to end the
+// customer's: it says what it was asked, and what it found through the
+// archive's transaction, and fails when it is told to.
+type ending struct {
+	asked []string
+	fail  error
+}
+
+func (e *ending) EndAll(ctx context.Context, tx *gorm.DB, by audit.Actor, customer uint64) error {
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, customer).Error; err != nil {
+		return err
+	}
+	var entries int64
+	if err := tx.WithContext(ctx).Model(&models.Activity{}).Where("action = ?", customers.ActionArchived).
+		Count(&entries).Error; err != nil {
+		return err
+	}
+	e.asked = append(e.asked, fmt.Sprintf("%s's, by %s: archived %v, %d archive on the trail", c.Name, by.Name,
+		c.Archived(), entries))
+	return e.fail
+}
+
+// Archiving asks the subscriptions to end the customer's, through its own
+// transaction, after it is on the trail; bringing them back asks nothing.
+// The subscriptions failing to, the customer stays on the lists.
+func TestArchivingEndsTheSubscriptions(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.add(t, harbor())
+	subs := &ending{fail: testsupport.ErrInjected}
+	w.svc.ArchiveWith(subs)
+
+	if _, err := w.svc.Archive(t.Context(), sam, c.Slug); !errors.Is(err, testsupport.ErrInjected) {
+		t.Fatalf("got %v, want the subscriptions' failure", err)
+	}
+	if got := w.stored(t, c.ID); got.ArchivedAt != nil || len(w.entries(t)) != 1 {
+		t.Fatalf("the failure archived %+v, with %d entries", got, len(w.entries(t)))
+	}
+
+	subs.fail = nil
+	if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Restore(t.Context(), sam, c.Slug); err != nil {
+		t.Fatal(err)
+	}
+	asked := "Harbor & Pine Dental's, by Sam Ortiz: archived true, 1 archive on the trail"
+	if want := []string{asked, asked}; !slices.Equal(subs.asked, want) {
+		t.Errorf("the subscriptions were asked %q, want %q", subs.asked, want)
 	}
 }

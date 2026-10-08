@@ -633,6 +633,10 @@ func runContext(ctx context.Context) error {
 	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{
 		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
 	}, log)
+	// Archiving a customer ends their subscriptions, in the archive's
+	// transaction; the customers are built before the invoices that read
+	// them, and so before the subscriptions.
+	customerService.ArchiveWith(subscriptionService)
 
 	// The quotes, numbered from their own count as they are first saved, their
 	// lines worked out as an invoice's are, with each customer's rates, by the

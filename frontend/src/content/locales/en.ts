@@ -3500,7 +3500,10 @@ export const en = {
     // with how it stands under it when it is not billing as usual, or they have others.
     sideSubscription: "Subscription",
     customerSince: "Customer since",
-    archiveAbout: "Archiving keeps their invoices and takes them off the lists. It can be undone.",
+    // Over Archive customer. What can be undone is the archive: the subscriptions it ends stay ended when they are
+    // brought back.
+    archiveAbout:
+      "Archiving keeps their invoices and payments, takes them off the lists, and ends their subscriptions. It can be undone.",
     archive: "Archive customer",
     archivedAbout: "Archived on {date}. Bringing them back puts them on the lists again.",
     // A name or an email another customer has.

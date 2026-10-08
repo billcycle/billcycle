@@ -373,51 +373,9 @@ func (s *Service) End(ctx context.Context, by audit.Actor, id uint64, when, on s
 		if sub.Status == models.SubscriptionEnded {
 			return apierr.Conflict("This subscription has ended already.")
 		}
-		// A cancelled one ends by itself after the day it runs to: it can
-		// only be ended sooner, now.
-		if sub.Cancelled() && when != EndNow {
-			return apierr.Conflict("It is cancelled, and ends after %s by itself: end it now, or let it run to then.",
-				utils.FullDay(*sub.CancelEndsOn))
-		}
-		switch when {
-		case EndAfterNext:
-			next := Next(*sub, 1)
-			if len(next) == 0 {
-				return apierr.Conflict("It has no next run to end after.")
-			}
-			on = next[0].On
-		case EndNow:
-			on = ""
-		}
-		// What it added, and whether it had started, before it ended.
-		started, before := sub.Status != models.SubscriptionScheduled, sub.Recurring()
-		action, ds := ActionEndSet, map[string]any{"name": sub.Name}
-		if on != "" {
-			sub.EndsOn, sub.EndsAfter = &on, nil
-			ds["ends_on"] = on
-		}
-		if on == "" || len(Next(*sub, 1)) == 0 {
-			sub.Status, sub.NextRunOn, sub.PausedUntil, sub.PausedBy = models.SubscriptionEnded, nil, nil, ""
-			action, ds["runs"] = ActionEnded, sub.Runs
-		}
-		sub.UpdatedAt = s.now()
-		if err := tx.WithContext(ctx).
-			Select("status", "next_run_on", "ends_on", "ends_after", "paused_until", "paused_by", "updated_at").
-			Updates(sub).Error; err != nil {
-			return fmt.Errorf("end the subscription: %w", err)
-		}
-		if action == ActionEnded {
-			if err := s.ended(ctx, tx, sub, started, before, sub.UpdatedAt); err != nil {
-				return err
-			}
-		}
-		if err := audit.Record(ctx, tx, sub.UpdatedAt, audit.Event{
-			Actor: by, Action: action, Details: ds, About: audit.Subscription(sub.ID, sub.CustomerID),
-		}); err != nil {
+		action, err := s.end(ctx, tx, by, sub, when, on)
+		if err != nil || !tell {
 			return err
-		}
-		if !tell {
-			return nil
 		}
 		c, err := billed(ctx, tx, sub)
 		if err != nil {
@@ -428,6 +386,78 @@ func (s *Service) End(ctx context.Context, by audit.Actor, id uint64, when, on s
 			params = map[string]any{"last": s.writeDay(lastRun(*sub))}
 		}
 		return s.tell(ctx, tx, c, sub, mailer.TemplateSubscriptionEnded, params)
+	})
+}
+
+// EndAll ends now, through tx, the transaction that archives the customer
+// with id, each of their subscriptions that has not ended, as End ends one
+// now: scheduled, active, paused, or cancelled and running to its last day.
+// Nobody archived is billed, so their runs would only wait, and bringing
+// the customer back would make every run missed meanwhile at once. Each
+// end is on its History and Activity as by, who archived them; the
+// customer is not emailed, as archiving them tells them nothing. Bringing
+// them back starts none again.
+func (s *Service) EndAll(ctx context.Context, tx *gorm.DB, by audit.Actor, customer uint64) error {
+	var subs []models.Subscription
+	if err := db.LockForUpdate(tx.WithContext(ctx)).
+		Where("customer_id = ? AND status <> ?", customer, models.SubscriptionEnded).
+		Order("id").Find(&subs).Error; err != nil {
+		return fmt.Errorf("find the customer's subscriptions to end: %w", err)
+	}
+	for i := range subs {
+		if _, err := s.end(ctx, tx, by, &subs[i], EndNow, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// end ends sub, locked through tx and not ended, as when says (End), and
+// records it as by's doing: ended now, which its history and Activity say,
+// or its end set for later. It reports which of the two it was.
+func (s *Service) end(ctx context.Context, tx *gorm.DB, by audit.Actor, sub *models.Subscription,
+	when, on string,
+) (string, error) {
+	// A cancelled one ends by itself after the day it runs to: it can only
+	// be ended sooner, now.
+	if sub.Cancelled() && when != EndNow {
+		return "", apierr.Conflict("It is cancelled, and ends after %s by itself: end it now, or let it run to then.",
+			utils.FullDay(*sub.CancelEndsOn))
+	}
+	switch when {
+	case EndAfterNext:
+		next := Next(*sub, 1)
+		if len(next) == 0 {
+			return "", apierr.Conflict("It has no next run to end after.")
+		}
+		on = next[0].On
+	case EndNow:
+		on = ""
+	}
+	// What it added, and whether it had started, before it ended.
+	started, before := sub.Status != models.SubscriptionScheduled, sub.Recurring()
+	action, ds := ActionEndSet, map[string]any{"name": sub.Name}
+	if on != "" {
+		sub.EndsOn, sub.EndsAfter = &on, nil
+		ds["ends_on"] = on
+	}
+	if on == "" || len(Next(*sub, 1)) == 0 {
+		sub.Status, sub.NextRunOn, sub.PausedUntil, sub.PausedBy = models.SubscriptionEnded, nil, nil, ""
+		action, ds["runs"] = ActionEnded, sub.Runs
+	}
+	sub.UpdatedAt = s.now()
+	if err := tx.WithContext(ctx).
+		Select("status", "next_run_on", "ends_on", "ends_after", "paused_until", "paused_by", "updated_at").
+		Updates(sub).Error; err != nil {
+		return "", fmt.Errorf("end the subscription: %w", err)
+	}
+	if action == ActionEnded {
+		if err := s.ended(ctx, tx, sub, started, before, sub.UpdatedAt); err != nil {
+			return "", err
+		}
+	}
+	return action, audit.Record(ctx, tx, sub.UpdatedAt, audit.Event{
+		Actor: by, Action: action, Details: ds, About: audit.Subscription(sub.ID, sub.CustomerID),
 	})
 }
 
