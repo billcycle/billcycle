@@ -42,7 +42,8 @@ import (
 // started, and one ended with no end kept ended when it last changed. A
 // late fee is the invoice's own, not a line of it, and names the rate its
 // tax was charged at as the invoice's taxes do, whose subtotal and tax are
-// their own: one whose price included its tax adds its price alone.
+// their own: one whose price included its tax adds its price alone. The
+// rule the invoice was sent under says no smallest fee where it had none.
 func TestCarryingWhatIsOdd(t *testing.T) {
 	s := service(t, 0)
 	s.sources.Words = countries{}
@@ -62,7 +63,9 @@ func TestCarryingWhatIsOdd(t *testing.T) {
 			// Its prices include the tax: 106.00, of which 6.00 is tax, and
 			// a late fee of 25.00, of which 1.42 is.
 			{ID: 30, CustomerID: 1, Status: models.InvoiceDue, Number: of("INV-1"), Currency: "USD", Subtotal: 10000,
-				TaxTotal: 600, Total: 10600 + 2500, AmountFees: 2500},
+				TaxTotal: 600, Total: 10600 + 2500, AmountFees: 2500, SentAs: &models.SentAs{
+					LateFee: &models.SentLateFee{Rate: 2000, After: 30, Every: 30, Most: 12},
+				}},
 			{ID: 31, CustomerID: 1, Status: models.InvoiceDraft, QuoteID: of(uint64(10)),
 				QuotePart: models.QuotePartDeposit, Currency: "USD"},
 		},
@@ -113,7 +116,7 @@ func TestCarryingWhatIsOdd(t *testing.T) {
 			t.Errorf("paused on %q, ended on %q", paused.PausedOn, ended.EndedOn)
 		}
 	})
-	t.Run("a late fee that included its tax", func(t *testing.T) {
+	t.Run("a late fee that included its tax, under a rule of a percent alone", func(t *testing.T) {
 		if len(f.Invoices) != 1 {
 			t.Fatalf("%d invoices carried", len(f.Invoices))
 		}
@@ -132,6 +135,10 @@ func TestCarryingWhatIsOdd(t *testing.T) {
 		}}
 		if !reflect.DeepEqual(inv.LateFees, want) {
 			t.Errorf("its late fees are %+v", inv.LateFees)
+		}
+		rule := importfile.LateFeeRule{Rate: "2", After: 30, Every: 30, Most: 12}
+		if inv.LateFeeRule == nil || *inv.LateFeeRule != rule {
+			t.Errorf("its rule is %+v", inv.LateFeeRule)
 		}
 	})
 	t.Run("what paid what is not carried", func(t *testing.T) {

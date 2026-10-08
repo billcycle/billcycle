@@ -31,10 +31,11 @@ import (
 // them; a fee of nothing, and amounts below 0; taxes that do not come to
 // its tax, and a total that is not its amount and its tax, or its amount
 // alone, the tax within it, where the prices included the tax; who removed
-// a fee that was not removed; and more fees standing than an invoice
-// takes, whose sums then say nothing. A fee written without the time it
-// was added was added at the start of its day where the business is, and
-// never before the invoice was sent.
+// a fee that was not removed; more fees standing than an invoice takes,
+// whose sums then say nothing; and more than the rule it was sent under
+// adds (lateFeeRuleOf), which counts none removed. A fee written without
+// the time it was added was added at the start of its day where the
+// business is, and never before the invoice was sent.
 func (w *work) lateFeesOf(inv *invoice, m *amounts) ([]models.LateFee, int64) {
 	f := inv.file
 	if len(f.LateFees) == 0 {
@@ -122,6 +123,59 @@ func (w *work) lateFeesOf(inv *invoice, m *amounts) ([]models.LateFee, int64) {
 	if standing > settings.MaxLateFees {
 		m.bad("it has %d late fees standing, and an invoice takes %d at most.", standing, settings.MaxLateFees)
 		m.read = false
+	} else if r := inv.rule; r != nil && r.Most >= 1 && standing > r.Most {
+		// A rule's most below 1 is noted as such (lateFeeRuleOf).
+		m.bad("it has %d late fees standing, and its rule adds %d at most.", standing, r.Most)
 	}
 	return fees, added
+}
+
+// lateFeeRuleOf is the late fee's rule the file's invoice inv was sent
+// under, as BillCycle keeps one (models.SentAs.LateFee), nil when it was
+// sent under none. It notes through m a rule Settings › Late fees would
+// not have had: a percent above what they allow, or with more than two
+// places; a smallest fee below 0, or above what they allow; a rule of no
+// fee at all; days, or fees, out of what they allow. A draft was never
+// sent under one.
+func (w *work) lateFeeRuleOf(inv *invoice, m *amounts) *models.SentLateFee {
+	f := inv.file
+	r := f.LateFeeRule
+	if r == nil {
+		return nil
+	}
+	if f.Status == models.InvoiceDraft {
+		m.bad("late_fee_rule is given, and a draft was never sent under one.")
+		return nil
+	}
+	rule := &models.SentLateFee{After: r.After, Every: r.Every, Most: r.Most}
+	// The reader has checked the percentage, and one left out is none.
+	rule.Rate, _ = r.Rate.Thousandths()
+	read := true
+	if r.Smallest != "" {
+		rule.Smallest, read = m.of("late_fee_rule.smallest", r.Smallest)
+	}
+	// Settings › Late fees take a percent to two places, which, kept in
+	// thousandths, is a multiple of ten.
+	if rule.Rate > settings.MaxLateFeePercent*1000 || rule.Rate%10 != 0 {
+		m.bad("late_fee_rule.rate is %s, and a late fee's percent is from 0 to %d, to two places at most.", r.Rate,
+			settings.MaxLateFeePercent)
+	}
+	switch {
+	case !read:
+	case rule.Smallest < 0 || rule.Smallest > settings.MaxLateFeeLeast:
+		m.bad("late_fee_rule.smallest is %s, and the smallest late fee is from 0 to %s.", r.Smallest,
+			importfile.MoneyOf(settings.MaxLateFeeLeast, f.Currency))
+	case rule.Rate == 0 && rule.Smallest == 0:
+		m.bad("late_fee_rule adds nothing: its rate or its smallest fee is above 0.")
+	}
+	for _, d := range []struct {
+		field   string
+		n, most int
+	}{{"after", r.After, settings.MaxLateFeeDay}, {"every", r.Every, settings.MaxLateFeeDay},
+		{"most", r.Most, settings.MaxLateFees}} {
+		if d.n < 1 || d.n > d.most {
+			m.bad("late_fee_rule.%s is %d, and it is from 1 to %d.", d.field, d.n, d.most)
+		}
+	}
+	return rule
 }

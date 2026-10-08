@@ -49,10 +49,11 @@ const feeLines = settings.MaxLateFees + 1
 
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
-// id, its taxes and its late fees; the subscription whose run made it and
-// the quote whose approval did, either nil when none did; the project
-// whose work it bills, or nil; and what the payments and the credit notes
-// brought it, less what refunds took off it, as they are checked.
+// id, its taxes, the late fee's rule it was sent under, nil for none, and
+// its late fees; the subscription whose run made it and the quote whose
+// approval did, either nil when none did; the project whose work it bills,
+// or nil; and what the payments and the credit notes brought it, less
+// what refunds took off it, as they are checked.
 type invoice struct {
 	file     *importfile.Invoice
 	customer *customer
@@ -60,6 +61,7 @@ type invoice struct {
 	lines    []models.InvoiceLine
 	products []string
 	taxes    []models.InvoiceTax
+	rule     *models.SentLateFee
 	fees     []models.LateFee
 	sub      *subscription
 	quote    *quote
@@ -354,6 +356,7 @@ func (w *work) checkLines(inv *invoice, bad func(string, ...any)) bool {
 	var taxed int64
 	inv.taxes, taxed = w.taxesOf(f.Taxes, m)
 	r := &inv.row
+	inv.rule = w.lateFeeRuleOf(inv, m)
 	inv.fees, r.AmountFees = w.lateFeesOf(inv, m)
 	r.Subtotal, r.TaxTotal, r.Total = m.sum("subtotal", f.Subtotal), m.sum("tax", f.Tax), m.sum("total", f.Total)
 	if !m.read {
@@ -622,8 +625,9 @@ func (inv *invoice) paidBy() string {
 
 // writeInvoices writes the invoices through tx: each one at a time, so
 // that it is certain of its ID on every engine, each sent one frozen as it
-// would be sent now (SentAs), then their lines, taxes and late fees
-// together, read back by their invoices.
+// would be sent now (SentAs) but for the late fee's rule, which is the one
+// it was sent under, then their lines, taxes and late fees together, read
+// back by their invoices.
 func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 	var lines []models.InvoiceLine
 	var taxed []models.InvoiceTax
@@ -657,6 +661,7 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 			if err != nil {
 				return err
 			}
+			as.LateFee = inv.rule
 			if err := tx.WithContext(ctx).Model(&inv.row).Select("sent_as").Updates(&models.Invoice{SentAs: as}).
 				Error; err != nil {
 				return fmt.Errorf("freeze invoice %s as sent: %w", inv.file.ID, err)

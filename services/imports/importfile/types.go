@@ -279,6 +279,10 @@ type Invoice struct {
 	// EarlierLinkHashes are earlier links by their hashes alone, as
 	// BillCycle keeps them, and so as its export of everything gives them.
 	EarlierLinkHashes []string `json:"earlier_link_hashes,omitempty" import:"list of hash"`
+	// LateFeeRule is the late fee's rule it was sent under, which its
+	// terms stated, and by which it takes its late fees; nil when it was
+	// sent under none.
+	LateFeeRule *LateFeeRule `json:"late_fee_rule,omitempty" import:"object"`
 	// LateFees are the late fees added to it, the first added first, those
 	// staff removed since among them, as BillCycle keeps them: Total counts
 	// those standing, which Subtotal and Tax do not.
@@ -306,6 +310,18 @@ type Tax struct {
 	TaxRate string `json:"tax_rate" import:"ref(tax_rates),required"`
 	Base    Money  `json:"base" import:"money,required"`
 	Amount  Money  `json:"amount" import:"money,required"`
+}
+
+// LateFeeRule is the late fee's rule an invoice was sent under, as
+// Settings › Late fees had it then: a percent of what it owes (Rate), and
+// never less than the smallest fee (Smallest); the first After days after
+// its due date, then one Every days after the last, Most standing at most.
+type LateFeeRule struct {
+	Rate     Pct   `json:"rate,omitempty" import:"pct"`
+	Smallest Money `json:"smallest,omitempty" import:"money"`
+	After    int   `json:"after" import:"int,required"`
+	Every    int   `json:"every" import:"int,required"`
+	Most     int   `json:"most" import:"int,required"`
 }
 
 // LateFee is one of an invoice's late fees: its place among them (Number),

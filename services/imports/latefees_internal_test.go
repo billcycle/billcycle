@@ -25,20 +25,26 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
 // withLateFees is the sample with the late fees BillCycle would have added
-// to two of its invoices, which it then says they come to. INV-2026-0010,
-// overdue since Dec 5, took a fee of 25.00 on Dec 6, taxed as its firewall
-// was, and another on Dec 7, which Alex Rivera removed that morning.
-// INV-2026-0013, its prices taken to include the tax and due Dec 2, took a
-// fee of 25.00 on Dec 4, its tax within it, kept as adding up to its tax
-// and what is left, and another on Dec 7, kept as adding its amount alone.
+// to two of its invoices, which it then says they come to, under the rules
+// they were sent under. INV-2026-0010, overdue since Dec 5 and sent under
+// 1.5% and 25.00 at least, a day after the due date and every day after,
+// three at most, took a fee of 25.00 on Dec 6, taxed as its firewall was,
+// and another on Dec 7, which Alex Rivera removed that morning.
+// INV-2026-0013, its prices taken to include the tax, due Dec 2 and sent
+// under 25.00 two days after the due date and every three days after, two
+// at most, took a fee of 25.00 on Dec 4, its tax within it, kept as adding
+// up to its tax and what is left, and another on Dec 7, kept as adding its
+// amount alone.
 func withLateFees(t *testing.T) *importfile.File {
 	t.Helper()
 	f := sample(t)
 	vet := invoiceOf(t, f, "inv-2026-0010")
+	vet.LateFeeRule = &importfile.LateFeeRule{Rate: "1.5", Smallest: "25.00", After: 1, Every: 1, Most: 3}
 	vet.LateFees = []importfile.LateFee{
 		{Number: 1, AddedOn: "2026-12-06", AddedAt: "2026-12-06T06:00:00-05:00", Base: "1142.30", Rate: "1.5",
 			Smallest: "25.00", Amount: "25.00", Tax: "1.75", Taxes: []importfile.LateFeeTax{
@@ -51,6 +57,7 @@ func withLateFees(t *testing.T) *importfile.File {
 	harbor := invoiceOf(t, f, "inv-2026-0013")
 	harbor.DueOn, harbor.TermsDays = "2026-12-02", 1
 	harbor.Lines[1].UnitPrice, harbor.Lines[1].Amount = "654.10", "654.10"
+	harbor.LateFeeRule = &importfile.LateFeeRule{Smallest: "25.00", After: 2, Every: 3, Most: 2}
 	harbor.LateFees = []importfile.LateFee{
 		{Number: 1, AddedOn: "2026-12-04", Amount: "23.70", Tax: "1.30",
 			Taxes: []importfile.LateFeeTax{{TaxRate: "tax-me", Amount: "1.30"}}, Total: "25.00"},
@@ -111,7 +118,7 @@ func sameFees(a, b []feeRow) bool {
 // added: the start of its day where the business is, where the file says
 // not when. What those standing add is the invoice's AmountFees, which its
 // Total counts and its Subtotal and TaxTotal do not, whether its prices
-// included the tax or not.
+// included the tax or not. Each keeps the rule it was sent under.
 func TestLateFeesComeAsKept(t *testing.T) {
 	l := newLab(t)
 	removed := time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
@@ -124,15 +131,20 @@ func TestLateFeesComeAsKept(t *testing.T) {
 		for _, tc := range []struct {
 			number                           string
 			subtotal, tax, fees, total, paid int64
+			rule                             models.SentLateFee
 			want                             []feeRow
 		}{
-			{"INV-2026-0010", 108000, 6230, 2675, 116905, 0, []feeRow{
+			{"INV-2026-0010", 108000, 6230, 2675, 116905, 0, models.SentLateFee{
+				Rate: 1500, Smallest: 2500, After: 1, Every: 1, Most: 3,
+			}, []feeRow{
 				{1, "2026-12-06", time.Date(2026, 12, 6, 11, 0, 0, 0, time.UTC), 114230, 1500, 2500, 2500, 175, 2675,
 					vt, nil, ""},
 				{2, "2026-12-07", time.Date(2026, 12, 7, 5, 0, 0, 0, time.UTC), 114230, 1500, 2500, 2500, 0, 2500,
 					[]models.LateFeeTax{}, &removed, "Alex Rivera"},
 			}},
-			{"INV-2026-0013", 157000, 3410, 5000, 165410, 0, []feeRow{
+			{"INV-2026-0013", 157000, 3410, 5000, 165410, 0, models.SentLateFee{
+				Smallest: 2500, After: 2, Every: 3, Most: 2,
+			}, []feeRow{
 				{1, "2026-12-04", time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC), 0, 0, 0, 2370, 130, 2500, me, nil, ""},
 				{2, "2026-12-07", time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC), 0, 0, 0, 2500, 130, 2500, me, nil, ""},
 			}},
@@ -144,6 +156,9 @@ func TestLateFeesComeAsKept(t *testing.T) {
 			}
 			if got := feesOf(t, tx, tc.number); !sameFees(got, tc.want) {
 				t.Errorf("%s's late fees:\n%+v\nwant\n%+v", tc.number, got, tc.want)
+			}
+			if inv.SentAs == nil || inv.SentAs.LateFee == nil || *inv.SentAs.LateFee != tc.rule {
+				t.Errorf("%s was sent as %+v", tc.number, inv.SentAs)
 			}
 		}
 		if n := len(w.wrote["late_fees"]); n != 4 {
@@ -194,6 +209,7 @@ func TestAnOlderFilesFeeLinesStayLines(t *testing.T) {
 
 func TestLateFeesThatStopTheImport(t *testing.T) {
 	fee := func(f *importfile.File) *importfile.LateFee { return &invoiceOf(t, f, "inv-2026-0010").LateFees[0] }
+	rule := func(f *importfile.File) *importfile.LateFeeRule { return invoiceOf(t, f, "inv-2026-0010").LateFeeRule }
 	for _, tc := range []struct {
 		name   string
 		change func(f *importfile.File)
@@ -250,6 +266,31 @@ func TestLateFeesThatStopTheImport(t *testing.T) {
 			inv := invoiceOf(t, f, "inv-2026-0013")
 			inv.Lines[1].UnitPrice, inv.Lines[1].Amount = "679.10", "679.10"
 		}, "inv-2026-0013: its lines come to 1629.10, not its subtotal of 1570.00."},
+		{"a rule on a draft", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-summit-january").LateFeeRule = rule(f)
+		}, "inv-summit-january: late_fee_rule is given, and a draft was never sent under one."},
+		{"a percent above what a rule takes", func(f *importfile.File) { rule(f).Rate = "25.5" },
+			"inv-2026-0010: late_fee_rule.rate is 25.5, and a late fee's percent is from 0 to 25, to two places at " +
+				"most."},
+		{"a percent to three places", func(f *importfile.File) { rule(f).Rate = "1.125" },
+			"late_fee_rule.rate is 1.125, and a late fee's percent is from 0 to 25"},
+		{"a smallest fee below 0", func(f *importfile.File) { rule(f).Smallest = "-1.00" },
+			"late_fee_rule.smallest is -1.00, and the smallest late fee is from 0 to 1000.00."},
+		{"a smallest fee above what a rule takes", func(f *importfile.File) { rule(f).Smallest = "1000.01" },
+			"late_fee_rule.smallest is 1000.01, and the smallest late fee is from 0 to 1000.00."},
+		{"a smallest fee with too many places", func(f *importfile.File) { rule(f).Smallest = "25.001" },
+			"late_fee_rule.smallest has more places than USD has."},
+		{"a rule of nothing", func(f *importfile.File) { rule(f).Rate, rule(f).Smallest = "0", "0.00" },
+			"inv-2026-0010: late_fee_rule adds nothing: its rate or its smallest fee is above 0."},
+		{"the first fee on the due date", func(f *importfile.File) { rule(f).After = 0 },
+			"late_fee_rule.after is 0, and it is from 1 to 365."},
+		{"fees more than a year apart", func(f *importfile.File) { rule(f).Every = 366 },
+			"late_fee_rule.every is 366, and it is from 1 to 365."},
+		{"more fees than a rule adds", func(f *importfile.File) { rule(f).Most = 13 },
+			"late_fee_rule.most is 13, and it is from 1 to 12."},
+		{"more standing than its rule adds", func(f *importfile.File) {
+			invoiceOf(t, f, "inv-2026-0013").LateFeeRule.Most = 1
+		}, "inv-2026-0013: it has 2 late fees standing, and its rule adds 1 at most."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
@@ -260,6 +301,44 @@ func TestLateFeesThatStopTheImport(t *testing.T) {
 				t.Errorf("problems:\n%s\nwant %q", got, tc.says)
 			}
 		})
+	}
+}
+
+// A rule that adds no fee at all, with a fee standing, is noted as that,
+// and not again as one that adds fewer fees than stand.
+func TestARuleOfNoFeesIsNotedOnce(t *testing.T) {
+	l := newLab(t)
+	f := withLateFees(t)
+	invoiceOf(t, f, "inv-2026-0010").LateFeeRule.Most = 0
+	w := l.workOut(t, fileOf(t, f), Choices{}, func(*gorm.DB, *work) { t.Error("written") })
+	if got := said(w); !strings.Contains(got, "inv-2026-0010: late_fee_rule.most is 0, and it is from 1 to 12.") ||
+		strings.Contains(got, "standing") {
+		t.Errorf("problems:\n%s", got)
+	}
+}
+
+// An invoice that came with the rule it was sent under takes its next late
+// fee by that rule while late fees are added, numbered after those it came
+// with, as it would have where it came from: INV-2026-0010's third is due
+// the day after its second, removed or not, and INV-2026-0013 has the most
+// its rule adds.
+func TestTheRuleAddsTheNextFee(t *testing.T) {
+	l := newLab(t)
+	l.rules.v.LateFees.AddFees, l.rules.v.LateFees.TellCustomer, l.rules.v.LateFees.RemindAfter = true, false, ""
+	l.importedFrom(t, fileOf(t, withLateFees(t)))
+	at := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	bills := invoices.New(l.db, l.rules, nil, invoices.Sending{}, invoices.Options{Now: func() time.Time { return at }},
+		testsupport.Logger())
+	if m, err := bills.MorningPass(context.Background()); err != nil || m != (invoices.Morning{Fees: 1}) {
+		t.Fatalf("the pass did %+v (%v)", m, err)
+	}
+	fees := feesOf(t, l.db, "INV-2026-0010")
+	if len(fees) != 3 || fees[2].no != 3 || fees[2].on != "2026-12-09" || fees[2].base != 114230 ||
+		fees[2].rate != 1500 || fees[2].smallest != 2500 || fees[2].amount != 2500 || fees[2].removedAt != nil {
+		t.Errorf("INV-2026-0010's late fees: %+v", fees)
+	}
+	if fees := feesOf(t, l.db, "INV-2026-0013"); len(fees) != 2 {
+		t.Errorf("INV-2026-0013's late fees: %+v", fees)
 	}
 }
 

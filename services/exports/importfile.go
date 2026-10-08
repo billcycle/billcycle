@@ -555,6 +555,7 @@ func (c *carrier) invoices() {
 		}
 		if inv.Status != models.InvoiceDraft {
 			f.SentAt, f.SentBy = c.instantOf(inv.SentAt), c.user(inv.SentBy)
+			f.LateFeeRule = lateFeeRule(inv)
 		}
 		if inv.Status == models.InvoiceVoid {
 			f.VoidedAt, f.VoidedBy, f.VoidReason = c.instantOf(inv.VoidedAt), c.user(inv.VoidedBy), inv.VoidReason
@@ -606,6 +607,24 @@ func (c *carrier) sum(f *importfile.Invoice, inv *models.Invoice) {
 		})
 	}
 	f.Subtotal, f.Tax, f.Total = amount(inv.Total-fees-taxed, cur), amount(taxed, cur), amount(inv.Total, cur)
+}
+
+// lateFeeRule is the late fee's rule inv was sent under, as the file
+// writes it, and nil when it was sent under none: the percent, or the
+// smallest fee, where the rule had one.
+func lateFeeRule(inv *models.Invoice) *importfile.LateFeeRule {
+	if inv.SentAs == nil || inv.SentAs.LateFee == nil {
+		return nil
+	}
+	r := inv.SentAs.LateFee
+	out := &importfile.LateFeeRule{After: r.After, Every: r.Every, Most: r.Most}
+	if r.Rate > 0 {
+		out.Rate = importfile.PctOf(r.Rate)
+	}
+	if r.Smallest > 0 {
+		out.Smallest = amount(r.Smallest, inv.Currency)
+	}
+	return out
 }
 
 // lateFee is the late fee fee of an invoice in currency, as the file writes

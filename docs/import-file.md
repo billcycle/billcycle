@@ -388,8 +388,8 @@ agree with it:
 Whether an invoice is overdue BillCycle works out itself. An invoice
 sent keeps the business as Settings › General has it at the import, and
 the customer as imported, as one BillCycle sends does. It takes no late
-fee but those it comes with, and no reminder is sent for a reminder's day
-before the import.
+fee but those it comes with and those its rule adds once it is here, and
+no reminder is sent for a reminder's day before the import.
 
 An invoice sent comes with the late fees added to it (`late_fees`), those
 staff removed since among them, as BillCycle keeps them: its page, its
@@ -397,6 +397,15 @@ PDF, the customer's statement and the reports show each on the day it
 was added. Those standing, 12 at most, are part of its `total`, as they
 are of what it owes, and of none of its other sums; a fee removed is
 part of none. A draft has none.
+
+An invoice sent under a late fee's rule comes with it (`late_fee_rule`),
+as its terms stated it. The customer's statement says the rule beside
+each fee it added, and while the invoice stays unpaid it takes the next
+by that rule, whatever Settings › Late fees says of the rule since, as
+long as the settings add late fees and neither the invoice nor its
+customer is left out of them: the portal and the statement tell the
+customer when, and what it will be. An invoice sent under none takes
+none.
 
 An invoice a subscription's run made names the subscription and the day
 of the run (`run_on`), and the subscription's page lists it among its
@@ -455,6 +464,7 @@ draft BillCycle adds it to does.
 | `project` | ref(projects) | no | the project whose work it bills, as above |
 | `earlier_links` | list of path | no | the paths the system the file comes from emailed it at, which go on opening it ([Earlier links](#earlier-links)); none on a draft |
 | `earlier_link_hashes` | list of hash | no | earlier links by their hashes alone, as BillCycle keeps them and its export of everything gives them, which go on opening it as the paths would ([Earlier links](#earlier-links)); none on a draft |
+| `late_fee_rule` | object | no | the late fee's rule it was sent under, below; none on a draft |
 | `late_fees` | list | no | the late fees added to it, below, the first added first; none on a draft |
 | `fields` | fields | no | what it holds in custom fields on invoices. A sent invoice keeps them, and its customer's, as one BillCycle sends does |
 
@@ -482,6 +492,22 @@ draft BillCycle adds it to does.
 | `tax_rate` | ref(tax_rates) | yes | the rate, whose name and rate the tax keeps |
 | `base` | money | yes | what it is on, from 0 |
 | `amount` | money | yes | what it comes to, from 0 |
+
+### late_fee_rule
+
+The rule is as Settings › Late fees had it when the invoice was sent, and
+as the settings allow one: a percent of what the invoice owes, never less
+than the smallest fee, or the smallest fee alone; the first fee so many
+days after the due date, and the next so many days after the last.
+
+<!-- importfile: LateFeeRule -->
+| Field | Type | Required | What it holds |
+|---|---|---|---|
+| `rate` | pct | no | the percent of what the invoice owes, less the late fees standing on it, from 0 to 25, to two places at most |
+| `smallest` | money | no | the smallest fee, from 0 to 100,000 of the currency's smallest unit, 1000.00 US dollars. `rate` or `smallest` is above 0 |
+| `after` | int | yes | the days after the due date the first fee is added, from 1 to 365 |
+| `every` | int | yes | the days after the last fee, removed or not, the next is added, from 1 to 365 |
+| `most` | int | yes | the most fees standing on the invoice, from 1 to 12: it comes with no more standing than this |
 
 ### late_fees
 
