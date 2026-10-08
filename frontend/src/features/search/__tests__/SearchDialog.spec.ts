@@ -1319,6 +1319,23 @@ describe("searching", () => {
     expect(headings()).toEqual([]);
   });
 
+  // Whatever a group finds alone is something found: a search whose only hit was a quote said nothing matched, over
+  // the very quote it listed.
+  const alone: [string, Partial<Found>, string][] = [
+    ["a customer", { customers: { total: 1, items: [harbor] } }, "Customers"],
+    ["an invoice", { invoices: { total: 1, items: [due], of: null } }, "Invoices"],
+    ["a quote", { quotes: { total: 1, items: [office] } }, "Quotes"],
+    ["a payment", { payments: { total: 1, items: [check] } }, "Payments"],
+    ["an autopay try", { tries: { total: 1, items: [secondTry] } }, "Payments"],
+    ["a subscription", { subscriptions: { total: 1, items: [care] } }, "Subscriptions"],
+  ];
+  it.each(alone)("does not say nothing matches over %s found alone", async (_, more, group) => {
+    await open(charger, { "GET /admin/search": found(more) });
+    await type("0090");
+    expect(headings()[0]).toBe(group);
+    expect(box().find("[role=status]").exists()).toBe(false);
+  });
+
   it("keeps what was found until the next is found, and shows no answer that a later one has overtaken", async () => {
     let late: (r: Response) => void = () => undefined;
     let signal: AbortSignal | undefined;

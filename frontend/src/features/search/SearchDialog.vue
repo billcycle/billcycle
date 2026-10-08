@@ -539,14 +539,15 @@ async function askFor(number: string, contact: string, failed: Failed): Promise<
   }
 }
 
-const nothing = computed(
-  () =>
-    found.value?.data.customers.total === 0 &&
-    found.value.data.invoices.total === 0 &&
-    found.value.data.payments.total === 0 &&
-    found.value.data.subscriptions.total === 0 &&
-    found.value.data.tries.total === 0,
-);
+// Nothing matches only when every group the results show came back empty: the customers, invoices, quotes, payments
+// with autopay's tries, and subscriptions. Do something is offered for what was found, so it is no group of its own.
+const nothing = computed(() => {
+  const d = found.value?.data;
+  return (
+    d !== undefined &&
+    [d.customers, d.invoices, d.quotes, d.payments, d.tries, d.subscriptions].every((g) => g.total === 0)
+  );
+});
 const groups = computed<Group[]>(() => (failure.value ? [] : found.value ? results.value : idle.value));
 const options = computed(() => groups.value.flatMap((g) => g.rows).filter((r) => r.to || r.act));
 const chosen = ref(0);
