@@ -157,7 +157,7 @@ func (s *Templates) Test(ctx context.Context, by audit.Actor, to, kind, lang str
 		return Tried{}, apierr.Conflict("Email has nowhere to go yet: set up Sending mail first.")
 	}
 	addr.Name = by.Name
-	_, sendErr := delivery.Sender.Send(ctx, Envelope{From: delivery.From, ReplyTo: delivery.ReplyTo, To: *addr,
+	_, sendErr := delivery.Sender.Send(ctx, Envelope{From: fromFor(delivery.From, k.Name), ReplyTo: delivery.ReplyTo, To: *addr,
 		Subject: written.Subject, Text: written.Text, HTML: written.HTML})
 	tried := Tried{To: addr.Address, Sent: sendErr == nil}
 	if sendErr != nil {

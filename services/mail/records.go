@@ -189,7 +189,7 @@ func (s *Service) written(ctx context.Context, l Listed) (Shown, error) {
 		doc = written.HTML
 	}
 	if l.FromAddress == "" {
-		from := s.worker.From()
+		from := fromFor(s.worker.From(), l.Template)
 		l.FromName, l.FromAddress = from.Name, from.Address
 	}
 	return Shown{Listed: l, HTML: doc, Hidden: len(secretParams[l.Template]) > 0}, nil
@@ -226,7 +226,7 @@ func (s *Service) Preview(ctx context.Context, m Message, attached *Attachment) 
 	if err != nil {
 		return Coming{}, fmt.Errorf("write the email as it will be sent: %w", err)
 	}
-	from := s.worker.From()
+	from := fromFor(s.worker.From(), m.Template)
 	return Coming{FromName: from.Name, FromAddress: from.Address, Subject: written.Subject, HTML: written.HTML}, nil
 }
 

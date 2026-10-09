@@ -309,6 +309,11 @@ func unwritable(t *testing.T, r *Renderer, template string) {
 	}
 }
 
+// ownFeet are the footers of the emails whose footer is not the business's
+// with its address: the one that tells staff of a cancellation is
+// BillCycle's, for the business.
+var ownFeet = map[string]string{TemplateSubscriptionCancelledStaff: "BillCycle for Fjord Works · "}
+
 // Every email is written in every language, with a subject on one line, and
 // the business in its footer.
 func TestEveryTemplateRenders(t *testing.T) {
@@ -328,6 +333,9 @@ func TestEveryTemplateRenders(t *testing.T) {
 					t.Fatalf("subject %q", got.Subject)
 				}
 				foot := "Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · "
+				if own, ok := ownFeet[name]; ok {
+					foot = own
+				}
 				for _, part := range []string{got.Text, got.HTML} {
 					if !strings.Contains(part, foot) || !strings.Contains(part, "billing.fjord.example") {
 						t.Fatalf("no footer in %q", part)
@@ -1918,18 +1926,31 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, part := range []string{paid.Text, paid.HTML} {
-		if !strings.Contains(part, "No more invoices or charges.") || strings.Contains(part, "Still to pay") ||
+		if !strings.Contains(part, "No more invoices or charges after that.") || strings.Contains(part, "Still to pay") ||
 			strings.Contains(part, "reason") || strings.Contains(part, "Keep my subscription") {
 			t.Fatalf("nothing owed, no reason and no page: %q", part)
 		}
 	}
-	params["last_month"] = "December"
-	all, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelled, params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(all.Text, "No more invoices or charges after December’s.") {
-		t.Fatalf("all paid: %q", all.Text)
+	// All paid, it ends with the day it ends, whichever month it last
+	// billed; and owed for an invoice of no month, it names none.
+	for _, c := range []struct {
+		name  string
+		owed  bool
+		month string
+	}{
+		{"all paid", false, "December"},
+		{"owed, of no month", true, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			params["owed"], params["last_month"] = c.owed, c.month
+			got, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelled, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.Text, "\nNo more invoices or charges after that.\n") {
+				t.Errorf("it says %q", got.Text)
+			}
+		})
 	}
 }
 
@@ -1956,11 +1977,26 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 				"December 31, 2026, then ends: no January invoice is made.",
 			"“Closing the online shop after the holidays”", "INV-2026-0421, $125.00, due Dec 16",
 			"Nothing needs doing. Until Dec 31 the customer can keep it from the portal",
-			"Sent because Fjord Works, at billing.fjord.example, tells staff when a customer cancels a subscription; " +
-				"Settings › Customer portal says where."} {
+			"BillCycle for Fjord Works · Sent because Fjord Works, at billing.fjord.example, tells staff when a " +
+				"customer cancels a subscription; Settings › Customer portal says where."} {
 			if !strings.Contains(part, want) {
 				t.Fatalf("%q is not in %q", want, part)
 			}
+		}
+	}
+
+	// Sent to the one address Settings › Customer portal names, it says so
+	// at its foot, as the drawing does, without the business's address.
+	at := maps.Clone(samples[TemplateSubscriptionCancelledStaff])
+	at["told_at"] = "billing@fjord.example"
+	named, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelledStaff, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{named.Text, named.HTML} {
+		if !strings.Contains(part, "BillCycle for Fjord Works · Sent to billing@fjord.example, the address Settings › "+
+			"Customer portal names for cancellations.") || strings.Contains(part, "200 Main Street") {
+			t.Fatalf("sent to the address named: %q", part)
 		}
 	}
 

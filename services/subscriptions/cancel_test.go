@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -164,32 +165,49 @@ func TestCancelRunsToTheEndOfThePeriodInvoiced(t *testing.T) {
 }
 
 // A cancellation tells staff at the address Settings › Customer portal names,
-// or at General's email while it names none, once, and each Admin and member
-// of Billing when there is neither; the page finds the emails that told staff
-// as theirs.
+// or at General's email while it names none, once, as the business's billing
+// by name, saying it went there; and each Admin and member of Billing when
+// there is neither. The page finds the emails that told staff as theirs.
 func TestTellStaffAt(t *testing.T) {
 	tests := []struct {
-		name, at, billing string
-		want              []string
+		name, at, billing, business string
+		want                        []string
+		// to is who the email to staff went to, by name, and toldAt the
+		// address it says it went to, for the first.
+		to, toldAt string
 	}{
-		{"at the address named", "cancellations@fjordworks.example", "billing@fjordworks.example",
-			[]string{"cancellations@fjordworks.example: Harbor & Pine Dental cancelled their subscription"}},
-		{"at General's email, with none named", "", "billing@fjordworks.example",
-			[]string{"billing@fjordworks.example: Harbor & Pine Dental cancelled their subscription"}},
-		{"each Admin and member of Billing, with neither", "", "", []string{
+		{"at the address named", "cancellations@fjordworks.example", "billing@fjordworks.example", "Fjord Works",
+			[]string{"cancellations@fjordworks.example: Harbor & Pine Dental cancelled their subscription"},
+			"Fjord Works billing", "cancellations@fjordworks.example"},
+		{"at General's email, with none named", "", "billing@fjordworks.example", "Fjord Works",
+			[]string{"billing@fjordworks.example: Harbor & Pine Dental cancelled their subscription"},
+			"Fjord Works billing", "billing@fjordworks.example"},
+		{"at the address named, for a business with no name", "cancellations@fjordworks.example", "", "",
+			[]string{"cancellations@fjordworks.example: Harbor & Pine Dental cancelled their subscription"},
+			"", "cancellations@fjordworks.example"},
+		{"each Admin and member of Billing, with neither", "", "", "Fjord Works", []string{
 			"kim@fjordworks.example: Harbor & Pine Dental cancelled their subscription",
 			"bea@fjordworks.example: Harbor & Pine Dental cancelled their subscription",
-		}},
+		}, "Kim Admin", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			w.staffToTell(t)
 			w.rules.v.Portal.TellStaffAt, w.rules.v.General.BillingEmail = tt.at, tt.billing
+			w.rules.v.General.BusinessName = tt.business
 			sub, _ := w.cancelled(t)
 			want := append([]string{harbor + ": Your subscription is cancelled: it ends Dec 31"}, tt.want...)
 			if got := w.mailed(t, 1); strings.Join(got, "\n") != strings.Join(want, "\n") {
 				t.Fatalf("emails:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+			var first models.Email
+			if err := w.db.Where("template = ?", mailer.TemplateSubscriptionCancelledStaff).Order("id").
+				Take(&first).Error; err != nil {
+				t.Fatal(err)
+			}
+			if at, _ := first.Kept["told_at"].(string); first.ToName != tt.to || at != tt.toldAt {
+				t.Errorf("staff were told as %q, saying it went to %q", first.ToName, at)
 			}
 			told, err := w.svc.Cancellation(t.Context(), sub)
 			if err != nil {

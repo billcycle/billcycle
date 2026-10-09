@@ -18,6 +18,7 @@
   "owed_due_long": "Wednesday, December 16",
   "owed_number": "INV-2026-0421",
   "reason": "Closing the online shop after the holidays",
+  "told_at": "billing@fjord.example",
   "when": "Friday, December 4 at 7:12 PM"
  }
 }

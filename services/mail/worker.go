@@ -325,6 +325,7 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	record := context.WithoutCancel(ctx)
 
 	var receipt Receipt
+	sender := fromFor(d.From, m.Template)
 	env, err := w.prepare(ctx, d, m)
 	prepared := err == nil
 	if prepared {
@@ -336,18 +337,18 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 			a := env.Attachments[0]
 			m.AttachedName, m.AttachedPages = utils.Truncate(a.Name, models.MaxAttachedName), a.Pages
 		}
-		return true, nil, w.finish(record, m, models.EmailSent, d.From, receipt, nil, now)
+		return true, nil, w.finish(record, m, models.EmailSent, sender, receipt, nil, now)
 	case ctx.Err() != nil:
 		// Stopped mid-send: not a try, so it is let go as it was.
 		return false, nil, w.db.WithContext(record).Model(&models.Email{}).Where("id = ?", m.ID).
 			Updates(map[string]any{"next_attempt_at": now, "attempts": gorm.Expr("attempts - 1")}).Error
 	case isPermanent(err):
 		w.log.Error("email refused for good", "id", m.ID, "template", m.Template, "error", err)
-		return prepared, nil, w.finish(record, m, models.EmailFailed, d.From, Receipt{}, err, now)
+		return prepared, nil, w.finish(record, m, models.EmailFailed, sender, Receipt{}, err, now)
 	case !now.Before(m.CreatedAt.Add(d.KeepTrying)):
 		cause := fmt.Errorf("gave up after trying for %s: %w", formatSpan(d.KeepTrying), err)
 		w.log.Error("email given up on", "id", m.ID, "template", m.Template, "attempts", m.Attempts, "error", err)
-		return prepared, serverTrouble(err), w.finish(record, m, models.EmailFailed, d.From, Receipt{}, cause, now)
+		return prepared, serverTrouble(err), w.finish(record, m, models.EmailFailed, sender, Receipt{}, cause, now)
 	}
 	next := now.Add(retryEvery)
 	if m.Attempts == 1 {
@@ -358,7 +359,7 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	// An email whose PDF could not be drawn was not handed to the server.
 	return prepared, serverTrouble(err), db.WithTx(record, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		updates := map[string]any{"next_attempt_at": next, "last_error": clipped(err.Error()), "updated_at": now}
-		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).Updates(from(updates, d.From)).Error; err != nil {
+		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).Updates(from(updates, sender)).Error; err != nil {
 			return fmt.Errorf("record email %d's try: %w", m.ID, err)
 		}
 		if err := tx.Create(&models.EmailAttempt{
@@ -382,7 +383,7 @@ func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Env
 		return Envelope{}, err
 	}
 	env := Envelope{
-		From: d.From, ReplyTo: d.ReplyTo, To: mail.Address{Name: m.ToName, Address: m.ToAddress},
+		From: fromFor(d.From, m.Template), ReplyTo: d.ReplyTo, To: mail.Address{Name: m.ToName, Address: m.ToAddress},
 		// The subject as queued, which is what Emails lists it by.
 		Subject: m.Subject, Text: r.Text, HTML: r.HTML,
 	}
