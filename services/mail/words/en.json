@@ -28,7 +28,16 @@
     "paypal": "with PayPal",
     "paypal_fee": "with PayPal (a {fee} fee)",
     "bank": "from a bank account",
-    "bank_no_fee": "from a bank account (no fee)"
+    "bank_no_fee": "from a bank account (no fee)",
+    "autopay": "Your subscription is paid by autopay with {method}. This invoice is not, so it is paid here: by {ways}.",
+    "here": {
+      "card": "card",
+      "card_fee": "card (a {fee} fee is added)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal (a {fee} fee)",
+      "bank": "bank account",
+      "bank_no_fee": "bank account (no fee)"
+    }
   },
   "methods": {
     "a": "a {methods}",

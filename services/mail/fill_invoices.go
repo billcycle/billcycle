@@ -60,7 +60,14 @@ func fillReminder(f *fill) {
 		next = f.c.t("reminder.next_fee", "on", f.text("next_long"), "fee", f.text("next_fee"))
 	}
 	f.set("late_fee.next", next)
-	f.set("invoice.paying", f.paying())
+	// A customer on autopay is told it pays their subscription, and this
+	// invoice is paid by the ways it can be paid online, as the drawing's
+	// reminder says it.
+	if f.is("autopay") && f.is("paying") {
+		f.set("invoice.paying", f.c.t("ways.autopay", "method", f.text("autopay"), "ways", f.waysHere()))
+	} else {
+		f.set("invoice.paying", f.paying())
+	}
 	f.why("why.billing_contact")
 }
 
@@ -156,6 +163,35 @@ func (f *fill) creditWhere() string {
 		return f.c.t("credit_note.applied", "applied", applied, "after", after)
 	}
 	return f.c.t("credit_note.kept", "next", next)
+}
+
+// waysHere is the ways an invoice can be paid online, the param paying, as
+// the sentence of a reminder to a customer on autopay names them after "by":
+// "card (a 3% fee is added), PayPal (a 3.5% fee) or bank account (no fee)".
+func (f *fill) waysHere() string {
+	m, _ := f.p["paying"].(map[string]any)
+	is := func(k string) bool { return truth(m[k]) }
+	text := func(k string) string { return (&fill{p: m}).text(k) }
+	var ways []string
+	switch {
+	case is("card") && is("fee"):
+		ways = append(ways, f.c.t("ways.here.card_fee", "fee", text("fee")))
+	case is("card"):
+		ways = append(ways, f.c.t("ways.here.card"))
+	}
+	switch {
+	case is("paypal") && is("paypal_fee"):
+		ways = append(ways, f.c.t("ways.here.paypal_fee", "fee", text("paypal_fee")))
+	case is("paypal"):
+		ways = append(ways, f.c.t("ways.here.paypal"))
+	}
+	switch {
+	case is("bank") && (is("fee") || is("paypal_fee")):
+		ways = append(ways, f.c.t("ways.here.bank_no_fee"))
+	case is("bank"):
+		ways = append(ways, f.c.t("ways.here.bank"))
+	}
+	return f.c.or(ways)
 }
 
 // paying is the ways an invoice can be paid online, the param paying, in a

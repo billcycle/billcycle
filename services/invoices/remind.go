@@ -399,13 +399,14 @@ func (s *Service) recordReminder(ctx context.Context, tx *gorm.DB, by audit.Acto
 
 // queueReminder queues r's email of inv, sent to c, to each address in to,
 // each with a fresh link, through tx. Before the due date it is the
-// reminder, which carries nothing; after, the overdue email, which carries
-// the PDF when Settings › Invoices & quotes says invoices do. Each says the
-// late fees standing on it and the one it takes next, if any
-// (lateFeeParams). Each is keyed by what key makes of the address's place
-// among those in to and its link: the worker keys them by the invoice, the
-// day and the place, so that each is queued once that day; one sent by
-// hand, by its link, so that each is queued however many go.
+// reminder, which carries nothing, and says what autopay pays
+// (autopayParams); after, the overdue email, which carries the PDF when
+// Settings › Invoices & quotes says invoices do. Each says the late fees
+// standing on it and the one it takes next, if any (lateFeeParams). Each is
+// keyed by what key makes of the address's place among those in to and its
+// link: the worker keys them by the invoice, the day and the place, so that
+// each is queued once that day; one sent by hand, by its link, so that each
+// is queued however many go.
 func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, r reminder,
 	to []string, key func(at int, l models.DocumentLink) string,
 ) error {
@@ -418,6 +419,13 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 	if err != nil {
 		return err
 	}
+	if r.step == StepBefore {
+		autopay, err := s.autopayParams(ctx, tx, *inv, c)
+		if err != nil {
+			return err
+		}
+		maps.Copy(fees, autopay)
+	}
 	_, err = s.mailEach(ctx, tx, inv, c, to, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
 		params := s.emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
 		reminderParams(params, *inv, r)
@@ -429,6 +437,27 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 		}
 	})
 	return err
+}
+
+// autopayParams are what a reminder of inv, to c, read through tx, says of
+// autopay, as the drawing's does: while c's autopay pays a subscription of
+// theirs, and inv can be paid online but is not one autopay is to charge,
+// the method autopay charges, named as a receipt names it, which the email
+// says pays the subscription, as the invoice is paid by the ways it can be
+// paid online; nothing otherwise.
+func (s *Service) autopayParams(ctx context.Context, tx *gorm.DB, inv models.Invoice, c models.Customer,
+) (map[string]any, error) {
+	if s.payable(inv, c) == nil || inv.AutopayTrying() {
+		return nil, nil
+	}
+	a, err := autopayOf(ctx, tx, c)
+	if err != nil || a == nil {
+		return nil, err
+	}
+	m := a.Method
+	return map[string]any{"autopay": s.sending.Documents.Method(c.Language, models.Payment{
+		Method: m.Kind, CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4,
+	})}, nil
 }
 
 // reminderParams adds to params, the invoice email's of inv, what r's email

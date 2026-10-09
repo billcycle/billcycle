@@ -84,7 +84,7 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		Business: as.Business, Customer: as.Customer, Paying: as.Paying, Language: c.Language, Currency: c.Currency,
 		Today: today, From: from,
 	}
-	if st.Autopay, err = s.autopayOf(ctx, c); err != nil {
+	if st.Autopay, err = autopayOf(ctx, s.db, c); err != nil {
 		return nil, err
 	}
 	ids := make([]uint64, len(sent))
@@ -202,16 +202,16 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 	return s.sending.Documents.Statement(st, opt)
 }
 
-// autopayOf is what autopay pays of customer c's account, as a statement's
-// note on it says: while c's autopay is on with a method, the method, and how
-// many of c's subscriptions that have not ended it charges; nil while it
-// charges none.
-func (s *Service) autopayOf(ctx context.Context, c models.Customer) (*documents.StatementAutopay, error) {
+// autopayOf is what autopay pays of customer c's account, read through tx,
+// as a statement's note on it says, and a reminder: while c's autopay is on
+// with a method, the method, and how many of c's subscriptions that have not
+// ended it charges; nil while it charges none.
+func autopayOf(ctx context.Context, tx *gorm.DB, c models.Customer) (*documents.StatementAutopay, error) {
 	if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
 		return nil, nil
 	}
 	var n int64
-	if err := s.db.WithContext(ctx).Model(&models.Subscription{}).
+	if err := tx.WithContext(ctx).Model(&models.Subscription{}).
 		Where("customer_id = ? AND charge_itself = ? AND status <> ?", c.ID, true, models.SubscriptionEnded).
 		Count(&n).Error; err != nil {
 		return nil, fmt.Errorf("count the subscriptions autopay charges: %w", err)
@@ -220,7 +220,7 @@ func (s *Service) autopayOf(ctx context.Context, c models.Customer) (*documents.
 		return nil, nil
 	}
 	var m models.PaymentMethod
-	err := s.db.WithContext(ctx).Take(&m, *c.AutopayMethodID).Error
+	err := tx.WithContext(ctx).Take(&m, *c.AutopayMethodID).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

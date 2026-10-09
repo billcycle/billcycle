@@ -700,6 +700,58 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	}
 }
 
+// A reminder to a customer whose autopay pays their subscription says so,
+// naming the method, and that the invoice is not, so it is paid by the ways
+// it can be paid online, with the fees Settings sets, as the drawing's
+// reminder does; without the ways, it says nothing of autopay.
+func TestTheReminderOfACustomerOnAutopay(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	const pays = "Your subscription is paid by autopay with Visa ••4242. This invoice is not, so it is paid here: by "
+	tests := []struct {
+		name   string
+		paying map[string]any
+		said   string
+	}{
+		{"every way, with fees", map[string]any{
+			"card": true, "paypal": true, "bank": true, "fee": "3%", "paypal_fee": "3.5%",
+		}, pays + "card (a 3% fee is added), PayPal (a 3.5% fee) or bank account (no fee)."},
+		{"a card with no fee, or a bank account", map[string]any{
+			"card": true, "paypal": false, "bank": true, "fee": "", "paypal_fee": "",
+		}, pays + "card or bank account."},
+		{"PayPal alone, with no fee", map[string]any{
+			"card": false, "paypal": true, "bank": false, "fee": "", "paypal_fee": "",
+		}, pays + "PayPal."},
+		{"PayPal with a fee, or a bank account", map[string]any{
+			"card": false, "paypal": true, "bank": true, "fee": "", "paypal_fee": "2.9% + $0.30",
+		}, pays + "PayPal (a 2.9% + $0.30 fee) or bank account (no fee)."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := reminderSample()
+			params["paying"], params["autopay"] = tt.paying, "Visa ••4242"
+			got, err := r.Render(t.Context(), "en", TemplateReminder, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "Balance: $1,038.69\n\n" + tt.said + "\n\nPaid already?"; !strings.Contains(got.Text, want) {
+				t.Errorf("the text has no %q:\n%s", want, got.Text)
+			}
+			if want := `<p style="margin:16px 0 0 0;">` + escapeHTML(tt.said) + "</p>"; !strings.Contains(got.HTML, want) {
+				t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+			}
+		})
+	}
+	params := reminderSample()
+	params["autopay"] = "Visa ••4242"
+	got, err := r.Render(t.Context(), "en", TemplateReminder, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got.Text, "autopay") {
+		t.Errorf("a reminder of an invoice that cannot be paid online says %q", got.Text)
+	}
+}
+
 // The receipt of a payment autopay made says so beside how it was paid, and
 // the day autopay next charges an invoice the same way, as the drawing's
 // does: in one paragraph with a bank payment's carrying no fee, or in its

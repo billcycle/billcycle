@@ -168,6 +168,11 @@ var (
 	invoicePayURL  = v("invoice.pay_url", "The link that opens the invoice, to see and pay it.")
 	invoicePaying  = v("invoice.paying", "How it can be paid online, or nothing when it cannot: “Pay by card (a $31.16 "+
 		"fee is added) or from a bank account (no fee).”")
+	// A reminder says it of a customer on autopay as the drawing's does.
+	reminderPaying = v("invoice.paying", "How it can be paid online, or nothing when it cannot: “Pay by card (a 3% fee "+
+		"is added) or from a bank account (no fee).” To a customer whose autopay pays their subscription: “Your "+
+		"subscription is paid by autopay with Visa ••4242. This invoice is not, so it is paid here: by card (a 3% fee "+
+		"is added) or bank account (no fee).”")
 	lateFeeNext = v("late_fee.next", "The late fee still to come, or nothing: “If it is still unpaid on Thursday, "+
 		"December 24, a late fee of $25.00 is added.”")
 )
@@ -241,7 +246,7 @@ var Kinds = []Kind{
 	{
 		Name: TemplateReminder, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
-			invoiceNumber, invoiceTitle, invoiceDueDate, invoiceDueLong, invoiceBalance, invoicePayURL, invoicePaying,
+			invoiceNumber, invoiceTitle, invoiceDueDate, invoiceDueLong, invoiceBalance, invoicePayURL, reminderPaying,
 			v("reminder.when", "When it is due, from today: due today, due tomorrow, due in 3 days."),
 			v("reminder.due", "When it is due, as a sentence goes on: “is due on Wednesday, December 23”."),
 			lateFeeNext,
