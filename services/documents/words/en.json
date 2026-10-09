@@ -66,6 +66,7 @@
     "opening": "Opening balance",
     "invoice": "Invoice {number}",
     "payment": "Payment, thank you",
+    "autopaid": "{how} · autopay",
     "refund": "Refund of {number}",
     "refundReversed": "Refund of {number} reversed",
     "lateFee": "Late fee on {number}",
@@ -80,6 +81,15 @@
     "late90": "61–90 days",
     "lateOver": "Over 90 days",
     "overdue": "Overdue",
+    "autopayNote": "Autopay",
+    "autopayOne": "Your subscription is paid by autopay with {method}.",
+    "autopayMany": "Your subscriptions are paid by autopay with {method}.",
+    "notAutopaid": {
+      "either": "The open invoices above are not, so they are paid online or by check.",
+      "online": "The open invoices above are not, so they are paid online.",
+      "check": "The open invoices above are not, so they are paid by check.",
+      "none": "The open invoices above are not."
+    },
     "wasDue": "{number} was due {date}",
     "feeAdded": "A late fee of {amount} was added on {date}",
     "feesAdded": "Late fees of {amount} were added, the last on {date}",
