@@ -16,6 +16,7 @@ package documents
 import (
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -414,6 +415,38 @@ func TestNotes(t *testing.T) {
 	inv.Invoice.SentAs.Business.Email = ""
 	if p := laidOut(t, inv, stamped)[0]; !slices.Contains(said(p), "(802) 555-0142") {
 		t.Errorf("a phone alone is not said: %q", said(p))
+	}
+}
+
+// A paid invoice says when it was paid in place of how to pay, and what
+// paid it, as its receipt names it, when one payment paid it all; paid by
+// more than one, or partly with credit, it says when alone.
+func TestPaidNote(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		by   *models.Payment
+		want string
+	}{
+		{"by a card", &models.Payment{Method: models.MethodCard, CardBrand: "visa", Last4: "4242"},
+			"Paid in full on December 15, 2026 by Visa ••4242. Thank you."},
+		{"by a bank account", &models.Payment{Method: models.MethodBankAccount, BankName: "Ledyard Bank", Last4: "3307"},
+			"Paid in full on December 15, 2026 by Ledyard Bank ••3307. Thank you."},
+		{"through PayPal", &models.Payment{Method: models.MethodPayPal},
+			"Paid in full on December 15, 2026 by PayPal. Thank you."},
+		{"by check", &models.Payment{Method: models.MethodCheck, Reference: "10482"},
+			"Paid in full on December 15, 2026 by Check 10482. Thank you."},
+		{"by more than one", nil, "Paid in full on December 15, 2026. Thank you."},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inv := sample(models.InvoicePaid)
+			inv.Invoice.Status, inv.Invoice.AmountPaid = models.InvoicePaid, inv.Invoice.Total
+			inv.PaidOn, inv.PaidBy = "2026-12-15", c.by
+			// The note wraps in its track, so its lines are read as one.
+			got := strings.Join(said(laidOut(t, inv, stamped)[0]), " ")
+			if !strings.Contains(got, " Paid "+c.want+" Questions ") || strings.Contains(got, "Paying") {
+				t.Errorf("the paid invoice says %q", got)
+			}
+		})
 	}
 }
 

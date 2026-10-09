@@ -218,15 +218,15 @@ func (s *sheet) totals() block {
 }
 
 // notes are the invoice's notes: how to pay by check, or on a void invoice
-// that nothing is owed, and on a paid one when it was paid; whom to ask; and
-// the invoice's terms.
+// that nothing is owed, and on a paid one when and how it was paid; whom to
+// ask; and the invoice's terms.
 func (s *sheet) notes() block {
 	var notes []note
 	switch {
 	case s.voided():
 		notes = append(notes, note{s.w.t("sheet.void"), s.w.t("sheet.voidNote")})
 	case s.paid():
-		notes = append(notes, note{s.w.t("sheet.paid"), s.w.t("sheet.paidInFull", "date", utils.FullDay(s.inv.PaidOn))})
+		notes = append(notes, note{s.w.t("sheet.paid"), s.paidInFull()})
 	default:
 		if n, ok := s.paying(); ok {
 			notes = append(notes, n)
@@ -239,4 +239,16 @@ func (s *sheet) notes() block {
 		notes = append(notes, note{s.w.t("sheet.terms"), t})
 	}
 	return s.doc.notes(notes)
+}
+
+// paidInFull is a paid invoice's note: the day it was paid in full, and
+// what paid it, as its receipt names it, when one payment paid it all. Paid
+// by more than one, or partly with credit, it says the day alone, as the
+// totals above it list what was paid and what credit took off.
+func (s *sheet) paidInFull() string {
+	on := utils.FullDay(s.inv.PaidOn)
+	if p := s.inv.PaidBy; p != nil {
+		return s.w.t("sheet.paidInFullBy", "date", on, "method", s.w.paidWith(*p))
+	}
+	return s.w.t("sheet.paidInFull", "date", on)
 }

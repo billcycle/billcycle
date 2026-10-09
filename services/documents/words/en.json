@@ -24,6 +24,7 @@
     "paid": "Paid",
     "credit": "Credit applied",
     "paidInFull": "Paid in full on {date}. Thank you.",
+    "paidInFullBy": "Paid in full on {date} by {method}. Thank you.",
     "paying": "Paying",
     "void": "Void",
     "voidNote": "Nothing is owed on this invoice.",
