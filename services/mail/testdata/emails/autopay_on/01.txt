@@ -22,5 +22,5 @@ Turn autopay off at any time in the portal, and each invoice then waits for you 
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Kestrel Law with Fjord Works, at billing.fjord.example, and autopay was changed in the portal.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Kestrel Law with Fjord Works, at billing.fjord.example, and autopay was changed in the portal. Email settings: https://billing.fjord.example/emails
 Powered by BillCycle

@@ -78,6 +78,10 @@ func (k Kind) All() []Variable {
 	out = append(out, businessVariables...)
 	out = append(out, brandVariables...)
 	out = append(out, emailVariables...)
+	if k.Customer && !slices.Contains(oneOffKinds, k.Name) {
+		out = append(out, Variable{"email.settings_url", "The address of the portal's Emails page, where a " +
+			"customer chooses the emails they get, which the foot links to as Email settings.", Shape{}})
+	}
 	if slices.Contains(messageKinds, k.Name) {
 		out = append(out, Variable{"email.message", "The message, as it was typed in the window it was sent from.", Shape{HTML: true}})
 	}
@@ -135,6 +139,12 @@ var (
 			"Harbor & Pine Dental.”", Shape{}},
 	}
 )
+
+// oneOffKinds are the kinds to a customer sent once, for something asked
+// for there and then, which no choice of the portal's Emails page reaches:
+// their foot has no Email settings, as the drawing's sign-in link and
+// support code have none.
+var oneOffKinds = []string{TemplateSignInLink, TemplateSupportCode, TemplatePortalInvite, TemplateAutopayLink}
 
 // messageKinds are the kinds sent with a message somebody typed:
 // email.message.

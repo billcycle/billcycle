@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -752,6 +753,32 @@ func TestTheReminderOfACustomerOnAutopay(t *testing.T) {
 	}
 }
 
+// An email to a customer that the portal's Emails page reaches links to it
+// from its foot, as Email settings, as the drawing's emails do; one sent
+// once for something asked for there and then, as a sign-in link or a
+// support code, has no such link, as drawn, nor has an email to staff.
+func TestEmailSettingsInTheFoot(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := `<a href="https://billing.fjord.example/emails" style="color:#596074;text-decoration:underline;">` +
+		`Email settings</a>`
+	for _, name := range templates {
+		t.Run(name, func(t *testing.T) {
+			got, err := r.Render(t.Context(), "en", name, samples[name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			k, _ := KindNamed(name)
+			want := k.Customer && !slices.Contains(oneOffKinds, name)
+			if has := strings.Contains(got.HTML, link); has != want {
+				t.Errorf("links to Email settings: %v, want %v, in %q", has, want, got.HTML)
+			}
+			if has := strings.Contains(got.Text, "Email settings: https://billing.fjord.example/emails"); has != want {
+				t.Errorf("the text links to Email settings: %v, want %v, in %q", has, want, got.Text)
+			}
+		})
+	}
+}
+
 // The receipt of a payment autopay made says so beside how it was paid, and
 // the day autopay next charges an invoice the same way, as the drawing's
 // does: in one paragraph with a bank payment's carrying no fee, or in its
@@ -923,7 +950,11 @@ func TestABankPaymentStarted(t *testing.T) {
 			t.Fatalf("%q is not in %q", want, got.Text)
 		}
 	}
-	if !strings.Contains(got.HTML, ">Should clear by</td>") || strings.Contains(got.HTML, "<a ") {
+	// It opens nothing: its one link is the foot's, to the portal's Emails
+	// page.
+	if !strings.Contains(got.HTML, ">Should clear by</td>") || strings.Count(got.HTML, "<a ") != 1 ||
+		!strings.Contains(got.HTML, `<a href="https://billing.fjord.example/emails" style="color:#596074;`+
+			`text-decoration:underline;">Email settings</a>`) {
 		t.Fatalf("the HTML is %q", got.HTML)
 	}
 	params := maps.Clone(samples[TemplateBankStarted])
@@ -1004,7 +1035,8 @@ func TestABankPaymentReturned(t *testing.T) {
 			t.Fatalf("%q is in %q", not, several.Text)
 		}
 	}
-	if !strings.Contains(several.HTML, ">Invoices</td>") || strings.Contains(several.HTML, "<a ") {
+	if !strings.Contains(several.HTML, ">Invoices</td>") || strings.Count(several.HTML, "<a ") != 1 ||
+		!strings.Contains(several.HTML, ">Email settings</a>") {
 		t.Fatalf("the HTML of several is %q", several.HTML)
 	}
 }

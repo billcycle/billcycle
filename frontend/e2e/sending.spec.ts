@@ -290,7 +290,7 @@ test("a sent invoice's PDF opens from its page in a tab of its own, and the cust
         [...el.contentDocument!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
       ),
     )
-    .toEqual([null, pdf]);
+    .toEqual([null, pdf, `${ADDRESS}/emails`]);
   await expect(page.frameLocator("iframe.bc-mail-frame").getByText(/PDF, 1 page/)).toBeVisible();
   const fromMessage = page.context().waitForEvent("response", (r) => r.url().endsWith(pdf));
   await page.frameLocator("iframe.bc-mail-frame").getByRole("link", { name: named }).click();

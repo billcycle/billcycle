@@ -23,4 +23,4 @@ You can approve or decline it from the link, with no account needed. Approving s
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Cedar & Stone Architects a quote.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Cedar & Stone Architects a quote. Email settings: https://billing.fjord.example/emails

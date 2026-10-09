@@ -24,4 +24,4 @@ Or use another bank account: https://billing.fjord.example/payment-methods for a
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices. Email settings: https://billing.fjord.example/emails

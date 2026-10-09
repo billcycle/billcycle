@@ -17,4 +17,4 @@ Choose another for autopay: https://billing.fjord.example/payment-methods
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Blue Heron Inn with Fjord Works, at billing.fjord.example, and autopay paid its subscription invoices with that PayPal account.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Blue Heron Inn with Fjord Works, at billing.fjord.example, and autopay paid its subscription invoices with that PayPal account. Email settings: https://billing.fjord.example/emails

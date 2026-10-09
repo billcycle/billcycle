@@ -300,7 +300,12 @@ test("a reminder going out in the next days is on Emails › Coming up, and open
         links: [...doc.querySelectorAll("a")].map((a) => [a.textContent!.trim(), a.getAttribute("href")]),
       };
     });
-  await expect.poll(async () => (await inside()).links).toEqual([["View and pay invoice", null]]);
+  await expect
+    .poll(async () => (await inside()).links)
+    .toEqual([
+      ["View and pay invoice", null],
+      ["Email settings", `${ADDRESS}/emails`],
+    ]);
   expect((await inside()).said).toContain(`Invoice ${owed.number}`);
   await head.getByRole("link", { name: `Open ${owed.number}` }).click();
   await expect(page).toHaveURL(`/admin/invoices/${owed.number}`);

@@ -19,4 +19,4 @@ Each amount is before any tax. If you have a question for us, reply to this emai
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental, which has a subscription with Fjord Works, at billing.fjord.example.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental, which has a subscription with Fjord Works, at billing.fjord.example. Email settings: https://billing.fjord.example/emails

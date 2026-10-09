@@ -211,7 +211,12 @@ test("staff resend a failed invoice email to another address, made the billing e
         message: doc.documentElement.getBoundingClientRect().height,
       };
     });
-  await expect.poll(async () => (await inside()).links).toEqual([["View and pay invoice", null]]);
+  await expect
+    .poll(async () => (await inside()).links)
+    .toEqual([
+      ["View and pay invoice", null],
+      ["Email settings", `${ADDRESS}/emails`],
+    ]);
   const shown = await inside();
   expect(shown.said).toContain("Here is this month's invoice.");
   // Fitted to the message, so that the page scrolls rather than the frame.

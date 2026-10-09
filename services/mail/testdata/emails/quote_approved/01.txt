@@ -22,5 +22,5 @@ The invoice comes in an email of its own. Questions? Reply to this email.
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Northwind Cycles approved a quote from Fjord Works, at billing.fjord.example.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Northwind Cycles approved a quote from Fjord Works, at billing.fjord.example. Email settings: https://billing.fjord.example/emails
 Powered by BillCycle

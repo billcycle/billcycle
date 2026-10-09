@@ -394,8 +394,11 @@ func (r *Renderer) fill(s Shared, template string, params map[string]any) *fill 
 	}
 	f := &fill{p: params, c: r.catalog(language(s.Language)), v: Values{}, host: r.host}
 	sharedValues(s, f)
+	f.set("email.settings_url", r.public+"/emails")
 	// Of what emails share, each kind is given what it declares: an email
-	// to staff has no contact, and only some carry a file or a message.
+	// to staff has no contact, only some carry a file or a message, and
+	// only those to a customer that the portal's choices reach link to
+	// them.
 	for name := range f.v {
 		if _, ok := r.vocabs[template][name]; !ok {
 			delete(f.v, name)

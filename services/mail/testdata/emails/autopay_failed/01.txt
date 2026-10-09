@@ -24,5 +24,5 @@ Or use another card: http://localhost:8080/payment-methods for autopay. We try 4
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Kestrel Law with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Kestrel Law with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices. Email settings: https://billing.fjord.example/emails
 Powered by BillCycle

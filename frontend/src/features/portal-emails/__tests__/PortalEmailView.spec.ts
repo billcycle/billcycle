@@ -119,6 +119,18 @@ describe("an email as it landed, in the portal", () => {
     expect(pdf!.getAttribute("target")).toBe("_blank");
   });
 
+  it("opens a link the email kept, its foot's Email settings, in a tab of its own", async () => {
+    const kept = '<a href="https://billing.example/emails">Email settings</a>';
+    const w = await open({ "GET /portal/emails/37": { ...invoice, html: HTML.replace("</body>", `${kept}</body>`) } });
+    const [button, , settings] = [...(await load(w)).contentDocument!.querySelectorAll("a")];
+    expect(button!.hasAttribute("href")).toBe(false);
+    expect([settings!.getAttribute("href"), settings!.getAttribute("target"), settings!.getAttribute("rel")]).toEqual([
+      "https://billing.example/emails",
+      "_blank",
+      "noopener",
+    ]);
+  });
+
   it("leads to the quote an email carried, and opens its PDF in the browser's viewer", async () => {
     const w = await open({ "GET /portal/emails/38": quote }, "/emails/38");
     expect(head(w)[4]).toEqual(["Link", "Its button works from the email itself, not here. Open QUO-2026-0090"]);
