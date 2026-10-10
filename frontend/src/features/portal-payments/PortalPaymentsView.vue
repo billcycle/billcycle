@@ -216,7 +216,7 @@ async function use(): Promise<void> {
       <div v-if="fees" class="col-sm-6 col-lg-4">
         <KpiTile :label="fees.label" :icon="fees.icon" :value="fees.value" :extra="fees.extra">
           <template v-if="fees.bank" #sub>
-            <RouterLink v-if="session.can('methods')" :to="{ name: 'portal-methods' }">{{
+            <RouterLink v-if="session.can('methods')" :to="{ name: 'portal-methods', query: { add: 'bank' } }">{{
               t("portalPayments.bankHasNone")
             }}</RouterLink>
             <template v-else>{{ t("portalPayments.bankHasNone") }}</template>

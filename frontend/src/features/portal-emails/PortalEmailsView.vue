@@ -65,7 +65,8 @@ const kinds = computed((): Kind[] => {
   if (!p) {
     return [];
   }
-  const invoices = t("portalEmails.invoicesSub");
+  // An invoice's link pays it while customers can pay online, as its email's button says.
+  const invoices = business.facts?.can_pay ? t("portalEmails.invoicesSubPay") : t("portalEmails.invoicesSub");
   const owner = t("portalEmails.toOwner");
   const name = business.facts?.name ?? "";
   const minutes = p.code_minutes;

@@ -252,7 +252,7 @@ describe("the portal's subscriptions", () => {
       const w = await open([care, old], { "GET /portal/autopay": autopayOn });
       expect(w.get('[data-test="how-autopay"] h2').text()).toBe("How autopay works");
       expect(how(w)).toEqual(drawn);
-      expect(w.get('[data-test="how-fee"] a').attributes("href")).toBe("/payment-methods");
+      expect(w.get('[data-test="how-fee"] a').attributes("href")).toBe("/payment-methods?add=bank");
       // A person whose role does not keep the payment methods is told the same, without the way there.
       usePortalSessionStore().me = jamie;
       await flushPromises();
@@ -261,7 +261,7 @@ describe("the portal's subscriptions", () => {
       usePortalSessionStore().me = dana;
       await flushPromises();
       expect(icons(w)).toEqual(["bi-envelope", "bi-arrow-repeat", "bi-credit-card", "bi-toggle-off"]);
-      expect(w.get('[data-test="how-fee"] a').attributes("href")).toBe("/payment-methods");
+      expect(w.get('[data-test="how-fee"] a').attributes("href")).toBe("/payment-methods?add=bank");
       // It comes after the subscriptions.
       const page = w.get('[data-test="how-autopay"]').element;
       expect(page.previousElementSibling?.getAttribute("data-test")).toBe("subscription");

@@ -597,6 +597,37 @@ describe("a card the bank wants approved", () => {
   });
 });
 
+describe("asked to add one by a link from elsewhere in the portal", () => {
+  it.each([
+    ["Home's Add", "/payment-methods?add=card", "Add a card"],
+    ["Add a bank account", "/payment-methods?add=bank", "Add a bank account"],
+  ])("opens the window to save one from %s, and keeps no query", async (_, at, title) => {
+    const shown = new Promise<void>((resolve) =>
+      document.body.addEventListener("shown.bs.modal", () => resolve(), { once: true }),
+    );
+    await open(harbor, {}, at);
+    await shown;
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/payment-methods");
+    expect(dialog().get(".modal-title").text()).toBe(title);
+    expect(dialog().classes()).toContain("show");
+    expect(dialog().find(".bc-payel").exists()).toBe(true);
+  });
+
+  it("opens nothing while saving is turned off, nor for a way it does not know", async () => {
+    const opening = open(harbor, {}, "/payment-methods?add=card");
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, save_methods: false } };
+    await opening;
+    expect(router.currentRoute.value.fullPath).toBe("/payment-methods");
+    expect(dialog().find(".bc-payel").exists()).toBe(false);
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open(harbor, {}, "/payment-methods?add=paypal");
+    expect(dialog().find(".bc-payel").exists()).toBe(false);
+  });
+});
+
 describe("removing one", () => {
   it("removes it at once, says so, and reads what is saved again", async () => {
     let removed!: () => void;
@@ -628,6 +659,34 @@ describe("removing one", () => {
     await flushPromises();
     expect(toasts()).toEqual([["danger", "The database did not answer."]]);
     expect(asked(fetchMock).filter((a) => a === GET)).toHaveLength(3);
+  });
+});
+
+describe("nothing saved, with autopay offered", () => {
+  it.each([
+    [
+      "one subscription for it to pay",
+      [care, old],
+      "Save a way to pay, and autopay can pay your subscription's invoices by itself.",
+    ],
+    [
+      "two subscriptions for it to pay",
+      [care, hosting, old],
+      "Save a way to pay, and autopay can pay your subscriptions' invoices by itself.",
+    ],
+  ])("says, with %s, that a way saved lets autopay pay it, as drawn", async (_, subscriptions, said2) => {
+    const w = await open({ ...harbor, saved: [] }, { [SUBS]: { subscriptions, today } });
+    expect(said(w.get(".bc-empty"))).toBe(`Nothing saved yet Each invoice waits for you to pay it. ${said2}`);
+  });
+
+  it("says a way saved pays next time while autopay is not offered, or has only ended subscriptions", async () => {
+    let w = await open({ ...harbor, saved: [] }, { [SUBS]: { subscriptions: [old], today } });
+    expect(said(w.get(".bc-empty"))).toContain("and pay with it next time without typing it in again.");
+    w.unmount();
+    const opening = open({ ...harbor, saved: [] }, { [SUBS]: { subscriptions: [care], today } });
+    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, autopay: false } };
+    w = await opening;
+    expect(said(w.get(".bc-empty"))).toContain("and pay with it next time without typing it in again.");
   });
 });
 
@@ -880,7 +939,8 @@ describe("a card that runs out before autopay charges it", () => {
         "Website care, with the card fee. Replace it before then, or that charge will fail. Replace card",
     );
     expect(warning(w).get("b").text()).toBe("Visa ••1881 expires at the end of December 2026.");
-    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 12/26 · pays Website care Replace Remove");
+    // Its row has Replace alone, as drawn.
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 12/26 · pays Website care Replace");
     await add(w, "Replace card");
     expect(dialog().get(".modal-title").text()).toBe("Replace Visa ••1881");
   });
@@ -900,6 +960,15 @@ describe("a card that runs out before autopay charges it", () => {
     // Where nothing more can be saved, there is nothing to replace it with here.
     w = await open({ ...harbor, saved: [granite], ready: false }, { [AUTOPAY]: onGranite, ...paying });
     expect(warning(w).find("button").exists()).toBe(false);
+    // The row then keeps its Remove, off, saying why, as any card autopay charges does.
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 12/26 · pays Website care Remove");
+    w.unmount();
+    // One autopay does not charge keeps Remove beside Replace.
+    w = await open(
+      { ...harbor, saved: [granite, ledyard] },
+      { [AUTOPAY]: { ...onGranite, method: ledyard }, ...paying },
+    );
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Expires 12/26 · saved Dec 3 Replace Remove");
   });
 
   it("says nothing while the card lasts past the next charge, autopay charges nothing, or charges another", async () => {
@@ -907,7 +976,7 @@ describe("a card that runs out before autopay charges it", () => {
     let w = await open({ ...harbor, saved: [january] }, { [AUTOPAY]: { ...onGranite, method: january }, ...paying });
     expect(warning(w).exists()).toBe(false);
     // It runs out next month, which is soon all the same.
-    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 01/27 · pays Website care Replace Remove");
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 01/27 · pays Website care Replace");
     w.unmount();
     for (const more of [
       { [AUTOPAY]: { ...onGranite, status: "paused" as const }, ...paying },

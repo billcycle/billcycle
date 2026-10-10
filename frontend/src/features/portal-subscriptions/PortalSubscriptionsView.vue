@@ -294,7 +294,7 @@ const how = computed(() => {
                   >{{ " " + t("portalSubscriptions.how.noBankFee")
                   }}<template v-if="session.can('methods') && business.portal.save_methods"
                     >{{ " "
-                    }}<RouterLink :to="{ name: 'portal-methods' }">{{
+                    }}<RouterLink :to="{ name: 'portal-methods', query: { add: 'bank' } }">{{
                       t("portalSubscriptions.how.addBank")
                     }}</RouterLink></template
                   ></template

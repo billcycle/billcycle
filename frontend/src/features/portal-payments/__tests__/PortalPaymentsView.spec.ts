@@ -329,7 +329,7 @@ describe("Payments and autopay", () => {
     expect(w.findAll(".row > div").map((d) => d.classes())).toEqual(
       Array.from({ length: 3 }, () => ["col-sm-6", "col-lg-4"]),
     );
-    expect(w.get(".bc-kpi .sub a").attributes("href")).toBe("/payment-methods");
+    expect(w.get(".bc-kpi .sub a").attributes("href")).toBe("/payment-methods?add=bank");
     // The payment autopay made says so under how it came.
     expect(cells(w)[0]![2]).toEqual(["VISAVisa ••4242", "Autopay"]);
 

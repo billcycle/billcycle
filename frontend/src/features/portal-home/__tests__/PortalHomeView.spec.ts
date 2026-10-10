@@ -587,7 +587,7 @@ describe("a new customer's first invoice", () => {
       [
         "Add a payment method",
         "A card or bank account, kept by Stripe. Nothing is charged now.",
-        "Add /payment-methods",
+        "Add /payment-methods?add=card",
       ],
       [
         "Pay your subscription automatically",
@@ -689,7 +689,7 @@ describe("a new customer's first invoice", () => {
       account.autopay = { ...glance("off"), kinds: [...kinds] };
       const w = open(fresh);
       await flushPromises();
-      expect(steps(w)[0]).toEqual(["Add a payment method", said, "Add /payment-methods"]);
+      expect(steps(w)[0]).toEqual(["Add a payment method", said, "Add /payment-methods?add=card"]);
       w.unmount();
     }
   });
@@ -708,7 +708,7 @@ describe("a new customer's first invoice", () => {
       const w = open(fresh);
       await flushPromises();
       expect(steps(w).map((s) => s[2])).toEqual([
-        "Add /payment-methods",
+        "Add /payment-methods?add=card",
         "Turn on /subscriptions/8?autopay=on",
         "Check /account",
         "Done",

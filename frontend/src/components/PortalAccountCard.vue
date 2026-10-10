@@ -167,7 +167,7 @@ const standing = computed(() => {
             bare
           />
         </div>
-        <RouterLink v-if="payable" :to="{ name: 'portal-pay' }" class="btn btn-primary w-100 mt-3">{{
+        <RouterLink v-if="payable" :to="{ name: 'portal-pay' }" class="btn btn-primary w-100 mt-2">{{
           t("portal.payNow")
         }}</RouterLink>
       </template>

@@ -195,7 +195,7 @@ const steps = computed((): Step[] => {
         ? t("portalHome.methodStepSubPayPal")
         : t("portalHome.methodStepSub"),
       done: (account.autopay?.methods ?? []).length > 0,
-      to: { name: "portal-methods" },
+      to: { name: "portal-methods", query: { add: "card" } },
       go: t("portalHome.methodStepGo"),
     },
     {

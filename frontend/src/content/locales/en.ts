@@ -1160,6 +1160,10 @@ export const en = {
       "Each invoice waits for you to pay it. Save a card or bank account, and pay with it next time without typing it in again.",
     nothingSubPayPal:
       "Each invoice waits for you to pay it. Save a card, bank account or PayPal account, and pay with it next time without giving its details again.",
+    // The same while autopay is offered and has a subscription to pay, as the drawing's: "Each invoice waits for you to
+    // pay it. Save a way to pay, and autopay can pay your subscription's invoices by itself."
+    nothingSubAutopay:
+      "Each invoice waits for you to pay it. Save a way to pay, and autopay can pay your subscriptions' invoices by itself. | Each invoice waits for you to pay it. Save a way to pay, and autopay can pay your subscription's invoices by itself. | Each invoice waits for you to pay it. Save a way to pay, and autopay can pay your subscriptions' invoices by itself.",
     notOnline: "{business} doesn't take cards or bank accounts online yet, so none can be saved.",
     notOnlineNoName: "Cards and bank accounts aren't taken online yet, so none can be saved.",
     // While card fees were paid this year and no bank account is saved, with Add one a link: "You have paid $128.84 in
@@ -2130,6 +2134,8 @@ export const en = {
     mineSub: "Sent to {email}.",
     invoices: "Invoices",
     invoicesSub: "Each new invoice, with a link to view it.",
+    // The same while invoices can be paid online, which the link does.
+    invoicesSubPay: "Each new invoice, with a link to view and pay it.",
     // After invoicesSub while theirs is the only address invoices go to, which keeps the switch on.
     invoicesOnly: "Always sent while no other address gets them.",
     quotes: "Quotes",
