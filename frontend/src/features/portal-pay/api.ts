@@ -31,7 +31,8 @@ export interface CardFee {
 // SavedMethod is a card, bank account or PayPal account the customer saved, as the portal shows it (methodResponse,
 // savedResponse): its ID, which pays with it and removes it; the way it pays; the card's brand in the payment
 // provider's word and its expiry, or the account's bank, "" when the provider did not say; its last four digits; a
-// PayPal account's address, which it is shown by, "" for a card or bank account; and when it was saved.
+// PayPal account's address, which it is shown by, "" for a card or bank account; and when it was saved. The Pay page
+// is told besides whether autopay charges it (autopay), which it says beside it.
 export interface SavedMethod {
   id: number;
   method: PayWay;
@@ -42,6 +43,7 @@ export interface SavedMethod {
   exp_year: number;
   email: string;
   saved_at: string;
+  autopay?: boolean;
 }
 
 // ToPay is what the Pay page starts from (payResponse): whether the payment provider of cards and bank accounts takes

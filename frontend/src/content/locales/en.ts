@@ -948,6 +948,10 @@ export const en = {
     savedBank: "US bank account · saved",
     // A saved PayPal account, under "PayPal": "stay{'@'}blueheroninn.example · saved".
     savedPayPal: "{email} · saved",
+    // The same of the one autopay charges: "Expires 04/28 · saved, and autopay uses it".
+    autopayCard: "Expires {expiry} · saved, and autopay uses it",
+    autopayBank: "US bank account · saved, and autopay uses it",
+    autopayPayPal: "{email} · saved, and autopay uses it",
     // The way to pay with one not saved, typed into the field, and what it costs: "A card adds the 3% fee; a bank
     // account has none".
     another: {
