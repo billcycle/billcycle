@@ -8,13 +8,14 @@ import KpiTile from "@/components/KpiTile.vue";
 import type { Aging } from "@/features/reports/api";
 import { AGES, AGE_COLOURS } from "@/features/reports/ages";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
-import { monthDay } from "@/utils/dates";
 
 // Aging, as drawn: what is owed today by how late it is, by admin's home's spans, so that its totals are home's. The
 // figures: in all, overdue (in red while anything is), not yet due, and the invoice overdue the longest. Then the spans
 // as home's stacked bar and as a table with each one's share; the invoices overdue, the longest first, each opening its
 // invoice; and every customer who owes anything in the same spans, the most overdue first, each opening the customer.
 // The drawing's Statement button over the customers is left out: a statement is one customer's, and this lists many.
+// A due day is written as the drawing writes a short day, with its year when it is not this year's, so that an invoice
+// overdue since last year does not read as due this year.
 const props = defineProps<{ report: Aging }>();
 const { t } = useI18n();
 const words = useReportWords();
@@ -195,7 +196,7 @@ function open(to: RouteLocationRaw, event: MouseEvent): void {
                 </td>
                 <td class="d-none d-md-table-cell">{{ i.customer }}</td>
                 <td>
-                  <span class="bc-num text-nowrap">{{ monthDay(i.due_on) }}</span>
+                  <span class="bc-num text-nowrap">{{ words.day(i.due_on, report.today) }}</span>
                 </td>
                 <td class="bc-money d-none d-sm-table-cell">
                   <span class="text-danger">{{ words.count(i.days) }}</span>
