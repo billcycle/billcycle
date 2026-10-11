@@ -207,6 +207,9 @@ describe("an invoice opened from its email", () => {
     expect(pdf.text()).toBe("Download invoice");
     expect(pdf.attributes("href")).toBe("/api/v1/links/4-Hq2Lk7/pdf?download=1");
     expect(pdf.find(".bi-file-earmark-pdf").exists()).toBe(true);
+    // It fills the box with its icon and words at the left, as the drawing draws every icon button.
+    expect(pdf.classes()).toEqual(expect.arrayContaining(["d-inline-flex", "align-items-center", "gap-2"]));
+    expect(pdf.classes()).not.toContain("justify-content-center");
     // Nothing is left to pay, so the box says nothing of forwarding it to whoever pays; the bar still signs in.
     expect(box().find(".bc-label").exists()).toBe(false);
     expect(box().find(".bc-figure").exists()).toBe(false);
@@ -310,6 +313,10 @@ describe("an invoice opened from its email", () => {
     expect(receipt!.attributes("href")).toBe("/api/v1/links/4-Hq2Lk7/receipts/PAY-2026-0415?download=1");
     expect(receipt!.find(".bi-download").exists()).toBe(true);
     expect(pdf!.text()).toBe("Download invoice");
+    for (const b of [receipt!, pdf!]) {
+      expect(b.classes()).toContain("d-inline-flex");
+      expect(b.classes()).not.toContain("justify-content-center");
+    }
   });
 
   it("thanks whoever paid a part of it on the page over what is still owed", async () => {

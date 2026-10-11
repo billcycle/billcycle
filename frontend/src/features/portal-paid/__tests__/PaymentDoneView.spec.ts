@@ -110,6 +110,11 @@ describe("the page after paying", () => {
       ["Download receipt", "/api/v1/portal/payments/PAY-2026-0415/receipt?download=1", true],
       ["Back to your account", "/", false],
     ]);
+    // The receipt's button keeps its icon and words at the left of the box it fills, as the drawing has it.
+    const receipt = wrapper!.get(".d-grid a.btn-primary");
+    expect(receipt.find(".bi-download").exists()).toBe(true);
+    expect(receipt.classes()).toContain("d-inline-flex");
+    expect(receipt.classes()).not.toContain("justify-content-center");
   });
 
   it.each<[string, Partial<Paid>, string, string[], string]>([

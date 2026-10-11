@@ -250,6 +250,10 @@ describe("recording a payment", () => {
     expect(problem().exists()).toBe(false);
     expect(recordButton().text()).toBe("Record $1,000.00");
     expect(recordButton().element.disabled).toBe(false);
+    // Record carries the drawing's check, with its icon and words at the left of the full-width button.
+    expect(recordButton().find(".bi-check2").exists()).toBe(true);
+    expect(recordButton().classes()).toContain("d-inline-flex");
+    expect(recordButton().classes()).not.toContain("justify-content-center");
     expect(card("Summary").get("p").text()).toBe("It takes the number PAY-2026-0415.");
     // What it leaves owed, with an overdue invoice among them.
     expect(card("What is still owed").get("p").text()).toBe(

@@ -645,10 +645,10 @@ async function submit(): Promise<void> {
             <div v-if="formError" class="text-danger small mt-3" role="alert">{{ formError }}</div>
             <button
               type="submit"
-              class="btn btn-primary w-100 mt-3 d-inline-flex align-items-center justify-content-center gap-2"
+              class="btn btn-primary w-100 mt-3 d-inline-flex align-items-center gap-2"
               :disabled="!ready || busy"
             >
-              <i class="bi bi-check-lg" aria-hidden="true"></i
+              <i class="bi bi-check2" aria-hidden="true"></i
               >{{ t("payments.new.recordAmount", { amount: amount(typedAmount) }) }}
             </button>
             <p class="small text-body-secondary mt-2 mb-0">

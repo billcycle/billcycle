@@ -1062,6 +1062,10 @@ describe("a draft", () => {
     ]);
     expect(ready!.get("ul").classes()).toContain("mb-3");
     expect(ready!.get("button").text()).toBe("Send");
+    // Send fills the card with its icon and words at the left, as the drawing draws it.
+    expect(ready!.find("button .bi-send").exists()).toBe(true);
+    expect(ready!.get("button").classes()).toContain("d-inline-flex");
+    expect(ready!.get("button").classes()).not.toContain("justify-content-center");
   });
 
   it("offers in the email to pay the draft, by the ways named, while it can be paid online, and checks them", async () => {

@@ -340,14 +340,11 @@ const renewing = useAction(async () => {
                     <a
                       v-if="paidBy"
                       :href="linkReceipt(token, paidBy.number)"
-                      class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2"
+                      class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
                     >
                       <i class="bi bi-download" aria-hidden="true"></i>{{ t("links.paidReceipt") }}
                     </a>
-                    <a
-                      :href="linkPDF(token)"
-                      class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2"
-                    >
+                    <a :href="linkPDF(token)" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
                       <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.paidPdf") }}
                     </a>
                   </div>
