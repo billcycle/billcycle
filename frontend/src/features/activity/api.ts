@@ -13,6 +13,7 @@ export type Area =
   | "late_fees"
   | "payments"
   | "subscriptions"
+  | "autopay"
   | "credit_notes"
   | "customers"
   | "portal"

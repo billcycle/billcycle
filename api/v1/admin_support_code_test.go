@@ -153,7 +153,7 @@ func TestSupportCodesThroughTheAPI(t *testing.T) {
 		[]string{"support_code", "autopay_on"}) {
 		t.Errorf("Kestrel was emailed %q", templates)
 	}
-	trail := actions(a.activity(sam, "?area=payments"))
+	trail := actions(a.activity(sam, "?area=autopay"))
 	for _, want := range []string{"payments.code_sent by Sam Ortiz", "payments.autopay_on by Sam Ortiz"} {
 		if !slices.Contains(trail, want) {
 			t.Errorf("the trail has %q, not %q", trail, want)

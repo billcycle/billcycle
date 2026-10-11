@@ -226,6 +226,17 @@ describe("Activity", () => {
     const only = await open();
     expect(options(only, "Who")).toEqual(["Anyone", "Sam Ortiz"]);
     expect(options(only, "What")).toEqual(["Everything", "Sign-ins"]);
+    wrapper!.unmount();
+
+    // Autopay is offered apart from the payments it makes, after the subscriptions it pays, as drawn.
+    serve(page([signedIn]), {
+      people: [],
+      billcycle: true,
+      customers: false,
+      areas: ["payments", "subscriptions", "autopay"],
+    });
+    const money = await open();
+    expect(options(money, "What")).toEqual(["Everything", "Payments", "Subscriptions", "Autopay"]);
   });
 
   it("filters by who in the page's address, says what it found, and clears", async () => {
@@ -306,6 +317,7 @@ describe("Activity", () => {
     ["/activity?customer=harbor-pine-dental&what=customers&when=any", "5 entries about Harbor & Pine Dental"],
     ["/activity?what=customers", "5 entries about customers in the last 30 days"],
     ["/activity?what=quotes&when=last7", "5 entries about quotes in the last 7 days"],
+    ["/activity?what=autopay&when=last7", "5 entries about autopay in the last 7 days"],
     ["/activity?when=any", "5 entries"],
   ])("says what %s found", async (path, words) => {
     serve(page(trail));

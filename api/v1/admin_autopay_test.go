@@ -259,7 +259,7 @@ func TestStaffAutopayThroughTheAPI(t *testing.T) {
 	if n := a.rows(&models.Email{}); n != emails {
 		t.Errorf("turning autopay off queued %d emails", n-emails)
 	}
-	if trail := actions(a.activity(sam, "?area=payments")); !slices.Contains(trail, "payments.autopay_off by Sam Ortiz") {
+	if trail := actions(a.activity(sam, "?area=autopay")); !slices.Contains(trail, "payments.autopay_off by Sam Ortiz") {
 		t.Errorf("the trail has %q", trail)
 	}
 	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: body}), http.StatusConflict,

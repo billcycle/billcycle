@@ -70,6 +70,12 @@ const (
 	// AreaSubscriptions is the subscriptions: setting them up and changing
 	// them.
 	AreaSubscriptions = "subscriptions"
+	// AreaAutopay is autopay, as the drawing offers it apart: a customer's
+	// autopay turned on, moved, paused and turned off, the support code
+	// staff send to turn it on, and its tries that were declined. A charge
+	// that goes through is a payment, kept with the payments; a change to
+	// its retry days is a setting, kept with the settings.
+	AreaAutopay = "autopay"
 	// AreaCreditNotes is the credit notes: issuing them, sending them,
 	// refunding them and voiding them, and the shares of them an invoice
 	// voided gave back. What of their credit invoices took is the payments'
@@ -93,8 +99,8 @@ const (
 
 // areas are the areas in the order the page offers them.
 var areas = []string{
-	AreaSignIns, AreaSettings, AreaQuotes, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaCreditNotes,
-	AreaCustomers, AreaPortal, AreaProjects, AreaProducts,
+	AreaSignIns, AreaSettings, AreaQuotes, AreaInvoices, AreaLateFees, AreaPayments, AreaSubscriptions, AreaAutopay,
+	AreaCreditNotes, AreaCustomers, AreaPortal, AreaProjects, AreaProducts,
 }
 
 // actions are every action the trail records, by the area it is in. An
@@ -122,7 +128,10 @@ var actions = map[string]string{
 	staff.ActionBackupCodesMade: AreaSignIns,
 
 	// A customer's contact choosing how they get into the portal, and staff
-	// sending them a way in: the invitation, or a sign-in link.
+	// sending them a way in: the invitation, or a sign-in link. The link to
+	// turn autopay on is such a way in, and stays here though it is about
+	// autopay: an entry here, unlike one about the customer's records, does
+	// not count as using a customer an import made (AboutRecords).
 	portal.ActionPasswordSet:     AreaSignIns,
 	portal.ActionPasswordRemoved: AreaSignIns,
 	portal.ActionSignedOutOthers: AreaSignIns,
@@ -198,21 +207,22 @@ var actions = map[string]string{
 	payments.ActionKeptAsCredit: AreaPayments,
 	// Autopay's tries, each about the invoice it charged: one declined, the
 	// last declined and the invoice given up on, and staff asking the
-	// customer for another card, kept with the payments autopay makes.
-	payments.ActionAutopayDeclined: AreaPayments,
-	payments.ActionAutopayGaveUp:   AreaPayments,
-	payments.ActionAutopayAsked:    AreaPayments,
+	// customer for another card.
+	payments.ActionAutopayDeclined: AreaAutopay,
+	payments.ActionAutopayGaveUp:   AreaAutopay,
+	payments.ActionAutopayAsked:    AreaAutopay,
 	// Autopay turned on, moved to another method or day, paused when its
-	// method went, and turned off are the customer's say over how they pay,
-	// so they are kept with the payments it makes.
-	payments.ActionAutopayOn:     AreaPayments,
-	payments.ActionAutopayMoved:  AreaPayments,
-	payments.ActionAutopayDay:    AreaPayments,
-	payments.ActionAutopayPaused: AreaPayments,
-	payments.ActionAutopayOff:    AreaPayments,
+	// method went, and turned off are the customer's say over how they pay.
+	payments.ActionAutopayOn:     AreaAutopay,
+	payments.ActionAutopayMoved:  AreaAutopay,
+	payments.ActionAutopayDay:    AreaAutopay,
+	payments.ActionAutopayPaused: AreaAutopay,
+	payments.ActionAutopayOff:    AreaAutopay,
 	// A support code sent for the customer to read back is staff asking to
 	// turn their autopay on, kept beside it.
-	payments.ActionCodeSent:       AreaPayments,
+	payments.ActionCodeSent: AreaAutopay,
+	// A reminder that a saved card is about to expire is about the card,
+	// whatever pays with it, so it is kept with the methods saved.
 	payments.ActionExpiryReminded: AreaPayments,
 	// Staff asking the customer for a payment method, from their page, is
 	// kept with the methods they save.
