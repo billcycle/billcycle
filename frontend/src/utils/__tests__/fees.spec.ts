@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { cardFee, feeTerms } from "@/utils/fees";
+import { cardFee, feeName, feeTerms } from "@/utils/fees";
 
 // The same cases as the server's, which works the fee out the same way (services/payments/online_test.go).
 describe("cardFee", () => {
@@ -30,5 +30,19 @@ describe("feeTerms", () => {
     ["in another currency", 2.9, 30, "EUR", "2.9% + €0.30"],
   ])("%s", (_, percent, fixed, currency, want) => {
     expect(feeTerms(percent, fixed, currency, "en-US")).toBe(want);
+  });
+});
+
+// A fee as a page names it: by its terms, or by its name alone where it kept neither a percent nor a fixed part, as an
+// import may have brought one, rather than "0%".
+describe("feeName", () => {
+  it.each([
+    ["a card's, by its terms", "payments.view.cardFee", 2.9, 30, "Card processing fee, 2.9% + $0.30"],
+    ["a fixed amount alone", "payments.view.cardFee", 0, 50, "Card processing fee, $0.50"],
+    ["PayPal's, by its terms", "portalInvoice.payPalFee", 3.5, 0, "PayPal fee, 3.5%"],
+    ["a card's kept without its terms", "payments.view.cardFee", 0, 0, "Card processing fee"],
+    ["PayPal's kept without its terms", "portalInvoice.payPalFee", 0, 0, "PayPal fee"],
+  ])("%s", (_, key, percent, fixed, want) => {
+    expect(feeName(key, percent, fixed, "USD", "en-US")).toBe(want);
   });
 });

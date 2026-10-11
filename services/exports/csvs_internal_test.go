@@ -215,7 +215,8 @@ func TestInvoicesTable(t *testing.T) {
 // Payments are written as the list exports them: a receipt only once the
 // money came in, how each came and by what, the fee on top, the day a bank
 // payment should clear, and why one failed; and beside them what the
-// provider kept for each one's disputes, in the currency it kept it in.
+// provider kept of each one as its processing fee, and for its disputes,
+// each in the currency it kept it in, and blank while it has said none.
 func TestPaymentsTable(t *testing.T) {
 	r := &records{
 		today: "2026-12-08", zone: newYork(t),
@@ -231,31 +232,32 @@ func TestPaymentsTable(t *testing.T) {
 				Autopay: true},
 			{ID: 4, Number: "PAY-4", CustomerID: 1, Status: models.PaymentSucceeded, Method: models.MethodCard,
 				CardBrand: "visa", Last4: "4242", Currency: "USD", Amount: 95000, Fee: 2785, ReceivedOn: "2026-11-01",
-				Provider: "stripe", RecordedBy: "Alex Rivera"},
+				Provider: "stripe", RecordedBy: "Alex Rivera", ProviderFee: of(int64(2867)), ProviderFeeCurrency: "USD"},
 			{ID: 5, Number: "PAY-5", CustomerID: 1, Status: models.PaymentDisputed, Method: models.MethodPayPal,
-				Currency: "USD", Amount: 1000, ReceivedOn: "2026-10-01", Provider: "paypal", DisputeFee: of(int64(1500)),
-				DisputeFeeCurrency: "USD"},
+				Currency: "USD", Amount: 1000, ReceivedOn: "2026-10-01", Provider: "paypal", ProviderFee: of(int64(84)),
+				ProviderFeeCurrency: "USD", DisputeFee: of(int64(1500)), DisputeFeeCurrency: "USD"},
 			{ID: 6, Number: "PAY-6", CustomerID: 1, Status: models.PaymentSucceeded, Method: models.MethodCard,
-				Currency: "EUR", Amount: 2000, ReceivedOn: "2026-09-01", Provider: "stripe", DisputeFee: of(int64(0)),
-				DisputeFeeCurrency: "JPY"},
+				Currency: "EUR", Amount: 2000, ReceivedOn: "2026-09-01", Provider: "stripe", ProviderFee: of(int64(0)),
+				ProviderFeeCurrency: "GBP", DisputeFee: of(int64(0)), DisputeFeeCurrency: "JPY"},
 		},
 		failures: map[uint64]string{3: "The account is closed."},
 	}
 	wantRows(t, paymentsTable(r, r.payments), [][]string{
 		{"Payment", "Receipt", "Customer", "Date", "How it came", "Method", "Currency", "Amount", "Fee", "Status",
-			"Clears about", "Why it failed", "Dispute fee", "Dispute fee currency"},
+			"Clears about", "Why it failed", "Provider's fee", "Provider's fee currency", "Dispute fee",
+			"Dispute fee currency"},
 		{"PAY-1", "RCT-1", "Harbor & Pine Dental", "2026-12-01", "Recorded by Sam Ortiz", "Check 3134", "USD", "950.00",
-			"0.00", "Succeeded", "", "", "", ""},
+			"0.00", "Succeeded", "", "", "", "", "", ""},
 		{"PAY-2", "", "Harbor & Pine Dental", "2026-12-04", "Paid online", "Ledyard Bank ••3307", "USD", "1604.10",
-			"0.00", "Pending", "2026-12-10", "", "", ""},
+			"0.00", "Pending", "2026-12-10", "", "", "", "", ""},
 		{"PAY-3", "", "Harbor & Pine Dental", "2026-11-02", "Autopay", "Bank account ••3307", "USD", "1604.10", "0.00",
-			"Failed", "", "The account is closed.", "", ""},
+			"Failed", "", "The account is closed.", "", "", "", ""},
 		{"PAY-4", "RCT-4", "Harbor & Pine Dental", "2026-11-01", "Charged by Alex Rivera", "Visa ••4242", "USD",
-			"950.00", "27.85", "Succeeded", "", "", "", ""},
+			"950.00", "27.85", "Succeeded", "", "", "28.67", "USD", "", ""},
 		{"PAY-5", "RCT-5", "Harbor & Pine Dental", "2026-10-01", "Paid online", "PayPal", "USD", "10.00", "0.00",
-			"Disputed", "", "", "15.00", "USD"},
+			"Disputed", "", "", "0.84", "USD", "15.00", "USD"},
 		{"PAY-6", "RCT-6", "Harbor & Pine Dental", "2026-09-01", "Paid online", "Card", "EUR", "20.00", "0.00",
-			"Succeeded", "", "", "0", "JPY"},
+			"Succeeded", "", "", "0.00", "GBP", "0", "JPY"},
 	})
 }
 
@@ -608,7 +610,7 @@ func TestWriteTableThatCannotWrite(t *testing.T) {
 
 // The records are looked up by their IDs: a send counts only for a draft
 // still waiting to go, why a payment failed only for one that failed, and
-// a late fee removed as one added, never as one standing.
+// a late fee removed as one added, in its place among its invoice's.
 func TestIndex(t *testing.T) {
 	failedAt := time.Date(2026, 12, 1, 15, 0, 0, 0, time.UTC)
 	r := &records{
@@ -637,8 +639,8 @@ func TestIndex(t *testing.T) {
 	if !maps.Equal(r.failures, map[uint64]string{7: "Declined"}) {
 		t.Errorf("failures = %v", r.failures)
 	}
-	if standing, added := r.fees[3], r.feesAdded[3]; len(standing) != 1 || standing[0].ID != 2 || len(added) != 2 {
-		t.Errorf("late fees standing: %v, added: %v", standing, added)
+	if added := r.feesAdded[3]; len(added) != 2 || added[0].ID != 1 || added[1].ID != 2 {
+		t.Errorf("late fees added: %v", added)
 	}
 	if r.staff[3] != "Alex Rivera" || r.tasks[5] != "Wiring" || r.invoiceNumber(of(uint64(4))) != "" ||
 		r.customerName(nil) != "" || r.customerName(of(uint64(1))) != "" || r.day(nil) != "" {

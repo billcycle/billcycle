@@ -120,6 +120,8 @@ var english = map[string]string{ //nolint:gosec // words, a credit note's among 
 	"payments.csv.refundOf":                     "Refund of",
 	"payments.csv.to":                           "To",
 	"payments.csv.by":                           "By",
+	"exports.csv.payments.providerFee":          "Provider's fee",
+	"exports.csv.payments.providerFeeCurrency":  "Provider's fee currency",
 	"exports.csv.payments.disputeFee":           "Dispute fee",
 	"exports.csv.payments.disputeFeeCurrency":   "Dispute fee currency",
 	"payments.recordedBy":                       "Recorded by {who}",
@@ -202,9 +204,8 @@ var english = map[string]string{ //nolint:gosec // words, a credit note's among 
 	"products.price":           "Price",
 	"products.description":     "Description",
 	"exports.csv.archived":     "Archived",
-	// The import file's own: the late fees standing on an invoice, and
-	// the deposit an invoice takes off, which it writes as lines.
-	"exports.file.lateFee":   "Late fee, added {date}",
+	// The import file's own: the deposit an invoice takes off, which it
+	// writes as a line.
 	"exports.file.deposit":   "Deposit",
 	"exports.file.depositOn": "Deposit, {number}",
 	"exports.csv.yes":        "Yes",

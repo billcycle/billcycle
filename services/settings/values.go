@@ -1672,12 +1672,12 @@ const (
 // charge for paying late rather than a second bill; a smallest fee that is a
 // few hundred at most; and days within a year. A dozen fees, a year's at a
 // fee a month, is the most one invoice may take before it is a matter for a
-// person rather than a rule; an import file of everything carries each as a
-// line of its invoice, which its import makes room for.
+// person rather than a rule. An import file's invoice is held to them too:
+// the rule it was sent under, and the late fees standing on it.
 const (
-	maxLateFeePercent = 25
-	maxLateFeeLeast   = 100_000
-	maxLateFeeDay     = 365
+	MaxLateFeePercent = 25
+	MaxLateFeeLeast   = 100_000
+	MaxLateFeeDay     = 365
 	MaxLateFees       = 12
 )
 
@@ -1689,13 +1689,13 @@ func checkLateFees(l LateFees) error {
 		return err
 	}
 	hundredths := l.FeePercent * 100
-	if l.FeePercent < 0 || l.FeePercent > maxLateFeePercent || math.Abs(hundredths-math.Round(hundredths)) > 1e-6 {
+	if l.FeePercent < 0 || l.FeePercent > MaxLateFeePercent || math.Abs(hundredths-math.Round(hundredths)) > 1e-6 {
 		return invalid(SectionLateFees, "fee_percent", "%s must be from 0 to %d, to two decimal places at most.",
-			maxLateFeePercent)
+			MaxLateFeePercent)
 	}
-	if l.FeeLeast < 0 || l.FeeLeast > maxLateFeeLeast {
+	if l.FeeLeast < 0 || l.FeeLeast > MaxLateFeeLeast {
 		return invalid(SectionLateFees, "fee_least", "%s must be from 0 to %d of the currency's smallest unit.",
-			maxLateFeeLeast)
+			MaxLateFeeLeast)
 	}
 	// A fee of nothing would be promised on every invoice's terms, and add
 	// nothing.
@@ -1707,7 +1707,7 @@ func checkLateFees(l LateFees) error {
 		name       string
 		value, max int
 	}{
-		{"fee_after", l.FeeAfter, maxLateFeeDay}, {"fee_every", l.FeeEvery, maxLateFeeDay}, {"fee_most", l.FeeMost, MaxLateFees},
+		{"fee_after", l.FeeAfter, MaxLateFeeDay}, {"fee_every", l.FeeEvery, MaxLateFeeDay}, {"fee_most", l.FeeMost, MaxLateFees},
 	} {
 		if c.value < 1 || c.value > c.max {
 			return invalid(SectionLateFees, c.name, "%s must be a whole number from 1 to %d.", c.max)

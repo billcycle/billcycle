@@ -31,7 +31,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndTime, dayAndYear, dayYearAndTime, longDay, shortDay } from "@/utils/dates";
-import { feeTerms } from "@/utils/fees";
+import { feeName } from "@/utils/fees";
 import { startSentence } from "@/utils/words";
 
 // One payment, at /payments/{number}, as the drawing's: its number and where it stands, who it came from, the day and
@@ -215,12 +215,17 @@ const label = computed(() => {
     ? t("payments.view.chargedTo", { card: words.how(p.value) })
     : words.method(p.value.method, p.value.reference);
 });
-// The fee on top, named for the way it was paid and by its terms as they were then: a card's, or PayPal's.
+// The fee on top, named for the way it was paid and by its terms as they were then: a card's, or PayPal's; by its name
+// alone when it kept none (feeName).
 const feeLine = computed(() =>
   p.value
-    ? t(paypal.value ? "payments.view.payPalFee" : "payments.view.cardFee", {
-        terms: feeTerms(p.value.fee_percent, p.value.fee_fixed, p.value.currency, locale.value),
-      })
+    ? feeName(
+        paypal.value ? "payments.view.payPalFee" : "payments.view.cardFee",
+        p.value.fee_percent,
+        p.value.fee_fixed,
+        p.value.currency,
+        locale.value,
+      )
     : "",
 );
 const when = computed(() => {

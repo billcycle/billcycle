@@ -225,7 +225,7 @@ func (w *work) checkQuoteLines(q *quote, bad func(string, ...any)) {
 	if !m.read {
 		return
 	}
-	w.checkSums(bad, f.Currency, once, taxed, r.Subtotal, r.TaxTotal, r.Total)
+	w.checkSums(bad, f.Currency, once, taxed, r.Subtotal, r.TaxTotal, r.Total, 0)
 	money := func(n int64) importfile.Money { return importfile.MoneyOf(n, f.Currency) }
 	if monthly != r.MonthlyTotal {
 		bad("its lines billed every month come to %s, not its monthly_total of %s.", money(monthly),

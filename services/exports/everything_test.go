@@ -103,7 +103,7 @@ func TestEverything(t *testing.T) {
 		{"invoices.csv", []string{"", "January", "Summit Peak HOA", "2026-12-18", "", "USD", "120.00", "120.00", "Draft"}},
 		{"payments.csv", []string{
 			"PAY-2026-0002", "RCT-2026-0002", "Kestrel Law", "2026-01-14", "Recorded by Sam Ortiz", "Check 4502", "USD",
-			"1800.00", "0.00", "Part refunded", "", "", "", "",
+			"1800.00", "0.00", "Part refunded", "", "", "", "", "", "",
 		}},
 		{"refunds.csv", []string{
 			"CN-2026-0001", "Kestrel Law", "2026-02-06", "By hand", "USD", "120.00",

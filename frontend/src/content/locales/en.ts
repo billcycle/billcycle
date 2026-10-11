@@ -1757,12 +1757,15 @@ export const en = {
     receipt: "Receipt",
     downloadReceipt: "Download receipt",
     // Paid by card, how it was charged, as the receipt says it: "Charged to … Visa ••4242", "Card fee, 3% … $28.50",
-    // "Charged in all … $978.50"; the fee only for a payment that paid this invoice alone.
+    // "Charged in all … $978.50"; the fee only for a payment that paid this invoice alone. A fee kept without its terms,
+    // as an import may have brought one, by its name alone: "Card fee … $28.50".
     chargedTo: "Charged to",
     cardFee: "Card fee, {terms}",
+    cardFeePlain: "Card fee",
     chargedInAll: "Charged in all",
     // Paid with PayPal, the same of PayPal's fee: "PayPal fee, 3.5% … $21.00", "Paid in all … $621.00".
     payPalFee: "PayPal fee, {terms}",
+    payPalFeePlain: "PayPal fee",
     paidInAll: "Paid in all",
     // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901", or, for what account
     // credit paid, the day it was applied: "Paid Dec 12, from account credit".
@@ -6100,9 +6103,12 @@ export const en = {
       fees: "Fees",
       noFees: "None",
       // The card fee on top, named by its terms as they were when it was paid: "Card processing fee, 3%"; or PayPal's:
-      // "PayPal processing fee, 3.5%".
+      // "PayPal processing fee, 3.5%". One kept without its terms, as an import may have brought one, by its name
+      // alone: "Card processing fee".
       cardFee: "Card processing fee, {terms}",
+      cardFeePlain: "Card processing fee",
       payPalFee: "PayPal processing fee, {terms}",
+      payPalFeePlain: "PayPal processing fee",
       // What the payment provider kept of it as its own fee, by the provider's name, as the drawing has it: "What PayPal
       // kept −$9.88"; for a provider the words do not know, the provider.
       kept: {

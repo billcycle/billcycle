@@ -213,11 +213,11 @@ test("an Admin exports a period for the accountant", async ({ page }) => {
   ]);
   expect(lines(period.files.get("payments.csv"))).toEqual([
     '\uFEFF"Payment","Receipt","Customer","Date","How it came","Method","Currency","Amount","Fee","Status",' +
-      '"Clears about","Why it failed","Dispute fee","Dispute fee currency"',
+      '"Clears about","Why it failed","Provider\'s fee","Provider\'s fee currency","Dispute fee","Dispute fee currency"',
     '"PAY-2026-0010","RCT-2026-0010","Bluebird Bakery","2026-11-02","Recorded by Robin Hale","Card","USD","650.00",' +
-      '"0.00","Refunded","","","",""',
+      '"0.00","Refunded","","","","","",""',
     '"PAY-2026-0009","RCT-2026-0009","Bluebird Bakery","2026-11-01","Recorded by Robin Hale","Card","USD","650.00",' +
-      '"0.00","Succeeded","","","",""',
+      '"0.00","Succeeded","","","","","",""',
   ]);
   expect(lines(period.files.get("late-fees.csv"))).toEqual([
     '\uFEFF"Invoice","Customer","Added","Currency","Late fee","Tax","Total","Status"',

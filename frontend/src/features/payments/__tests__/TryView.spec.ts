@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import type { DeclinedTry } from "@/features/payments/api";
 import TryView from "@/features/payments/TryView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -190,6 +191,21 @@ describe("a try autopay made that the bank declined", () => {
     });
     expect(card("The try").get(".bc-label").text()).toBe("Tried on PayPal");
     expect(lines()).toEqual(["Toward invoices$1,038.69", "PayPal processing fee, 3.5%$36.35", "Moved$0.00"]);
+  });
+
+  // A fee kept with neither a percent nor a fixed part is named alone rather than "0%".
+  it.each<[string, Partial<DeclinedTry>, string]>([
+    ["a card's", {}, "Card processing fee$31.16"],
+    [
+      "PayPal's",
+      { method: "paypal", card: "", last4: "", provider: "paypal", charged: null },
+      "PayPal processing fee$31.16",
+    ],
+  ])("names %s fee kept without its terms by its name alone", async (_, more, said) => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
+      [TRY]: declinedTryPage({ ...more, fee_percent: 0, fee_fixed: 0 }),
+    });
+    expect(lines()[1]).toBe(said);
   });
 
   // PayPal declined it, not a bank, as the email that told the customer says.

@@ -62,6 +62,7 @@ var since = map[string]struct{ added, changed string }{
 	"payment_allocations":     {"an invoice has been paid since", "a payment has changed since"},
 	"payments":                {"a payment has been recorded since", "a payment has changed since"},
 	"time_entries":            {"time has been logged since", "logged time has changed since"},
+	"late_fees":               {"a late fee has been added to an invoice since", "a late fee has changed since"},
 	"invoice_taxes":           {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoice_lines":           {"an invoice has been added or changed since", "an invoice has changed since"},
 	"invoices":                {"an invoice has been added since", "an invoice has changed since"},

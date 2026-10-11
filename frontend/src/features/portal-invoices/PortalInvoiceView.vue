@@ -20,7 +20,7 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay, monthAndYear, monthDay } from "@/utils/dates";
-import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
+import { cardFee, feeName, feeTerms, payPalFee } from "@/utils/fees";
 import { every } from "@/utils/ways";
 
 // One of the customer's invoices in the portal, as the drawing's portal-invoice has it in layout B: back to the
@@ -193,8 +193,9 @@ const feeLines = computed((): Fact[] => {
 });
 
 // What the box lists beside the figure: how the one payment that paid it came, and its receipt, with the card fee and
-// what was charged in all for a card's; or each payment so far, by its day and how, with how much of it went here; or,
-// with nothing paid yet, the late fees standing, or else what paying comes to by each way. A line set in bold says so.
+// what was charged in all for a card's, the fee by its terms, or alone where it kept none (feeName); or each payment so
+// far, by its day and how, with how much of it went here; or, with nothing paid yet, the late fees standing, or else
+// what paying comes to by each way. A line set in bold says so.
 type Fact = [string, string, boolean?];
 const facts = computed((): Fact[] => {
   const i = inv.value!;
@@ -205,9 +206,11 @@ const facts = computed((): Fact[] => {
   if (one?.method === "card") {
     const out: [string, string][] = [[t("portalInvoice.chargedTo"), payWords.how(one)]];
     if (one.fee > 0) {
-      const terms = feeTerms(one.fee_percent, one.fee_fixed, i.currency, locale.value);
       out.push(
-        [t("portalInvoice.cardFee", { terms }), amount(one.fee, i.currency)],
+        [
+          feeName("portalInvoice.cardFee", one.fee_percent, one.fee_fixed, i.currency, locale.value),
+          amount(one.fee, i.currency),
+        ],
         [t("portalInvoice.chargedInAll"), amount(one.amount + one.fee, i.currency)],
       );
     }
@@ -216,10 +219,12 @@ const facts = computed((): Fact[] => {
   // Paid with PayPal, the fee is PayPal's, and nothing was charged to a card: "PayPal fee, 3.5% … $21.00", "Paid in
   // all … $621.00".
   if (one?.method === "paypal" && one.fee > 0) {
-    const terms = feeTerms(one.fee_percent, one.fee_fixed, i.currency, locale.value);
     return [
       [t("portalInvoice.paidWith"), payWords.how(one)],
-      [t("portalInvoice.payPalFee", { terms }), amount(one.fee, i.currency)],
+      [
+        feeName("portalInvoice.payPalFee", one.fee_percent, one.fee_fixed, i.currency, locale.value),
+        amount(one.fee, i.currency),
+      ],
       [t("portalInvoice.paidInAll"), amount(one.amount + one.fee, i.currency)],
       [t("portalInvoice.receipt"), one.receipt],
     ];

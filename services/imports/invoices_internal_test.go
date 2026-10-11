@@ -175,11 +175,13 @@ func TestWriteTheSample(t *testing.T) {
 			t.Errorf("the counts go on at %v", next)
 		}
 
-		// Every row of every table is the import's, and noted.
+		// Every row of every table is the import's, and noted. The
+		// sample's invoices took no late fee, as a file of their own shows
+		// (TestLateFeesComeAsKept).
 		for _, tb := range carried {
 			var n int64
 			tx.Table(tb.name).Count(&n)
-			if int(n) != len(w.wrote[tb.name]) || n == 0 {
+			if int(n) != len(w.wrote[tb.name]) || n == 0 && tb.name != "late_fees" {
 				t.Errorf("%s holds %d rows, and %d were noted", tb.name, n, len(w.wrote[tb.name]))
 			}
 		}

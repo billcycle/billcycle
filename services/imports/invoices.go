@@ -41,16 +41,19 @@ const (
 
 // feeLines are the lines an invoice of a file may have beyond its editor's
 // own, as BillCycle's export of everything writes what the file has no
-// place for: a line for each of its late fees, as many as may stand on one
-// (settings.MaxLateFees), and one for the deposit it takes off.
+// place for: one for the deposit it takes off, and a line for each late
+// fee that may stand on one (settings.MaxLateFees), as it wrote them
+// before the file had late fees of their own, which such a file still
+// imports as.
 const feeLines = settings.MaxLateFees + 1
 
 // invoice is an invoice of the file, checked, as it will be written: the
 // row, its customer, its lines, with the product each names by the file's
-// id, and its taxes; the subscription whose run made it and the quote
-// whose approval did, either nil when none did; the project whose work it
-// bills, or nil; and what the payments and the credit notes brought it,
-// less what refunds took off it, as they are checked.
+// id, its taxes, the late fee's rule it was sent under, nil for none, and
+// its late fees; the subscription whose run made it and the quote whose
+// approval did, either nil when none did; the project whose work it bills,
+// or nil; and what the payments and the credit notes brought it, less
+// what refunds took off it, as they are checked.
 type invoice struct {
 	file     *importfile.Invoice
 	customer *customer
@@ -58,6 +61,8 @@ type invoice struct {
 	lines    []models.InvoiceLine
 	products []string
 	taxes    []models.InvoiceTax
+	rule     *models.SentLateFee
+	fees     []models.LateFee
 	sub      *subscription
 	quote    *quote
 	project  *project
@@ -333,11 +338,13 @@ func (w *work) checkQuoted(inv *invoice, made *makers, bad func(string, ...any))
 	made.quoted[q] = f
 }
 
-// checkLines reads an invoice's lines, taxes and sums, as written, noting
-// what is out of what the editor allows and sums that do not add up: the
-// lines to the subtotal, or to the total where the prices included the
-// tax; the taxes to the tax; the subtotal and the tax to the total. It
-// reports whether every amount was read.
+// checkLines reads an invoice's lines, taxes, late fees and sums, as
+// written, noting what is out of what the editor allows and sums that do
+// not add up: the lines to the subtotal, or to the total less the late
+// fees standing where the prices included the tax; the taxes to the tax;
+// the subtotal, the tax and those fees to the total, as BillCycle's total
+// counts the fees standing on an invoice, which it keeps apart in
+// AmountFees. It reports whether every amount was read.
 func (w *work) checkLines(inv *invoice, bad func(string, ...any)) bool {
 	f := inv.file
 	m := &amounts{w: w, bad: bad, currency: f.Currency, read: true}
@@ -349,28 +356,35 @@ func (w *work) checkLines(inv *invoice, bad func(string, ...any)) bool {
 	var taxed int64
 	inv.taxes, taxed = w.taxesOf(f.Taxes, m)
 	r := &inv.row
+	inv.rule = w.lateFeeRuleOf(inv, m)
+	inv.fees, r.AmountFees = w.lateFeesOf(inv, m)
 	r.Subtotal, r.TaxTotal, r.Total = m.sum("subtotal", f.Subtotal), m.sum("tax", f.Tax), m.sum("total", f.Total)
 	if !m.read {
 		return false
 	}
-	w.checkSums(bad, f.Currency, summed, taxed, r.Subtotal, r.TaxTotal, r.Total)
+	w.checkSums(bad, f.Currency, summed, taxed, r.Subtotal, r.TaxTotal, r.Total, r.AmountFees)
 	return true
 }
 
 // checkSums notes a document's sums that do not add up, in currency: its
-// lines, summed, to its subtotal, or to its total where the prices
-// included the tax; its taxes, taxed, to its tax; its subtotal and tax to
-// its total, which is never below 0.
-func (w *work) checkSums(bad func(string, ...any), currency string, summed, taxed, subtotal, tax, total int64) {
+// lines, summed, to its subtotal, or to its total less the late fees
+// standing on it, fees, where the prices included the tax; its taxes,
+// taxed, to its tax; its subtotal, tax and fees to its total, which is
+// never below 0. A quote takes no late fee, and has fees of 0.
+func (w *work) checkSums(bad func(string, ...any), currency string, summed, taxed, subtotal, tax, total, fees int64) {
 	money := func(n int64) importfile.Money { return importfile.MoneyOf(n, currency) }
-	if summed != subtotal && summed != total {
+	if summed != subtotal && summed != total-fees {
 		bad("its lines come to %s, not its subtotal of %s.", money(summed), money(subtotal))
 	}
 	if taxed != tax {
 		bad("its taxes come to %s, not its tax of %s.", money(taxed), money(tax))
 	}
-	if subtotal+tax != total {
+	switch {
+	case fees == 0 && subtotal+tax != total:
 		bad("its subtotal and tax come to %s, not its total of %s.", money(subtotal+tax), money(total))
+	case subtotal+tax+fees != total:
+		bad("its subtotal, tax and late fees standing come to %s, not its total of %s.", money(subtotal+tax+fees),
+			money(total))
 	}
 	if total < 0 {
 		bad("total is below 0.")
@@ -611,11 +625,13 @@ func (inv *invoice) paidBy() string {
 
 // writeInvoices writes the invoices through tx: each one at a time, so
 // that it is certain of its ID on every engine, each sent one frozen as it
-// would be sent now (SentAs), then their lines and taxes together, read
+// would be sent now (SentAs) but for the late fee's rule, which is the one
+// it was sent under, then their lines, taxes and late fees together, read
 // back by their invoices.
 func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 	var lines []models.InvoiceLine
 	var taxed []models.InvoiceTax
+	var fees []models.LateFee
 	for _, inv := range w.invoices {
 		inv.row.CustomerID = inv.customer.row.ID
 		if inv.sub != nil {
@@ -645,6 +661,7 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 			if err != nil {
 				return err
 			}
+			as.LateFee = inv.rule
 			if err := tx.WithContext(ctx).Model(&inv.row).Select("sent_as").Updates(&models.Invoice{SentAs: as}).
 				Error; err != nil {
 				return fmt.Errorf("freeze invoice %s as sent: %w", inv.file.ID, err)
@@ -662,6 +679,10 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 			t.InvoiceID = inv.row.ID
 			taxed = append(taxed, t)
 		}
+		for _, fee := range inv.fees {
+			fee.InvoiceID = inv.row.ID
+			fees = append(fees, fee)
+		}
 	}
 	if err := writeChildren(ctx, tx, "the invoices' lines", lines); err != nil {
 		return err
@@ -669,8 +690,13 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 	if err := writeChildren(ctx, tx, "the invoices' taxes", taxed); err != nil {
 		return err
 	}
-	if err := w.readBack(ctx, tx, "invoice_lines", "invoice_id", w.idsOf("invoices")); err != nil {
+	if err := writeChildren(ctx, tx, "the invoices' late fees", fees); err != nil {
 		return err
 	}
-	return w.readBack(ctx, tx, "invoice_taxes", "invoice_id", w.idsOf("invoices"))
+	for _, table := range []string{"invoice_lines", "invoice_taxes", "late_fees"} {
+		if err := w.readBack(ctx, tx, table, "invoice_id", w.idsOf("invoices")); err != nil {
+			return err
+		}
+	}
+	return nil
 }

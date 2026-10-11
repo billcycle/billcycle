@@ -764,6 +764,16 @@ describe("a payment paid online", () => {
     expect(details().map(([name]) => name)).toEqual(["Customer", "Method", "When", "How", "Receipt"]);
   });
 
+  // A fee kept with neither a percent nor a fixed part, as an import may have brought one with its amount alone, is named
+  // alone rather than "0%".
+  it("names a fee kept without its terms by its name alone, a card's or PayPal's", async () => {
+    await opened(paidOnline({ fee: 2850, fee_percent: 0, fee_fixed: 0 }));
+    expect(lines()[1]).toBe("Card processing fee$28.50");
+    wrapper!.unmount();
+    await opened(paidWithPayPal({ fee: 3325, fee_percent: 0, fee_fixed: 0 }));
+    expect(lines()[1]).toBe("PayPal processing fee$33.25");
+  });
+
   it("says in its trail what was paid when none of it went to an invoice", async () => {
     await opened(paidOnline({ trail: [paidOnlineEntry([])] }));
     expect(trail()).toEqual(["Dana Whitlock paid $950.00 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);

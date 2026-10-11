@@ -1218,8 +1218,9 @@ left of it. It shows:
   collected**, beside the providers' fees but not in them, as the fees
   customers pay are set to cover the processing fees alone;
 - in an export, as the **Dispute fee** and **Dispute fee currency**
-  columns of `payments.csv`, and in the import file, which carries it
-  to another BillCycle.
+  columns of `payments.csv`, after the **Provider's fee** and
+  **Provider's fee currency** of what the provider kept of the payment,
+  and in the import file, which carries both to another BillCycle.
 
 From Stripe, it is the fees of the dispute's balance transactions, which
 are the money the dispute withdrew from the balance and put back
