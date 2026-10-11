@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/http";
 import type { Quote, QuoteEmail, Sending } from "@/features/quotes/api";
 import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
+import { firstStart, useBusinessStore } from "@/stores/business";
 
 import { sentQuote } from "./quotes";
 
@@ -51,16 +52,18 @@ interface Opening {
   load?: () => Promise<QuoteEmail>;
   send?: (s: Sending) => Promise<Quote>;
   extend?: boolean;
+  who?: string;
 }
 async function open({
   load = () => Promise.resolve(email),
   send = () => Promise.resolve(sentQuote()),
   extend,
+  who = "Ava",
 }: Opening = {}) {
   const loads = vi.fn(load);
   const sends = vi.fn(send);
   wrapper = mount(QuoteSendModal, {
-    props: { open: false, number: "QUO-2026-0093", load: loads, send: sends, today: "2026-12-08", extend },
+    props: { open: false, number: "QUO-2026-0093", who, load: loads, send: sends, today: "2026-12-08", extend },
     attachTo: document.body,
   });
   const shown = once(win().element, "shown.bs.modal");
@@ -90,12 +93,49 @@ describe("the quote's send window", () => {
     expect(labelled("Subject").element.value).toBe(email.subject);
     expect(labelled("Message").element.value).toBe(email.message);
     expect(labelled("Attach the PDF").element.checked).toBe(true);
-    expect(win().get('[role="note"]').text()).toBe("The email’s Review quote button opens this quote only.");
+    expect(win().get('[role="note"]').text()).toBe(
+      "The email’s Review quote button opens this quote only. Ava can approve it there with a typed name, or decline it with a reason.",
+    );
     expect(
       win()
         .findAll(".modal-footer button")
         .map((b) => b.text()),
     ).toEqual(["Cancel", "Send quote"]);
+  });
+
+  it.each([
+    [
+      "names the contact who answers it from the link",
+      "Ava",
+      true,
+      "The email’s Review quote button opens this quote only. Ava can approve it there with a typed name, or decline it with a reason.",
+    ],
+    [
+      "says they for a customer with no contact",
+      "",
+      true,
+      "The email’s Review quote button opens this quote only. They can approve it there with a typed name, or decline it with a reason.",
+    ],
+    [
+      "says no more than what the button opens while links may not answer, which then needs a sign-in",
+      "Ava",
+      false,
+      "The email’s Review quote button opens this quote only.",
+    ],
+  ])("%s", async (_, who, fromLink, want) => {
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "",
+      brand: null,
+      portal: { ...firstStart, approve_from_link: fromLink },
+      notice: "",
+      can_pay: false,
+    };
+    await open({ who });
+    expect(win().get('[role="note"]').text()).toBe(want);
   });
 
   it("sends the email as changed, and says it was sent once it has closed", async () => {

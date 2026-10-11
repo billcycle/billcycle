@@ -183,7 +183,9 @@ export const en = {
       title: "Quote {number}",
       onceTotal: "One-time total",
       thenMonthly: "then {amount} a month",
-      nothingMonthly: "Nothing monthly",
+      // Under the one-time total of a quote with nothing monthly, for whoever is asked to approve it. Staff's own page
+      // says "Nothing monthly" instead.
+      onePayment: "one payment",
       validUntil: "Valid until",
       validOn: "{date} · {when}",
       questions: "Questions? Reply to the quote email.",
@@ -4328,6 +4330,8 @@ export const en = {
       copyLink: "Copy link",
       copied: "Copied",
       linkAbout: "Opens this quote only, without signing in. Safe to forward.",
+      // While Settings › Customer portal lets a quote's link answer it.
+      linkAnswers: "Opens this quote only, to read, approve or decline. Safe to forward.",
       stands: "Where it stands",
       // When it is approved: what approving it sets going, a line for each part. "The deposit invoice, $2,284.74 (25%),
       // is sent at once, due on receipt." "$390.00 a month is added to Managed IT & website care, which becomes
@@ -4465,6 +4469,12 @@ export const en = {
       message: "Message",
       attach: "Attach the PDF",
       note: "The email’s Review quote button opens this quote only.",
+      // While Settings › Customer portal lets a quote's link answer it, the note says how, naming whom it is for as the
+      // contact is called: "… Ava can approve it there with a typed name, or decline it with a reason."
+      noteAnswers:
+        "The email’s Review quote button opens this quote only. {who} can approve it there with a typed name, or decline it with a reason.",
+      noteAnswersThey:
+        "The email’s Review quote button opens this quote only. They can approve it there with a typed name, or decline it with a reason.",
       cancel: "Cancel",
       send: "Send quote",
       // After it is sent: "Sent QUO-2026-0093 to shop@northwindcycles.example."

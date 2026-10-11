@@ -215,12 +215,12 @@ describe("a quote opened from its email", () => {
     );
   });
 
-  it("says when it bills nothing monthly, and to reply when the business has no phone", async () => {
+  it("says the total is one payment when it bills nothing monthly, and to reply when the business has no phone", async () => {
     const q = opened({ monthly_total: 0 });
     await open({
       [`GET ${LINK}`]: { ...q, sent_as: { ...q.sent_as, business: { ...q.sent_as.business, phone: "" } } },
     });
-    expect(box().findAll("p")[0]!.text()).toBe("Nothing monthly");
+    expect(box().findAll("p")[0]!.text()).toBe("one payment");
     expect(box().findAll("p")[1]!.text()).toBe("Questions? Reply to the quote email.");
   });
 

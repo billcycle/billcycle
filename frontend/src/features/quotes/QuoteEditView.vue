@@ -1464,6 +1464,7 @@ watch(
     v-if="canSend && editing"
     v-model:open="sending"
     :number="number"
+    :who="callName(chosen?.contact ?? '')"
     :load="outgoing"
     :send="(email) => sendQuote(number, { ...email, quote: formOut() })"
     @sent="sent"

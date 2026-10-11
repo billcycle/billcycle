@@ -115,7 +115,7 @@ const amount = (minor: number): string => words.amount(minor, opened.value?.curr
 const monthlyLine = computed(() =>
   opened.value && opened.value.monthly_total > 0
     ? t("links.quote.thenMonthly", { amount: amount(opened.value.monthly_total) })
-    : t("links.quote.nothingMonthly"),
+    : t("links.quote.onePayment"),
 );
 const when = computed(() => (opened.value ? fromToday(opened.value.valid_until, opened.value.today) : ""));
 const validOn = computed(() =>
