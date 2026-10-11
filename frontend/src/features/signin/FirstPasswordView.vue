@@ -34,6 +34,10 @@ const { rules, meter, met } = usePasswordRules(password, check, {
 });
 
 const mismatch = computed(() => again.value !== "" && again.value !== password.value);
+// The New password field is marked while what is typed is too short, as the drawing marks it beside the meter's Too
+// short and the length rule it breaks, which is always the first rule listed (usePasswordRules). An empty field is not:
+// nothing typed has broken anything yet.
+const tooShort = computed(() => rules.value[0]?.state === -1);
 
 const {
   run: save,
@@ -77,7 +81,7 @@ async function signOut(): Promise<void> {
               v-model="password"
               type="password"
               class="form-control"
-              :class="{ 'is-invalid': error }"
+              :class="{ 'is-invalid': error || tooShort }"
               autocomplete="new-password"
               :aria-describedby="error ? ids.error : undefined"
               required
