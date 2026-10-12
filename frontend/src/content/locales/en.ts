@@ -9134,6 +9134,8 @@ export const en = {
       CUSTOMER_DISPUTE_UPDATED: "A PayPal dispute was updated",
       CUSTOMER_DISPUTE_RESOLVED: "A PayPal dispute was resolved",
       VAULT_PAYMENT_TOKEN_CREATED: "A PayPal account was saved",
+      // The same, for an account the customer saved for autopay to charge.
+      VAULT_PAYMENT_TOKEN_CREATEDForAutopay: "A PayPal account was saved for autopay",
       VAULT_PAYMENT_TOKEN_DELETED: "A saved PayPal account was removed",
     },
     // The providers, as a chip names them, and in a sentence. The two development stand-ins are named apart, as they

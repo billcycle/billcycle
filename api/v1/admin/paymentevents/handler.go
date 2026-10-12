@@ -82,6 +82,10 @@ type eventResponse struct {
 	Last4      string `json:"last4"`
 	BankName   string `json:"bank_name"`
 	PayerEmail string `json:"payer_email"`
+	// ForAutopay is a method saved that the customer chose, as they saved
+	// it, for autopay to charge; false for any other event, and for a method
+	// removed since.
+	ForAutopay bool `json:"for_autopay"`
 	// ReplayedAt is when staff last replayed it; null when nobody has.
 	ReplayedAt *time.Time `json:"replayed_at"`
 	// Handled is whether a failed event was marked handled, so that it no
@@ -98,7 +102,7 @@ func newEventResponse(l *payments.ListedEvent) eventResponse {
 		Event: e.EventID, Provider: e.Provider, Type: e.EventType, Kind: e.Kind, Status: e.Status, OccurredAt: e.OccurredAt,
 		ReceivedAt: e.ReceivedAt, CaughtUp: e.CaughtUp, Attempts: e.Attempts, Amount: e.Amount, Currency: e.Currency,
 		CardBrand: e.CardBrand, Last4: e.Last4, BankName: e.BankName, PayerEmail: e.PayerEmail, ReplayedAt: e.ReplayedAt,
-		Handled: e.HandledAt != nil, Replayable: e.Unhandled(),
+		ForAutopay: l.ForAutopay, Handled: e.HandledAt != nil, Replayable: e.Unhandled(),
 	}
 	if l.Customer != nil {
 		out.Customer = &customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}

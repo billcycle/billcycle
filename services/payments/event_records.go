@@ -61,11 +61,16 @@ type EventListOptions struct {
 
 // ListedEvent is a payment event as a list shows it: whose it is, and the
 // payment it is about, as they are now; each nil when it is about none
-// BillCycle knows.
+// BillCycle knows. ForAutopay is a method saved that the customer chose, as
+// they saved it, for autopay to charge (models.MethodSetup.Autopay), which
+// only a saving BillCycle sends the customer to the provider for records;
+// false for any other event, and for a method removed since, whose saving
+// can no longer be told from the event.
 type ListedEvent struct {
-	Event    models.PaymentEvent
-	Customer *models.Customer
-	Payment  *models.Payment
+	Event      models.PaymentEvent
+	Customer   *models.Customer
+	Payment    *models.Payment
+	ForAutopay bool
 }
 
 // EventCounts are how many payment events there are on each of Payment
@@ -204,8 +209,12 @@ func (s *Service) whose(ctx context.Context, events []models.PaymentEvent) ([]Li
 			payments[found[i].ID] = &found[i]
 		}
 	}
+	forAutopay, err := s.savedForAutopay(ctx, events)
+	if err != nil {
+		return nil, err
+	}
 	for _, e := range events {
-		l := ListedEvent{Event: e}
+		l := ListedEvent{Event: e, ForAutopay: savedOne(e) && forAutopay[e.Provider+" "+e.ProviderMethod]}
 		if e.CustomerID != nil {
 			l.Customer = customers[*e.CustomerID]
 		}
@@ -213,6 +222,41 @@ func (s *Service) whose(ctx context.Context, events []models.PaymentEvent) ([]Li
 			l.Payment = payments[*e.PaymentID]
 		}
 		out = append(out, l)
+	}
+	return out, nil
+}
+
+// savedOne reports whether e is a method saved, which names it.
+func savedOne(e models.PaymentEvent) bool {
+	return e.Kind == string(provider.EventMethodSaved) && e.ProviderMethod != ""
+}
+
+// savedForAutopay are the methods events saved that their customer chose,
+// as they saved them, for autopay to charge, each by its provider and the
+// provider's ID for it, joined by a space: those of events that saved a
+// method (provider.EventMethodSaved) whose saving was recorded with autopay
+// chosen, and whose method is still listed.
+func (s *Service) savedForAutopay(ctx context.Context, events []models.PaymentEvent) (map[string]bool, error) {
+	out := map[string]bool{}
+	var methods []string
+	for _, e := range events {
+		if savedOne(e) {
+			methods = append(methods, e.ProviderMethod)
+		}
+	}
+	if len(methods) == 0 {
+		return out, nil
+	}
+	var found []struct{ Provider, ProviderMethod string }
+	if err := s.db.WithContext(ctx).Model(&models.PaymentMethod{}).
+		Select("payment_methods.provider, payment_methods.provider_method").
+		Joins("JOIN method_setups ON method_setups.method_id = payment_methods.id").
+		Where("payment_methods.provider_method IN ? AND method_setups.autopay = ?", methods, true).
+		Scan(&found).Error; err != nil {
+		return nil, fmt.Errorf("find the methods saved for autopay: %w", err)
+	}
+	for _, f := range found {
+		out[f.Provider+" "+f.ProviderMethod] = true
 	}
 	return out, nil
 }

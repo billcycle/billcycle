@@ -177,24 +177,11 @@ func TestSavingAPayPalAccountInThePortal(t *testing.T) {
 
 	// PayPal's event of the saving was sent as the account was saved, and
 	// arrives in its own time, as PayPal's does: wait for it, then apply it.
+	// The account was saved to pay with, not for autopay.
 	a.palApplied(sam)
-	rec = a.do(request{method: http.MethodGet, path: eventsPath + "?provider=" + devpaypal.Name, cookie: sam})
-	expect(t, rec, http.StatusOK, "")
-	var named bool
-	for _, ev := range decode[struct {
-		Items []struct {
-			Type       string `json:"type"`
-			Kind       string `json:"kind"`
-			Status     string `json:"status"`
-			PayerEmail string `json:"payer_email"`
-		} `json:"items"`
-	}](t, rec).Items {
-		if ev.Type == paypal.EventTokenCreated {
-			named = ev.Kind == "method_saved" && ev.Status == models.EventProcessed && ev.PayerEmail == saved.Email
-		}
-	}
-	if !named {
-		t.Errorf("Payment events: %s", rec.Body)
+	if ev, ok := savingEvent(t, a, sam); !ok || ev.Kind != "method_saved" || ev.Status != models.EventProcessed ||
+		ev.PayerEmail != saved.Email || ev.ForAutopay {
+		t.Errorf("Payment events have the saving as %+v", ev)
 	}
 
 	expect(t, a.do(request{method: http.MethodPost, path: devMethodEvents(saved.ID), cookie: sam,
@@ -257,6 +244,12 @@ func TestSavingAPayPalAccountForAutopayFromASubscription(t *testing.T) {
 		got.Charges == nil || got.Charges.Method == nil || got.Charges.Method.Method != models.MethodPayPal {
 		t.Errorf("the subscription: %+v", got)
 	}
+	// Payment events say the account was saved for autopay.
+	a.palApplied(sam)
+	if ev, ok := savingEvent(t, a, sam); !ok || ev.Kind != "method_saved" || !ev.ForAutopay {
+		t.Errorf("Payment events have the saving as %+v", ev)
+	}
+
 	// Autopay & retries counts them among the customers autopay charges a
 	// PayPal account.
 	if got := decode[struct {
@@ -288,6 +281,31 @@ func TestSavingAPayPalAccountForAutopayFromASubscription(t *testing.T) {
 		got.AgreedAt.IsZero() {
 		t.Errorf("the payment's page: %s", rec.Body)
 	}
+}
+
+// savedEvent is a PayPal account saved, as Payment events lists it.
+type savedEvent struct {
+	Type       string `json:"type"`
+	Kind       string `json:"kind"`
+	Status     string `json:"status"`
+	PayerEmail string `json:"payer_email"`
+	ForAutopay bool   `json:"for_autopay"`
+}
+
+// savingEvent is the latest event of a PayPal account saved that Payment
+// events lists, read as by, and false when it lists none.
+func savingEvent(t *testing.T, a *api, by *http.Cookie) (savedEvent, bool) {
+	t.Helper()
+	rec := a.do(request{method: http.MethodGet, path: eventsPath + "?provider=" + devpaypal.Name, cookie: by})
+	expect(t, rec, http.StatusOK, "")
+	for _, ev := range decode[struct {
+		Items []savedEvent `json:"items"`
+	}](t, rec).Items {
+		if ev.Type == paypal.EventTokenCreated {
+			return ev, true
+		}
+	}
+	return savedEvent{}, false
 }
 
 // Coming back from PayPal's page without agreeing finishes nothing, and

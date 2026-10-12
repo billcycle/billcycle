@@ -185,6 +185,65 @@ func TestListingPaymentEvents(t *testing.T) {
 	}
 }
 
+// A method saved is listed as saved for autopay when its customer chose, as
+// they saved it, for autopay to charge it; one saved only to pay with is
+// not, nor is any other event about the same method, nor one whose method
+// was removed since.
+func TestEventsOfMethodsSavedForAutopay(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor Pine Dental", "USD")
+	setup := func(ref, token string, autopay bool) {
+		t.Helper()
+		m := models.PaymentMethod{
+			CustomerID: harbor.ID, Provider: "paypal", ProviderMethod: token, ProviderCustomer: "cus_1",
+			Kind: models.MethodPayPal, CreatedAt: now,
+		}
+		if err := w.db.Create(&m).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := w.db.Create(&models.MethodSetup{
+			CustomerID: harbor.ID, Provider: "paypal", Reference: ref, Kind: models.MethodPayPal,
+			Status: models.SetupSaved, MethodID: &m.ID, Autopay: autopay, BackTo: "/payment-methods",
+			CreatedAt: now, UpdatedAt: now,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	setup("ref_1", "tok_autopay", true)
+	setup("ref_2", "tok_paying", false)
+	for i, e := range []models.PaymentEvent{
+		{EventID: "evt_saved", Kind: "method_saved", ProviderMethod: "tok_autopay"},
+		{EventID: "evt_paying", Kind: "method_saved", ProviderMethod: "tok_paying"},
+		{EventID: "evt_gone", Kind: "method_saved", ProviderMethod: "tok_gone"},
+		{EventID: "evt_paid", Kind: "payment", ProviderMethod: "tok_autopay"},
+	} {
+		e.Provider, e.EventType, e.Status = "paypal", "VAULT.PAYMENT-TOKEN.CREATED", models.EventProcessed
+		e.ReceivedAt = now.Add(time.Duration(i-10) * time.Minute)
+		e.OccurredAt, e.CreatedAt, e.UpdatedAt, e.Payload = e.ReceivedAt, e.ReceivedAt, e.ReceivedAt, "{}"
+		if err := w.db.Create(&e).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _, err := w.svc.ListEvents(t.Context(), payments.EventListOptions{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, l := range list {
+		got[l.Event.EventID] = l.ForAutopay
+	}
+	want := map[string]bool{"evt_saved": true, "evt_paying": false, "evt_gone": false, "evt_paid": false}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("saved for autopay: %v, want %v", got, want)
+	}
+
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "payment_methods"})
+	if _, _, err := w.svc.ListEvents(t.Context(), payments.EventListOptions{Limit: 50}); !errors.Is(err,
+		testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), "find the methods saved for autopay: ") {
+		t.Fatalf("err = %v, want the database's failure", err)
+	}
+}
+
 // Failed lists every event waiting for staff however long it has waited, as
 // nothing else brings one back; the period, the last 30 days by default,
 // narrows every other tab, and is still checked.
