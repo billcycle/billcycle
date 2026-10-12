@@ -7184,10 +7184,14 @@ export const en = {
   // Settings › Invoices & quotes. {year}, {number} and {customer}, which the forms hold as themselves, are given to a
   // message as values, as a message cannot hold braces of its own.
   invoicing: {
-    sub: "How invoices are numbered, the terms they carry, what they say, and the PDF.",
+    sub: "How documents are numbered, the terms they carry, what they say, and the PDF.",
     numbers: "Numbers",
-    numbersAboutYearly: "{year} is the year the invoice is sent, and {number} its place in that year.",
-    numbersAboutOnward: "{year} is the year the invoice is sent, and {number} its place in the count.",
+    // Invoices, quotes, credit notes and payments each have a count. A document takes its number as it is sent, first
+    // saved, issued or recorded, so the year is the one it takes its number in.
+    numbersAboutYearly:
+      "Each counter counts on its own. {year} is the year the document takes its number, and {number} its place in that year.",
+    numbersAboutOnward:
+      "Each counter counts on its own. {year} is the year the document takes its number, and {number} its place in the count.",
     invoiceNumbers: "Invoice numbers",
     formLabel: "Invoice numbers, form",
     digitsLabel: "Digits",
@@ -7222,8 +7226,8 @@ export const en = {
     why: "numbers already sent stay as they are",
     restart: "Start again each year",
     // When a year starts, by the business's time zone: its name, or its own when it has none.
-    restartHelp: "On January 1, {zone} time, numbers start again at 1.",
-    restartHelpZone: "On January 1 in the {zone} time zone, numbers start again at 1.",
+    restartHelp: "On January 1, {zone} time, each counter starts again at 1.",
+    restartHelpZone: "On January 1 in the {zone} time zone, each counter starts again at 1.",
     on: "on",
     off: "off",
     nextInvoice: "Next invoice number",
@@ -7283,6 +7287,9 @@ export const en = {
     attachHelp: "The email links to the invoice either way.",
     attachSwitch: "Attach the PDF",
     fileName: "File name",
+    // The next invoice's file name, to a customer, as the form being typed gives it: "As INV-2026-0436 Harbor & Pine
+    // Dental.pdf". Until there is a number to write, or a customer for a form that names one, what the names stand for.
+    fileNameAs: "As {name}",
     fileNameHelp: "{number} is the invoice’s number, and {customer} the name of the customer it is to.",
     stamps: "Stamps",
     stampsHelp: "Overdue and Void, pressed beside who the bill is to, as on screen.",
