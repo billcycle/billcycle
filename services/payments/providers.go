@@ -60,6 +60,11 @@ func (s *Service) ProviderNames() []string {
 	return out
 }
 
+// ProviderReady reports whether the provider called name takes payments
+// now, its keys saved. The settings' side nav dots Payments by the events
+// of those that do alone.
+func (s *Service) ProviderReady(name string) bool { return ready(s.named(name)) }
+
 // ready reports whether p takes payments now: a provider this server has,
 // with its keys saved.
 func ready(p Online) bool { return p != nil && p.Ready() }

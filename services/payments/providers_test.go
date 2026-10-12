@@ -18,6 +18,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -392,12 +393,15 @@ func TestCatchingUpOnEachProvider(t *testing.T) {
 }
 
 // The providers are named the card provider's first, as Settings › Server
-// lists them, each with the job its catch-up keeps its runs under. A server
-// with one names it alone, and one with none names none.
+// lists them, each with the job its catch-up keeps its runs under, and
+// whether its keys are saved, which the side nav's Payments dot asks. A
+// server with one names it alone, and one with none names none.
 func TestTheProvidersNames(t *testing.T) {
 	w := newWorld(t)
 	paypal := stand()
 	paypal.name = paypalName
+	keyless := paypal
+	keyless.ready = false
 	with := func(o payments.Options) *payments.Service {
 		return payments.New(w.db, w.rules, w.counts, w.receipts, o, testsupport.Logger())
 	}
@@ -406,14 +410,19 @@ func TestTheProvidersNames(t *testing.T) {
 		svc   *payments.Service
 		names []string
 		jobs  map[string]string // the catch-up's job by provider
+		ready []string          // those of its names with their keys
 	}{
 		{"side by side", with(payments.Options{Cards: stand(), PayPal: paypal}), []string{devpay.Name, paypalName},
-			map[string]string{devpay.Name: jobs.CatchUp, paypalName: jobs.CatchUpPayPal, goneName: ""}},
+			map[string]string{devpay.Name: jobs.CatchUp, paypalName: jobs.CatchUpPayPal, goneName: ""},
+			[]string{devpay.Name, paypalName}},
+		{"PayPal without its keys", with(payments.Options{Cards: stand(), PayPal: keyless}),
+			[]string{devpay.Name, paypalName},
+			map[string]string{devpay.Name: jobs.CatchUp, paypalName: jobs.CatchUpPayPal}, []string{devpay.Name}},
 		{"cards alone", with(payments.Options{Cards: stand()}), []string{devpay.Name},
-			map[string]string{devpay.Name: jobs.CatchUp, paypalName: ""}},
+			map[string]string{devpay.Name: jobs.CatchUp, paypalName: ""}, []string{devpay.Name}},
 		{"PayPal alone", with(payments.Options{PayPal: paypal}), []string{paypalName},
-			map[string]string{devpay.Name: "", paypalName: jobs.CatchUpPayPal}},
-		{"none", with(payments.Options{}), []string{}, map[string]string{devpay.Name: "", paypalName: ""}},
+			map[string]string{devpay.Name: "", paypalName: jobs.CatchUpPayPal}, []string{paypalName}},
+		{"none", with(payments.Options{}), []string{}, map[string]string{devpay.Name: "", paypalName: ""}, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.svc.ProviderNames(); !reflect.DeepEqual(got, tt.names) {
@@ -422,6 +431,10 @@ func TestTheProvidersNames(t *testing.T) {
 			for name, want := range tt.jobs {
 				if got := tt.svc.CatchUpJob(name); got != want {
 					t.Errorf("CatchUpJob(%q) = %q, want %q", name, got, want)
+				}
+				// A provider the server has none of is not ready either.
+				if got, want := tt.svc.ProviderReady(name), slices.Contains(tt.ready, name); got != want {
+					t.Errorf("ProviderReady(%q) = %t, want %t", name, got, want)
 				}
 			}
 		})

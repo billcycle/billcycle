@@ -47,9 +47,12 @@ type mailer bool
 func (m mailer) Held() bool { return bool(m) }
 
 // providers are the payment providers a server takes payments through, the
-// card provider first, each by its name and the job its catch-up keeps its
-// runs under, as services/payments has them.
-type providers []struct{ name, job string }
+// card provider first, each by its name, the job its catch-up keeps its runs
+// under, and whether its keys are saved, as services/payments has them.
+type providers []struct {
+	name, job string
+	ready     bool
+}
 
 func (p providers) ProviderNames() []string {
 	out := make([]string, 0, len(p))
@@ -68,8 +71,18 @@ func (p providers) CatchUpJob(name string) string {
 	return ""
 }
 
-// stripeAlone is a server that takes payments through Stripe alone.
-var stripeAlone = providers{{"stripe", jobs.CatchUp}}
+func (p providers) ProviderReady(name string) bool {
+	for _, each := range p {
+		if each.name == name {
+			return each.ready
+		}
+	}
+	return false
+}
+
+// stripeAlone is a server that takes payments through Stripe alone, its
+// keys saved.
+var stripeAlone = providers{{"stripe", jobs.CatchUp, true}}
 
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
@@ -384,21 +397,24 @@ func TestDots(t *testing.T) {
 		}
 		return out
 	}
+	// The payment events worker is the server's, as it does the events of
+	// every provider; Payments is how each provider's own stand, its catch-up
+	// among them.
 	tests := []struct {
-		name         string
-		held         bool
-		runs         []models.JobRun
-		mail, server string
+		name                   string
+		held                   bool
+		runs                   []models.JobRun
+		payments, mail, server string
 	}{
-		{"all running", false, all(), OK, OK},
-		{"mail held", true, all(), Warn, Warn},
-		{"mail failing", true, all(failing(jobs.Mail)), Danger, Danger},
-		{"the clean-up failing", false, all(failing(jobs.Cleanup)), OK, Danger},
-		{"sending later failing", false, all(failing(jobs.Sending)), OK, Danger},
-		{"the reminders failing", false, all(failing(jobs.Reminders)), OK, Danger},
-		{"the payment events failing", false, all(failing(jobs.PaymentEvents)), OK, Danger},
-		{"the catch-up failing", false, all(failing(jobs.CatchUp)), OK, Warn},
-		{"the catch-up on PayPal failing", false, all(failing(jobs.CatchUpPayPal)), OK, Warn},
+		{"all running", false, all(), OK, OK, OK},
+		{"mail held", true, all(), OK, Warn, Warn},
+		{"mail failing", true, all(failing(jobs.Mail)), OK, Danger, Danger},
+		{"the clean-up failing", false, all(failing(jobs.Cleanup)), OK, OK, Danger},
+		{"sending later failing", false, all(failing(jobs.Sending)), OK, OK, Danger},
+		{"the reminders failing", false, all(failing(jobs.Reminders)), OK, OK, Danger},
+		{"the payment events failing", false, all(failing(jobs.PaymentEvents)), OK, OK, Danger},
+		{"the catch-up failing", false, all(failing(jobs.CatchUp)), Warn, OK, Warn},
+		{"the catch-up on PayPal failing", false, all(failing(jobs.CatchUpPayPal)), Warn, OK, Warn},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -409,13 +425,14 @@ func TestDots(t *testing.T) {
 			// The server takes payments through Stripe and PayPal, each
 			// caught up on under a job of its own.
 			s := newService(gdb, tt.held, now)
-			s.opts.Providers = providers{{"stripe", jobs.CatchUp}, {"paypal", jobs.CatchUpPayPal}}
+			s.opts.Providers = providers{{"stripe", jobs.CatchUp, true}, {"paypal", jobs.CatchUpPayPal, true}}
 			dots, err := s.Dots(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if dots["mail"] != tt.mail || dots["server"] != tt.server || len(dots) != 2 {
-				t.Fatalf("dots %v, want mail %s and server %s", dots, tt.mail, tt.server)
+			if dots["payments"] != tt.payments || dots["mail"] != tt.mail || dots["server"] != tt.server ||
+				len(dots) != 3 {
+				t.Fatalf("dots %v, want payments %s, mail %s and server %s", dots, tt.payments, tt.mail, tt.server)
 			}
 			// The report says the same, for the page to keep the dots current.
 			r, err := s.Report(t.Context())
@@ -508,10 +525,12 @@ func TestTheDirectorysDot(t *testing.T) {
 // its events. Events handled, or another provider's, are not its: a provider
 // the server no longer takes payments through has no row, though its events
 // waiting still need the worker's look. With no provider taking payments,
-// Health has no row for one; with two, each has its own.
+// Health has no row for one; with two, each has its own. The side nav's
+// Payments dot is how those with their keys stand, and there is none while
+// no provider has them.
 func TestThePaymentEvents(t *testing.T) {
 	now := started.Add(time.Hour)
-	withPayPal := providers{{"stripe", jobs.CatchUp}, {"paypal", jobs.CatchUpPayPal}}
+	withPayPal := providers{{"stripe", jobs.CatchUp, true}, {"paypal", jobs.CatchUpPayPal, true}}
 	const unavailable = "could not ask the payment provider for its events: payments are not available"
 	for _, tt := range []struct {
 		name      string
@@ -521,26 +540,31 @@ func TestThePaymentEvents(t *testing.T) {
 		want      []Events
 		failed    int64
 		worker    string
+		dot       string // the side nav's beside Payments; "" for none
 	}{
-		{"none yet", stripeAlone, func(*testing.T, *gorm.DB) {}, nil, []Events{{State: OK, Provider: "stripe"}}, 0, OK},
+		{"none yet", stripeAlone, func(*testing.T, *gorm.DB) {}, nil,
+			[]Events{{State: OK, Provider: "stripe", Ready: true}}, 0, OK, OK},
 		{"processed", stripeAlone, func(t *testing.T, gdb *gorm.DB) {
 			event(t, gdb, "stripe", models.EventFailed, now.Add(-3*time.Hour), true)
 			event(t, gdb, "stripe", models.EventProcessed, now.Add(-2*time.Hour), false)
 			event(t, gdb, "stripe", models.EventIgnored, now.Add(-time.Hour), false)
 			event(t, gdb, "dev", models.EventProcessed, now.Add(-time.Minute), false)
-		}, nil, []Events{{State: OK, Provider: "stripe", LastAt: new(now.Add(-time.Hour))}}, 0, OK},
+		}, nil, []Events{{State: OK, Provider: "stripe", Ready: true, LastAt: new(now.Add(-time.Hour))}}, 0, OK, OK},
 		{"one waiting for staff", stripeAlone, func(t *testing.T, gdb *gorm.DB) {
 			event(t, gdb, "stripe", models.EventFailed, now.Add(-time.Hour), false)
 			event(t, gdb, "stripe", models.EventPending, now.Add(-time.Minute), false)
-		}, nil, []Events{{State: Warn, Provider: "stripe", LastAt: new(now.Add(-time.Minute)), Failed: 1}}, 1, Warn},
+		}, nil, []Events{{
+			State: Warn, Provider: "stripe", Ready: true, LastAt: new(now.Add(-time.Minute)), Failed: 1,
+		}}, 1, Warn, Warn},
 		{"one of a provider gone waiting for staff", stripeAlone, func(t *testing.T, gdb *gorm.DB) {
 			event(t, gdb, "dev", models.EventFailed, now.Add(-time.Hour), false)
-		}, nil, []Events{{State: OK, Provider: "stripe"}}, 1, Warn},
+		}, nil, []Events{{State: OK, Provider: "stripe", Ready: true}}, 1, Warn, OK},
 		{"the catch-up failing", stripeAlone, func(*testing.T, *gorm.DB) {}, &models.JobRun{
 			Name: jobs.CatchUp, LastRunAt: now, FailingSince: new(now.Add(-time.Hour)), Problem: unavailable,
 		}, []Events{{
-			State: Warn, Provider: "stripe", CatchUpFailingSince: new(now.Add(-time.Hour)), CatchUpProblem: unavailable,
-		}}, 0, OK},
+			State: Warn, Provider: "stripe", Ready: true,
+			CatchUpFailingSince: new(now.Add(-time.Hour)), CatchUpProblem: unavailable,
+		}}, 0, OK, Warn},
 		{"side by side", withPayPal, func(t *testing.T, gdb *gorm.DB) {
 			event(t, gdb, "stripe", models.EventProcessed, now.Add(-2*time.Hour), false)
 			event(t, gdb, "paypal", models.EventFailed, now.Add(-time.Hour), false)
@@ -548,15 +572,29 @@ func TestThePaymentEvents(t *testing.T) {
 		}, &models.JobRun{
 			Name: jobs.CatchUpPayPal, LastRunAt: now, FailingSince: new(now.Add(-time.Hour)), Problem: unavailable,
 		}, []Events{
-			{State: OK, Provider: "stripe", LastAt: new(now.Add(-2 * time.Hour))},
+			{State: OK, Provider: "stripe", Ready: true, LastAt: new(now.Add(-2 * time.Hour))},
 			{
-				State: Warn, Provider: "paypal", LastAt: new(now.Add(-30 * time.Minute)), Failed: 2,
+				State: Warn, Provider: "paypal", Ready: true, LastAt: new(now.Add(-30 * time.Minute)), Failed: 2,
 				CatchUpFailingSince: new(now.Add(-time.Hour)), CatchUpProblem: unavailable,
 			},
-		}, 2, Warn},
+		}, 2, Warn, Warn},
+		// A provider without its keys still has its row on Health, and
+		// what waits of its own still needs the worker's look; but it takes
+		// no payments, so Payments is how the others stand.
+		{"side by side, PayPal without its keys", providers{
+			{"stripe", jobs.CatchUp, true}, {"paypal", jobs.CatchUpPayPal, false},
+		}, func(t *testing.T, gdb *gorm.DB) {
+			event(t, gdb, "paypal", models.EventFailed, now.Add(-time.Hour), false)
+		}, nil, []Events{
+			{State: OK, Provider: "stripe", Ready: true},
+			{State: Warn, Provider: "paypal", LastAt: new(now.Add(-time.Hour)), Failed: 1},
+		}, 1, Warn, OK},
+		{"no provider with its keys", providers{{"stripe", jobs.CatchUp, false}}, func(t *testing.T, gdb *gorm.DB) {
+			event(t, gdb, "stripe", models.EventFailed, now.Add(-time.Hour), false)
+		}, nil, []Events{{State: Warn, Provider: "stripe", LastAt: new(now.Add(-time.Hour)), Failed: 1}}, 1, Warn, ""},
 		{"no provider", nil, func(t *testing.T, gdb *gorm.DB) {
 			event(t, gdb, "stripe", models.EventProcessed, now.Add(-time.Hour), false)
-		}, nil, nil, 0, OK},
+		}, nil, nil, 0, OK, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			gdb := openDB(t)
@@ -576,8 +614,9 @@ func TestThePaymentEvents(t *testing.T) {
 			}
 			for i, got := range r.Events {
 				want := tt.want[i]
-				if got.State != want.State || got.Provider != want.Provider || got.Failed != want.Failed ||
-					!sameTime(got.LastAt, want.LastAt) || !sameTime(got.CatchUpFailingSince, want.CatchUpFailingSince) ||
+				if got.State != want.State || got.Provider != want.Provider || got.Ready != want.Ready ||
+					got.Failed != want.Failed || !sameTime(got.LastAt, want.LastAt) ||
+					!sameTime(got.CatchUpFailingSince, want.CatchUpFailingSince) ||
 					got.CatchUpProblem != want.CatchUpProblem {
 					t.Errorf("events %+v, want %+v", got, want)
 				}
@@ -585,6 +624,9 @@ func TestThePaymentEvents(t *testing.T) {
 			i := slices.IndexFunc(r.Workers, func(w Worker) bool { return w.Name == jobs.PaymentEvents })
 			if i < 0 || r.Workers[i].State != tt.worker {
 				t.Errorf("the workers are %+v, the payment events' want %s", r.Workers, tt.worker)
+			}
+			if dot, ok := r.Health["payments"]; dot != tt.dot || ok != (tt.dot != "") {
+				t.Errorf("the dots are %v, Payments' want %q", r.Health, tt.dot)
 			}
 		})
 	}

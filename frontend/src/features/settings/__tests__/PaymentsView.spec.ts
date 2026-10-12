@@ -443,6 +443,24 @@ describe("Settings › Payments", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toBeUndefined();
   });
+
+  // The server dots Payments while a provider has its keys, by how their payment events stand, and leaves it bare
+  // while none has (health: {}), as the drawing's side nav dots every section that holds a connection.
+  it.each([
+    ["ok", undefined],
+    ["warn", "Needs attention"],
+  ] as const)("dots Payments in the side nav as its payment events stand: %s", async (state, said) => {
+    const w = await open({ "GET /admin/settings": { ...settings(), health: { payments: state, mail: "ok" } } });
+    const payments = w.findAll(".bc-sidenav a").find((a) => a.text().startsWith("Payments"))!;
+    expect(payments.get(".bc-dot").classes()).toContain(state);
+    expect(payments.find(".visually-hidden").exists() ? payments.get(".visually-hidden").text() : undefined).toBe(said);
+  });
+
+  it("leaves Payments without a dot while no provider has its keys", async () => {
+    const w = await open();
+    const payments = w.findAll(".bc-sidenav a").find((a) => a.text().startsWith("Payments"))!;
+    expect(payments.find(".bc-dot").exists()).toBe(false);
+  });
 });
 
 describe("PayPal's section", () => {
