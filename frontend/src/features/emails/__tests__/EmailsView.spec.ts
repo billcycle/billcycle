@@ -426,7 +426,7 @@ describe("Emails", () => {
       "Subscription amount changed · Dec 2, 9:12 AM",
       "Change asked for, to staff · Dec 2, 9:12 AM",
       "Cancellation, to staff · Dec 2, 9:12 AM",
-      "Subscription cancelled · Dec 2, 9:12 AM",
+      "Cancellation · Dec 2, 9:12 AM",
       "Subscription ended · Dec 2, 9:12 AM",
       "Subscription run skipped · Dec 2, 9:12 AM",
     ]);
@@ -517,7 +517,7 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual(["quote", "quote_reminder", "quote_approved"]);
   });
 
-  it("names a portal invitation as one, and lists it with the sign-in links", async () => {
+  it("names a portal invitation as drawn, and lists it with the sign-in links", async () => {
     serve(
       page([
         email(9, { template: "portal_invite", subject: "Welcome to Fjord Works billing" }),
@@ -525,7 +525,7 @@ describe("Emails", () => {
       ]),
     );
     const w = await open();
-    expect(rows(w).map((r) => r[2])).toEqual(["Portal invitation · Dec 2, 9:12 AM", "Sign-in link · Dec 2, 9:12 AM"]);
+    expect(rows(w).map((r) => r[2])).toEqual(["Portal invite · Dec 2, 9:12 AM", "Sign-in link · Dec 2, 9:12 AM"]);
     await w.get('select[aria-label="Kind"]').setValue("signin_links");
     await flushPromises();
     expect(kindsAsked()).toEqual(["signin_link", "portal_invite"]);
@@ -564,7 +564,22 @@ describe("Emails", () => {
   it("says when one email failed, or that nothing has", async () => {
     serve(page([given]));
     let w = await open("/emails?status=failed");
-    expect(w.get(".alert-danger b").text()).toBe("1 email could not be delivered.");
+    expect(w.get(".alert-danger").text()).toBe(
+      "1 email could not be delivered. Whoever it went to does not know it failed, so fix the address or resend it.",
+    );
+    wrapper!.unmount();
+
+    // One to a customer says the customer does not know, as drawn; a notice to staff about a customer does not.
+    const harbor = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
+    serve(page([{ ...given, template: "receipt", staff_id: null, customer: harbor }]));
+    w = await open("/emails?status=failed");
+    expect(w.get(".alert-danger").text()).toBe(
+      "1 email could not be delivered. The customer does not know it failed, so fix the address or resend it.",
+    );
+    wrapper!.unmount();
+    serve(page([{ ...given, template: "autopay_stopped", customer: harbor }]));
+    w = await open("/emails?status=failed");
+    expect(w.get(".alert-danger").text()).toContain("Whoever it went to does not know it failed");
     wrapper!.unmount();
 
     serve(page([], { counts: { all: 3, queued: 0, failed: 0 } }));

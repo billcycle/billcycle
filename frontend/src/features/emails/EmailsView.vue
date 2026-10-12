@@ -213,6 +213,14 @@ function closed(): void {
 // one.
 const latest = useLoad(() => getEmails({ status: "failed", limit: 1 }));
 const failures = computed(() => page.value?.counts.failed ?? 0);
+// Failed's warning says who does not know the email failed: the customer, as drawn, when the one that failed went to a
+// customer, and whoever it went to otherwise. A notice to staff about a customer names the customer it is about, and
+// went to staff all the same.
+const toCustomer = (e: Email): boolean => !!e.customer && !(KINDS.staff_notices ?? []).includes(e.template);
+const notKnown = computed(() => {
+  const only = page.value?.total === 1 ? page.value.items[0] : undefined;
+  return only && toCustomer(only) ? t("emails.couldNotCustomer") : t("emails.couldNotMore");
+});
 watch(page, (now) => {
   if (now && now.counts.failed > 0 && status.value === undefined) {
     void latest.load();
@@ -418,7 +426,7 @@ function resent(r: EmailDetail, to: string): void {
     <div v-if="page.total > 0" class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="note">
       <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
-        <b>{{ t("emails.couldNot", page.total) }}</b> {{ t("emails.couldNotMore") }}
+        <b>{{ t("emails.couldNot", page.total) }}</b> {{ notKnown }}
       </div>
     </div>
     <div class="card">

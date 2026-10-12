@@ -85,6 +85,13 @@ describe("Your profile", () => {
     expect(w.find('input[type="password"]').exists()).toBe(false);
   });
 
+  it("says what a local account's username and email are for, as drawn", async () => {
+    const w = await open(sam);
+    expect(w.findAll(".form-text").map((h) => h.text())).toEqual(
+      expect.arrayContaining(["You sign in with it", "Where notices and password resets go"]),
+    );
+  });
+
   it("shows Emails to you to the Admins and Billing that are emailed", async () => {
     for (const me of [sam, { ...lee, role: "billing" as const, must_choose_password: false }]) {
       const w = await open(me);

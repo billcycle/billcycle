@@ -3590,7 +3590,7 @@ export const en = {
     settingsTaxes: "Settings › Taxes",
     description: "Description",
     optional: "(optional)",
-    descriptionHelp: "Printed under the line on invoices.",
+    descriptionHelp: "Printed under the line on invoices and quotes.",
     // Asked while a price is being changed, of the subscriptions that bill the product at the price it had: "Also
     // change the 3 subscriptions that bill Website care".
     alsoSubscriptions:
@@ -6888,7 +6888,7 @@ export const en = {
     usernameHelp: "You sign in with it",
     usernameHelpDirectory: "Your directory username, which you sign in with",
     email: "Email",
-    emailHelp: "Where your notices and password resets go",
+    emailHelp: "Where notices and password resets go",
     fromDirectory: "From the directory",
     setInDirectory: "Name and email are set in the directory. A change there shows here at your next sign-in.",
     // A directory account's password card.
@@ -8827,14 +8827,14 @@ export const en = {
       overdue: "Overdue reminder",
       late_fee: "Late fee",
       signin_link: "Sign-in link",
-      portal_invite: "Portal invitation",
+      portal_invite: "Portal invite",
       password_reset: "Password reset",
       receipt: "Receipt",
       bank_started: "Bank payment started",
       bank_returned: "Bank payment returned",
       subscription_skipped: "Subscription run skipped",
       subscription_ended: "Subscription ended",
-      subscription_cancelled: "Subscription cancelled",
+      subscription_cancelled: "Cancellation",
       subscription_cancelled_staff: "Cancellation, to staff",
       subscription_change: "Change asked for, to staff",
       project_budget: "Budget 80% used, to its lead",
@@ -8891,6 +8891,7 @@ export const en = {
       "Every email has gone to the mail server. An email waits here only while the server cannot be reached, and is tried again after a minute, then every 5 minutes.",
     couldNot: "{n} email could not be delivered. | {n} emails could not be delivered.",
     couldNotMore: "Whoever it went to does not know it failed, so fix the address or resend it.",
+    couldNotCustomer: "The customer does not know it failed, so fix the address or resend it.",
     resend: "Resend",
     // Sent's warning, about the latest failure nobody has dealt with: its kind, then who it went to and when.
     failedKinds: {
