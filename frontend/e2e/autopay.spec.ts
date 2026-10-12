@@ -22,7 +22,7 @@ const OWN = {
       await expect(row(page, "As it plays out").locator(".badge")).toHaveCount(5);
     },
     changed: (page: Page) => expect(page.getByRole("textbox", { name: "Retry 4" })).toHaveValue("21"),
-    words: "days a declined charge is tried again",
+    words: "retry schedule",
   },
   firefox: {
     reset: { expiry_reminder: 30 },

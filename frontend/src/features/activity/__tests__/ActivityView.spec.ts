@@ -446,6 +446,25 @@ describe("Activity", () => {
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
   });
 
+  it("says under a change to the retry schedule what it did, as drawn", async () => {
+    const retries = entry(9, "settings.changed", {
+      occurred_at: at(1, 10, 30),
+      details: { section: "autopay", changes: [{ setting: "retry_days", before: "3,7", after: "3,7,14" }] },
+    });
+    serve(page(trail), everyone, { 9: retries });
+    await open("/activity?entry=9");
+    vi.advanceTimersByTime(10);
+    expect(panelTitle()).toBe("Changed the retry schedule");
+    expect(change()).toEqual([
+      ["Setting", "Before", "After"],
+      ["Retry schedule", "3 and 7 days", "3, 7 and 14 days"],
+    ]);
+    expect(panel().querySelector("p.mt-3")!.textContent).toBe(
+      "Autopay now tries 4 times in all. Tries already made stay as they were, and each invoice autopay is retrying " +
+        "takes the days left of the new ones, counted from its first try.",
+    );
+  });
+
   it("reads an entry the list does not have, says when there is none, and leaves the address when closed", async () => {
     const roleChanged = entry(9, "staff.role_changed", {
       occurred_at: at(1, 10, 30),

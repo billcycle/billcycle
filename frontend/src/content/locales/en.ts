@@ -9847,7 +9847,7 @@ export const en = {
       charge_on: "day autopay charges",
       email_before: "email before a charge",
       email_before_days: "days before a charge for its email",
-      retry_days: "days a declined charge is tried again",
+      retry_days: "retry schedule",
       email_failed: "email after a failed try",
       after_last: "what happens after the last try",
       pause_subscription: "pausing the subscription after the last try",
@@ -9903,6 +9903,13 @@ export const en = {
       typed: "A new one, typed",
       removed: "Removed",
       blank: "—",
+      // What a change to the days autopay tries a declined charge again did, under the change, as drawn: how many tries
+      // there are now, and what becomes of the invoices autopay is retrying, which take the new days counted from their
+      // first try, and are not tried again when the new days have none left for them.
+      retriesNow:
+        "Autopay now tries {n} times in all. Tries already made stay as they were, and each invoice autopay is retrying takes the days left of the new ones, counted from its first try.",
+      retriesNone:
+        "Autopay now tries once: a declined charge is not tried again, nor is an invoice autopay was retrying. Tries already made stay as they were.",
       locked: "Entries cannot be edited or deleted, by anyone.",
     },
     // The CSV's columns, and its file's name.
