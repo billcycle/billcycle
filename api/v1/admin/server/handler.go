@@ -160,6 +160,9 @@ type workerResponse struct {
 	// them: the reminders sent, or the payment events tried. Zero for the
 	// others.
 	Count int `json:"count"`
+	// NextOn is the day autopay next tries a charge, as 2006-01-02, for its
+	// row; null when none is to come, and for the others.
+	NextOn *string `json:"next_on"`
 }
 
 // environmentResponse is what the server's environment set, each as the
@@ -189,6 +192,7 @@ func toResponse(r status.Report) serverResponse {
 		workers = append(workers, workerResponse{
 			Name: w.Name, EverySeconds: int64(w.Every / time.Second), State: w.State,
 			LastRunAt: w.LastRunAt, FailingSince: w.FailingSince, Problem: w.Problem, Late: w.Late, Count: w.Count,
+			NextOn: nullable(w.Next),
 		})
 	}
 	events := make([]eventsResponse, 0, len(r.Events))
@@ -244,4 +248,12 @@ func orEmpty(list []string) []string {
 		return []string{}
 	}
 	return list
+}
+
+// nullable is day, or nil for none, which JSON writes as null rather than "".
+func nullable(day string) *string {
+	if day == "" {
+		return nil
+	}
+	return &day
 }

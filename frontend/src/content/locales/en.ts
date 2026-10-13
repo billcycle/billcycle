@@ -10432,7 +10432,7 @@ export const en = {
       },
       subscriptions: {
         name: "Subscriptions",
-        what: "Issues the day’s subscription invoices and emails them. Daily at 6:00 AM.",
+        what: "Issues the day’s subscription invoices and emails them, and ends cancelled subscriptions when the period paid for runs out. Daily at 6:00 AM.",
         // What its last run did, by how many invoices it made.
         result: "None due | {n} invoice issued | {n} invoices issued",
       },
@@ -10448,6 +10448,8 @@ export const en = {
         what: "Charges invoices on autopay, and tries again on the days set. Daily at 7:00 AM.",
         // What its last run did, by how many tries it made.
         result: "No tries due | {n} try made | {n} tries made",
+        // Said after it, the day it next tries a charge, when one is to come.
+        next: "next {day}",
       },
       // The time is where the business is, as Settings › General sets it.
       reminders: {

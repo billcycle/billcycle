@@ -23,7 +23,7 @@ import { serverHost } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { dayAndTime, shortDay, timeOfDay } from "@/utils/dates";
+import { calendarDay, dayAndTime, shortDay, timeOfDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // Settings › Server: whether BillCycle is well, the jobs that run on their own, the log level, and what the server's
@@ -295,6 +295,9 @@ function job(w: ServerWorker, r: ServerReport): Job {
     out.result = t("server.jobs.milestones.result", w.count);
   } else if (w.name === "autopay") {
     out.result = t("server.jobs.autopay.result", w.count);
+    if (w.next_on) {
+      out.result += ` · ${t("server.jobs.autopay.next", { day: calendarDay(w.next_on) })}`;
+    }
   } else if (w.name === "card_expiry") {
     out.result = t("server.jobs.card_expiry.result", w.count);
   } else if (w.name === "domain_check") {

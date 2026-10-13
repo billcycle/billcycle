@@ -65,6 +65,7 @@ type serverBody struct {
 		Problem      string     `json:"problem"`
 		Late         bool       `json:"late"`
 		Count        int        `json:"count"`
+		NextOn       *string    `json:"next_on"`
 	} `json:"workers"`
 	Environment struct {
 		Addr            string   `json:"addr"`
@@ -145,9 +146,10 @@ func TestTheServerReport(t *testing.T) {
 		w.LastRunAt == nil || w.Late || w.Count != 2 {
 		t.Fatalf("the milestones' drafts: %+v", w)
 	}
-	// Autopay's charges, an hour after them, have not gone yet either.
+	// Autopay's charges, an hour after them, have not gone yet either, and
+	// with no invoice on autopay, none is to come.
 	if w := r.Workers[2]; w.Name != "autopay" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt != nil ||
-		w.Late {
+		w.Late || w.NextOn != nil {
 		t.Fatalf("autopay's charges: %+v", w)
 	}
 	r.Workers = r.Workers[3:]
@@ -201,6 +203,31 @@ func TestTheServerReport(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodGet, path: path}), http.StatusUnauthorized, "unauthorized")
 }
 
+// Autopay's row says the day it next tries a charge, for each of the other
+// workers' rows nothing.
+func TestTheServerReportSaysAutopaysNextTry(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	a.kestrelAutopaysWith(t, cardShort)
+	if err := a.db.Model(&models.Invoice{}).Where("number = ?", sent.Number).Updates(map[string]any{
+		"autopay_state": models.AutopayWaiting, "autopay_on": "2030-01-02",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/server", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	for _, w := range decode[serverBody](t, rec).Workers {
+		want := ""
+		if w.Name == "autopay" {
+			want = "2030-01-02"
+		}
+		if got := w.NextOn; (got == nil) != (want == "") || (got != nil && *got != want) {
+			t.Errorf("%s's next: %v, want %q", w.Name, got, want)
+		}
+	}
+}
+
 // The report is made whole or not at all: how the workers last fared and
 // what mail has sent are read from the database, and a database that fails
 // those reads answers 500 rather than a report that says all is well. (One
@@ -217,6 +244,7 @@ func TestTheServerReportWhenTheDatabaseFails(t *testing.T) {
 		{"the last email sent", testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
 		{"the emails waiting", testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1}},
 		{"the payment events", testsupport.Fault{Op: testsupport.Query, Table: "payment_events"}},
+		{"autopay's next try", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

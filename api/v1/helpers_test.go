@@ -336,7 +336,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// How the server stands, with a row of Health for each payment provider
 	// above, and one for the directory while it is on.
 	report := status.New(gdb, runs, mailer, status.Options{
-		Config: cfg, Providers: pays, Directory: svc, StartedAt: time.Now(),
+		Config: cfg, Providers: pays, Directory: svc, Autopay: pays, StartedAt: time.Now(),
 	})
 
 	// The invoices, which keep how the payments said they could be paid

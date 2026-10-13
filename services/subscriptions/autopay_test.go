@@ -409,3 +409,129 @@ func TestAutopayNextThatFails(t *testing.T) {
 		})
 	}
 }
+
+// The soonest day autopay charges a run to come is of every subscription it
+// charges: a run charged on the day it is issued, or on its due date, as
+// each customer's autopay says; the first run that bills a line; and for a
+// subscription paused to a day, the run on that day. A subscription autopay
+// does not charge, one paused with no day to run again from, and one whose
+// customer is archived, pays in another currency or has autopay off, is
+// none of autopay's to come.
+func TestAutopayFirst(t *testing.T) {
+	type arrange = func(t *testing.T, w *world)
+	// of is a customer named name, with autopay on, and the subscription
+	// autopay charges starting on starts, changed as change says.
+	of := func(name, starts string, change func(*testing.T, *world, *models.Customer, models.Subscription)) arrange {
+		return func(t *testing.T, w *world) {
+			c := w.customer(t, name)
+			w.autopay(t, c, models.AutopayOn)
+			sub := w.charging(t, c, starts)
+			if change != nil {
+				change(t, w, c, sub)
+			}
+		}
+	}
+	set := func(column string, value any) func(*testing.T, *world, *models.Customer, models.Subscription) {
+		return func(t *testing.T, w *world, _ *models.Customer, sub models.Subscription) {
+			w.set(t, sub, column, value)
+		}
+	}
+	customer := func(column string, value any) func(*testing.T, *world, *models.Customer, models.Subscription) {
+		return func(t *testing.T, w *world, c *models.Customer, _ models.Subscription) {
+			if err := w.db.Model(c).Update(column, value).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	tests := []struct {
+		name string
+		make []arrange
+		want string
+	}{
+		{"nothing to charge", nil, ""},
+		{"a run charged on the day it is issued", []arrange{of("Harbor & Pine Dental", "2027-01-01", nil)}, "2027-01-01"},
+		{"a run charged on its due date", []arrange{
+			of("Kestrel Law", "2026-12-15", customer("autopay_charge_on", models.ChargeOnDue)),
+		}, "2027-01-14"},
+		{"the sooner of two customers' runs", []arrange{
+			of("Harbor & Pine Dental", "2027-02-01", nil),
+			of("Kestrel Law", "2026-12-15", customer("autopay_charge_on", models.ChargeOnDue)),
+		}, "2027-01-14"},
+		{"a run the worker has yet to catch up", []arrange{of("Harbor & Pine Dental", today,
+			set("next_run_on", "2026-12-01"))}, "2026-12-01"},
+		{"the first run that bills a line", []arrange{of("Harbor & Pine Dental", "2027-01-01",
+			func(t *testing.T, w *world, _ *models.Customer, sub models.Subscription) {
+				if err := w.db.Model(&models.SubscriptionLine{}).Where("subscription_id = ?", sub.ID).
+					Update("starts_on", "2027-03-10").Error; err != nil {
+					t.Fatal(err)
+				}
+			})}, "2027-04-01"},
+		{"a subscription paused to a day", []arrange{of("Harbor & Pine Dental", "2027-01-01",
+			func(t *testing.T, w *world, _ *models.Customer, sub models.Subscription) {
+				w.set(t, sub, "status", models.SubscriptionPaused)
+				w.set(t, sub, "paused_until", "2027-03-01")
+			})}, "2027-03-01"},
+		{"a subscription paused with no day to run again from", []arrange{of("Harbor & Pine Dental", "2027-01-01",
+			func(t *testing.T, w *world, _ *models.Customer, sub models.Subscription) { w.pausedByAutopay(t, sub) })}, ""},
+		{"a subscription autopay does not charge", []arrange{of("Harbor & Pine Dental", "2027-01-01",
+			set("charge_itself", false))}, ""},
+		{"a subscription that does not send itself", []arrange{of("Harbor & Pine Dental", "2027-01-01",
+			set("send_itself", false))}, ""},
+		{"a subscription in another currency", []arrange{of("Harbor & Pine Dental", "2027-01-01",
+			set("currency", "CAD"))}, ""},
+		{"a customer whose autopay is off", []arrange{of("Harbor & Pine Dental", "2027-01-01",
+			func(t *testing.T, w *world, c *models.Customer, _ models.Subscription) {
+				w.autopay(t, c, models.AutopayOff)
+			})},
+			""},
+		{"a customer archived", []arrange{of("Harbor & Pine Dental", "2027-01-01", customer("archived_at", now))}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.product(t, "web-care", "Website care", 90000)
+			w.rules.v.Autopay.ChargeOn = "customer"
+			for _, make := range tt.make {
+				make(t, w)
+			}
+			got, err := w.svc.AutopayFirst(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Each statement of the soonest day autopay charges a run to come, failed in
+// turn, fails it with what was being done.
+func TestAutopayFirstThatFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"the subscriptions", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"},
+			"find the subscriptions autopay charges"},
+		{"their customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
+			"find the customers the subscriptions bill"},
+		{"their lines", testsupport.Fault{Op: testsupport.Query, Table: "subscription_lines"},
+			"read the subscriptions' lines"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.product(t, "web-care", "Website care", 90000)
+			harbor := w.customer(t, "Harbor & Pine Dental")
+			w.autopay(t, harbor, models.AutopayOn)
+			w.charging(t, harbor, "2027-01-01")
+			testsupport.Fail(t, w.db, tt.fault)
+			_, err := w.svc.AutopayFirst(t.Context())
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+			}
+		})
+	}
+}

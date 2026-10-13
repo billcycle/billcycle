@@ -710,6 +710,61 @@ func TestAReportThatCannotBeRead(t *testing.T) {
 	}
 }
 
+// nextTry is when autopay next tries a charge, or the trouble in finding it,
+// as services/payments says it.
+type nextTry struct {
+	day string
+	err error
+}
+
+func (n nextTry) NextTry(context.Context) (string, error) { return n.day, n.err }
+
+// Autopay's row says the day autopay next tries a charge, and no other row
+// says one; a report told nothing of autopay says none. A day that cannot be
+// found fails the report, but not the side nav's dots, which do not ask it.
+func TestAutopaysNextTry(t *testing.T) {
+	trouble := errors.New("the invoices could not be read")
+	tests := []struct {
+		name    string
+		autopay Autopay
+		want    string
+		err     error
+	}{
+		{"a day to come", nextTry{day: "2026-12-14"}, "2026-12-14", nil},
+		{"none to come", nextTry{}, "", nil},
+		{"nothing told of autopay", nil, "", nil},
+		{"a day that cannot be found", nextTry{err: trouble}, "", trouble},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			s := New(gdb, jobs.New(gdb, jobs.Options{}, testsupport.Logger()), mailer(false), Options{
+				Config: production(), Providers: stripeAlone, Autopay: tt.autopay, StartedAt: started,
+				Now: func() time.Time { return started },
+			})
+			if _, err := s.Dots(t.Context()); err != nil {
+				t.Fatalf("dots: %v", err)
+			}
+			r, err := s.Report(t.Context())
+			if !errors.Is(err, tt.err) {
+				t.Fatalf("err = %v, want %v", err, tt.err)
+			}
+			if err != nil {
+				return
+			}
+			for _, w := range r.Workers {
+				want := ""
+				if w.Name == jobs.Autopay {
+					want = tt.want
+				}
+				if w.Next != want {
+					t.Errorf("%s's next: %q, want %q", w.Name, w.Next, want)
+				}
+			}
+		})
+	}
+}
+
 // A service given no clock goes by the database's (db.Now): a report is
 // checked now.
 func TestTheDatabasesClockIsTheDefault(t *testing.T) {

@@ -32,13 +32,16 @@ import (
 )
 
 // coming are the runs to come a test says autopay charges, whatever the day,
-// or the trouble reading them; and the day it says autopay next charges any
-// customer, or the trouble reading that.
+// or the trouble reading them; the day it says autopay next charges any
+// customer, or the trouble reading that; and the soonest day it says autopay
+// charges a run to come, or the trouble reading that.
 type coming struct {
-	runs    []payments.ComingCharge
-	err     error
-	next    string
-	nextErr error
+	runs     []payments.ComingCharge
+	err      error
+	next     string
+	nextErr  error
+	first    string
+	firstErr error
 }
 
 func (c coming) AutopayComing(context.Context, string) ([]payments.ComingCharge, error) {
@@ -47,6 +50,10 @@ func (c coming) AutopayComing(context.Context, string) ([]payments.ComingCharge,
 
 func (c coming) AutopayNext(context.Context, *gorm.DB, models.Customer) (string, error) {
 	return c.next, c.nextErr
+}
+
+func (c coming) AutopayFirst(context.Context) (string, error) {
+	return c.first, c.firstErr
 }
 
 // Staff may ask the customer for another card for an invoice autopay was

@@ -164,3 +164,59 @@ func (s *Service) AutopayNext(ctx context.Context, tx *gorm.DB, c models.Custome
 // nextLooked is how many of a subscription's runs to come AutopayNext looks
 // through for the first that bills a line: a year's of one billed monthly.
 const nextLooked = 12
+
+// AutopayFirst is the soonest day autopay charges the invoice of a run to
+// come, of any subscription it charges, as AutopayComing finds them: of
+// each, the first of its next few runs (nextLooked) that bills a line, from
+// its next run, or for one paused from the day it runs again from, charged
+// that day, or on the day it is due for a customer charged on the due date.
+// A day gone by is a run the worker has yet to catch up, whose invoice is
+// charged once it is made. "" when none is to come. Settings › Server says
+// the day beside autopay's last run (payments.ComingCharges).
+func (s *Service) AutopayFirst(ctx context.Context) (string, error) {
+	var subs []models.Subscription
+	if err := s.db.WithContext(ctx).
+		Where("status IN ? AND send_itself = ? AND charge_itself = ?",
+			[]string{models.SubscriptionScheduled, models.SubscriptionActive, models.SubscriptionPaused}, true, true).
+		Order("id").Find(&subs).Error; err != nil {
+		return "", fmt.Errorf("find the subscriptions autopay charges: %w", err)
+	}
+	if len(subs) == 0 {
+		return "", nil
+	}
+	customers, lines, err := s.billedWith(ctx, subs)
+	if err != nil {
+		return "", err
+	}
+	fixed := s.settings.Current().Autopay.ChargeOn
+	first := ""
+	for _, sub := range subs {
+		c := customers[sub.CustomerID]
+		if c.ArchivedAt != nil || c.Currency != sub.Currency || c.Autopay != models.AutopayOn ||
+			c.AutopayMethodID == nil || sub.NextRunOn == nil || pausedForGood(sub) {
+			continue
+		}
+		from := *sub.NextRunOn
+		if sub.Status == models.SubscriptionPaused && sub.PausedUntil != nil {
+			from = *sub.PausedUntil
+		}
+		day, _ := c.AutopayDay(fixed)
+		before := ""
+		for _, d := range runsFrom(sub, from, nextLooked) {
+			runOn := d.Format(time.DateOnly)
+			due := BilledAt(lines[sub.ID], runOn, before)
+			before = runOn
+			if len(due) == 0 {
+				continue
+			}
+			if day == models.ChargeOnDue {
+				d = d.AddDate(0, 0, sub.TermsDays)
+			}
+			if on := d.Format(time.DateOnly); first == "" || on < first {
+				first = on
+			}
+			break
+		}
+	}
+	return first, nil
+}

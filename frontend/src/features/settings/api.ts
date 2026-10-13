@@ -404,6 +404,8 @@ export interface ServerWorker {
   // How many things its last run did, for a worker that counts them: the invoices reminded, or the payment events tried.
   // Zero for the others.
   count: number;
+  // The day autopay next tries a charge ("2026-12-14"), for its row; null when none is to come, and for the others.
+  next_on: string | null;
 }
 
 export function getSettings(signal?: AbortSignal): Promise<Settings> {

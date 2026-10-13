@@ -59,12 +59,15 @@ type ComingCharge struct {
 }
 
 // ComingCharges are the runs to come whose invoices autopay charges on a day
-// (services/subscriptions), for the email before each charge; and the day
+// (services/subscriptions), for the email before each charge; the day
 // autopay next charges a customer an invoice, read through tx, which the
-// email with the receipt of a payment autopay made names, "" for none.
+// email with the receipt of a payment autopay made names, "" for none; and
+// the soonest day it charges the invoice of any run to come, which Settings ›
+// Server says (NextTry), "" for none.
 type ComingCharges interface {
 	AutopayComing(ctx context.Context, on string) ([]ComingCharge, error)
 	AutopayNext(ctx context.Context, tx *gorm.DB, c models.Customer) (string, error)
+	AutopayFirst(ctx context.Context) (string, error)
 }
 
 // Charging is what autopay's charges need that is made after the service:

@@ -112,6 +112,13 @@ type Providers interface {
 	ProviderReady(name string) bool
 }
 
+// Autopay says when autopay next tries a charge (payments.Service), which
+// Settings › Server says beside its last run.
+type Autopay interface {
+	// NextTry is the day, as 2006-01-02; "" when none is to come.
+	NextTry(ctx context.Context) (string, error)
+}
+
 // Directory says how the directory that staff sign in with does
 // (staff.Service).
 type Directory interface {
@@ -130,6 +137,9 @@ type Options struct {
 	// Directory is the directory that staff sign in with; nil means none,
 	// and neither Health nor the side nav says anything of one.
 	Directory Directory
+	// Autopay says when autopay next tries a charge; nil means the report
+	// says nothing of it.
+	Autopay Autopay
 	// StartedAt is when this server started.
 	StartedAt time.Time
 	// Now is the clock; nil means db.Now.
@@ -272,6 +282,9 @@ type Worker struct {
 	// Count is how many things its last run that did its work did, for a
 	// worker that counts them: the reminders sent. Zero for the others.
 	Count int
+	// Next is the day autopay next tries a charge, as 2006-01-02, for its
+	// row (Autopay.NextTry); "" when none is to come, and for the others.
+	Next string
 }
 
 // Environment is what the server's environment set, which the server reads
@@ -317,12 +330,34 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 	}
 	now := s.now()
 	workers := s.workers(runs, now, failed)
+	if err := s.nextTry(ctx, workers); err != nil {
+		return Report{}, err
+	}
 	d := s.directory(ctx, true)
 	return Report{
 		Version: s.opts.Config.App.Version, StartedAt: s.opts.StartedAt, CheckedAt: now,
 		Database: database, Mail: m, Events: events, FailedEvents: failed, Workers: workers,
 		Environment: s.environment(), Directory: d, Health: dots(m.State, events, workers, d),
 	}, nil
+}
+
+// nextTry puts the day autopay next tries a charge on autopay's row of
+// workers. The report alone asks it, not the side nav's dots, which it has
+// no bearing on.
+func (s *Service) nextTry(ctx context.Context, workers []Worker) error {
+	if s.opts.Autopay == nil {
+		return nil
+	}
+	next, err := s.opts.Autopay.NextTry(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range workers {
+		if workers[i].Name == jobs.Autopay {
+			workers[i].Next = next
+		}
+	}
+	return nil
 }
 
 // Dots are how the settings sections that report on something stand, for
