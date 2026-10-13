@@ -294,7 +294,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	emailtemplates.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
 		emailtemplates.NewHandler(d.EmailTemplates))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
-		emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions, d.Quotes))
+		emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions, d.Quotes, d.Payments))
 	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
 		paymentevents.NewHandler(d.Payments, map[string]paymentevents.Webhooks{
 			connect.Stripe: d.Connect, paypal.Name: d.Connect.PayPalHook(),

@@ -46,8 +46,9 @@ const afterLastUncollectible = "uncollectible"
 // ComingCharge is a charge autopay is to make for a run of a subscription
 // that has yet to issue its invoice, as the email before it names it: whose
 // it is, the subscription and its name, the run's day and the month it bills
-// for in the customer's words, and what its invoice comes to, worked out
-// today, in its currency's minor units.
+// for in the customer's words, what its invoice comes to, worked out today,
+// in its currency's minor units, and the day autopay charges it, the run's
+// own or the day its invoice is due.
 type ComingCharge struct {
 	CustomerID     uint64
 	SubscriptionID uint64
@@ -56,16 +57,20 @@ type ComingCharge struct {
 	Month          string
 	Amount         int64
 	Currency       string
+	On             string
 }
 
 // ComingCharges are the runs to come whose invoices autopay charges on a day
-// (services/subscriptions), for the email before each charge; the day
-// autopay next charges a customer an invoice, read through tx, which the
-// email with the receipt of a payment autopay made names, "" for none; and
-// the soonest day it charges the invoice of any run to come, which Settings ›
-// Server says (NextTry), "" for none.
+// (services/subscriptions), for the email before each charge, and on a day
+// from one day through another ("" for any day through it), for Emails'
+// Coming up (TriesComing, BeforeComing); the day autopay next charges a
+// customer an invoice, read through tx, which the email with the receipt of
+// a payment autopay made names, "" for none; and the soonest day it charges
+// the invoice of any run to come, which Settings › Server says (NextTry), ""
+// for none.
 type ComingCharges interface {
 	AutopayComing(ctx context.Context, on string) ([]ComingCharge, error)
+	AutopayCharges(ctx context.Context, from, through string) ([]ComingCharge, error)
 	AutopayNext(ctx context.Context, tx *gorm.DB, c models.Customer) (string, error)
 	AutopayFirst(ctx context.Context) (string, error)
 }

@@ -15,6 +15,8 @@ package subscriptions_test
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -85,11 +87,11 @@ func TestAutopayComing(t *testing.T) {
 	}{
 		{"2027-01-01", []payments.ComingCharge{{
 			CustomerID: harbor.ID, SubscriptionID: issued.ID, Name: issued.Name, RunOn: "2027-01-01",
-			Month: "January", Amount: 95000, Currency: "USD",
+			Month: "January", Amount: 95000, Currency: "USD", On: "2027-01-01",
 		}}},
 		{"2027-01-14", []payments.ComingCharge{{
 			CustomerID: kestrel.ID, SubscriptionID: due.ID, Name: due.Name, RunOn: "2026-12-15",
-			Month: "December", Amount: 95000, Currency: "USD",
+			Month: "December", Amount: 95000, Currency: "USD", On: "2027-01-14",
 		}}},
 		{"2026-12-15", []payments.ComingCharge{}},
 		{"2026-12-01", []payments.ComingCharge{}},
@@ -107,6 +109,60 @@ func TestAutopayComing(t *testing.T) {
 				if got[i] != tt.want[i] {
 					t.Errorf("got %+v, want %+v", got[i], tt.want[i])
 				}
+			}
+		})
+	}
+}
+
+// The runs to come whose invoices autopay charges from one day through
+// another are those AutopayComing finds on each of the days, the soonest
+// charged first: Kestrel Law's, whose runs are on December 15 and then on
+// the first of each month, each charged on its due date, 30 days on; and
+// Harbor & Pine Dental's, on the first of each month from January, each
+// charged that day. From "" takes every day through the last.
+func TestAutopayCharges(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	w.rules.v.Autopay.ChargeOn = "customer"
+	kestrel := w.customer(t, "Kestrel Law", func(c *models.Customer) { c.AutopayChargeOn = models.ChargeOnDue })
+	w.autopay(t, kestrel, models.AutopayOn)
+	due := w.charging(t, kestrel, "2026-12-15")
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	w.autopay(t, harbor, models.AutopayOn)
+	issued := w.charging(t, harbor, "2027-01-01")
+	charged := func(sub models.Subscription, runOn, on string) string {
+		return fmt.Sprintf("%d %s %s", sub.ID, runOn, on)
+	}
+	tests := []struct {
+		name          string
+		from, through string
+		want          []string
+	}{
+		{"a month", "2027-01-01", "2027-01-31", []string{
+			charged(issued, "2027-01-01", "2027-01-01"), charged(due, "2026-12-15", "2027-01-14"),
+			charged(due, "2027-01-01", "2027-01-31"),
+		}},
+		{"any day through the last", "", "2027-01-30", []string{
+			charged(issued, "2027-01-01", "2027-01-01"), charged(due, "2026-12-15", "2027-01-14"),
+		}},
+		{"after the first", "2027-01-02", "2027-02-01", []string{
+			charged(due, "2026-12-15", "2027-01-14"), charged(due, "2027-01-01", "2027-01-31"),
+			charged(issued, "2027-02-01", "2027-02-01"),
+		}},
+		{"none", "", "2026-12-31", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := w.svc.AutopayCharges(t.Context(), tt.from, tt.through)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var said []string
+			for _, c := range got {
+				said = append(said, charged(models.Subscription{ID: c.SubscriptionID}, c.RunOn, c.On))
+			}
+			if !slices.Equal(said, tt.want) {
+				t.Errorf("got %v, want %v", said, tt.want)
 			}
 		})
 	}

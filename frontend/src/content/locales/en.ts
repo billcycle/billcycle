@@ -8971,6 +8971,8 @@ export const en = {
       overdue: "Overdue reminder | Overdue reminders",
       runs: "New invoice | New invoices",
       quote_reminder: "Quote reminder",
+      autopay_try: "Autopay try",
+      autopay_before: "Before an autopay charge",
     },
     // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
     comingInvoice: "{customer}, {title}, {total}",
@@ -8984,6 +8986,22 @@ export const en = {
     // invoice will come to; or "7 subscriptions".
     comingRun: "{customer}'s subscription, {total}",
     comingRuns: "{n} subscriptions | {n} subscription | {n} subscriptions",
+    // A day's runs whose invoices autopay charges that day, as drawn: "Harbor & Pine Dental's subscription, $1,250.00,
+    // paid by autopay with a receipt", or "7 subscriptions, 2 paid by autopay with a receipt".
+    comingRunAutopay: "{customer}'s subscription, {total}, paid by autopay with a receipt",
+    comingRunsAutopay: "{n} subscriptions, {k} paid by autopay with a receipt",
+    // A try autopay will make, as drawn: whose and of which invoice, by its number, or for a run to come, whose invoice
+    // has none yet, by the subscription and the day of its run ("Managed IT of Dec 15"), and what it emails: its receipt,
+    // or for a bank account the word that the payment started, when it goes through, and a notice when it fails, as
+    // Settings › Autopay says.
+    comingTryRun: "{name} of {day}",
+    comingTry: "{customer}, {what}: a receipt if the charge goes through, or a notice if it fails",
+    comingTryReceipt: "{customer}, {what}: a receipt if the charge goes through",
+    comingTryBank: "{customer}, {what}: word that the payment started if it goes through, or a notice if it fails",
+    comingTryBankOnly: "{customer}, {what}: word that the payment started if it goes through",
+    comingTryNotice: "{customer}, {what}: a notice if the charge fails",
+    // A day's emails before autopay's charges, as drawn: "Harbor & Pine Dental and Kestrel Law, charged Dec 14".
+    comingBefore: "{customers}, charged {on}",
     comingCount: "{n} emails | {n} email | {n} emails",
     nothingComing: "Nothing coming up",
     nothingComingMore:

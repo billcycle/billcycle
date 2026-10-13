@@ -350,6 +350,9 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log)
 	// Archiving a customer ends their subscriptions, as main has it.
 	people.ArchiveWith(recurs)
+	// Autopay knows the runs to come, as main has it, which Coming up lists
+	// its tries at.
+	pays.ChargeWith(payments.Charging{Coming: recurs, AdminPage: cfg.App.PublicURL + "/admin"})
 	notes := creditnotes.New(gdb, store, creditnotes.Needs{
 		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Logos: looks, Outbox: outbox,
 	}, creditnotes.Options{}, log)

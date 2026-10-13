@@ -26,6 +26,8 @@ const comingKinds = [
   "overdue",
   "runs",
   "quote_reminder",
+  "autopay_try",
+  "autopay_before",
 ] as const satisfies readonly ComingUp["kind"][];
 const areas = ["customers", "documents", "money", "work", "records", "settings"] as const satisfies readonly Area[];
 const permissions = [
