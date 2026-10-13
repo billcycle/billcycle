@@ -54,7 +54,7 @@ describe("Change of a state's sales tax", () => {
     expect(from.attributes("min")).toBe("2026-12-08");
     expect(under("From")).toBe("Invoices issued before keep 6%");
     expect(list()).toEqual([
-      "Invoices issued from then on use the new rate, for the 5 customers in Vermont.",
+      "Drafts, and invoices from subscriptions, issued from then on use the new rate, for the 5 customers in Vermont.",
       "The towns’ 1% local tax stays as it is.",
       "Invoices already sent keep the rate they were sent with.",
     ]);
@@ -106,31 +106,38 @@ describe("Change of a state's sales tax", () => {
       ],
     });
     expect(list()).toEqual([
-      "Invoices issued from then on use the new rate, for the one customer in Vermont.",
+      "Drafts, and invoices from subscriptions, issued from then on use the new rate, for the one customer in Vermont.",
       "The towns’ local rates stay as they are.",
       "Invoices already sent keep the rate they were sent with.",
     ]);
     wrapper!.unmount();
     await open({ ...maine, customers: 0 });
     expect(list()).toEqual([
-      "Invoices issued from then on use the new rate; no customer is in Maine yet.",
+      "Drafts, and invoices from subscriptions, issued from then on use the new rate; no customer is in Maine yet.",
       "Invoices already sent keep the rate they were sent with.",
     ]);
   });
 
-  it("names the open quotes the rate taxes, three at most", async () => {
-    const quoted = (quotes: string[]) => ({ ...maine, customers: 0, quotes });
-    await open(quoted(["QUO-2026-0090"]));
-    expect(list().at(-1)).toBe("Open quote QUO-2026-0090 shows the rate it was sent with until it is sent again.");
-    wrapper!.unmount();
-    await open(quoted(["QUO-2026-0090", "QUO-2026-0091", "QUO-2026-0092"]));
+  it("names the open quotes the rate taxes with their customers, three at most", async () => {
+    const customers = ["Harbor & Pine Dental", "Kestrel Law", "Osprey Marine", "Quarry Hill Farm"];
+    const quoted = (n: number) => ({
+      ...maine,
+      customers: 0,
+      quotes: customers.slice(0, n).map((customer, i) => ({ number: `QUO-2026-009${i}`, customer })),
+    });
+    await open(quoted(1));
     expect(list().at(-1)).toBe(
-      "Open quotes QUO-2026-0090, QUO-2026-0091, and QUO-2026-0092 show the rate they were sent with until they are sent again.",
+      "Open quote QUO-2026-0090 (Harbor & Pine Dental) shows the rate it was sent with until it is sent again.",
     );
     wrapper!.unmount();
-    await open(quoted(["QUO-2026-0090", "QUO-2026-0091", "QUO-2026-0092", "QUO-2026-0093"]));
+    await open(quoted(3));
     expect(list().at(-1)).toBe(
-      "Open quotes QUO-2026-0090, QUO-2026-0091, and 2 more show the rate they were sent with until they are sent again.",
+      "Open quotes QUO-2026-0090 (Harbor & Pine Dental), QUO-2026-0091 (Kestrel Law), and QUO-2026-0092 (Osprey Marine) show the rate they were sent with until they are sent again.",
+    );
+    wrapper!.unmount();
+    await open(quoted(4));
+    expect(list().at(-1)).toBe(
+      "Open quotes QUO-2026-0090 (Harbor & Pine Dental), QUO-2026-0091 (Kestrel Law), and 2 more show the rate they were sent with until they are sent again.",
     );
   });
 

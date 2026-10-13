@@ -69,7 +69,7 @@ func TestTheTaxesPage(t *testing.T) {
 	us := func(region, city string) taxes.Place { return taxes.Place{Country: "US", Region: region, City: city} }
 	w.customer(t, "Birchwood Books", us("VT", "Burlington"), exempt("EX-1", "2027-06-30"))
 	w.customer(t, "Old Mill Bakery", us("VT", "Burlington"), archived, exempt("EX-2", ""))
-	w.customer(t, "Maple Row", us("VT", "Montpelier"))
+	row := w.customer(t, "Maple Row", us("VT", "Montpelier"))
 	w.customer(t, "Caledonia Gear", us("VT", "st. johnsbury"), exempt("", ""))
 	w.customer(t, "Granite Paper", us("NH", "Concord"))
 	w.customer(t, "Hudson Print", us("NY", "Albany"))
@@ -79,11 +79,12 @@ func TestTheTaxesPage(t *testing.T) {
 	w.customer(t, "Nowhere Co", taxes.Place{})
 	w.customer(t, "Somewhere Co", us("", "Springfield"))
 
-	// The open quotes each state's rate taxes, by number, once each: not a
-	// draft, one answered, one run out, nor one taxed only by its town.
+	// The open quotes each state's rate taxes, by number with the name of
+	// the customer each is to, once each: not a draft, one answered, one run
+	// out, nor one taxed only by its town.
 	maple := w.customer(t, "Maple Row Two", us("VT", "Montpelier"))
 	w.quote(t, maple, "QUO-2026-0012", models.QuotePending, today, taxes.KindState, "VT", taxes.KindState, "VT")
-	w.quote(t, maple, "QUO-2026-0011", models.QuotePending, "2027-01-05", taxes.KindState, "VT")
+	w.quote(t, row, "QUO-2026-0011", models.QuotePending, "2027-01-05", taxes.KindState, "VT")
 	w.quote(t, maple, "QUO-2026-0013", models.QuoteDraft, "2027-01-05", taxes.KindState, "VT")
 	w.quote(t, maple, "QUO-2026-0014", models.QuoteApproved, "2027-01-05", taxes.KindState, "VT")
 	w.quote(t, maple, "QUO-2026-0015", models.QuotePending, "2026-12-05", taxes.KindState, "VT")
@@ -106,13 +107,17 @@ func TestTheTaxesPage(t *testing.T) {
 			s += " " + l.Town + "+" + taxes.FormatRate(l.Rate)
 		}
 		s += " customers=" + strconv.Itoa(r.Customers) + " in-towns=" + strconv.Itoa(r.InTowns)
-		s += " quotes=" + strings.Join(r.Quotes, ",")
+		var quotes []string
+		for _, q := range r.Quotes {
+			quotes = append(quotes, q.Number+" ("+q.Customer+")")
+		}
+		s += " quotes=" + strings.Join(quotes, ",")
 		regions = append(regions, s)
 	}
 	want := []string{
 		"VT 6 reg=SUT-0042871 next=6.5@2027-01-01 St. Johnsbury+1 Burlington+1 customers=4 in-towns=2 " +
-			"quotes=QUO-2026-0011,QUO-2026-0012",
-		"NH 0 reg= customers=1 in-towns=0 quotes=QUO-2026-0017",
+			"quotes=QUO-2026-0011 (Maple Row),QUO-2026-0012 (Maple Row Two)",
+		"NH 0 reg= customers=1 in-towns=0 quotes=QUO-2026-0017 (Maple Row Two)",
 	}
 	if !reflect.DeepEqual(regions, want) {
 		t.Errorf("regions =\n%s\nwant\n%s", strings.Join(regions, "\n"), strings.Join(want, "\n"))

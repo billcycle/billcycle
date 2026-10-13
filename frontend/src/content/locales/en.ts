@@ -7393,14 +7393,16 @@ export const en = {
     nowRate: "Now {rate}",
     fromDay: "From",
     fromHelp: "Invoices issued before keep {rate}",
+    // A draft is taxed on the day it is issued, as is an invoice a subscription makes.
     changeFor:
-      "Invoices issued from then on use the new rate; no customer is in {state} yet. | Invoices issued from then on use the new rate, for the one customer in {state}. | Invoices issued from then on use the new rate, for the {n} customers in {state}.",
+      "Drafts, and invoices from subscriptions, issued from then on use the new rate; no customer is in {state} yet. | Drafts, and invoices from subscriptions, issued from then on use the new rate, for the one customer in {state}. | Drafts, and invoices from subscriptions, issued from then on use the new rate, for the {n} customers in {state}.",
     changeTowns: "The towns’ local rates stay as they are.",
     changeTownsRate: "The towns’ {rate} local tax stays as it is.",
     changeSent: "Invoices already sent keep the rate they were sent with.",
-    // The open quotes the rate taxes, which show it until they are sent again: three by number at most, and past that
-    // two and how many more. "Open quotes QUO-2026-0090, QUO-2026-0091, and 4 more show the rate they were sent with
-    // until they are sent again."
+    // The open quotes the rate taxes, which show it until they are sent again: three by number and customer at most, and
+    // past that two and how many more. "Open quotes QUO-2026-0090 (Harbor & Pine Dental), QUO-2026-0091 (Kestrel Law),
+    // and 4 more show the rate they were sent with until they are sent again."
+    quoteNamed: "{number} ({customer})",
     changeQuotes:
       "Open quote {quotes} shows the rate it was sent with until it is sent again. | Open quotes {quotes} show the rate they were sent with until they are sent again.",
     moreQuotes: "{n} more",

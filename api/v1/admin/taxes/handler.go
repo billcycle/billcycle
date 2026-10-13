@@ -142,7 +142,7 @@ type collectedResponse struct {
 
 // regionResponse is a listed state: its rate today, the next change set for
 // it (null for none), its towns' rates, how many customers are there and in
-// those towns, and the numbers of the open quotes its rate taxes.
+// those towns, and the open quotes its rate taxes.
 type regionResponse struct {
 	ID           uint64          `json:"id"`
 	Country      string          `json:"country"`
@@ -153,7 +153,14 @@ type regionResponse struct {
 	Locals       []localResponse `json:"locals"`
 	Customers    int             `json:"customers"`
 	InTowns      int             `json:"in_towns"`
-	Quotes       []string        `json:"quotes"`
+	Quotes       []quoteResponse `json:"quotes"`
+}
+
+// quoteResponse is an open quote a state's rate taxes: its number and the
+// name of the customer it is to.
+type quoteResponse struct {
+	Number   string `json:"number"`
+	Customer string `json:"customer"`
 }
 
 type changeResponse struct {
@@ -169,13 +176,17 @@ type localResponse struct {
 func newRegionResponse(r *taxsvc.Region) regionResponse {
 	out := regionResponse{
 		ID: r.ID, Country: r.Country, Region: r.Region, Registration: r.Registration, Rate: taxsvc.FormatRate(r.Rate),
-		Locals: make([]localResponse, 0, len(r.Locals)), Customers: r.Customers, InTowns: r.InTowns, Quotes: r.Quotes,
+		Locals: make([]localResponse, 0, len(r.Locals)), Customers: r.Customers, InTowns: r.InTowns,
+		Quotes: make([]quoteResponse, 0, len(r.Quotes)),
 	}
 	if r.Next != nil {
 		out.Next = &changeResponse{Rate: taxsvc.FormatRate(r.Next.Rate), From: r.Next.From}
 	}
 	for _, l := range r.Locals {
 		out.Locals = append(out.Locals, localResponse{Town: l.Town, Rate: taxsvc.FormatRate(l.Rate)})
+	}
+	for _, q := range r.Quotes {
+		out.Quotes = append(out.Quotes, quoteResponse{Number: q.Number, Customer: q.Customer})
 	}
 	return out
 }
