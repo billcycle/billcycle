@@ -7694,14 +7694,19 @@ export const en = {
     checkWith: "Check with PayPal",
     sandboxKeys: "Use sandbox keys first",
     // PayPal's answer to a check: "PayPal answered. Fjord Works LLC, live mode. PayPal lets the app save accounts for
-    // autopay.", with, after Check connection, whether the app sends every event here.
+    // autopay.", with, after Check connection, that every event the app sends here is verified, as drawn: "…; the
+    // payment events are verified and all 8 are on." The drawing's "The app can take and refund payments" is not said:
+    // the check buys a token and reads the account, which does not show what the app may do with payments.
     answered: "PayPal answered.",
     answeredAccount: "{name}, {mode} mode.",
     answeredLive: "Live mode.",
     answeredSandbox: "Sandbox mode.",
     vault: "PayPal lets the app save accounts for autopay.",
     noVault: "PayPal doesn’t let the app save accounts for autopay yet.",
-    allEvents: "The app sends its payment events here, all {count} of them.",
+    vaultAndEvents:
+      "PayPal lets the app save accounts for autopay; the payment events are verified and all {count} are on.",
+    noVaultAndEvents:
+      "PayPal doesn’t let the app save accounts for autopay yet; the payment events are verified and all {count} are on.",
     live: "live",
     sandbox: "sandbox",
     liveChip: "Live",

@@ -398,7 +398,7 @@ async function submit(): Promise<void> {
                 :disabled="!fee"
               ></textarea>
             </SettingRow>
-            <div class="bc-set-pad py-3 border-top">
+            <div class="bc-set-pad pb-3">
               <div class="alert alert-warning d-flex gap-2 align-items-start mb-0" role="note">
                 <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
                 <div class="flex-grow-1 min-w-0">{{ t("paymentSettings.limits") }}</div>

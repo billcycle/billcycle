@@ -268,12 +268,29 @@ describe("PayPal's connection", () => {
     await flushPromises();
     expect(sent(fetchMock, CHECK)).toEqual({});
     expect(w.get(".alert-success").text()).toBe(
-      "PayPal answered. Fjord Works LLC, live mode. PayPal lets the app save accounts for autopay. " +
-        "The app sends its payment events here, all 8 of them.",
+      "PayPal answered. Fjord Works LLC, live mode. PayPal lets the app save accounts for autopay; " +
+        "the payment events are verified and all 8 are on.",
     );
     // What PayPal said is what was saved.
     expect(w.text()).not.toContain("Save PayPal’s answer");
   });
+
+  // The drawing's answer says the app can take and refund payments; the check cannot tell, so it is not said.
+  it.each([
+    [true, "PayPal lets the app save accounts for autopay; the payment events are verified and all 8 are on."],
+    [
+      false,
+      "PayPal doesn’t let the app save accounts for autopay yet; the payment events are verified and all 8 are on.",
+    ],
+  ])(
+    "says in one sentence whether PayPal lets the app save accounts and that its events are on: %s",
+    async (vault, said) => {
+      const w = await open("connected", { [CHECK]: answered({ account: { ...answered().account, vault } }) });
+      await button(w, "Check connection").trigger("click");
+      await flushPromises();
+      expect(w.get(".alert-success").text()).toBe(`PayPal answered. Fjord Works LLC, live mode. ${said}`);
+    },
+  );
 
   it("saves what PayPal says once it differs from what was saved with the keys", async () => {
     const w = await open("unhooked", {
@@ -318,7 +335,7 @@ describe("PayPal's connection", () => {
     await button(w, "Check connection").trigger("click");
     await flushPromises();
     expect(w.get(".alert-success").text()).toBe(
-      "PayPal answered. Sandbox mode. PayPal lets the app save accounts for autopay. The app sends its payment events here, all 8 of them.",
+      "PayPal answered. Sandbox mode. PayPal lets the app save accounts for autopay; the payment events are verified and all 8 are on.",
     );
     await button(w, "Save PayPal’s answer").trigger("click");
     await flushPromises();

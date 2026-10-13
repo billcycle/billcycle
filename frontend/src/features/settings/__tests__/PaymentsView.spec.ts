@@ -296,6 +296,16 @@ describe("Settings › Payments", () => {
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
   });
 
+  it("warns of the card networks' limits right under the fee's words, with no line between, as drawn", async () => {
+    const w = await open();
+    const warning = section(w, "Stripe").findAll(".alert-warning").at(-1)!;
+    expect(warning.text()).toContain("Card networks limit fees like this");
+    expect(warning.element.parentElement!.className).toBe("bc-set-pad pb-3");
+    expect(warning.element.parentElement!.previousElementSibling!.querySelector("h3")!.textContent).toBe(
+      "What the customer reads",
+    );
+  });
+
   it("turns a fee on as one change, with the customer's words following it", async () => {
     const w = await open({ [SAVE]: () => saved({ card_fee: true, card_fee_percent: 2.5 }) });
     await flip(w, "Processing fee", true);
