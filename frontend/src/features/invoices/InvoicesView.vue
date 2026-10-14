@@ -32,16 +32,15 @@ import { csv, download } from "@/utils/csv";
 import { everyPage } from "@/utils/everyPage";
 import { money } from "@/utils/money";
 
-// Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet; Due,
-// those sent and not yet due, part paid or not; Overdue, those past their due day, the longest overdue first; Paid,
-// those paid in full; Void, those voided. A
-// search finds words in the number, what it is for or the customer's name, or an invoice by its total typed as an
-// amount; Customer narrows the list to one customer's, and When to the invoices dated in a period, this year until
-// another is chosen. Each tab's count is how many it would list with the same search, customer and period; the line
-// under the title counts the year's, whatever the filters, and says what every open invoice comes to, in each currency
-// it is owed in, the business's first. The tab and the filters are in the address
-// (?status=overdue&customer=kestrel-law&when=last-year&q=redesign), so that coming back from an invoice finds the list
-// as it was left.
+// Invoices: every invoice, the latest dated first, a page at a time. All is every one, those sent before the drafts;
+// Drafts, those not sent yet; Due, those sent and not yet due, part paid or not; Overdue, those past their due day, the
+// longest overdue first; Paid, those paid in full; Void, those voided. A search finds words in the number, what it is
+// for or the customer's name, or an invoice by its total typed as an amount; Customer narrows the list to one
+// customer's, and When to the invoices dated in a period, this year until another is chosen. Each tab's count is how
+// many it would list with the same search, customer and period; the line under the title counts the year's, whatever
+// the filters, and says what every open invoice comes to, in each currency it is owed in, the business's first. The tab
+// and the filters are in the address (?status=overdue&customer=kestrel-law&when=last-year&q=redesign), so that coming
+// back from an invoice finds the list as it was left.
 //
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
 // the Customer filter's choices say whatever the filters. It offers New invoice to the roles that write invoices, New

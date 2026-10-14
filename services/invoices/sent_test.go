@@ -264,7 +264,8 @@ func TestTheTabsFollowWhereEachInvoiceStands(t *testing.T) {
 		status string
 		want   []string
 	}{
-		{"", []string{"Due", "Due today", "Later", "Late", "Draft", "Void"}},
+		// Every invoice: those sent, the void one among them, before the draft.
+		{"", []string{"Due", "Due today", "Later", "Late", "Void", "Draft"}},
 		{invoices.StatusDraft, []string{"Draft"}},
 		{invoices.StatusDue, []string{"Due", "Due today"}},
 		{invoices.StatusOverdue, []string{"Late", "Later"}},

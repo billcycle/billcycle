@@ -140,6 +140,63 @@ func TestList(t *testing.T) {
 	}
 }
 
+// A list of every invoice has what was billed first, the latest dated first,
+// and the drafts after it, the latest first too, so that a draft made today
+// does not head it; a tab of one status, and the Overdue tab, keep their own
+// order.
+func TestListSentFirst(t *testing.T) {
+	w := shelf(t)
+	// Two of the drafts were sent, one long paid and one overdue since the
+	// summer, each before the drafts made since.
+	for title, edit := range map[string]map[string]any{
+		"Summer audit":  {"status": models.InvoicePaid, "number": "INV-2026-0001", "due_on": "2026-08-30"},
+		"Catering menu": {"status": models.InvoiceDue, "number": "INV-2026-0002", "due_on": "2026-11-30"},
+	} {
+		if err := w.db.Model(&models.Invoice{}).Where("title = ?", title).Updates(edit).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	var (
+		redesign = "Website redesign / Kestrel Law"
+		extra    = "Hosting, extra space / Birch Books"
+		hosting  = "Hosting, December / Birch Books"
+		catering = "Catering menu / Harbor Sushi"
+		audit    = "Summer audit / Kestrel Law"
+		spring   = "Spring cleanup / Old Mill"
+		retainer = "Old retainer / Kestrel Law"
+	)
+	tests := []struct {
+		name string
+		o    invoices.ListOptions
+		want []string
+	}{
+		{"every invoice this year", invoices.ListOptions{}, []string{catering, audit, redesign, extra, hosting}},
+		{"every invoice", invoices.ListOptions{When: invoices.WhenAnyTime},
+			[]string{catering, audit, redesign, extra, hosting, spring, retainer}},
+		{"a page of them, past the sent ones", invoices.ListOptions{When: invoices.WhenAnyTime, Limit: 2, Offset: 2},
+			[]string{redesign, extra}},
+		{"one customer's", invoices.ListOptions{Customer: "kestrel-law", When: invoices.WhenAnyTime},
+			[]string{audit, redesign, retainer}},
+		{"the drafts", invoices.ListOptions{Status: invoices.StatusDraft}, []string{redesign, extra, hosting}},
+		{"the paid ones", invoices.ListOptions{Status: invoices.StatusPaid}, []string{audit}},
+		{"the overdue ones", invoices.ListOptions{Status: invoices.StatusOverdue}, []string{catering}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.o.Limit == 0 {
+				tt.o.Limit = 50
+			}
+			got, _, err := w.svc.List(t.Context(), tt.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(titles(got), tt.want) {
+				t.Errorf("listed %q, want %q", titles(got), tt.want)
+			}
+		})
+	}
+}
+
 // A list's periods are the calendar's, worked out from the day it is where
 // the business is: in January, last quarter is the last three months of the
 // year before.
