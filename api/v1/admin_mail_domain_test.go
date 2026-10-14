@@ -218,6 +218,11 @@ func TestTheDomainCheckInDevelopment(t *testing.T) {
 
 // A browser that hangs up while the check is under way is told nothing more,
 // and the check goes on: its answer is there for the next to read.
+//
+// The next asks as the browser did, which waits for the check under way: a
+// read of the kept answer would not, once a check has kept one, and the
+// check could then still be recording its run as the test ends, in the
+// database the test is about to remove.
 func TestTheDomainCheckHungUpOn(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
@@ -235,7 +240,7 @@ func TestTheDomainCheckHungUpOn(t *testing.T) {
 			rec := a.doWith(ctx, request{method: tt.method, path: tt.path, cookie: sam})
 			release()
 			expect(t, rec, 499, "client_closed_request")
-			rec = a.do(request{method: http.MethodGet, path: mailDomainPath, cookie: sam})
+			rec = a.do(request{method: tt.method, path: tt.path, cookie: sam})
 			expect(t, rec, http.StatusOK, "")
 			if got := decode[mailDomainBody](t, rec); got.SPF.Result != "pass" {
 				t.Fatalf("the answer after: %s", rec.Body)
