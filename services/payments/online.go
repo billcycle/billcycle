@@ -216,6 +216,10 @@ type ToPay struct {
 	// offered for an invoice's link (ToPayInvoice), which anybody it was
 	// forwarded to opens.
 	Saved []models.PaymentMethod
+	// AutopayMethod is the ID of the one among Saved that autopay charges,
+	// which the Pay page says beside it; 0 while autopay is off or paused,
+	// and for an invoice's link, which offers nothing saved.
+	AutopayMethod uint64
 	// PayPalSaving says the customer can save a PayPal account in Payment
 	// methods, for autopay to charge, as the Pay page tells them beside
 	// PayPal's button: paying with one saves nothing. Never for an invoice's
@@ -350,6 +354,9 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer, withSaved bool) 
 			if slices.Contains(out.Methods, m.Kind) {
 				out.Saved = append(out.Saved, m)
 			}
+		}
+		if c.Autopay == models.AutopayOn && c.AutopayMethodID != nil {
+			out.AutopayMethod = *c.AutopayMethodID
 		}
 	}
 	var open []models.Invoice

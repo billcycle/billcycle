@@ -256,13 +256,17 @@ function payNow(): void {
   });
 }
 // A saved one as its row says it: "Visa ••4242", and under it "Expires 04/28 · saved", or "PayPal", and under it its
-// address; and the fee it adds, beside it: "+3% fee", "No fee" for a bank account, nothing while fees are waived.
+// address, with ", and autopay uses it" after the one autopay charges; and the fee it adds, beside it: "+3% fee", "No
+// fee" for a bank account, nothing while fees are waived.
 const savedName = (m: SavedMethod) => words.how(wayOf(m));
 const savedLine = (m: SavedMethod): string => {
+  const said = m.autopay ? "autopay" : "saved";
   if (m.method === "paypal") {
-    return t("portalPay.savedPayPal", { email: m.email });
+    return t(`portalPay.${said}PayPal`, { email: m.email });
   }
-  return m.method === "card" && expiry(m) ? t("portalPay.savedCard", { expiry: expiry(m) }) : t("portalPay.savedBank");
+  return m.method === "card" && expiry(m)
+    ? t(`portalPay.${said}Card`, { expiry: expiry(m) })
+    : t(`portalPay.${said}Bank`);
 };
 const savedTag = (m: SavedMethod): string => {
   switch (m.method) {

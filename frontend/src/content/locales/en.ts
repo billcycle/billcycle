@@ -183,7 +183,9 @@ export const en = {
       title: "Quote {number}",
       onceTotal: "One-time total",
       thenMonthly: "then {amount} a month",
-      nothingMonthly: "Nothing monthly",
+      // Under the one-time total of a quote with nothing monthly, for whoever is asked to approve it. Staff's own page
+      // says "Nothing monthly" instead.
+      onePayment: "one payment",
       validUntil: "Valid until",
       validOn: "{date} · {when}",
       questions: "Questions? Reply to the quote email.",
@@ -948,6 +950,10 @@ export const en = {
     savedBank: "US bank account · saved",
     // A saved PayPal account, under "PayPal": "stay{'@'}blueheroninn.example · saved".
     savedPayPal: "{email} · saved",
+    // The same of the one autopay charges: "Expires 04/28 · saved, and autopay uses it".
+    autopayCard: "Expires {expiry} · saved, and autopay uses it",
+    autopayBank: "US bank account · saved, and autopay uses it",
+    autopayPayPal: "{email} · saved, and autopay uses it",
     // The way to pay with one not saved, typed into the field, and what it costs: "A card adds the 3% fee; a bank
     // account has none".
     another: {
@@ -1156,6 +1162,10 @@ export const en = {
       "Each invoice waits for you to pay it. Save a card or bank account, and pay with it next time without typing it in again.",
     nothingSubPayPal:
       "Each invoice waits for you to pay it. Save a card, bank account or PayPal account, and pay with it next time without giving its details again.",
+    // The same while autopay is offered and has a subscription to pay, as the drawing's: "Each invoice waits for you to
+    // pay it. Save a way to pay, and autopay can pay your subscription's invoices by itself."
+    nothingSubAutopay:
+      "Each invoice waits for you to pay it. Save a way to pay, and autopay can pay your subscriptions' invoices by itself. | Each invoice waits for you to pay it. Save a way to pay, and autopay can pay your subscription's invoices by itself. | Each invoice waits for you to pay it. Save a way to pay, and autopay can pay your subscriptions' invoices by itself.",
     notOnline: "{business} doesn't take cards or bank accounts online yet, so none can be saved.",
     notOnlineNoName: "Cards and bank accounts aren't taken online yet, so none can be saved.",
     // While card fees were paid this year and no bank account is saved, with Add one a link: "You have paid $128.84 in
@@ -2126,6 +2136,8 @@ export const en = {
     mineSub: "Sent to {email}.",
     invoices: "Invoices",
     invoicesSub: "Each new invoice, with a link to view it.",
+    // The same while invoices can be paid online, which the link does.
+    invoicesSubPay: "Each new invoice, with a link to view and pay it.",
     // After invoicesSub while theirs is the only address invoices go to, which keeps the switch on.
     invoicesOnly: "Always sent while no other address gets them.",
     quotes: "Quotes",
@@ -3500,7 +3512,10 @@ export const en = {
     // with how it stands under it when it is not billing as usual, or they have others.
     sideSubscription: "Subscription",
     customerSince: "Customer since",
-    archiveAbout: "Archiving keeps their invoices and takes them off the lists. It can be undone.",
+    // Over Archive customer. What can be undone is the archive: the subscriptions it ends stay ended when they are
+    // brought back.
+    archiveAbout:
+      "Archiving keeps their invoices and payments, takes them off the lists, and ends their subscriptions. It can be undone.",
     archive: "Archive customer",
     archivedAbout: "Archived on {date}. Bringing them back puts them on the lists again.",
     // A name or an email another customer has.
@@ -4315,6 +4330,8 @@ export const en = {
       copyLink: "Copy link",
       copied: "Copied",
       linkAbout: "Opens this quote only, without signing in. Safe to forward.",
+      // While Settings › Customer portal lets a quote's link answer it.
+      linkAnswers: "Opens this quote only, to read, approve or decline. Safe to forward.",
       stands: "Where it stands",
       // When it is approved: what approving it sets going, a line for each part. "The deposit invoice, $2,284.74 (25%),
       // is sent at once, due on receipt." "$390.00 a month is added to Managed IT & website care, which becomes
@@ -4452,6 +4469,12 @@ export const en = {
       message: "Message",
       attach: "Attach the PDF",
       note: "The email’s Review quote button opens this quote only.",
+      // While Settings › Customer portal lets a quote's link answer it, the note says how, naming whom it is for as the
+      // contact is called: "… Ava can approve it there with a typed name, or decline it with a reason."
+      noteAnswers:
+        "The email’s Review quote button opens this quote only. {who} can approve it there with a typed name, or decline it with a reason.",
+      noteAnswersThey:
+        "The email’s Review quote button opens this quote only. They can approve it there with a typed name, or decline it with a reason.",
       cancel: "Cancel",
       send: "Send quote",
       // After it is sent: "Sent QUO-2026-0093 to shop@northwindcycles.example."

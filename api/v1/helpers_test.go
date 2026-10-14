@@ -348,6 +348,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	}, invoices.Options{Paying: pays, Credit: pays}, log)
 
 	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log)
+	// Archiving a customer ends their subscriptions, as main has it.
+	people.ArchiveWith(recurs)
 	notes := creditnotes.New(gdb, store, creditnotes.Needs{
 		Taxes: taxEngine, Counters: counts, Credit: pays, Documents: drawer(t), Logos: looks, Outbox: outbox,
 	}, creditnotes.Options{}, log)

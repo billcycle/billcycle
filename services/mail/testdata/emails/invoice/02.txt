@@ -24,4 +24,4 @@ Pay by card, with PayPal or from a bank account. The link opens this invoice onl
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Kestrel Law an invoice.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Kestrel Law an invoice. Email settings: https://billing.fjord.example/emails

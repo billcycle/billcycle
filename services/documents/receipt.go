@@ -30,13 +30,14 @@ import (
 // paid, with whom to ask.
 //
 // The drawing draws payments made through a payment provider, which say they
-// were paid online: a card's receipt names the card, the day it was charged
-// and the fee on a line of its own, with what was charged in all; a bank
-// account's names the bank, the day it started and the day it cleared, which
-// is the receipt's date, and says bank payments carry no fee; and each has
-// the provider's own reference for the payment, so that it can be traced on
-// both sides. A payment recorded by hand is drawn in the same parts, saying
-// what the drawing's admin pages say of one: the way it came, the day it was
+// were paid online, or by autopay where autopay charged them: a card's
+// receipt names the card, the day it was charged and the fee on a line of
+// its own, with what was charged in all; a bank account's names the bank,
+// the day it started and the day it cleared, which is the receipt's date,
+// and says bank payments carry no fee; and each has the provider's own
+// reference for the payment, so that it can be traced on both sides. A
+// payment recorded by hand is drawn in the same parts, saying what the
+// drawing's admin pages say of one: the way it came, the day it was
 // received, and that it carried no fee.
 
 // Receipt is a payment as its receipt prints it: who it is from and to, as
@@ -59,6 +60,11 @@ type Receipt struct {
 	// payments, as they are when it is drawn; those that show on the PDF are
 	// printed among its facts.
 	Fields []models.SentField
+	// Site is the address customers sign in at ("billing.example.com"),
+	// where the receipt of a payment autopay charged says the card or the
+	// PayPal account can be changed, or autopay turned off; with none, it
+	// says only how the payment was taken.
+	Site string
 }
 
 // ReceiptLine is an invoice a payment went to: its number and what it was
@@ -156,10 +162,11 @@ func (s *receiptSheet) bank() bool { return s.r.Payment.Method == models.MethodB
 func (s *receiptSheet) paypal() bool { return s.r.Payment.Method == models.MethodPayPal }
 
 // parties are who paid, as the drawing names them (their name, their contact,
-// their town, their email), and what they paid with, whether online, and when
-// it came in: a card's on the day it was charged, a bank account's on the day
-// it started and the day it cleared, and any other's on the day it was
-// received; with the paid stamp at the right when Settings stamps documents.
+// their town, their email), and what they paid with, whether online or by
+// autopay, and when it came in: a card's on the day it was charged, a bank
+// account's on the day it started and the day it cleared, and any other's on
+// the day it was received; with the paid stamp at the right when Settings
+// stamps documents.
 func (s *receiptSheet) parties() block {
 	body, bold := s.text(400, sizeText, inkText), s.text(700, sizeText, inkText)
 	c, p := s.r.Customer, s.r.Payment
@@ -168,17 +175,26 @@ func (s *receiptSheet) parties() block {
 		who = append(who, line(l, body))
 	}
 	with := column{line(s.how(), bold)}
-	if p.Provider != "" && !s.paypal() {
+	switch {
+	case s.paypal():
+	case p.Autopay:
+		with = append(with, line(s.w.t("receipt.autopay"), body))
+	case p.Provider != "":
 		with = append(with, line(s.w.t("receipt.online"), body))
 	}
 	switch {
 	case s.paypal():
 		// The account it came from, by its address, and the day it was paid
-		// online, as the drawing's PayPal receipt has them.
+		// online, or autopay took it, as the drawing's PayPal receipt has
+		// them.
 		if p.PayerEmail != "" {
 			with = append(with, line(p.PayerEmail, body))
 		}
-		with = append(with, line(s.w.t("receipt.paidOnline", "date", s.day(p.ReceivedOn)), body))
+		on := "receipt.paidOnline"
+		if p.Autopay {
+			on = "receipt.autopayOn"
+		}
+		with = append(with, line(s.w.t(on, "date", s.day(p.ReceivedOn)), body))
 	case s.card():
 		with = append(with, line(s.w.t("receipt.charged", "date", s.day(p.ReceivedOn)), body))
 	case s.bank():
@@ -296,26 +312,14 @@ func (s *receiptSheet) feeName() string {
 	return s.w.t(name + "Plain")
 }
 
-// notes are the receipt's notes: how and when it was paid, and when a bank
-// payment cleared; what was kept as account credit, or is to be given back,
-// and what becomes of it;
+// notes are the receipt's notes: how and when it was paid (paid); what was
+// kept as account credit, or is to be given back, and what becomes of it;
 // the payment provider's reference for a payment made through one, or what
 // staff wrote with one they recorded, when the way it came does not say it
 // already, as a check's number is said; and whom to ask.
 func (s *receiptSheet) notes() block {
 	p := s.r.Payment
-	paid := s.w.t("receipt.paidBy."+p.Method, "date", longDay(p.ReceivedOn), "how", s.how())
-	switch {
-	case s.paypal() && p.PayerEmail != "":
-		paid = s.w.t("receipt.paidFromAccount", "date", longDay(p.ReceivedOn), "payer", p.PayerEmail)
-	case s.bank() && p.ClearedOn != "":
-		cleared := "receipt.clearedFrom"
-		if s.r.FeesOff {
-			cleared = "receipt.clearedFromPlain"
-		}
-		paid = s.w.t(cleared, "date", longDay(p.ReceivedOn), "how", s.how(), "cleared", longDay(p.ClearedOn))
-	}
-	notes := []note{{s.w.t("receipt.paymentNote"), paid}}
+	notes := []note{s.paid()}
 	if kept := s.credit(); kept > 0 {
 		head, said := "receipt.creditNote", "receipt.creditPart"
 		switch {
@@ -338,6 +342,53 @@ func (s *receiptSheet) notes() block {
 		notes = append(notes, n)
 	}
 	return s.doc.notes(notes)
+}
+
+// paid is the receipt's note on how and when the payment was paid, as the
+// drawing's doc-receipt words it. One autopay charged is headed Autopay, and
+// says it was taken as agreed in the customer's account: a card's, or a
+// PayPal account's, saying where to change it or turn autopay off, and a
+// bank account's when it cleared, and that bank payments carry no fee. Any
+// other made online says so and when, as the way it was paid is beside it
+// already, but a PayPal payment, which names the account it came from. A
+// payment recorded by hand says how it came, and a bank payment one
+// imported with it says when it cleared, which no other line of its receipt
+// would.
+func (s *receiptSheet) paid() note {
+	p := s.r.Payment
+	on, head := longDay(p.ReceivedOn), s.w.t("receipt.paymentNote")
+	switch {
+	case p.Autopay && s.bank():
+		said := []string{s.w.t("receipt.autopayTaken", "date", on)}
+		if p.ClearedOn != "" {
+			said[0] = s.w.t("receipt.autopayCleared", "date", on, "cleared", longDay(p.ClearedOn))
+		}
+		if !s.r.FeesOff {
+			said = append(said, s.w.t("receipt.bankNoFee"))
+		}
+		return note{s.w.t("receipt.autopayNote"), strings.Join(said, " ")}
+	case p.Autopay:
+		said := []string{s.w.t("receipt.autopayCharged", "date", on)}
+		if s.r.Site != "" {
+			change := "receipt.autopayChange.card"
+			if s.paypal() {
+				change = "receipt.autopayChange.paypal"
+			}
+			said = append(said, s.w.t(change, "site", s.r.Site))
+		}
+		return note{s.w.t("receipt.autopayNote"), strings.Join(said, " ")}
+	case s.paypal() && p.PayerEmail != "":
+		return note{head, s.w.t("receipt.paidFromAccount", "date", on, "payer", p.PayerEmail)}
+	case p.Provider != "" && !s.paypal():
+		return note{head, s.w.t("receipt.paidOnlineNote", "date", on)}
+	case s.bank() && p.ClearedOn != "":
+		cleared := "receipt.clearedFrom"
+		if s.r.FeesOff {
+			cleared = "receipt.clearedFromPlain"
+		}
+		return note{head, s.w.t(cleared, "date", on, "how", s.how(), "cleared", longDay(p.ClearedOn))}
+	}
+	return note{head, s.w.t("receipt.paidBy."+p.Method, "date", on, "how", s.how())}
 }
 
 // providerReference is the payment provider's own reference for the

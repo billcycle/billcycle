@@ -54,6 +54,10 @@ func (d *drawer) DepositLine(lang, title string, percent int, number string) (st
 	return d.real.DepositLine(lang, title, percent, number)
 }
 
+func (d *drawer) Method(lang string, p models.Payment) string {
+	return d.real.Method(lang, p)
+}
+
 func (d *drawer) Statement(st documents.Statement, opt documents.Options) (*documents.File, error) {
 	d.statements, d.opts = append(d.statements, st), append(d.opts, opt)
 	if d.err != nil {

@@ -542,6 +542,9 @@ describe("the form for a customer being changed", () => {
       "AutopayOff",
       "Customer sinceDec 2026",
     ]);
+    expect(side.find("p.small").text()).toBe(
+      "Archiving keeps their invoices and payments, takes them off the lists, and ends their subscriptions. It can be undone.",
+    );
     expect(side.find("button").text()).toBe("Archive customer");
   });
 

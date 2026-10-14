@@ -164,7 +164,7 @@ const how = computed(() => {
           <a
             v-if="p.invoices.length && !clearing"
             :href="receiptPDF(p.number)"
-            class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2"
+            class="btn btn-primary d-inline-flex align-items-center gap-2"
           >
             <i class="bi bi-download" aria-hidden="true"></i>{{ t("paymentDone.download") }}
           </a>

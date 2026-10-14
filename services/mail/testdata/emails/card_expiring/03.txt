@@ -13,4 +13,4 @@ Card details go straight to the payment provider: Fjord Works never sees a full 
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Granite Peak Plumbing with Fjord Works, at billing.fjord.example, and the card is saved in your billing account.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Granite Peak Plumbing with Fjord Works, at billing.fjord.example, and the card is saved in your billing account. Email settings: https://billing.fjord.example/emails

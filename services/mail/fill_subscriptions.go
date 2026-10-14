@@ -63,10 +63,17 @@ func fillSubscriptionAmount(f *fill) {
 	f.why("why.subscription")
 }
 
+// fillSubscriptionCancelledStaff says, at its foot, where it was sent: to
+// the address Settings › Customer portal names, when it went there, or to
+// each Admin and member of Billing, as it goes while there is none.
 func fillSubscriptionCancelledStaff(f *fill) {
 	fillCancelled(f)
 	f.copyText("subscription.when", "when", "subscription.ends_full", "ends_full",
 		"subscription.next_month", "next_month", "subscription.admin_url", "link")
+	if at := f.text("told_at"); at != "" {
+		f.why("why.subscription_cancelled_at", "address", at)
+		return
+	}
 	f.why("why.subscription_cancelled_staff")
 }
 

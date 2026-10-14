@@ -10,6 +10,7 @@ import { visaKept } from "@/features/payments/__tests__/payments";
 import type { Joins, Quote, QuoteEmail, StartedInvoice } from "@/features/quotes/api";
 import QuoteView from "@/features/quotes/QuoteView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
@@ -163,7 +164,9 @@ describe("a quote waiting on its customer", () => {
     expect(summary().findAll("p")[1]!.text()).toBe("Valid until Dec 30, in 3 weeks.");
     expect(summary().get(".bc-code span").text()).toBe("billing.fjordworks.example/q/0090-Lk4d");
     expect(summary().find(".bc-code button").exists()).toBe(false);
-    expect(summary().findAll("p")[2]!.text()).toBe("Opens this quote only, without signing in. Safe to forward.");
+    expect(summary().findAll("p")[2]!.text()).toBe(
+      "Opens this quote only, to read, approve or decline. Safe to forward.",
+    );
 
     expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toEqual([
       "Where it stands",
@@ -179,6 +182,23 @@ describe("a quote waiting on its customer", () => {
       "Written by Alex Rivera | Nov 30, 1:40 PM",
     ]);
     expect(noted()).toEqual(["quote:QUO-2026-0090"]);
+  });
+
+  it("says the link opens the quote without signing in while Settings › Customer portal keeps links from answering", async () => {
+    await open();
+    useBusinessStore().facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "",
+      brand: null,
+      portal: { ...firstStart, approve_from_link: false },
+      notice: "",
+      can_pay: false,
+    };
+    await flushPromises();
+    expect(summary().findAll("p")[2]!.text()).toBe("Opens this quote only, without signing in. Safe to forward.");
   });
 
   it("says when it bills nothing monthly, and leaves the link out while none opens it", async () => {

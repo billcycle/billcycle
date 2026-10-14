@@ -50,7 +50,10 @@ import (
 // late fee standing on it by what the fee added, on the day it was added, as
 // a line of its own under the rule it came by; a fee removed is left out, as
 // it no longer counts. An open invoice tells the notes of its fees, and of
-// the next to come if it stays unpaid (nextFee).
+// the next to come if it stays unpaid (nextFee), and whether autopay is to
+// charge it. A payment says what paid it, as its receipt does, and whether
+// autopay charged it; and while autopay pays the customer's subscriptions,
+// the statement says so (autopayOf).
 func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.File, error) {
 	today := s.Today()
 	switch {
@@ -81,6 +84,9 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		Business: as.Business, Customer: as.Customer, Paying: as.Paying, Language: c.Language, Currency: c.Currency,
 		Today: today, From: from,
 	}
+	if st.Autopay, err = autopayOf(ctx, s.db, c); err != nil {
+		return nil, err
+	}
 	ids := make([]uint64, len(sent))
 	for i, inv := range sent {
 		ids[i] = inv.ID
@@ -96,6 +102,7 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 			if err != nil {
 				return nil, err
 			}
+			o.Autopay = inv.AutopayTrying()
 			st.Open = append(st.Open, o)
 		}
 		// A fee is only ever added under the rule the invoice was sent
@@ -133,6 +140,7 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		}
 		st.Lines = append(st.Lines, documents.StatementLine{
 			Day: p.ReceivedOn, Number: p.Number, Amount: -p.Amount, Payment: true, Method: p.Method, Reference: p.Reference,
+			CardBrand: p.CardBrand, BankName: p.BankName, Last4: p.Last4, Autopay: p.Autopay,
 		})
 	}
 	// A card fee given back with a refund was never owed, as the payment's
@@ -192,6 +200,34 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		return nil, err
 	}
 	return s.sending.Documents.Statement(st, opt)
+}
+
+// autopayOf is what autopay pays of customer c's account, read through tx,
+// as a statement's note on it says, and a reminder: while c's autopay is on
+// with a method, the method, and how many of c's subscriptions that have not
+// ended it charges; nil while it charges none.
+func autopayOf(ctx context.Context, tx *gorm.DB, c models.Customer) (*documents.StatementAutopay, error) {
+	if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
+		return nil, nil
+	}
+	var n int64
+	if err := tx.WithContext(ctx).Model(&models.Subscription{}).
+		Where("customer_id = ? AND charge_itself = ? AND status <> ?", c.ID, true, models.SubscriptionEnded).
+		Count(&n).Error; err != nil {
+		return nil, fmt.Errorf("count the subscriptions autopay charges: %w", err)
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	var m models.PaymentMethod
+	err := tx.WithContext(ctx).Take(&m, *c.AutopayMethodID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the method autopay charges: %w", err)
+	}
+	return &documents.StatementAutopay{Method: m, Subscriptions: int(n)}, nil
 }
 
 // openOn is inv, sent to c and still owed, as a statement's notes tell it:

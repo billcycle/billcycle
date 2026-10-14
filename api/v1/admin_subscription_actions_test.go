@@ -22,6 +22,33 @@ import (
 	"github.com/billcycle/billcycle/models"
 )
 
+// Archiving a customer from their form ends their subscription, and bringing
+// them back starts it no more: its page says it ended, with no run waiting,
+// and its history that whoever archived the customer ended it. Nobody is
+// emailed.
+func TestArchivingACustomerEndsTheirSubscription(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	made := decode[subscriptionBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions",
+		cookie: sam, body: careBody("kestrel-law", firstOfMonths(2))}))
+	archive := "/api/v1/admin/customers/kestrel-law/archive"
+	expect(t, a.do(request{method: http.MethodPut, path: archive, cookie: sam}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodDelete, path: archive, cookie: sam}), http.StatusOK, "")
+
+	rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID),
+		cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[subscriptionPageBody](t, rec)
+	if page.Status != models.SubscriptionEnded || page.NextRunOn != nil || page.Waits != "" ||
+		len(page.History) == 0 || page.History[0].ActorName+" "+page.History[0].Action != "Sam Ortiz subscriptions.ended" {
+		t.Fatalf("brought back: %s, next %v, waits %q, history %+v", page.Status, page.NextRunOn, page.Waits,
+			page.History)
+	}
+	if templates, _ := a.emailsTo("billing@kestrel.example"); len(templates) != 0 {
+		t.Errorf("Kestrel were emailed %v", templates)
+	}
+}
+
 // Staff start a scheduled subscription now, pause and resume it, skip a run,
 // make one ahead of its day and end it, from its page, and each answers with
 // the page as it left it, its history saying so; the customer is emailed of

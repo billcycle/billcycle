@@ -84,8 +84,8 @@ type feeResponse struct {
 // savedResponse is a saved card, bank account or PayPal account as the Pay
 // page offers it: its ID, which pays with it; the way it pays, "card",
 // "bank_account" or "paypal"; the card's brand and expiry, or the account's
-// bank; the last four digits; a PayPal account's address (email); and when
-// it was saved.
+// bank; the last four digits; a PayPal account's address (email); when it
+// was saved; and whether autopay charges it, which the page says beside it.
 type savedResponse struct {
 	ID       uint64    `json:"id"`
 	Method   string    `json:"method"`
@@ -96,6 +96,7 @@ type savedResponse struct {
 	ExpYear  int       `json:"exp_year"`
 	Email    string    `json:"email"`
 	SavedAt  time.Time `json:"saved_at"`
+	Autopay  bool      `json:"autopay"`
 }
 
 func newPayResponse(p *paysvc.ToPay) payResponse {
@@ -115,7 +116,7 @@ func newPayResponse(p *paysvc.ToPay) payResponse {
 	for _, m := range p.Saved {
 		out.Saved = append(out.Saved, savedResponse{
 			ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
-			ExpYear: m.ExpYear, Email: m.PayerEmail, SavedAt: m.CreatedAt,
+			ExpYear: m.ExpYear, Email: m.PayerEmail, SavedAt: m.CreatedAt, Autopay: m.ID == p.AutopayMethod,
 		})
 	}
 	return out

@@ -289,3 +289,123 @@ func TestARunAutopayCannotReadFor(t *testing.T) {
 		t.Fatalf("got %v, want the failure reading the subscription", err)
 	}
 }
+
+// The day autopay next charges a customer, which the email with the receipt
+// of a payment it made names, is the soonest of the days it charges an
+// invoice sent already that waits for its day, and of the next run of each
+// subscription it charges that bills a line: the run's day for a customer
+// charged on the day an invoice is issued, and its terms after for one
+// charged on the due date, as they chose or as Settings fixes it for
+// everyone. A subscription autopay does not charge, one that does not send
+// itself, one paused or ended, and one in another currency are none of it,
+// nor is a subscription whose lines start beyond the runs looked through.
+func TestAutopayNext(t *testing.T) {
+	type arrange = func(t *testing.T, w *world, c *models.Customer)
+	lines := func(starts string) arrange {
+		return func(t *testing.T, w *world, c *models.Customer) {
+			sub := w.charging(t, c, "2027-01-01")
+			if err := w.db.Model(&models.SubscriptionLine{}).Where("subscription_id = ?", sub.ID).
+				Update("starts_on", starts).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	changed := func(column string, value any) arrange {
+		return func(t *testing.T, w *world, c *models.Customer) {
+			w.set(t, w.charging(t, c, "2027-01-01"), column, value)
+		}
+	}
+	tests := []struct {
+		name string
+		make arrange
+		want string
+	}{
+		{"nothing to charge", func(*testing.T, *world, *models.Customer) {}, ""},
+		{"a run charged on the day it is issued", func(t *testing.T, w *world, c *models.Customer) {
+			w.charging(t, c, "2027-01-01")
+		}, "2027-01-01"},
+		{"a run charged on its due date", func(t *testing.T, w *world, c *models.Customer) {
+			c.AutopayChargeOn = models.ChargeOnDue
+			w.charging(t, c, "2027-01-01")
+		}, "2027-01-31"},
+		{"Settings charging everyone on the due date", func(t *testing.T, w *world, c *models.Customer) {
+			w.rules.v.Autopay.ChargeOn = models.ChargeOnDue
+			w.charging(t, c, "2027-01-01")
+		}, "2027-01-31"},
+		{"the sooner of two", func(t *testing.T, w *world, c *models.Customer) {
+			w.charging(t, c, "2027-02-01")
+			w.charging(t, c, "2027-01-01")
+		}, "2027-01-01"},
+		{"an invoice waiting for its day", func(t *testing.T, w *world, c *models.Customer) {
+			sub := w.charging(t, c, today)
+			w.runDue(t, today)
+			w.autopays(t, w.invoicesOf(t, sub.ID)[0], map[string]any{
+				"autopay_state": models.AutopayWaiting, "autopay_on": "2026-12-20",
+			})
+		}, "2026-12-20"},
+		{"an invoice autopay is trying again", func(t *testing.T, w *world, c *models.Customer) {
+			sub := w.charging(t, c, today)
+			w.runDue(t, today)
+			w.autopays(t, w.invoicesOf(t, sub.ID)[0], map[string]any{
+				"autopay_state": models.AutopayRetrying, "autopay_on": "2026-12-20",
+			})
+		}, "2027-01-01"},
+		{"lines that start after the next run", lines("2027-03-10"), "2027-04-01"},
+		{"lines that start beyond the runs looked through", lines("2029-01-01"), ""},
+		{"a subscription autopay does not charge", func(t *testing.T, w *world, c *models.Customer) {
+			w.make(t, care(c))
+		}, ""},
+		{"a subscription that does not send itself", changed("send_itself", false), ""},
+		{"a paused subscription", changed("status", models.SubscriptionPaused), ""},
+		{"an ended subscription", changed("status", models.SubscriptionEnded), ""},
+		{"a subscription in another currency", changed("currency", "CAD"), ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.product(t, "web-care", "Website care", 90000)
+			w.rules.v.Autopay.ChargeOn = "customer"
+			c := w.customer(t, "Harbor & Pine Dental")
+			w.autopay(t, c, models.AutopayOn)
+			tt.make(t, w, c)
+			got, err := w.svc.AutopayNext(t.Context(), w.db, *c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Each statement of the day autopay next charges, failed in turn, fails it
+// with what was being done.
+func TestAutopayNextThatFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"the invoices waiting", testsupport.Fault{Op: testsupport.Query, Table: "invoices"},
+			"find the invoices autopay waits to charge"},
+		{"the subscriptions", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"},
+			"find the subscriptions autopay charges"},
+		{"their lines", testsupport.Fault{Op: testsupport.Query, Table: "subscription_lines"},
+			"read the subscriptions' lines"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.product(t, "web-care", "Website care", 90000)
+			harbor := w.customer(t, "Harbor & Pine Dental")
+			w.autopay(t, harbor, models.AutopayOn)
+			w.charging(t, harbor, "2027-01-01")
+			testsupport.Fail(t, w.db, tt.fault)
+			_, err := w.svc.AutopayNext(t.Context(), w.db, *harbor)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+			}
+		})
+	}
+}

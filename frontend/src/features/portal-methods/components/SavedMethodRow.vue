@@ -20,7 +20,9 @@ import { shortDay } from "@/utils/dates";
 //
 // The one autopay charges (autopay) is chipped Autopay, and says what it pays in place of when it was saved ("Expires
 // 04/28 · pays Website care"); its Remove is off, saying why, as the server refuses to remove it until autopay moves. A
-// card that runs out this month or next is chipped Expires soon, before Autopay, as the drawing's card expiring has it.
+// card that runs out this month or next is chipped Expires soon, before Autopay, as the drawing's card expiring has it,
+// and when autopay charges it has Replace alone, as there: replacing it is what is asked, and Remove could only say why
+// it is off.
 // A PayPal account's line is always its address and when it was saved; the one autopay charges says under it what it
 // pays and its next charge (next), as the drawing's PayPal on autopay has it.
 const props = defineProps<{
@@ -40,6 +42,7 @@ const name = computed(() => words.how(way.value));
 const gone = computed(() => expired(props.method));
 const soon = computed(() => endsSoon(props.method));
 const paypal = computed(() => props.method.method === "paypal");
+const replaceAlone = computed(() => props.autopay && soon.value && !gone.value && props.replaceable && !paypal.value);
 const line = computed(() => {
   const day = shortDay(props.method.saved_at);
   if (paypal.value) {
@@ -87,6 +90,7 @@ const line = computed(() => {
         {{ t("portalMethods.replace") }}
       </button>
       <button
+        v-if="!replaceAlone"
         type="button"
         class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
         :disabled="off || autopay"

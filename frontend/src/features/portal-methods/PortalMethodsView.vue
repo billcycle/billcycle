@@ -245,6 +245,15 @@ const savedSub = computed(() => {
   return bizName.value ? t(`portalMethods.${key}`, { business: bizName.value }) : t(`portalMethods.${key}NoName`);
 });
 const addable = computed(() => business.portal.save_methods && (fieldOffered.value.length > 0 || addPayPal.value));
+// What the empty list says: that each invoice waits to be paid; and, while autopay is offered and has a subscription to
+// pay, that a way saved lets autopay pay its invoices, as the drawing's does, or else that one saved pays next time
+// without its details given again.
+const nothingSaid = computed(() => {
+  if (business.portal.autopay && (auto.value?.kinds.length ?? 0) > 0 && paying.value.length > 0) {
+    return t("portalMethods.nothingSubAutopay", paying.value.length);
+  }
+  return withPayPal.value ? t("portalMethods.nothingSubPayPal") : t("portalMethods.nothingSub");
+});
 
 // ---- the window one is saved in
 // adding is what the window is open for: the saved method the one saved takes the place of, 0 for none; null while it
@@ -470,9 +479,24 @@ async function remove(m: SavedMethod): Promise<void> {
   removing.value = 0;
 }
 
+// asked is the way a link from elsewhere in the portal asks the page to open the window to save, by its address:
+// ?add=card (Home's first step, Add) or ?add=bank (Add a bank account, from Subscriptions and Payments); undefined for
+// none, or for anything else.
+function asked(add: unknown): PayMethod | undefined {
+  switch (add) {
+    case "card":
+      return "card";
+    case "bank":
+      return "bank_account";
+  }
+  return undefined;
+}
+
 // A card approved on the bank's own page comes back with Stripe's setup_intent, and the saved method it replaces, if
 // it does (replacing), and a PayPal account with the saving's reference (saving), with cancelled=1 when it was given up
-// on PayPal's page; the page asks after either once it has read what is saved.
+// on PayPal's page; the page asks after either once it has read what is saved. A link asking to add one (asked) opens
+// the window to save it once the page has read what can be saved, while one can, as the drawing's links do. Each
+// address is put back without its query, so that the page opened again opens as itself.
 onMounted(async () => {
   const setup = route.query.setup_intent;
   const replaces = Number(route.query.replacing) || 0;
@@ -480,7 +504,8 @@ onMounted(async () => {
   const left = route.query.cancelled === "1";
   const card = typeof setup === "string" && setup !== "";
   const back = typeof pal === "string" && pal !== "";
-  if (card || back) {
+  const adds = asked(route.query.add);
+  if (card || back || adds) {
     await router.replace({ query: {} });
   }
   await load.load();
@@ -491,6 +516,8 @@ onMounted(async () => {
     savingPal.cancelled();
   } else if (back) {
     void savingPal.returned(pal);
+  } else if (adds && business.portal.save_methods && fieldOffered.value.length > 0) {
+    add(adds);
   }
 });
 </script>
@@ -547,9 +574,7 @@ onMounted(async () => {
             @remove="remove(m)"
           />
         </div>
-        <EmptyState v-else :title="t('portalMethods.nothing')" :level="3">{{
-          withPayPal ? t("portalMethods.nothingSubPayPal") : t("portalMethods.nothingSub")
-        }}</EmptyState>
+        <EmptyState v-else :title="t('portalMethods.nothing')" :level="3">{{ nothingSaid }}</EmptyState>
         <div v-if="addable" class="d-flex flex-wrap gap-2 mt-3">
           <button
             v-if="fieldOffered.includes('card')"

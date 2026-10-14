@@ -10,7 +10,7 @@ As you asked, Online store hosting is cancelled. It runs to the end of the time 
 
 Ends Dec 31
 
-No more invoices or charges.
+No more invoices or charges after that.
 
 Subscription: Online store hosting, $125.00 a month
 Cancelled: Dec 4, 2026, by Ivy Carter
@@ -21,4 +21,4 @@ Changed your mind? You can keep it, as it was, any time until Thursday, December
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Wildflower Florist, whose subscription with Fjord Works, at billing.fjord.example, was cancelled.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Wildflower Florist, whose subscription with Fjord Works, at billing.fjord.example, was cancelled. Email settings: https://billing.fjord.example/emails

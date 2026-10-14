@@ -460,12 +460,14 @@ func refundsTable(r *records, rows []given) table {
 					of = n.Number
 				}
 			}
-			// The list names where a refund went by the card it was paid
-			// with, its bank account by the way alone, and every other as
-			// given back by hand.
+			// The list names where a refund of a payment paid online went
+			// as the payments list names the way it came, through the
+			// provider it came through: its card, its bank account by its
+			// bank, or PayPal. One recorded by hand, through none, staff
+			// gave back by hand.
 			to := say("payments.refundList.byHand")
-			if p.CardBrand != "" || p.Last4 != "" {
-				to = how(p.Method, p.Reference, p.CardBrand, "", p.Last4)
+			if p.Provider != "" {
+				to = how(p.Method, p.Reference, p.CardBrand, p.BankName, p.Last4)
 			}
 			why := ref.Note
 			if why == "" {

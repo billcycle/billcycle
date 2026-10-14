@@ -329,6 +329,13 @@ describe("Emails", () => {
     expect(kinds(w)[0]).toEqual(["Invoices", "Each new invoice, with a link to view it.", false, true]);
   });
 
+  it("says each invoice's link pays it while invoices can be paid online", async () => {
+    const opening = open(withOthers);
+    useBusinessStore().facts!.can_pay = true;
+    const { w } = await opening;
+    expect(kinds(w)[0]).toEqual(["Invoices", "Each new invoice, with a link to view and pay it.", true, true]);
+  });
+
   it("holds every switch while one is being turned", async () => {
     let finish: (r: Response) => void = () => {};
     const { w } = await open(withOthers, {

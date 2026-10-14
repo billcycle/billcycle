@@ -21,5 +21,5 @@ If it is still unpaid on Wednesday, January 6, a late fee of $35.06 is added. Pa
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental. Email settings: https://billing.fjord.example/emails
 Powered by BillCycle

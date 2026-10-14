@@ -59,14 +59,18 @@ type ComingCharge struct {
 }
 
 // ComingCharges are the runs to come whose invoices autopay charges on a day
-// (services/subscriptions), for the email before each charge.
+// (services/subscriptions), for the email before each charge; and the day
+// autopay next charges a customer an invoice, read through tx, which the
+// email with the receipt of a payment autopay made names, "" for none.
 type ComingCharges interface {
 	AutopayComing(ctx context.Context, on string) ([]ComingCharge, error)
+	AutopayNext(ctx context.Context, tx *gorm.DB, c models.Customer) (string, error)
 }
 
 // Charging is what autopay's charges need that is made after the service:
-// the runs to come, which its emails before a charge name, and admin's
-// address, PUBLIC_URL's /admin, where its email to staff opens the invoice.
+// the runs to come, which its emails before a charge name, as the email with
+// the receipt of one names the next, and admin's address, PUBLIC_URL's
+// /admin, where its email to staff opens the invoice.
 type Charging struct {
 	Coming    ComingCharges
 	AdminPage string

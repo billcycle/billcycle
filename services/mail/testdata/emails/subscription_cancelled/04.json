@@ -1,0 +1,20 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$125.00 a month",
+  "by": "Ivy Carter",
+  "cancelled": "Dec 4, 2026",
+  "customer": "Wildflower Florist",
+  "ends": "Dec 31, 2026",
+  "ends_full": "December 31, 2026",
+  "ends_long": "Thursday, December 31",
+  "ends_short": "Dec 31",
+  "first": "Ivy",
+  "last_month": "December",
+  "link": "https://billing.fjord.example/subscriptions/28",
+  "name": "Online store hosting",
+  "next_month": "January",
+  "owed": false,
+  "reason": "Closing the online shop after the holidays"
+ }
+}

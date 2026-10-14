@@ -122,6 +122,9 @@ describe("paying an invoice from its link", () => {
     expect(said(w.get(".bc-secure"))).toBe("Card and bank details go straight to Stripe. Fjord Works never sees them.");
     expect(lines(w)).toEqual(["Invoice $2,337.30", "Card processing fee, 3% $70.12", "You pay $2,407.42"]);
     expect(payButton(w).text()).toBe("Pay $2,407.42");
+    // Pay sits close under what is paid, as the drawing spaces it.
+    expect(payButton(w).classes()).toContain("mt-2");
+    expect(payButton(w).classes()).not.toContain("mt-3");
     expect(w.get("p.small").text()).toBe("A card adds 3%. A US bank account has no fee.");
   });
 

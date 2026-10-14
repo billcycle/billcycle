@@ -35,6 +35,7 @@ import { useSecurityWords } from "@/features/portal-security/composables/useSecu
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, dayYearAndTime, fromToday, longDay, monthName, shortDay } from "@/utils/dates";
 import { bankName, cardName } from "@/utils/methodNames";
@@ -68,6 +69,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
+const business = useBusinessStore();
 const toasts = useToastsStore();
 const words = useQuoteWords();
 const invoiceWords = useInvoiceWords();
@@ -203,6 +205,11 @@ const shownLink = computed(() => {
   const cut = bare.indexOf("/") + 1 || bare.length;
   return { site: bare.slice(0, cut), rest: bare.slice(cut) };
 });
+// What the link does, under it: as the drawing words it while Settings › Customer portal lets a quote's link approve
+// and decline it, and otherwise that it opens the quote without signing in, as approving it then needs a sign-in.
+const linkAbout = computed(() =>
+  business.portal.approve_from_link ? t("quotes.view.linkAnswers") : t("quotes.view.linkAbout"),
+);
 // The link, copied, all of it: the clipboard is there only on a page served over HTTPS or from the computer it is
 // opened on, so without it there is no Copy, and the link is there to select, with one click. Copied says so on the
 // button for a moment.
@@ -659,7 +666,7 @@ const startedItems = computed(() => {
                     <span v-if="copied">{{ t("quotes.view.copied") }}</span>
                   </button>
                 </div>
-                <p class="small text-body-secondary mt-2 mb-0">{{ t("quotes.view.linkAbout") }}</p>
+                <p class="small text-body-secondary mt-2 mb-0">{{ linkAbout }}</p>
               </template>
             </template>
             <div v-else-if="expired && (canSend || canWrite)" class="d-grid gap-2">

@@ -1090,6 +1090,10 @@ describe("sending from the editor", () => {
         .findAll(".bc-admin-to .badge .text-truncate")
         .map((c) => c.text()),
     ).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    // The note names whom the quote is for as the editor calls its contact.
+    expect(win().get('[role="note"]').text()).toBe(
+      "The email’s Review quote button opens this quote only. Dana can approve it there with a typed name, or decline it with a reason.",
+    );
     const hidden = once("hidden.bs.modal");
     await win().get("form").trigger("submit");
     await settle();

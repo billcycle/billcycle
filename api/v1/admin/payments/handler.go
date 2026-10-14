@@ -298,17 +298,23 @@ type giveBackResponse struct {
 
 // listedRefundResponse is a refund as the Refunds tab lists it: the number of
 // the payment it was of, and of the credit note whose credit it was, for a
-// credit note's ("" for any other), whose it was, how that payment came (the
-// way the money went back: for one recorded by hand, as staff gave it back;
-// for one paid online, to its card, named by Card and Last4), how much went
-// back in the payment's currency, why, the day and who gave it back.
+// credit note's ("" for any other), whose it was, how that payment came,
+// which is the way the money went back, how much went back in the payment's
+// currency, why, the day and who gave it back. One paid online names the
+// payment provider it came through, as the payments list does, and the
+// money went back through it: to its card or bank account, named by the
+// card's brand or the bank's name and the last four digits, or to its
+// PayPal account. One recorded by hand, with no provider, staff gave back by
+// hand.
 type listedRefundResponse struct {
 	Payment    string           `json:"payment"`
 	CreditNote string           `json:"credit_note"`
 	Customer   customerResponse `json:"customer"`
 	Method     string           `json:"method"`
 	Reference  string           `json:"reference"`
+	Provider   string           `json:"provider"`
 	Card       string           `json:"card"`
+	Bank       string           `json:"bank"`
 	Last4      string           `json:"last4"`
 	Currency   string           `json:"currency"`
 	Amount     int64            `json:"amount"`

@@ -50,13 +50,27 @@ type Statement struct {
 	Opening  int64
 	Lines    []StatementLine
 	Open     []OpenInvoice
+	// Autopay is what autopay pays of the account today, nil while it pays
+	// none of it: the statement's note on autopay says so.
+	Autopay *StatementAutopay
+}
+
+// StatementAutopay is what autopay pays of a customer's account, as the
+// statement's note on it says: the saved card, bank account or PayPal
+// account it charges (Method), and how many of the customer's subscriptions
+// it pays.
+type StatementAutopay struct {
+	Method        models.PaymentMethod
+	Subscriptions int
 }
 
 // StatementLine is an invoice that raised what the customer owes: the day it
 // was issued, its number, what it was for, and what it came to; or, when
 // Payment, a payment that lowered it: the day it came in, its number, how it
 // came (Method, one of the models' methods, and Reference, what staff wrote
-// with it), and what it paid, below zero; or, when Refund, money given back
+// with it, or for a card or a bank account its network or bank and its last
+// four digits, as a receipt names it), whether autopay charged it, and what
+// it paid, below zero; or, when Refund, money given back
 // from a payment, which raised it again: the day it went back, the number
 // of the payment it came from, and how much. A refund is a payment taken
 // back, so it is in the Payments column, below zero there. When Fee, it is a
@@ -81,6 +95,10 @@ type StatementLine struct {
 	Payment    bool
 	Method     string
 	Reference  string
+	CardBrand  string
+	BankName   string
+	Last4      string
+	Autopay    bool
 	Refund     bool
 	Fee        bool
 	Rule       *models.SentLateFee
@@ -94,7 +112,8 @@ type StatementLine struct {
 // what they added and FeeOn the day the last was added. NextOn is the day
 // the next fee is added if it stays unpaid, "" while none is to come, and
 // Next what it adds; Every is how many days come between fees, and Most how
-// many it takes at most, by its rule.
+// many it takes at most, by its rule. Autopay says autopay is to charge it,
+// waiting for its day or trying it again.
 type OpenInvoice struct {
 	Number    string
 	DueOn     string
@@ -106,6 +125,7 @@ type OpenInvoice struct {
 	Next      int64
 	Every     int
 	Most      int
+	Autopay   bool
 }
 
 // Statement draws st as a PDF, in the customer's language (English when
@@ -277,7 +297,7 @@ func (s *statementSheet) parties() block {
 // the day it was issued, with what it was for under it, what it charged, and
 // the balance after it. A late fee is a line of its own, on the day it was
 // added, with the rule it came by under it. A payment, which lowers the
-// balance, is said in Payments.
+// balance, is said in Payments, with what paid it under it (paidWith).
 func (s *statementSheet) lines() lineTable {
 	body, sub := s.text(400, sizeText, inkText), s.text(400, sizeNote, inkMuted)
 	amounts := s.figures(400, sizeText, inkText)
@@ -295,7 +315,7 @@ func (s *statementSheet) lines() lineTable {
 		title := l.Title
 		switch {
 		case l.Payment:
-			what, title = column{line(s.w.t("statement.payment"), body)}, s.w.method(l.Method, l.Reference)
+			what, title = column{line(s.w.t("statement.payment"), body)}, s.paidWith(l)
 		case l.Refund:
 			what = column{line(s.w.t("statement.refund", "number", l.Number), body)}
 		case l.Fee:
@@ -320,6 +340,19 @@ func (s *statementSheet) lines() lineTable {
 		rows = append(rows, []column{{line(s.short(l.Day), body)}, what, charge, payment, money(balance)})
 	}
 	return s.table(cols, rows)
+}
+
+// paidWith is what paid a payment on the statement, as its receipt names it
+// (words.paidWith): "Visa ••4242", "Ledyard Bank ••3307", "PayPal" or "Check
+// 10482", with " · autopay" after it when autopay charged it, as drawn.
+func (s *statementSheet) paidWith(l StatementLine) string {
+	how := s.w.paidWith(models.Payment{
+		Method: l.Method, Reference: l.Reference, CardBrand: l.CardBrand, BankName: l.BankName, Last4: l.Last4,
+	})
+	if l.Autopay {
+		return s.w.t("statement.autopaid", "how", how)
+	}
+	return how
 }
 
 // totals are the statement's sums: the opening balance, what the period
@@ -397,7 +430,8 @@ func lateness(due, today string) int {
 }
 
 // notes are the statement's notes: which invoices are late, and since when,
-// while any are, with their late fees; how to pay by check; and whom to ask.
+// while any are, with their late fees; how to pay online and by check; what
+// autopay pays, while it pays any of it; and whom to ask.
 func (s *statementSheet) notes() block {
 	var notes []note
 	if late := s.late(); len(late) > 0 {
@@ -406,10 +440,48 @@ func (s *statementSheet) notes() block {
 	if n, ok := s.paying(); ok {
 		notes = append(notes, n)
 	}
+	if n, ok := s.autopay(); ok {
+		notes = append(notes, n)
+	}
 	if n, ok := s.questions(); ok {
 		notes = append(notes, n)
 	}
 	return s.doc.notes(notes)
+}
+
+// autopay is the note on autopay, while it pays a subscription of the
+// customer's, as the drawing's statement has it: the subscription is paid
+// by autopay with the method it charges, named as a receipt names it; and,
+// while invoices are open and autopay is to charge none of them, that those
+// are not, so they are paid as the note on paying says: online, by check,
+// or either.
+func (s *statementSheet) autopay() (note, bool) {
+	a := s.st.Autopay
+	if a == nil || a.Subscriptions == 0 {
+		return note{}, false
+	}
+	m := a.Method
+	method := s.w.paidWith(models.Payment{Method: m.Kind, CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4})
+	pays := "statement.autopayOne"
+	if a.Subscriptions > 1 {
+		pays = "statement.autopayMany"
+	}
+	said := []string{s.w.t(pays, "method", method)}
+	charged := slices.ContainsFunc(s.st.Open, func(o OpenInvoice) bool { return o.Autopay })
+	if len(s.st.Open) > 0 && !charged {
+		online, check := s.online != nil && len(s.online.Methods) > 0, s.business.Address != ""
+		not := "statement.notAutopaid.none"
+		switch {
+		case online && check:
+			not = "statement.notAutopaid.either"
+		case online:
+			not = "statement.notAutopaid.online"
+		case check:
+			not = "statement.notAutopaid.check"
+		}
+		said = append(said, s.w.t(not))
+	}
+	return note{s.w.t("statement.autopayNote"), strings.Join(said, " ")}, true
 }
 
 // lateSaid is what the note on the late invoices says: which are late, and

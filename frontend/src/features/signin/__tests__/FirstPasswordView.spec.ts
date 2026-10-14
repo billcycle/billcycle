@@ -56,4 +56,24 @@ describe("choosing a first password", () => {
     await longer.get('input[autocomplete="new-password"]').setValue("quiet-ledger-maple-77");
     expect(rules(longer)[0]).toBe("At least 24 characters: 21 so far");
   });
+
+  it("marks the new password while it is too short, and not before anything is typed or once it is long enough", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ is_common: false, is_temporary: false })));
+    const w = await open({ ...FIRST_RULES });
+    const field = () => w.get('input[autocomplete="new-password"]');
+    const marked = () => field().classes().includes("is-invalid");
+    expect(marked()).toBe(false);
+    for (const [typed, want] of [
+      ["harbor26", true],
+      ["quiet-ledger-maple-77", false],
+      ["", false],
+    ] as const) {
+      await field().setValue(typed);
+      expect(marked(), typed).toBe(want);
+    }
+    // The meter and the rule say why, as the drawing has them beside the marked field.
+    await field().setValue("harbor26");
+    expect(w.get(".progress-bar").classes()).toContain("bg-danger");
+    expect(rules(w)[0]).toBe("At least 12 characters: 8 so far");
+  });
 });

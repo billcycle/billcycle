@@ -731,6 +731,20 @@ describe("paying with a card or bank account saved", () => {
     w.unmount();
   });
 
+  it("says of the one autopay charges that autopay uses it, whichever way it pays", async () => {
+    const w = await open({
+      ...saving,
+      saved: [
+        { ...visa, autopay: true },
+        { ...ledyard, autopay: true },
+      ],
+    });
+    expect(ways(w).slice(0, 2)).toEqual([
+      "VISA Visa ••4242 Expires 04/28 · saved, and autopay uses it +3% fee",
+      "Ledyard Bank ••3307 US bank account · saved, and autopay uses it No fee",
+    ]);
+  });
+
   it("offers those saved first, the newest chosen, and then another, typed into the field", async () => {
     const w = await open({ ...saving, provider: "stripe", publishable_key: "pk_test_51Pharbor" });
     // The American Express ran out in October, and is not offered.
@@ -1054,6 +1068,14 @@ describe("paying with a PayPal account saved", () => {
     expect(said(w.get(".col-lg-5 p.small"))).toBe(
       "PayPal charges $4,445.12. A bank account has no fee: it would save you $150.32 here.",
     );
+  });
+
+  it("says of it, when autopay charges it, that autopay uses it", async () => {
+    const w = await open({ ...withPayPal, saved: [{ ...stay, autopay: true }, visa] });
+    expect(ways(w).slice(0, 2)).toEqual([
+      "PayPal stay@blueheroninn.example · saved, and autopay uses it +3.5% fee",
+      "VISA Visa ••4242 Expires 04/28 · saved +3% fee",
+    ]);
   });
 
   it("pays with it at once, by its ID and no token, and opens the page after paying", async () => {

@@ -421,3 +421,95 @@ func TestStatementThatCannotBeDrawn(t *testing.T) {
 		t.Errorf("Statement = %v", err)
 	}
 }
+
+// A payment on a statement is said by what paid it, as its receipt names
+// it, under "Payment, thank you": a card by its network and last four, a
+// bank account by its bank, PayPal by its name, and a check as it came;
+// with " · autopay" after it when autopay charged it, as drawn.
+func TestStatementPaymentsByWhatPaidThem(t *testing.T) {
+	tests := []struct {
+		name string
+		line StatementLine
+		want string
+	}{
+		{"a card", StatementLine{Method: models.MethodCard, CardBrand: "visa", Last4: "4242"}, "Visa ••4242"},
+		{"a card autopay charged", StatementLine{Method: models.MethodCard, CardBrand: "visa", Last4: "4242", Autopay: true},
+			"Visa ••4242 · autopay"},
+		{"a bank account autopay charged", StatementLine{
+			Method: models.MethodBankAccount, BankName: "Ledyard Bank", Last4: "3307", Autopay: true,
+		}, "Ledyard Bank ••3307 · autopay"},
+		{"PayPal", StatementLine{Method: models.MethodPayPal}, "PayPal"},
+		{"a check", StatementLine{Method: models.MethodCheck, Reference: "10482"}, "Check 10482"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := statement()
+			l := tt.line
+			l.Day, l.Number, l.Amount, l.Payment = "2026-12-05", "PAY-2026-0415", -95000, true
+			st.Lines = append(st.Lines, l)
+			got := saidOn(statementPages(t, st, stamped))
+			if want := []string{"Dec 5", "Payment, thank you", tt.want, "$950.00"}; !follows(got, want...) {
+				t.Errorf("the statement does not say %q in\n%q", want, got)
+			}
+		})
+	}
+}
+
+// While autopay pays a subscription of the customer's, the statement says
+// so in a note of its own after the one on paying, naming the method as a
+// receipt names it, as drawn; and while invoices are open and autopay is to
+// charge none of them, that those are not, so they are paid as the note on
+// paying says: online, by check, or either. With nothing open, or an
+// invoice autopay is to charge among those open, it says only what autopay
+// pays.
+func TestStatementAutopay(t *testing.T) {
+	card := models.PaymentMethod{Kind: models.MethodCard, CardBrand: "visa", Last4: "4242"}
+	online := &models.SentPaying{Site: "billing.larkspur.example", Methods: []string{models.MethodBankAccount}}
+	const pays = "Your subscription is paid by autopay with Visa ••4242."
+	tests := []struct {
+		name string
+		edit func(*Statement)
+		want string
+	}{
+		{"open invoices, payable by check", nil, pays + " The open invoices above are not, so they are paid by check."},
+		{"open invoices, payable online or by check", func(st *Statement) { st.Paying = online },
+			pays + " The open invoices above are not, so they are paid online or by check."},
+		{"open invoices, payable online", func(st *Statement) { st.Paying, st.Business.Address = online, "" },
+			pays + " The open invoices above are not, so they are paid online."},
+		{"open invoices, with no way to pay said", func(st *Statement) { st.Business.Address = "" },
+			pays + " The open invoices above are not."},
+		{"nothing open", func(st *Statement) { st.Open = nil }, pays},
+		{"an invoice autopay is to charge", func(st *Statement) { st.Open[1].Autopay = true }, pays},
+		{"two subscriptions, from a bank account", func(st *Statement) {
+			st.Open = nil
+			st.Autopay = &StatementAutopay{Method: models.PaymentMethod{
+				Kind: models.MethodBankAccount, BankName: "Ledyard Bank", Last4: "3307",
+			}, Subscriptions: 2}
+		}, "Your subscriptions are paid by autopay with Ledyard Bank ••3307."},
+		{"PayPal", func(st *Statement) {
+			st.Open = nil
+			st.Autopay.Method = models.PaymentMethod{Kind: models.MethodPayPal, PayerEmail: "ap@harborpine.example"}
+		}, "Your subscription is paid by autopay with PayPal."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := statement()
+			st.Autopay = &StatementAutopay{Method: card, Subscriptions: 1}
+			if tt.edit != nil {
+				tt.edit(&st)
+			}
+			got := strings.Join(saidOn(statementPages(t, st, stamped)), " ")
+			if !strings.Contains(got, "Autopay "+tt.want+" Questions") {
+				t.Errorf("the statement's note is not %q in %q", tt.want, got)
+			}
+		})
+	}
+	// Autopay paying nothing, the statement has no note on it.
+	for _, a := range []*StatementAutopay{nil, {Method: card}} {
+		st := statement()
+		st.Autopay = a
+		if got := saidOn(statementPages(t, st, stamped)); slices.Contains(got, "Autopay") {
+			t.Errorf("a statement autopay pays nothing of says %q", got)
+		}
+	}
+}

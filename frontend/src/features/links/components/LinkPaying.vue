@@ -277,7 +277,7 @@ function payWithPayPal(): void {
       <button
         v-if="fieldWays.length > 0"
         type="button"
-        class="btn btn-primary w-100 mt-3 d-inline-flex align-items-center justify-content-center gap-2"
+        class="btn btn-primary w-100 mt-2 d-inline-flex align-items-center justify-content-center gap-2"
         :disabled="!canPay || paying.busy.value"
         @click="payNow"
       >

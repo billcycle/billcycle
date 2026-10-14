@@ -248,7 +248,7 @@ func (s *Service) ComingReminder(ctx context.Context, number, day string, within
 
 // comingEmail is the email of c's step to l's invoice, as queueReminder would
 // queue it to the first address its reminder goes to, with what it would say
-// of its late fees now.
+// of its late fees, and of autopay, now.
 func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEmail, error) {
 	v := s.settings.Current()
 	inv, cust := l.Invoice, l.Customer
@@ -263,6 +263,13 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 		return ComingEmail{}, err
 	}
 	maps.Copy(params, fees)
+	if c.Step == StepBefore {
+		autopay, err := s.autopayParams(ctx, s.db, inv, cust)
+		if err != nil {
+			return ComingEmail{}, err
+		}
+		maps.Copy(params, autopay)
+	}
 	to, err := addressedFirst(ctx, s.db, l.RemindersTo, cust)
 	if err != nil {
 		return ComingEmail{}, err

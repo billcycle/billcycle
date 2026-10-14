@@ -28,7 +28,16 @@
     "paypal": "with PayPal",
     "paypal_fee": "with PayPal (a {fee} fee)",
     "bank": "from a bank account",
-    "bank_no_fee": "from a bank account (no fee)"
+    "bank_no_fee": "from a bank account (no fee)",
+    "autopay": "Your subscription is paid by autopay with {method}. This invoice is not, so it is paid here: by {ways}.",
+    "here": {
+      "card": "card",
+      "card_fee": "card (a {fee} fee is added)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal (a {fee} fee)",
+      "bank": "bank account",
+      "bank_no_fee": "bank account (no fee)"
+    }
   },
   "methods": {
     "a": "a {methods}",
@@ -113,6 +122,7 @@
     "invite": "Sent because {business} invited you to its billing portal, at {host}.",
     "password_reset": "Sent because a new password was asked for at {host}.",
     "subscription_cancelled_staff": "Sent because {business}, at {host}, tells staff when a customer cancels a subscription; Settings › Customer portal says where.",
+    "subscription_cancelled_at": "Sent to {address}, the address Settings › Customer portal names for cancellations.",
     "subscription_change": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer asks for a change to a subscription.",
     "autopay_stopped": "You get this because you are an Admin or Billing member of {business}, at {host}, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.",
     "quote_decided": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.",

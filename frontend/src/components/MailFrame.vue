@@ -15,6 +15,10 @@ import { onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 // in too, and is pointed at attachment, the PDF, in a tab of its own, which the sandbox lets it open (and lets the tab
 // out of the sandbox, for the browser's viewer to show it). With no attachment to point at, it leads nowhere like the
 // rest.
+//
+// A link that was kept leads to a page anybody may ask for, such as the portal's Emails page, which a customer's email
+// links to from its foot. The server's headers refuse to show any of its pages in a frame, so such a link opens in a
+// tab of its own, as the PDF does.
 const props = defineProps<{ html: string; title: string; attachment?: string }>();
 
 const frame = useTemplateRef<HTMLIFrameElement>("frame");
@@ -28,14 +32,22 @@ function fit(): void {
   }
 }
 
+// outside points a at href, in a tab of its own.
+function outside(a: HTMLAnchorElement, href: string): void {
+  a.setAttribute("href", href);
+  a.setAttribute("target", "_blank");
+  a.setAttribute("rel", "noopener");
+}
+
 function loaded(): void {
   frame.value?.contentDocument?.querySelectorAll("a").forEach((a) => {
+    const href = a.getAttribute("href");
     if (props.attachment && a.hasAttribute("data-attachment")) {
-      a.setAttribute("href", props.attachment);
-      a.setAttribute("target", "_blank");
-      a.setAttribute("rel", "noopener");
-    } else if (a.getAttribute("href") === STAND_IN) {
+      outside(a, props.attachment);
+    } else if (href === STAND_IN) {
       a.removeAttribute("href");
+    } else if (href) {
+      outside(a, href);
     }
   });
   fit();

@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"gorm.io/gorm"
 
@@ -96,7 +97,8 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (*
 // on it, as drawn draws a sent invoice: stamped with where it stands today, on
 // the paper, with the stamps and under the file name that Settings ›
 // Invoices & quotes gives documents now, headed with the logo it was sent
-// with, the deposit it takes off named by its number, read through tx.
+// with, the deposit it takes off named by its number, and a paid one with
+// the payment that paid it alone (paidAlone), read through tx.
 // Coming up draws a scheduled draft so, as it would be sent now, with no
 // fees.
 func (s *Service) draw(ctx context.Context, tx *gorm.DB, inv models.Invoice, lines []models.InvoiceLine,
@@ -106,6 +108,13 @@ func (s *Service) draw(ctx context.Context, tx *gorm.DB, inv models.Invoice, lin
 	if err != nil {
 		return nil, err
 	}
+	standing := inv.Standing(s.Today())
+	var by *models.Payment
+	if standing == models.InvoicePaid {
+		if by, err = paidAlone(ctx, tx, inv.ID); err != nil {
+			return nil, err
+		}
+	}
 	st := s.settings.Current().Invoicing
 	opt, err := documents.Headed(ctx, s.sending.Logos,
 		documents.Options{Paper: st.PaperSize, Stamps: st.Stamps, Name: st.PDFName}, inv.SentAs.HeadedWith())
@@ -114,8 +123,24 @@ func (s *Service) draw(ctx context.Context, tx *gorm.DB, inv models.Invoice, lin
 	}
 	return s.sending.Documents.Invoice(
 		documents.Invoice{
-			Invoice: inv, Lines: lines, Taxes: taxes, Standing: inv.Standing(s.Today()), PaidOn: inv.PaidOn, Fees: fees,
+			Invoice: inv, Lines: lines, Taxes: taxes, Standing: standing, PaidOn: inv.PaidOn, PaidBy: by, Fees: fees,
 			DepositNumber: deposit,
 		}, opt,
 	)
+}
+
+// paidAlone is the payment that paid the invoice with id in full by itself,
+// which its PDF names, read through tx: nil when more than one payment paid
+// it, or credit paid some of it. A payment whose money never came in, or
+// that all went back from the invoice, paid none of it.
+func paidAlone(ctx context.Context, tx *gorm.DB, id uint64) (*models.Payment, error) {
+	paid, err := received(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	paid = slices.DeleteFunc(paid, func(p PaidBy) bool { return p.Amount <= 0 })
+	if len(paid) != 1 || paid[0].Credit {
+		return nil, nil
+	}
+	return &paid[0].Payment, nil
 }

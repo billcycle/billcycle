@@ -81,7 +81,8 @@ describe("the account card", () => {
     const pay = w.get("a.btn");
     expect(pay.text()).toBe("Pay now");
     expect(pay.attributes("href")).toBe("/pay");
-    expect(pay.classes()).toEqual(expect.arrayContaining(["btn-primary", "w-100"]));
+    // Close under the balance and its wave, as drawn.
+    expect(pay.classes()).toEqual(expect.arrayContaining(["btn-primary", "w-100", "mt-2"]));
     // Until then, and while the figure is still being asked for, there is none.
     expect(card(owing).find("a").exists()).toBe(false);
     expect(

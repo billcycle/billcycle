@@ -82,6 +82,13 @@ type Files interface {
 	Info(ctx context.Context, id uint64) (*models.StoredFile, error)
 }
 
+// Subscriptions end a customer's subscriptions as they are archived
+// (services/subscriptions), through the archive's transaction, so that the
+// two are made together or not at all.
+type Subscriptions interface {
+	EndAll(ctx context.Context, tx *gorm.DB, by audit.Actor, customer uint64) error
+}
+
 // Options configure the service.
 type Options struct {
 	// Inviter invites a new customer's contact to the portal when the form
@@ -107,6 +114,8 @@ type Service struct {
 	limits   *ratelimit.Memory
 	now      func() time.Time
 	log      *slog.Logger
+	// subscriptions are ended as their customer is archived (ArchiveWith).
+	subscriptions Subscriptions
 }
 
 // New returns the service.
@@ -124,3 +133,10 @@ func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
 		log: log.With("component", "customers"),
 	}
 }
+
+// ArchiveWith gives archiving the subscriptions it ends. main gives them
+// once they are built, before the server takes a request: they bill
+// through the invoices, which read the customers, and so are built after
+// the customers. Without them, archiving leaves the subscriptions as they
+// are.
+func (s *Service) ArchiveWith(subs Subscriptions) { s.subscriptions = subs }

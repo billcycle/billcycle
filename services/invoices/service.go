@@ -115,13 +115,15 @@ type Words interface {
 
 // Documents draws a sent invoice, and a customer's statement, as PDFs
 // (services/documents), and writes the terms of an invoice sent under the
-// late fee's rule, as its foot prints them, and the line a quote's deposit
-// is billed with.
+// late fee's rule, as its foot prints them, the line a quote's deposit is
+// billed with, and what paid a payment, as a receipt names it, which names
+// the method autopay charges in a reminder too.
 type Documents interface {
 	Invoice(inv documents.Invoice, opt documents.Options) (*documents.File, error)
 	Statement(st documents.Statement, opt documents.Options) (*documents.File, error)
 	LateFeeTerms(lang string, days int, r models.SentLateFee, currency string) string
 	DepositLine(lang, title string, percent int, number string) (what, details string)
+	Method(lang string, p models.Payment) string
 }
 
 // Sending is what sending an invoice needs beside the invoices: a number for

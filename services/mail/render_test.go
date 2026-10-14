@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -308,6 +309,11 @@ func unwritable(t *testing.T, r *Renderer, template string) {
 	}
 }
 
+// ownFeet are the footers of the emails whose footer is not the business's
+// with its address: the one that tells staff of a cancellation is
+// BillCycle's, for the business.
+var ownFeet = map[string]string{TemplateSubscriptionCancelledStaff: "BillCycle for Fjord Works · "}
+
 // Every email is written in every language, with a subject on one line, and
 // the business in its footer.
 func TestEveryTemplateRenders(t *testing.T) {
@@ -327,6 +333,9 @@ func TestEveryTemplateRenders(t *testing.T) {
 					t.Fatalf("subject %q", got.Subject)
 				}
 				foot := "Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · "
+				if own, ok := ownFeet[name]; ok {
+					foot = own
+				}
 				for _, part := range []string{got.Text, got.HTML} {
 					if !strings.Contains(part, foot) || !strings.Contains(part, "billing.fjord.example") {
 						t.Fatalf("no footer in %q", part)
@@ -700,6 +709,143 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	}
 }
 
+// A reminder to a customer whose autopay pays their subscription says so,
+// naming the method, and that the invoice is not, so it is paid by the ways
+// it can be paid online, with the fees Settings sets, as the drawing's
+// reminder does; without the ways, it says nothing of autopay.
+func TestTheReminderOfACustomerOnAutopay(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	const pays = "Your subscription is paid by autopay with Visa ••4242. This invoice is not, so it is paid here: by "
+	tests := []struct {
+		name   string
+		paying map[string]any
+		said   string
+	}{
+		{"every way, with fees", map[string]any{
+			"card": true, "paypal": true, "bank": true, "fee": "3%", "paypal_fee": "3.5%",
+		}, pays + "card (a 3% fee is added), PayPal (a 3.5% fee) or bank account (no fee)."},
+		{"a card with no fee, or a bank account", map[string]any{
+			"card": true, "paypal": false, "bank": true, "fee": "", "paypal_fee": "",
+		}, pays + "card or bank account."},
+		{"PayPal alone, with no fee", map[string]any{
+			"card": false, "paypal": true, "bank": false, "fee": "", "paypal_fee": "",
+		}, pays + "PayPal."},
+		{"PayPal with a fee, or a bank account", map[string]any{
+			"card": false, "paypal": true, "bank": true, "fee": "", "paypal_fee": "2.9% + $0.30",
+		}, pays + "PayPal (a 2.9% + $0.30 fee) or bank account (no fee)."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := reminderSample()
+			params["paying"], params["autopay"] = tt.paying, "Visa ••4242"
+			got, err := r.Render(t.Context(), "en", TemplateReminder, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := "Balance: $1,038.69\n\n" + tt.said + "\n\nPaid already?"; !strings.Contains(got.Text, want) {
+				t.Errorf("the text has no %q:\n%s", want, got.Text)
+			}
+			if want := `<p style="margin:16px 0 0 0;">` + escapeHTML(tt.said) + "</p>"; !strings.Contains(got.HTML, want) {
+				t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+			}
+		})
+	}
+	params := reminderSample()
+	params["autopay"] = "Visa ••4242"
+	got, err := r.Render(t.Context(), "en", TemplateReminder, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got.Text, "autopay") {
+		t.Errorf("a reminder of an invoice that cannot be paid online says %q", got.Text)
+	}
+}
+
+// An email to a customer that the portal's Emails page reaches links to it
+// from its foot, as Email settings, as the drawing's emails do; one sent
+// once for something asked for there and then, as a sign-in link or a
+// support code, has no such link, as drawn, nor has an email to staff.
+func TestEmailSettingsInTheFoot(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := `<a href="https://billing.fjord.example/emails" style="color:#596074;text-decoration:underline;">` +
+		`Email settings</a>`
+	for _, name := range templates {
+		t.Run(name, func(t *testing.T) {
+			got, err := r.Render(t.Context(), "en", name, samples[name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			k, _ := KindNamed(name)
+			want := k.Customer && !slices.Contains(oneOffKinds, name)
+			if has := strings.Contains(got.HTML, link); has != want {
+				t.Errorf("links to Email settings: %v, want %v, in %q", has, want, got.HTML)
+			}
+			if has := strings.Contains(got.Text, "Email settings: https://billing.fjord.example/emails"); has != want {
+				t.Errorf("the text links to Email settings: %v, want %v, in %q", has, want, got.Text)
+			}
+		})
+	}
+}
+
+// The receipt of a payment autopay made says so beside how it was paid, and
+// the day autopay next charges an invoice the same way, as the drawing's
+// does: in one paragraph with a bank payment's carrying no fee, or in its
+// own. With nothing to come it says only that autopay made it.
+func TestTheReceiptOfAPaymentAutopayMade(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := receiptSample()["link"].(string)
+	next := "Autopay pays your next invoice the same way, on January 1, 2027."
+	tests := []struct {
+		name   string
+		params map[string]any
+		text   []string
+		html   string
+	}{
+		{"by card", map[string]any{"method": "Visa ••4242", "autopay": true, "autopay_next": "January 1, 2027"},
+			[]string{"Method: Visa ••4242 · autopay\n", "View receipt: " + link + "\n\n" + next + "\n\nThank you,"},
+			">" + next + "</p>"},
+		{"from a bank account", map[string]any{
+			"method": "Ledyard Bank ••3307", "cleared": "Dec 14", "autopay": true, "autopay_next": "January 1, 2027",
+		}, []string{"Method: Ledyard Bank ••3307 · autopay\n", "View receipt: " + link +
+			"\n\nBank payments carry no fee. " + next + "\n\nThank you,"}, ">Bank payments carry no fee. " + next + "</p>"},
+		{"from a bank account, fees waived", map[string]any{
+			"method": "Ledyard Bank ••3307", "cleared": "Dec 14", "fees_off": true, "autopay": true,
+			"autopay_next": "January 1, 2027",
+		}, []string{"View receipt: " + link + "\n\n" + next + "\n\nThank you,"}, ">" + next + "</p>"},
+		{"with nothing to come", map[string]any{"method": "Visa ••4242", "autopay": true},
+			[]string{"Method: Visa ••4242 · autopay\n", "View receipt: " + link + "\n\nThank you,"},
+			"Visa ••4242 · autopay</td>"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := maps.Clone(samples[TemplateReceipt])
+			maps.Copy(params, tt.params)
+			got, err := r.Render(t.Context(), "en", TemplateReceipt, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tt.text {
+				if !strings.Contains(got.Text, want) {
+					t.Errorf("%q is not in %q", want, got.Text)
+				}
+			}
+			if !strings.Contains(got.HTML, tt.html) {
+				t.Errorf("%q is not in the HTML %q", tt.html, got.HTML)
+			}
+			if _, ok := tt.params["fees_off"]; ok && strings.Contains(got.Text, "fee") {
+				t.Errorf("the receipt of a customer whose fees are waived says %q", got.Text)
+			}
+		})
+	}
+	plain, err := r.Render(t.Context(), "en", TemplateReceipt, samples[TemplateReceipt])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain.Text, "autopay") || strings.Contains(plain.Text, "Autopay") {
+		t.Errorf("a check's receipt says %q", plain.Text)
+	}
+}
+
 // A receipt for a payment that came to more than its invoices owed says what
 // of it was kept as account credit, among its facts and in a sentence of its
 // own; one for a payment that went to no invoice at all names none, and says
@@ -812,7 +958,11 @@ func TestABankPaymentStarted(t *testing.T) {
 			t.Fatalf("%q is not in %q", want, got.Text)
 		}
 	}
-	if !strings.Contains(got.HTML, ">Should clear by</td>") || strings.Contains(got.HTML, "<a ") {
+	// It opens nothing: its one link is the foot's, to the portal's Emails
+	// page.
+	if !strings.Contains(got.HTML, ">Should clear by</td>") || strings.Count(got.HTML, "<a ") != 1 ||
+		!strings.Contains(got.HTML, `<a href="https://billing.fjord.example/emails" style="color:#596074;`+
+			`text-decoration:underline;">Email settings</a>`) {
 		t.Fatalf("the HTML is %q", got.HTML)
 	}
 	params := maps.Clone(samples[TemplateBankStarted])
@@ -893,7 +1043,8 @@ func TestABankPaymentReturned(t *testing.T) {
 			t.Fatalf("%q is in %q", not, several.Text)
 		}
 	}
-	if !strings.Contains(several.HTML, ">Invoices</td>") || strings.Contains(several.HTML, "<a ") {
+	if !strings.Contains(several.HTML, ">Invoices</td>") || strings.Count(several.HTML, "<a ") != 1 ||
+		!strings.Contains(several.HTML, ">Email settings</a>") {
 		t.Fatalf("the HTML of several is %q", several.HTML)
 	}
 }
@@ -1775,18 +1926,31 @@ func TestTheSubscriptionCancelledEmail(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, part := range []string{paid.Text, paid.HTML} {
-		if !strings.Contains(part, "No more invoices or charges.") || strings.Contains(part, "Still to pay") ||
+		if !strings.Contains(part, "No more invoices or charges after that.") || strings.Contains(part, "Still to pay") ||
 			strings.Contains(part, "reason") || strings.Contains(part, "Keep my subscription") {
 			t.Fatalf("nothing owed, no reason and no page: %q", part)
 		}
 	}
-	params["last_month"] = "December"
-	all, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelled, params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(all.Text, "No more invoices or charges after December’s.") {
-		t.Fatalf("all paid: %q", all.Text)
+	// All paid, it ends with the day it ends, whichever month it last
+	// billed; and owed for an invoice of no month, it names none.
+	for _, c := range []struct {
+		name  string
+		owed  bool
+		month string
+	}{
+		{"all paid", false, "December"},
+		{"owed, of no month", true, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			params["owed"], params["last_month"] = c.owed, c.month
+			got, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelled, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.Text, "\nNo more invoices or charges after that.\n") {
+				t.Errorf("it says %q", got.Text)
+			}
+		})
 	}
 }
 
@@ -1813,11 +1977,26 @@ func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
 				"December 31, 2026, then ends: no January invoice is made.",
 			"“Closing the online shop after the holidays”", "INV-2026-0421, $125.00, due Dec 16",
 			"Nothing needs doing. Until Dec 31 the customer can keep it from the portal",
-			"Sent because Fjord Works, at billing.fjord.example, tells staff when a customer cancels a subscription; " +
-				"Settings › Customer portal says where."} {
+			"BillCycle for Fjord Works · Sent because Fjord Works, at billing.fjord.example, tells staff when a " +
+				"customer cancels a subscription; Settings › Customer portal says where."} {
 			if !strings.Contains(part, want) {
 				t.Fatalf("%q is not in %q", want, part)
 			}
+		}
+	}
+
+	// Sent to the one address Settings › Customer portal names, it says so
+	// at its foot, as the drawing does, without the business's address.
+	at := maps.Clone(samples[TemplateSubscriptionCancelledStaff])
+	at["told_at"] = "billing@fjord.example"
+	named, err := r.Render(t.Context(), "en", TemplateSubscriptionCancelledStaff, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{named.Text, named.HTML} {
+		if !strings.Contains(part, "BillCycle for Fjord Works · Sent to billing@fjord.example, the address Settings › "+
+			"Customer portal names for cancellations.") || strings.Contains(part, "200 Main Street") {
+			t.Fatalf("sent to the address named: %q", part)
 		}
 	}
 

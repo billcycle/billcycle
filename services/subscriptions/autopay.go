@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
@@ -87,3 +89,78 @@ func (s *Service) AutopayComing(ctx context.Context, on string) ([]payments.Comi
 	}
 	return out, nil
 }
+
+// AutopayNext is the day customer c's autopay next charges an invoice, read
+// through tx, which the email with the receipt of a payment autopay made
+// names (payments.ComingCharges): the soonest of the days it charges the
+// invoices sent already that wait for their day, and of those it charges the
+// next invoice of each of c's subscriptions that sends itself and charges
+// itself and is running or to start, in c's currency, on the day the run
+// issues it or the day it is due, as AutopayComing has it. A run that bills
+// none of the lines, as none has started, makes no invoice, and the next run
+// that bills one is taken, among the next few; "" when none is to come. It
+// takes c's autopay to be on.
+func (s *Service) AutopayNext(ctx context.Context, tx *gorm.DB, c models.Customer) (string, error) {
+	var waiting []string
+	if err := tx.WithContext(ctx).Model(&models.Invoice{}).
+		Where("customer_id = ? AND status = ? AND autopay_state = ? AND autopay_on <> ?", c.ID, models.InvoiceDue,
+			models.AutopayWaiting, "").Pluck("autopay_on", &waiting).Error; err != nil {
+		return "", fmt.Errorf("find the invoices autopay waits to charge: %w", err)
+	}
+	next := ""
+	soonest := func(on string) {
+		if next == "" || on < next {
+			next = on
+		}
+	}
+	for _, on := range waiting {
+		soonest(on)
+	}
+	var subs []models.Subscription
+	if err := tx.WithContext(ctx).
+		Where("customer_id = ? AND currency = ? AND status IN ? AND send_itself = ? AND charge_itself = ?", c.ID,
+			c.Currency, []string{models.SubscriptionScheduled, models.SubscriptionActive}, true, true).
+		Order("id").Find(&subs).Error; err != nil {
+		return "", fmt.Errorf("find the subscriptions autopay charges: %w", err)
+	}
+	if len(subs) == 0 {
+		return next, nil
+	}
+	ids := make([]uint64, len(subs))
+	for i, sub := range subs {
+		ids[i] = sub.ID
+	}
+	var ls []models.SubscriptionLine
+	if err := tx.WithContext(ctx).Where("subscription_id IN ?", ids).Order("subscription_id").Order("line_no").
+		Find(&ls).Error; err != nil {
+		return "", fmt.Errorf("read the subscriptions' lines: %w", err)
+	}
+	lines := map[uint64][]models.SubscriptionLine{}
+	for _, l := range ls {
+		lines[l.SubscriptionID] = append(lines[l.SubscriptionID], l)
+	}
+	day, _ := c.AutopayDay(s.settings.Current().Autopay.ChargeOn)
+	for _, sub := range subs {
+		if sub.NextRunOn == nil {
+			continue
+		}
+		before := ""
+		for _, d := range runsFrom(sub, *sub.NextRunOn, nextLooked) {
+			runOn := d.Format(time.DateOnly)
+			if len(BilledAt(lines[sub.ID], runOn, before)) == 0 {
+				before = runOn
+				continue
+			}
+			if day == models.ChargeOnDue {
+				d = d.AddDate(0, 0, sub.TermsDays)
+			}
+			soonest(d.Format(time.DateOnly))
+			break
+		}
+	}
+	return next, nil
+}
+
+// nextLooked is how many of a subscription's runs to come AutopayNext looks
+// through for the first that bills a line: a year's of one billed monthly.
+const nextLooked = 12

@@ -184,6 +184,15 @@ describe("the portal's quotes", () => {
     expect(usePortalQuotesStore().count).toBe(2);
   });
 
+  it("leaves out a one-time figure that is nothing, as it does a monthly one", async () => {
+    const monthly: PortalQuote = { ...waiting, number: "QUO-2026-0092", total: 0 };
+    const nothing: PortalQuote = { ...waiting, number: "QUO-2026-0093", total: 0, monthly_total: 0 };
+    await open({ "GET /portal/quotes": { ...drawn, waiting: [monthly, nothing], earlier: [] } });
+    const items = wrapper!.findAll("[data-test=waiting]");
+    expect(items[0]!.findAll(".bc-label").map((l) => l.text())).toEqual(["Then every month"]);
+    expect(items[1]!.find(".d-flex.gap-4").exists()).toBe(false);
+  });
+
   it("says the deposit approving a quote invoices beside what it comes to", async () => {
     await open({
       "GET /portal/quotes": { ...drawn, waiting: [{ ...waiting, deposit_percent: 25, deposit: 228_474 }] },

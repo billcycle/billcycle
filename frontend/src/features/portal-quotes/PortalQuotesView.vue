@@ -17,8 +17,8 @@ import { calendarDay, dayAndYear, fromToday, longDay } from "@/utils/dates";
 
 // The customer's quotes, as the drawing's portal-quotes has them: Waiting for you, the quotes sent to them that can
 // still be approved, the soonest to run out first, each with what it is for, its number, when it was sent and until when
-// it is valid, what it comes to once and then every month, the deposit approving it invoices, Review, which opens it,
-// and its PDF; and Earlier quotes, the rest, the last sent first, each opening its own page. How many wait is put in the
+// it is valid, what it comes to once and then every month, the deposit approving it invoices (each figure left out
+// when it is nothing, as drawn), Review, which opens it, and its PDF; and Earlier quotes, the rest, the last sent first, each opening its own page. How many wait is put in the
 // side nav's count each time the page lists them.
 //
 // Under the quotes waiting, the drawing's footer names who can approve them: everybody whose role at the customer lets
@@ -105,8 +105,8 @@ const about = (q: PortalQuote, today: string): string =>
           <div class="flex-grow-1 min-w-0">
             <div class="fw-semibold">{{ q.title || q.number }}</div>
             <div class="small text-body-secondary">{{ about(q, page.today) }}</div>
-            <div class="d-flex flex-wrap gap-4 mt-3">
-              <div>
+            <div v-if="q.total > 0 || q.monthly_total > 0 || q.deposit > 0" class="d-flex flex-wrap gap-4 mt-3">
+              <div v-if="q.total > 0">
                 <div class="bc-label">{{ t("portalQuotes.once") }}</div>
                 <div class="fw-semibold bc-money">{{ words.amount(q.total, q.currency) }}</div>
               </div>

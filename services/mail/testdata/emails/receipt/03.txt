@@ -22,4 +22,4 @@ View receipt: https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental. Email settings: https://billing.fjord.example/emails

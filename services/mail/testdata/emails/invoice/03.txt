@@ -25,4 +25,4 @@ The link opens this invoice only, so it is safe to pass on to whoever pays.
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Harbor & Pine Dental an invoice.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Harbor & Pine Dental an invoice. Email settings: https://billing.fjord.example/emails

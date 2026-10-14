@@ -255,13 +255,15 @@ func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id
 	})
 }
 
-// Archive takes a customer off the lists, keeping everything they have. A
-// customer archived already stays as they are.
+// Archive takes a customer off the lists, keeping their invoices and
+// payments, and ends their subscriptions, in the same transaction: nobody
+// archived is billed. A customer archived already stays as they are.
 func (s *Service) Archive(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
 	return s.setArchived(ctx, by, slug, true)
 }
 
-// Restore puts an archived customer back on the lists.
+// Restore puts an archived customer back on the lists. The subscriptions
+// archiving ended stay ended: billing them again is a new subscription.
 func (s *Service) Restore(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
 	return s.setArchived(ctx, by, slug, false)
 }
@@ -286,9 +288,17 @@ func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, 
 		if err := tx.WithContext(ctx).Model(c).Select("archived_at", "updated_at").Updates(c).Error; err != nil {
 			return fmt.Errorf("%s the customer: %w", verb, err)
 		}
-		return audit.Record(ctx, tx, now, audit.Event{
+		if err := audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: action, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
-		})
+		}); err != nil {
+			return err
+		}
+		// Nobody archived is billed, so their subscriptions end with the
+		// archive, each end recorded after it.
+		if !archived || s.subscriptions == nil {
+			return nil
+		}
+		return s.subscriptions.EndAll(ctx, tx, by, c.ID)
 	})
 	if err != nil {
 		return nil, err

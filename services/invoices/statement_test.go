@@ -210,3 +210,152 @@ func TestAStatementWithALostDisputeReversed(t *testing.T) {
 		})
 	}
 }
+
+// A statement says what paid each payment, as its receipt names it, and
+// whether autopay charged it; which open invoices autopay is to charge; and,
+// while the customer's autopay is on with a method and charges a
+// subscription of theirs that has not ended, the method and how many it
+// charges. Autopay off, waiting for a method, charging no subscription, or
+// only one ended, or its method gone, pays none of the account.
+func TestAStatementOfACustomerOnAutopay(t *testing.T) {
+	type arrange func(t *testing.T, w *world, c *models.Customer, m *models.PaymentMethod)
+	charging := func(status string, charges bool) arrange {
+		return func(t *testing.T, w *world, c *models.Customer, _ *models.PaymentMethod) {
+			if err := w.db.Create(&models.Subscription{
+				CustomerID: c.ID, Name: "Website care", Status: status, Currency: c.Currency, EveryCount: 1,
+				EveryUnit: models.EveryMonths, OnDay: 1, StartsOn: "2027-01-01", TermsDays: 30, SendItself: true,
+				ChargeItself: charges, Amount: 90000, Monthly: 90000, CreatedBy: "Sam Ortiz", CreatedAt: w.clock,
+				UpdatedAt: w.clock,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	both := func(a, b arrange) arrange {
+		return func(t *testing.T, w *world, c *models.Customer, m *models.PaymentMethod) {
+			a(t, w, c, m)
+			b(t, w, c, m)
+		}
+	}
+	tests := []struct {
+		name    string
+		arrange arrange
+		autopay string
+		want    int
+	}{
+		{"a subscription autopay charges", charging(models.SubscriptionActive, true), models.AutopayOn, 1},
+		{"two, one paused", both(charging(models.SubscriptionActive, true), charging(models.SubscriptionPaused, true)),
+			models.AutopayOn, 2},
+		{"autopay off", charging(models.SubscriptionActive, true), models.AutopayOff, 0},
+		{"autopay waiting for a method", charging(models.SubscriptionActive, true), models.AutopayPaused, 0},
+		{"a subscription autopay does not charge", charging(models.SubscriptionActive, false), models.AutopayOn, 0},
+		{"a subscription ended", charging(models.SubscriptionEnded, true), models.AutopayOn, 0},
+		{"the method gone", both(charging(models.SubscriptionActive, true),
+			func(t *testing.T, w *world, _ *models.Customer, m *models.PaymentMethod) {
+				if err := w.db.Delete(m).Error; err != nil {
+					t.Fatal(err)
+				}
+			}), models.AutopayOn, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := w.account(t)
+			drawn := w.drawing()
+			m := models.PaymentMethod{
+				CustomerID: c.ID, Provider: "stripe", ProviderMethod: "pm_kestrel", ProviderCustomer: "cus_kestrel",
+				Kind: models.MethodCard, CardBrand: "visa", Last4: "4242", ExpMonth: 8, ExpYear: 2028, SavedBy: "Nora",
+				CreatedAt: w.clock,
+			}
+			if err := w.db.Create(&m).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := w.db.Model(c).Updates(map[string]any{"autopay": tt.autopay, "autopay_method_id": m.ID}).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			tt.arrange(t, w, c, &m)
+			var sent []models.Invoice
+			if err := w.db.Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).Order("id").
+				Find(&sent).Error; err != nil {
+				t.Fatal(err)
+			}
+			paid := w.pay(t, c, today, share(*sent[0].Number, 9000))
+			if err := w.db.Model(&paid.Payment).Updates(map[string]any{
+				"method": models.MethodCard, "reference": "", "card_brand": "visa", "last4": "4242", "autopay": true,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := w.db.Model(&sent[1]).Updates(map[string]any{
+				"autopay_state": models.AutopayWaiting, "autopay_on": "2026-12-20",
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := w.svc.Statement(t.Context(), c.Slug, ""); err != nil {
+				t.Fatal(err)
+			}
+			st := drawn.statements[0]
+			switch a := st.Autopay; {
+			case tt.want == 0 && a != nil:
+				t.Errorf("autopay pays %+v", *a)
+			case tt.want > 0 && (a == nil || a.Subscriptions != tt.want || a.Method.ID != m.ID || a.Method.Last4 != "4242"):
+				t.Errorf("autopay pays %+v, want %d subscriptions with %d", a, tt.want, m.ID)
+			}
+			var lines []documents.StatementLine
+			for _, l := range st.Lines {
+				if l.Payment {
+					lines = append(lines, l)
+				}
+			}
+			if len(lines) != 1 || lines[0].Method != models.MethodCard || lines[0].CardBrand != "visa" ||
+				lines[0].Last4 != "4242" || !lines[0].Autopay {
+				t.Errorf("the payments are %+v", lines)
+			}
+			var charged []string
+			for _, o := range st.Open {
+				if o.Autopay {
+					charged = append(charged, o.Number)
+				}
+			}
+			if len(charged) != 1 || charged[0] != *sent[1].Number {
+				t.Errorf("autopay is to charge %q, want %s", charged, *sent[1].Number)
+			}
+		})
+	}
+}
+
+// Each statement reading what autopay pays, failed, is an error that says
+// what was being read.
+func TestAStatementOfAutopayTheDatabaseFails(t *testing.T) {
+	for _, c := range []struct {
+		fault testsupport.Fault
+		says  string
+	}{
+		{testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"}, "count the subscriptions autopay charges"},
+		{testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}, "find the method autopay charges"},
+	} {
+		t.Run(c.says, func(t *testing.T) {
+			w := newWorld(t)
+			customer := w.account(t)
+			if err := w.db.Create(&models.Subscription{
+				CustomerID: customer.ID, Name: "Website care", Status: models.SubscriptionActive,
+				Currency: customer.Currency, EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1,
+				StartsOn: "2027-01-01", TermsDays: 30, SendItself: true, ChargeItself: true, Amount: 90000,
+				Monthly: 90000, CreatedBy: "Sam Ortiz", CreatedAt: w.clock, UpdatedAt: w.clock,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+			id := uint64(1)
+			if err := w.db.Model(customer).Updates(map[string]any{"autopay": models.AutopayOn, "autopay_method_id": id}).
+				Error; err != nil {
+				t.Fatal(err)
+			}
+			testsupport.Fail(t, w.db, c.fault)
+			if _, err := w.svc.Statement(t.Context(), customer.Slug, ""); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), c.says) {
+				t.Errorf("Statement = %v, want the failure, saying %q", err, c.says)
+			}
+		})
+	}
+}

@@ -141,7 +141,8 @@ const (
 	// subscription in the portal, at the one address Settings › Customer
 	// portal names, or each Admin and member of Billing while there is none:
 	// params as the customer's, but cancelled and first, with when (the day
-	// and time) and link (its page in admin).
+	// and time), link (its page in admin) and told_at (the address it went
+	// to, when it went to that one address).
 	TemplateSubscriptionCancelledStaff = "subscription_cancelled_staff"
 	// TemplateSubscriptionChange tells each Admin and member of Billing a
 	// customer asked for a change to a subscription in the portal: params
@@ -340,6 +341,21 @@ var secretParams = map[string][]string{
 	TemplateLateFee:       {"link"},
 	TemplateQuote:         {"link"},
 	TemplateQuoteReminder: {"link"},
+}
+
+// fromNames are the names an email of a template goes from in place of the
+// one Sending mail gives, from the same address: the email that tells staff
+// a customer cancelled is BillCycle's, to the business, as the drawing has
+// it, where every other email is the business's, to whoever it is to.
+var fromNames = map[string]string{TemplateSubscriptionCancelledStaff: "BillCycle"}
+
+// fromFor is who an email of template goes from, when email goes from from:
+// the name fromNames gives it, if any, at from's address.
+func fromFor(from mail.Address, template string) mail.Address {
+	if name, ok := fromNames[template]; ok && from.Address != "" {
+		from.Name = name
+	}
+	return from
 }
 
 // standIns are what a param that opened something says in an email shown

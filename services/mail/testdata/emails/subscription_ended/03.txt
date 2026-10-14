@@ -18,4 +18,4 @@ Invoices already sent stay as they are, and any still open is due as it says. If
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental, which had a subscription with Fjord Works, at billing.fjord.example.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental, which had a subscription with Fjord Works, at billing.fjord.example. Email settings: https://billing.fjord.example/emails

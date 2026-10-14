@@ -17,6 +17,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"net/mail"
 	"slices"
 	"strings"
@@ -29,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -460,9 +462,11 @@ func (s *Service) tellCancelled(ctx context.Context, tx *gorm.DB, sub *models.Su
 // cancelled, with params, once for the cancellation named by key: to the one
 // address Settings › Customer portal tells staff at, or General's email while
 // it names none, so that a business can send it where cancellations are
-// dealt with rather than to everybody who bills. An install with neither,
-// which setup asks for, tells each Admin and member of Billing, as every
-// cancellation did before there was an address to name.
+// dealt with rather than to everybody who bills. That address is the
+// business's billing, by name, and the email says at its foot that it went
+// there (told_at). An install with neither, which setup asks for, tells each
+// Admin and member of Billing, as every cancellation did before there was an
+// address to name.
 func (s *Service) tellStaffAt(ctx context.Context, tx *gorm.DB, c models.Customer, params map[string]any,
 	key string,
 ) error {
@@ -474,10 +478,22 @@ func (s *Service) tellStaffAt(ctx context.Context, tx *gorm.DB, c models.Custome
 	if s.mailer == nil {
 		return nil
 	}
+	at := maps.Clone(params)
+	at["told_at"] = to
 	return s.mailer.Queue(ctx, tx, mailer.Message{
-		Template: mailer.TemplateSubscriptionCancelledStaff, To: mail.Address{Address: to}, CustomerID: &c.ID,
-		Params: params, DedupeKey: key + ":staff",
+		Template: mailer.TemplateSubscriptionCancelledStaff, To: mail.Address{Name: billingOf(v), Address: to},
+		CustomerID: &c.ID, Params: at, DedupeKey: key + ":staff",
 	})
+}
+
+// billingOf is the name the business's billing goes by, as the email that
+// tells it of a cancellation is addressed: "Fjord Works billing", or no
+// name while the business has none.
+func billingOf(v settings.Values) string {
+	if v.General.BusinessName == "" {
+		return ""
+	}
+	return v.General.BusinessName + " billing"
 }
 
 // ToldStaff says whether e, one of the emails that told of a cancellation

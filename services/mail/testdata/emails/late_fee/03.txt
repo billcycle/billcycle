@@ -23,4 +23,4 @@ If something on the invoice is wrong, reply to this email and we will put it rig
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Copperline Logistics.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Copperline Logistics. Email settings: https://billing.fjord.example/emails

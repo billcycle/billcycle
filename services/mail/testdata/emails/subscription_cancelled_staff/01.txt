@@ -16,5 +16,5 @@ Open the subscription: https://billing.fjord.example/admin/subscriptions/28
 
 Nothing needs doing. Until Dec 31 the customer can keep it from the portal, or, if they ask you, Keep it going on the subscription’s page puts it back.
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works, at billing.fjord.example, tells staff when a customer cancels a subscription; Settings › Customer portal says where.
+BillCycle for Fjord Works · Sent to billing@fjord.example, the address Settings › Customer portal names for cancellations.
 Powered by BillCycle

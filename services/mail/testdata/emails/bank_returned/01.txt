@@ -23,5 +23,5 @@ If you think your bank should not have returned it, ask your bank first. If you 
 Thank you,
 Fjord Works
 
-Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Bluebird Bakery, and a bank payment for it was started at billing.fjord.example.
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Bluebird Bakery, and a bank payment for it was started at billing.fjord.example. Email settings: https://billing.fjord.example/emails
 Powered by BillCycle

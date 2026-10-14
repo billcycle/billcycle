@@ -108,6 +108,10 @@ type Invoice struct {
 	// PaidOn is the day it was paid in full, where the business is, as
 	// 2006-01-02; "" while anything is owed.
 	PaidOn string
+	// PaidBy is the payment that paid it in full by itself, which a paid
+	// invoice's note names; nil when more than one payment paid it, or
+	// credit paid some of it, as the note then says only when.
+	PaidBy *models.Payment
 	// Fees are the late fees standing on it, the first added first, which
 	// its totals print under its taxes.
 	Fees []models.LateFee
