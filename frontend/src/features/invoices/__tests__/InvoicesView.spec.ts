@@ -248,7 +248,8 @@ describe("Invoices", () => {
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
-    expect(wrapper!.find(".card .border-top").exists()).toBe(false);
+    // Unsearched, the list says how many it shows, of how many, as every list does.
+    expect(wrapper!.get(".card .border-top").text()).toBe("2 of 2 invoices");
   });
 
   it("puts the words of an address it is sent back to in the box, and says when nothing matches", async () => {

@@ -106,7 +106,14 @@ const day = (f: CreditFrom): string => calendarDay(f.credit_note ? f.issued_on :
         <h2>{{ t("creditNotes.title") }}</h2>
       </div>
       <CreditNoteTable :notes="notes.items" :empty="t('creditNotes.none')" :customer="false" />
-      <BasePager v-if="notes.total > limit" v-model:offset="offset" :total="notes.total" :limit="limit" />
+      <!-- The drawing's tabs end with their last row: the line under a list comes only past a page. -->
+      <BasePager
+        v-if="notes.total > limit"
+        v-model:offset="offset"
+        :total="notes.total"
+        :limit="limit"
+        what="creditNotes"
+      />
     </div>
   </div>
 </template>

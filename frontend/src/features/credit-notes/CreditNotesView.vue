@@ -185,7 +185,7 @@ function openHolding(h: Holding, event: MouseEvent): void {
       </div>
       <div class="card">
         <CreditNoteTable :notes="page.items" :empty="t('creditNotes.none')" />
-        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+        <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="creditNotes" />
       </div>
     </template>
 

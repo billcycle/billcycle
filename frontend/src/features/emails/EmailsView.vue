@@ -372,7 +372,7 @@ function resent(r: EmailDetail, to: string): void {
       <EmptyState v-if="page.counts.all === 0" :title="t('emails.none')">{{ t("emails.noneMore") }}</EmptyState>
       <template v-else>
         <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
-        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+        <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="emails" />
       </template>
     </div>
   </template>
@@ -396,7 +396,7 @@ function resent(r: EmailDetail, to: string): void {
       </div>
       <template v-else>
         <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
-        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+        <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="emails" />
       </template>
     </div>
     <div class="card mt-4">
@@ -441,7 +441,7 @@ function resent(r: EmailDetail, to: string): void {
       </div>
       <template v-else>
         <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" resends @resend="resendRow" />
-        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+        <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="emails" />
       </template>
     </div>
     <div class="card mt-4">

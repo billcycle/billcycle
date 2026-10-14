@@ -470,7 +470,7 @@ const exporting = useAction(async () => {
         :busy="acting"
         @replay="(e) => replaying(e.event)"
       />
-      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+      <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="events" />
     </template>
   </div>
 

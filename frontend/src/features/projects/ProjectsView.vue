@@ -328,7 +328,7 @@ function added(p: Opened): void {
       </div>
       <div class="card">
         <ProjectTable :projects="page.items" :empty="empty" />
-        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+        <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="projects" />
       </div>
     </div>
   </template>

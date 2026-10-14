@@ -286,8 +286,14 @@ function restored(p: Product): void {
     </div>
     <div v-if="page" class="card">
       <ProductTable :products="page.items" :picked="windowOpen && !adding ? (shown?.slug ?? '') : ''" :empty="empty" />
-      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
-      <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
+      <BasePager
+        v-if="page.total > LIMIT || !matched"
+        v-model:offset="offset"
+        :total="page.total"
+        :limit="LIMIT"
+        what="products"
+      />
+      <div v-else class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
     </div>
   </template>
 

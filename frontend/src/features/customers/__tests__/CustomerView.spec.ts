@@ -550,6 +550,14 @@ describe("a customer's page", () => {
     expect(card.find("table").exists()).toBe(false);
   });
 
+  it("ends a tab that fits one page with its last row, as drawn", async () => {
+    await open("/customers/harbor-pine-dental/invoices");
+    const card = wrapper!.get(".card");
+    expect(card.findAll("tbody tr")).toHaveLength(1);
+    expect(card.text()).not.toContain("1 of 1 invoice");
+    expect(card.find(".pagination").exists()).toBe(false);
+  });
+
   it("titles the card plainly until the year's are counted, and pages through the rest", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ ...listedDraft, id: 100 + i }));
     let yearAnswered: (r: Response) => void = () => {};
@@ -564,6 +572,8 @@ describe("a customer's page", () => {
     expect(wrapper!.get(".card h2").text()).toBe("Invoices");
     expect(wrapper!.findAll(".bc-tabs a")[1]!.text()).toBe("Invoices 45");
     expect(wrapper!.findAll("tbody tr")).toHaveLength(20);
+    // Past a page, the tab ends with the line under every list.
+    expect(wrapper!.get(".card").text()).toContain("20 of 45 invoices");
     await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toContain(

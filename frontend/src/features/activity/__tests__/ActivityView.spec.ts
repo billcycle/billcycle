@@ -363,18 +363,22 @@ describe("Activity", () => {
     const w = await open();
     const shown = () => w.getComponent(BasePager).get("span").text();
     const next = () => w.get<HTMLButtonElement>('button[aria-label="Next page"]');
-    expect(shown()).toBe("1–50 of 120");
+    const onPage = () => w.get('.pagination [aria-current="page"]').text();
+    expect(shown()).toBe("50 of 120 entries");
+    expect(onPage()).toBe("1");
     await next().trigger("click");
     await flushPromises();
     expect(lists().at(-1)!.offset).toBe("50");
-    expect(shown()).toBe("51–100 of 120");
+    expect(shown()).toBe("50 of 120 entries");
+    expect(onPage()).toBe("2");
 
     const asked = lists().length;
     await w.get('select[aria-label="When"]').setValue("any");
     await flushPromises();
     expect(lists()).toHaveLength(asked + 1);
     expect(lists().at(-1)).toEqual({ limit: "50", offset: "0" });
-    expect(shown()).toBe("1–50 of 120");
+    expect(shown()).toBe("50 of 120 entries");
+    expect(onPage()).toBe("1");
   });
 
   it("says when the trail could not be read", async () => {

@@ -55,7 +55,8 @@ const sub = computed(() =>
     </div>
     <template v-if="page.total > 0">
       <PaymentTable :payments="page.items" :empty="t('customers.noPayments')" :with-customer="false" />
-      <BasePager v-if="page.total > limit" v-model:offset="offset" :total="page.total" :limit="limit" />
+      <!-- The drawing's tabs end with their last row: the line under a list comes only past a page. -->
+      <BasePager v-if="page.total > limit" v-model:offset="offset" :total="page.total" :limit="limit" what="payments" />
     </template>
     <div v-else class="card-body">
       <EmptyState :title="t('customers.noPayments')" :level="3">

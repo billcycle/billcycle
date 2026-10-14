@@ -8448,12 +8448,34 @@ export const en = {
     // One hour, as a sentence says it: "It works once, within an hour."
     anHour: "an hour",
   },
-  // The foot of a list too long for one page.
+  // The foot of every list: how many of its rows are shown, of how many and of what, "15 of 39 customers", and for a
+  // list longer than a page the pages by number.
   pager: {
-    shown: "{from}–{to} of {total}",
+    // By what the list is of, as BasePager's what names it; the words agree with how many there are in all.
+    of: {
+      customers: "{shown} of {total} customers | {shown} of {total} customer | {shown} of {total} customers",
+      quotes: "{shown} of {total} quotes | {shown} of {total} quote | {shown} of {total} quotes",
+      invoices: "{shown} of {total} invoices | {shown} of {total} invoice | {shown} of {total} invoices",
+      subscriptions:
+        "{shown} of {total} subscriptions | {shown} of {total} subscription | {shown} of {total} subscriptions",
+      payments: "{shown} of {total} payments | {shown} of {total} payment | {shown} of {total} payments",
+      declined:
+        "{shown} of {total} declined tries | {shown} of {total} declined try | {shown} of {total} declined tries",
+      clearing:
+        "{shown} of {total} bank payments clearing | {shown} of {total} bank payment clearing | {shown} of {total} bank payments clearing",
+      refunds: "{shown} of {total} refunds | {shown} of {total} refund | {shown} of {total} refunds",
+      creditNotes: "{shown} of {total} credit notes | {shown} of {total} credit note | {shown} of {total} credit notes",
+      products: "{shown} of {total} products | {shown} of {total} product | {shown} of {total} products",
+      projects: "{shown} of {total} projects | {shown} of {total} project | {shown} of {total} projects",
+      emails: "{shown} of {total} emails | {shown} of {total} email | {shown} of {total} emails",
+      events: "{shown} of {total} events | {shown} of {total} event | {shown} of {total} events",
+      entries: "{shown} of {total} entries | {shown} of {total} entry | {shown} of {total} entries",
+    },
     pages: "Pages",
     previous: "Previous page",
     next: "Next page",
+    // Where pages are left out of the numbers, between the first, the one shown and the last.
+    gap: "…",
   },
   // Reports: the figures behind the business, a tab to each report, each over a period and in one currency.
   reports: {
