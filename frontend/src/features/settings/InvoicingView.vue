@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { getCustomers } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { payingNote } from "@/features/invoices/paying";
 import { receiptNumber } from "@/features/payments/receipt";
@@ -17,10 +18,11 @@ import { useSettingsForm } from "@/features/settings/composables/useSettingsForm
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
+import { fileName } from "@/utils/fileNames";
 import { formatNumber } from "@/utils/numbering";
 import { namedZone } from "@/utils/zones";
 
-// Settings › Invoices & quotes: how invoices are numbered, the terms a new customer starts on, the note at the foot of
+// Settings › Invoices & quotes: how documents are numbered, the terms a new customer starts on, the note at the foot of
 // every invoice, and the PDF. Admins and Billing change it (settings.billing); the other roles that may see settings
 // see it.
 //
@@ -34,8 +36,9 @@ import { namedZone } from "@/utils/zones";
 // deposit follows it. The terms on quotes, what a customer agrees to as they approve one, are among what documents say:
 // empty, they are BillCycle's own words, which the box shows until they are changed, and typing those words again keeps
 // BillCycle's. How to pay is what an invoice sent now in the business's currency says of paying, word for word, as
-// Payments and General have it; it is changed there, not here. The file name's example is written from the latest
-// invoice sent, once invoices are; until then its help says what the names in it stand for.
+// Payments and General have it; it is changed there, not here. The file name's help is an example, as drawn: the next
+// invoice's name, to the first customer the customer list shows, as the form being typed gives it (fileName). Until
+// there is a next number to write, or a customer for a form that names one, it says what the names stand for.
 const NUMBER = ["invoice_format", "invoice_digits"];
 const PAYMENT = ["payment_format", "payment_digits"];
 const CREDIT_NOTE = ["credit_note_format", "credit_note_digits"];
@@ -68,9 +71,20 @@ const form = useSettingsForm("invoicing");
 const { values, settings, refused } = form;
 const counts = useLoad(() => getCounters());
 const ids = { restart: useId(), attach: useId(), stamps: useId() };
+// The customer the file name's example is to. Every role that sees settings sees customers; one that could not be read
+// only leaves the example out.
+const someone = ref("");
+async function loadSomeone(): Promise<void> {
+  try {
+    someone.value = (await getCustomers({ limit: 1 })).items[0]?.name ?? "";
+  } catch {
+    // The help says what the names stand for instead.
+  }
+}
 onMounted(() => {
   void form.load();
   void counts.load();
+  void loadSomeone();
 });
 
 const canChange = computed(() => session.can("settings.billing"));
@@ -157,6 +171,15 @@ const restartHelp = computed(() => {
   const zone = String(form.other("general", "time_zone")?.value ?? "UTC");
   const name = namedZone(zone);
   return name ? t("invoicing.restartHelp", { zone: t(`zones.${name}`) }) : t("invoicing.restartHelpZone", { zone });
+});
+
+// The file name's example: the next invoice's file name as the forms stand, typed or saved, to someone.
+const pdfName = text("pdf_name");
+const fileNameHelp = computed(() => {
+  if (!typedNext.value || (pdfName.value.includes("{customer}") && !someone.value)) {
+    return t("invoicing.fileNameHelp", braces);
+  }
+  return t("invoicing.fileNameAs", { name: fileName(pdfName.value.trim(), typedNext.value, someone.value) });
 });
 
 // said is a value in words, as the source line says it: "Default: Net 30", "· was Letter".
@@ -728,7 +751,7 @@ function raised(c: Count): void {
             v-slot="c"
             v-bind="row('pdf_name')"
             :title="t('invoicing.fileName')"
-            :help="t('invoicing.fileNameHelp', braces)"
+            :help="fileNameHelp"
             @reset="form.reset('pdf_name')"
           >
             <input

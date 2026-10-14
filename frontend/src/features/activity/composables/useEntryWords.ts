@@ -2,6 +2,7 @@
 import { useI18n } from "vue-i18n";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 
+import { useDayList } from "@/composables/useDayList";
 import { useLengthWords } from "@/composables/useLengthWords";
 import type { Entry } from "@/features/activity/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
@@ -1189,10 +1190,28 @@ export function useEntryWords() {
     lock_minutes: (n) => hoursAtMost(`${n}m`),
   };
 
+  // The days autopay tries a declined charge again, after the first try, as Settings › Autopay & retries says them: "3,
+  // 7 and 14 days", or none.
+  const dayList = useDayList();
+  const retryDays = (v: unknown): string[] =>
+    text(v)
+      .split(",")
+      .map((d) => d.trim())
+      .filter(Boolean);
+  function retriesSaid(v: unknown): string {
+    const days = retryDays(v);
+    return days.length === 0
+      ? upperFirst(t("autopaySettings.noRetries"))
+      : t("autopaySettings.retriesSaid", { list: dayList(days) }, days.length === 1 ? Number(days[0]) : 2);
+  }
+
   // settingValue is a setting's value as its settings page says it, and any other as it is.
   function settingValue(name: string, v: unknown): string {
     if (name === "currencies_offered" && Array.isArray(v) && v.length > 0) {
       return v.map((code) => currency(text(code))).join(", ");
+    }
+    if (name === "retry_days" && typeof v === "string") {
+      return retriesSaid(v);
     }
     const sayWhole = saidWhole[name];
     if (sayWhole && whole(v)) {
@@ -1270,5 +1289,21 @@ export function useEntryWords() {
     }
   }
 
-  return { what, detail, area, target, where, from, changes };
+  // did is what a change did beyond its values, where the entry says enough to tell, as the drawing says it under the
+  // change: for one to the days autopay tries a declined charge again, how many tries there are now, and that the
+  // invoices it is retrying take the new days, counted from their first try (models.Invoice.NextAutopayTry). "" for any
+  // other entry.
+  function did(e: Entry): string {
+    if (e.action !== "settings.changed") {
+      return "";
+    }
+    const retries = objects(e.details.changes).find((c) => text(c.setting) === "retry_days");
+    if (!retries || typeof retries.after !== "string") {
+      return "";
+    }
+    const n = retryDays(retries.after).length + 1;
+    return n === 1 ? t("activity.panel.retriesNone") : t("activity.panel.retriesNow", { n });
+  }
+
+  return { what, detail, did, area, target, where, from, changes };
 }

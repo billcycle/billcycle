@@ -26,6 +26,8 @@ const comingKinds = [
   "overdue",
   "runs",
   "quote_reminder",
+  "autopay_try",
+  "autopay_before",
 ] as const satisfies readonly ComingUp["kind"][];
 const areas = ["customers", "documents", "money", "work", "records", "settings"] as const satisfies readonly Area[];
 const permissions = [
@@ -246,10 +248,10 @@ describe("the words", () => {
   // name the API or the page gives it. The words for each action and each setting are the server's to check, as it
   // knows them all (services/activity and services/settings).
   it.each([
-    ...["sign_ins", "settings", "invoices", "customers", "portal", "products", "other"].map(
+    ...["sign_ins", "settings", "invoices", "autopay", "customers", "portal", "products", "other"].map(
       (area) => `activity.areas.${area}`,
     ),
-    ...["sign_ins", "settings", "invoices", "customers", "portal", "products"].map(
+    ...["sign_ins", "settings", "invoices", "autopay", "customers", "portal", "products"].map(
       (area) => `activity.matchedIn.${area}`,
     ),
     ...["last7", "last30", "thisYear"].map((when) => `activity.matchedWhen.${when}`),

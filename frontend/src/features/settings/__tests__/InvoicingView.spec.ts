@@ -112,9 +112,14 @@ const creditNoteCount = count({ kind: "credit_note", next: 8, issued: 7 });
 const quoteCount = count({ kind: "quote", next: 94, issued: 93 });
 
 const SAVE = "PATCH /admin/settings/invoicing";
+// CUSTOMERS is the first page of the customer list, of one, which the file name's example is written to: only the
+// name of the customer on it is read.
+const CUSTOMERS = "GET /admin/customers?limit=1";
+const customers = (...names: string[]) => ({ items: names.map((name) => ({ name })), total: names.length });
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/settings": settings(),
   "GET /admin/counters": { items: [count(), quoteCount, creditNoteCount, paymentCount] },
+  [CUSTOMERS]: customers("Harbor & Pine Dental"),
   ...more,
 });
 // saved answers a save with the settings as they then stand.
@@ -207,7 +212,7 @@ describe("Settings › Invoices & quotes", () => {
   it("shows each setting as drawn, saying where its value came from", async () => {
     const w = await open();
     expect(w.get(".bc-sub").text()).toBe(
-      "How invoices are numbered, the terms they carry, what they say, and the PDF.",
+      "How documents are numbered, the terms they carry, what they say, and the PDF.",
     );
     expect(w.findAll("section.card h2").map((h) => h.text())).toEqual([
       "Numbers",
@@ -216,7 +221,7 @@ describe("Settings › Invoices & quotes", () => {
       "PDF",
     ]);
     expect(section(w, "Numbers").get(".bc-sec-head p").text()).toBe(
-      "{year} is the year the invoice is sent, and {number} its place in that year.",
+      "Each counter counts on its own. {year} is the year the document takes its number, and {number} its place in that year.",
     );
 
     const number = row(w, "Invoice numbers");
@@ -262,7 +267,7 @@ describe("Settings › Invoices & quotes", () => {
     expect(help(w, "Payment numbers")).toBe("Each receipt has the same number, as RCT-2026-0053.");
     expect(source(w, "Payment numbers")).toBe("Default: PAY-{year}-{number}, 4 digits");
 
-    expect(help(w, "Start again each year")).toBe("On January 1, Eastern time, numbers start again at 1.");
+    expect(help(w, "Start again each year")).toBe("On January 1, Eastern time, each counter starts again at 1.");
     expect(row(w, "Start again each year").get<HTMLInputElement>("input").element.checked).toBe(true);
     expect(source(w, "Start again each year")).toBe("Default: on");
     expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("INV-2026-0436");
@@ -308,9 +313,7 @@ describe("Settings › Invoices & quotes", () => {
     expect(help(w, "Attach the PDF to emails")).toBe("The email links to the invoice either way.");
     expect(source(w, "Attach the PDF to emails")).toBe("Default: on");
     expect(row(w, "File name").get<HTMLInputElement>("input").element.value).toBe("{number} {customer}.pdf");
-    expect(help(w, "File name")).toBe(
-      "{number} is the invoice’s number, and {customer} the name of the customer it is to.",
-    );
+    expect(help(w, "File name")).toBe("As INV-2026-0436 Harbor & Pine Dental.pdf");
     expect(source(w, "File name")).toBe("Default: {number} {customer}.pdf");
     expect(help(w, "Stamps")).toBe("Overdue and Void, pressed beside who the bill is to, as on screen.");
     expect(source(w, "Stamps")).toBe("Default: on");
@@ -648,11 +651,11 @@ describe("Settings › Invoices & quotes", () => {
       "GET /admin/settings": settings({ time_zone: { value: "Europe/Paris" } }),
     });
     expect(help(w, "Start again each year")).toBe(
-      "On January 1 in the Europe/Paris time zone, numbers start again at 1.",
+      "On January 1 in the Europe/Paris time zone, each counter starts again at 1.",
     );
     await row(w, "Start again each year").get("input").setValue(false);
     expect(section(w, "Numbers").get(".bc-sec-head p").text()).toBe(
-      "{year} is the year the invoice is sent, and {number} its place in the count.",
+      "Each counter counts on its own. {year} is the year the document takes its number, and {number} its place in the count.",
     );
     expect(source(w, "Start again each year")).toBe("Not saved yet · was on");
     expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
@@ -781,6 +784,32 @@ describe("the count invoices are numbered by", () => {
     // A form changed without a count to write its next number with still says what saving it leaves alone.
     await row(w, "Invoice numbers").get("input").setValue("{year}-{number}");
     expect(note(w).text()).toBe("Invoices already sent keep their numbers. The new form starts with the next one.");
+    // Nor is there a number for the file name's example, so its help says what the names stand for.
+    expect(help(w, "File name")).toBe(
+      "{number} is the invoice’s number, and {customer} the name of the customer it is to.",
+    );
+  });
+
+  it("writes the file name's example as the forms are typed, the names in it as the server puts them", async () => {
+    const w = await open({ [CUSTOMERS]: customers('Kestrel Law: "North"') });
+    expect(help(w, "File name")).toBe("As INV-2026-0436 Kestrel Law North.pdf");
+    await row(w, "File name").get("input").setValue("{customer} - {number}.pdf");
+    expect(help(w, "File name")).toBe("As Kestrel Law North - INV-2026-0436.pdf");
+    await row(w, "Invoice numbers").get("input").setValue("{year}-{number}");
+    await row(w, "Invoice numbers").get("select").setValue("5");
+    expect(help(w, "File name")).toBe("As Kestrel Law North - 2026-00436.pdf");
+  });
+
+  it.each([
+    ["no customer yet", () => customers()],
+    ["the customers not read", () => () => json({ error: "The database is not answering." }, 503)],
+  ])("says what the file name's names stand for with %s, but writes a form without the customer", async (_, list) => {
+    const w = await open({ [CUSTOMERS]: list() });
+    expect(help(w, "File name")).toBe(
+      "{number} is the invoice’s number, and {customer} the name of the customer it is to.",
+    );
+    await row(w, "File name").get("input").setValue("{number}.pdf");
+    expect(help(w, "File name")).toBe("As INV-2026-0436.pdf");
   });
 });
 

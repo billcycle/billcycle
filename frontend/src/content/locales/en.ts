@@ -3590,7 +3590,7 @@ export const en = {
     settingsTaxes: "Settings › Taxes",
     description: "Description",
     optional: "(optional)",
-    descriptionHelp: "Printed under the line on invoices.",
+    descriptionHelp: "Printed under the line on invoices and quotes.",
     // Asked while a price is being changed, of the subscriptions that bill the product at the price it had: "Also
     // change the 3 subscriptions that bill Website care".
     alsoSubscriptions:
@@ -6888,7 +6888,7 @@ export const en = {
     usernameHelp: "You sign in with it",
     usernameHelpDirectory: "Your directory username, which you sign in with",
     email: "Email",
-    emailHelp: "Where your notices and password resets go",
+    emailHelp: "Where notices and password resets go",
     fromDirectory: "From the directory",
     setInDirectory: "Name and email are set in the directory. A change there shows here at your next sign-in.",
     // A directory account's password card.
@@ -7184,10 +7184,14 @@ export const en = {
   // Settings › Invoices & quotes. {year}, {number} and {customer}, which the forms hold as themselves, are given to a
   // message as values, as a message cannot hold braces of its own.
   invoicing: {
-    sub: "How invoices are numbered, the terms they carry, what they say, and the PDF.",
+    sub: "How documents are numbered, the terms they carry, what they say, and the PDF.",
     numbers: "Numbers",
-    numbersAboutYearly: "{year} is the year the invoice is sent, and {number} its place in that year.",
-    numbersAboutOnward: "{year} is the year the invoice is sent, and {number} its place in the count.",
+    // Invoices, quotes, credit notes and payments each have a count. A document takes its number as it is sent, first
+    // saved, issued or recorded, so the year is the one it takes its number in.
+    numbersAboutYearly:
+      "Each counter counts on its own. {year} is the year the document takes its number, and {number} its place in that year.",
+    numbersAboutOnward:
+      "Each counter counts on its own. {year} is the year the document takes its number, and {number} its place in the count.",
     invoiceNumbers: "Invoice numbers",
     formLabel: "Invoice numbers, form",
     digitsLabel: "Digits",
@@ -7222,8 +7226,8 @@ export const en = {
     why: "numbers already sent stay as they are",
     restart: "Start again each year",
     // When a year starts, by the business's time zone: its name, or its own when it has none.
-    restartHelp: "On January 1, {zone} time, numbers start again at 1.",
-    restartHelpZone: "On January 1 in the {zone} time zone, numbers start again at 1.",
+    restartHelp: "On January 1, {zone} time, each counter starts again at 1.",
+    restartHelpZone: "On January 1 in the {zone} time zone, each counter starts again at 1.",
     on: "on",
     off: "off",
     nextInvoice: "Next invoice number",
@@ -7283,6 +7287,9 @@ export const en = {
     attachHelp: "The email links to the invoice either way.",
     attachSwitch: "Attach the PDF",
     fileName: "File name",
+    // The next invoice's file name, to a customer, as the form being typed gives it: "As INV-2026-0436 Harbor & Pine
+    // Dental.pdf". Until there is a number to write, or a customer for a form that names one, what the names stand for.
+    fileNameAs: "As {name}",
     fileNameHelp: "{number} is the invoice’s number, and {customer} the name of the customer it is to.",
     stamps: "Stamps",
     stampsHelp: "Overdue and Void, pressed beside who the bill is to, as on screen.",
@@ -7386,14 +7393,16 @@ export const en = {
     nowRate: "Now {rate}",
     fromDay: "From",
     fromHelp: "Invoices issued before keep {rate}",
+    // A draft is taxed on the day it is issued, as is an invoice a subscription makes.
     changeFor:
-      "Invoices issued from then on use the new rate; no customer is in {state} yet. | Invoices issued from then on use the new rate, for the one customer in {state}. | Invoices issued from then on use the new rate, for the {n} customers in {state}.",
+      "Drafts, and invoices from subscriptions, issued from then on use the new rate; no customer is in {state} yet. | Drafts, and invoices from subscriptions, issued from then on use the new rate, for the one customer in {state}. | Drafts, and invoices from subscriptions, issued from then on use the new rate, for the {n} customers in {state}.",
     changeTowns: "The towns’ local rates stay as they are.",
     changeTownsRate: "The towns’ {rate} local tax stays as it is.",
     changeSent: "Invoices already sent keep the rate they were sent with.",
-    // The open quotes the rate taxes, which show it until they are sent again: three by number at most, and past that
-    // two and how many more. "Open quotes QUO-2026-0090, QUO-2026-0091, and 4 more show the rate they were sent with
-    // until they are sent again."
+    // The open quotes the rate taxes, which show it until they are sent again: three by number and customer at most, and
+    // past that two and how many more. "Open quotes QUO-2026-0090 (Harbor & Pine Dental), QUO-2026-0091 (Kestrel Law),
+    // and 4 more show the rate they were sent with until they are sent again."
+    quoteNamed: "{number} ({customer})",
     changeQuotes:
       "Open quote {quotes} shows the rate it was sent with until it is sent again. | Open quotes {quotes} show the rate they were sent with until they are sent again.",
     moreQuotes: "{n} more",
@@ -7685,14 +7694,19 @@ export const en = {
     checkWith: "Check with PayPal",
     sandboxKeys: "Use sandbox keys first",
     // PayPal's answer to a check: "PayPal answered. Fjord Works LLC, live mode. PayPal lets the app save accounts for
-    // autopay.", with, after Check connection, whether the app sends every event here.
+    // autopay.", with, after Check connection, that every event the app sends here is verified, as drawn: "…; the
+    // payment events are verified and all 8 are on." The drawing's "The app can take and refund payments" is not said:
+    // the check buys a token and reads the account, which does not show what the app may do with payments.
     answered: "PayPal answered.",
     answeredAccount: "{name}, {mode} mode.",
     answeredLive: "Live mode.",
     answeredSandbox: "Sandbox mode.",
     vault: "PayPal lets the app save accounts for autopay.",
     noVault: "PayPal doesn’t let the app save accounts for autopay yet.",
-    allEvents: "The app sends its payment events here, all {count} of them.",
+    vaultAndEvents:
+      "PayPal lets the app save accounts for autopay; the payment events are verified and all {count} are on.",
+    noVaultAndEvents:
+      "PayPal doesn’t let the app save accounts for autopay yet; the payment events are verified and all {count} are on.",
     live: "live",
     sandbox: "sandbox",
     liveChip: "Live",
@@ -8827,14 +8841,14 @@ export const en = {
       overdue: "Overdue reminder",
       late_fee: "Late fee",
       signin_link: "Sign-in link",
-      portal_invite: "Portal invitation",
+      portal_invite: "Portal invite",
       password_reset: "Password reset",
       receipt: "Receipt",
       bank_started: "Bank payment started",
       bank_returned: "Bank payment returned",
       subscription_skipped: "Subscription run skipped",
       subscription_ended: "Subscription ended",
-      subscription_cancelled: "Subscription cancelled",
+      subscription_cancelled: "Cancellation",
       subscription_cancelled_staff: "Cancellation, to staff",
       subscription_change: "Change asked for, to staff",
       project_budget: "Budget 80% used, to its lead",
@@ -8891,6 +8905,7 @@ export const en = {
       "Every email has gone to the mail server. An email waits here only while the server cannot be reached, and is tried again after a minute, then every 5 minutes.",
     couldNot: "{n} email could not be delivered. | {n} emails could not be delivered.",
     couldNotMore: "Whoever it went to does not know it failed, so fix the address or resend it.",
+    couldNotCustomer: "The customer does not know it failed, so fix the address or resend it.",
     resend: "Resend",
     // Sent's warning, about the latest failure nobody has dealt with: its kind, then who it went to and when.
     failedKinds: {
@@ -8956,6 +8971,8 @@ export const en = {
       overdue: "Overdue reminder | Overdue reminders",
       runs: "New invoice | New invoices",
       quote_reminder: "Quote reminder",
+      autopay_try: "Autopay try",
+      autopay_before: "Before an autopay charge",
     },
     // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
     comingInvoice: "{customer}, {title}, {total}",
@@ -8969,6 +8986,22 @@ export const en = {
     // invoice will come to; or "7 subscriptions".
     comingRun: "{customer}'s subscription, {total}",
     comingRuns: "{n} subscriptions | {n} subscription | {n} subscriptions",
+    // A day's runs whose invoices autopay charges that day, as drawn: "Harbor & Pine Dental's subscription, $1,250.00,
+    // paid by autopay with a receipt", or "7 subscriptions, 2 paid by autopay with a receipt".
+    comingRunAutopay: "{customer}'s subscription, {total}, paid by autopay with a receipt",
+    comingRunsAutopay: "{n} subscriptions, {k} paid by autopay with a receipt",
+    // A try autopay will make, as drawn: whose and of which invoice, by its number, or for a run to come, whose invoice
+    // has none yet, by the subscription and the day of its run ("Managed IT of Dec 15"), and what it emails: its receipt,
+    // or for a bank account the word that the payment started, when it goes through, and a notice when it fails, as
+    // Settings › Autopay says.
+    comingTryRun: "{name} of {day}",
+    comingTry: "{customer}, {what}: a receipt if the charge goes through, or a notice if it fails",
+    comingTryReceipt: "{customer}, {what}: a receipt if the charge goes through",
+    comingTryBank: "{customer}, {what}: word that the payment started if it goes through, or a notice if it fails",
+    comingTryBankOnly: "{customer}, {what}: word that the payment started if it goes through",
+    comingTryNotice: "{customer}, {what}: a notice if the charge fails",
+    // A day's emails before autopay's charges, as drawn: "Harbor & Pine Dental and Kestrel Law, charged Dec 14".
+    comingBefore: "{customers}, charged {on}",
     comingCount: "{n} emails | {n} email | {n} emails",
     nothingComing: "Nothing coming up",
     nothingComingMore:
@@ -9134,6 +9167,8 @@ export const en = {
       CUSTOMER_DISPUTE_UPDATED: "A PayPal dispute was updated",
       CUSTOMER_DISPUTE_RESOLVED: "A PayPal dispute was resolved",
       VAULT_PAYMENT_TOKEN_CREATED: "A PayPal account was saved",
+      // The same, for an account the customer saved for autopay to charge.
+      VAULT_PAYMENT_TOKEN_CREATEDForAutopay: "A PayPal account was saved for autopay",
       VAULT_PAYMENT_TOKEN_DELETED: "A saved PayPal account was removed",
     },
     // The providers, as a chip names them, and in a sentence. The two development stand-ins are named apart, as they
@@ -9251,6 +9286,7 @@ export const en = {
       late_fees: "about late fees",
       payments: "about payments",
       subscriptions: "about subscriptions",
+      autopay: "about autopay",
       credit_notes: "about credit notes",
       quotes: "about quotes",
       customers: "about customers",
@@ -9274,6 +9310,7 @@ export const en = {
       late_fees: "Late fees",
       payments: "Payments",
       subscriptions: "Subscriptions",
+      autopay: "Autopay",
       credit_notes: "Credit notes",
       customers: "Customers",
       portal: "Portal",
@@ -9845,7 +9882,7 @@ export const en = {
       charge_on: "day autopay charges",
       email_before: "email before a charge",
       email_before_days: "days before a charge for its email",
-      retry_days: "days a declined charge is tried again",
+      retry_days: "retry schedule",
       email_failed: "email after a failed try",
       after_last: "what happens after the last try",
       pause_subscription: "pausing the subscription after the last try",
@@ -9901,6 +9938,13 @@ export const en = {
       typed: "A new one, typed",
       removed: "Removed",
       blank: "—",
+      // What a change to the days autopay tries a declined charge again did, under the change, as drawn: how many tries
+      // there are now, and what becomes of the invoices autopay is retrying, which take the new days counted from their
+      // first try, and are not tried again when the new days have none left for them.
+      retriesNow:
+        "Autopay now tries {n} times in all. Tries already made stay as they were, and each invoice autopay is retrying takes the days left of the new ones, counted from its first try.",
+      retriesNone:
+        "Autopay now tries once: a declined charge is not tried again, nor is an invoice autopay was retrying. Tries already made stay as they were.",
       locked: "Entries cannot be edited or deleted, by anyone.",
     },
     // The CSV's columns, and its file's name.
@@ -10406,7 +10450,7 @@ export const en = {
       },
       subscriptions: {
         name: "Subscriptions",
-        what: "Issues the day’s subscription invoices and emails them. Daily at 6:00 AM.",
+        what: "Issues the day’s subscription invoices and emails them, and ends cancelled subscriptions when the period paid for runs out. Daily at 6:00 AM.",
         // What its last run did, by how many invoices it made.
         result: "None due | {n} invoice issued | {n} invoices issued",
       },
@@ -10422,6 +10466,8 @@ export const en = {
         what: "Charges invoices on autopay, and tries again on the days set. Daily at 7:00 AM.",
         // What its last run did, by how many tries it made.
         result: "No tries due | {n} try made | {n} tries made",
+        // Said after it, the day it next tries a charge, when one is to come.
+        next: "next {day}",
       },
       // The time is where the business is, as Settings › General sets it.
       reminders: {

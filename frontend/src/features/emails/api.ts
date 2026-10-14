@@ -167,9 +167,9 @@ export function resend(id: number, to: string, billing: boolean): Promise<EmailR
 // ComingUp is something BillCycle will send in the next 14 days, as things stand (comingUpResponse): what it is, when
 // it goes, as a moment and as a day and time where the business is (2026-12-09T08:00), how many emails it sends, and
 // the rest as its kind has it: a scheduled invoice (ComingInvoice), a day's reminders of one step (ComingReminders), a
-// day's runs of the subscriptions that email their invoices (ComingRuns), or the reminder of a quote in its last week
-// (ComingQuote).
-export type ComingUp = ComingInvoice | ComingReminders | ComingRuns | ComingQuote;
+// day's runs of the subscriptions that email their invoices (ComingRuns), the reminder of a quote in its last week
+// (ComingQuote), a try autopay will make (ComingTry), or a day's emails before autopay's charges (ComingBefore).
+export type ComingUp = ComingInvoice | ComingReminders | ComingRuns | ComingQuote | ComingTry | ComingBefore;
 
 interface Coming {
   send_at: string;
@@ -200,14 +200,41 @@ export interface ComingReminders extends Coming {
 }
 
 // ComingRuns are a day's runs of subscriptions, each making an invoice emailed as it is made: how many invoices, of how
-// many subscriptions, and the first, which the row opens, with the day it is for and what its invoice will come to, in
-// minor units of its currency; and, when there is one run, its customer (for several, no customer).
+// many subscriptions, how many of those invoices autopay charges that day, each sending its receipt, and the first,
+// which the row opens, with the day it is for and what its invoice will come to, in minor units of its currency; and,
+// when there is one run, its customer (for several, no customer).
 export interface ComingRuns extends Coming {
   kind: "runs";
   customer: { slug: string; name: string } | null;
   runs: number;
   subscriptions: number;
+  autopay: number;
   run: { subscription: { id: number; name: string }; on: string; total: number; currency: string };
+}
+
+// ComingTry is a try autopay will make: whose it is, and the invoice it charges, by its number, or for the invoice a run
+// to come will issue, which has no number yet ("" and null), the subscription and the day of the run, as YYYY-MM-DD;
+// whether it charges a bank account, whose email says that the payment started rather than being its receipt; whether
+// it emails when it goes through; and whether the customer is emailed when it is declined.
+export interface ComingTry extends Coming {
+  kind: "autopay_try";
+  customer: { slug: string; name: string };
+  try: {
+    number: string;
+    subscription: { id: number; name: string } | null;
+    run_on: string;
+    bank: boolean;
+    receipt: boolean;
+    notice: boolean;
+  };
+}
+
+// ComingBefore are a day's emails before autopay's charges, one for each charge: the day of the charges, as YYYY-MM-DD,
+// and the customers they go to, by name, each once; and, when there is one, the customer (for several, no customer).
+export interface ComingBefore extends Coming {
+  kind: "autopay_before";
+  customer: { slug: string; name: string } | null;
+  before: { on: string; customers: string[] };
 }
 
 // ComingQuote is the reminder of a quote in its last week, emailed to every address the quote was sent to: its customer,

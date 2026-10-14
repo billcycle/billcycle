@@ -107,6 +107,16 @@ type Providers interface {
 	// CatchUpJob is the job the catch-up on the provider called name keeps
 	// its runs under (services/jobs).
 	CatchUpJob(name string) string
+	// ProviderReady is whether the provider called name has its keys
+	// saved, and so takes payments.
+	ProviderReady(name string) bool
+}
+
+// Autopay says when autopay next tries a charge (payments.Service), which
+// Settings › Server says beside its last run.
+type Autopay interface {
+	// NextTry is the day, as 2006-01-02; "" when none is to come.
+	NextTry(ctx context.Context) (string, error)
 }
 
 // Directory says how the directory that staff sign in with does
@@ -127,6 +137,9 @@ type Options struct {
 	// Directory is the directory that staff sign in with; nil means none,
 	// and neither Health nor the side nav says anything of one.
 	Directory Directory
+	// Autopay says when autopay next tries a charge; nil means the report
+	// says nothing of it.
+	Autopay Autopay
 	// StartedAt is when this server started.
 	StartedAt time.Time
 	// Now is the clock; nil means db.Now.
@@ -238,6 +251,11 @@ type Events struct {
 	// Provider is the provider's name, as its payments and events keep it:
 	// stripe, or dev for the development stand-in.
 	Provider string
+	// Ready is whether its keys are saved, so that it takes payments. The
+	// side nav's Payments dot is of those that are alone: a provider not
+	// set up yet is a choice, not trouble with payments, which Health
+	// still gives its row.
+	Ready bool
 	// LastAt is when its last event came; nil before the first.
 	LastAt *time.Time
 	// Failed are its events that ran out of tries, waiting for staff to
@@ -264,6 +282,9 @@ type Worker struct {
 	// Count is how many things its last run that did its work did, for a
 	// worker that counts them: the reminders sent. Zero for the others.
 	Count int
+	// Next is the day autopay next tries a charge, as 2006-01-02, for its
+	// row (Autopay.NextTry); "" when none is to come, and for the others.
+	Next string
 }
 
 // Environment is what the server's environment set, which the server reads
@@ -309,6 +330,9 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 	}
 	now := s.now()
 	workers := s.workers(runs, now, failed)
+	if err := s.nextTry(ctx, workers); err != nil {
+		return Report{}, err
+	}
 	d := s.directory(ctx, true)
 	return Report{
 		Version: s.opts.Config.App.Version, StartedAt: s.opts.StartedAt, CheckedAt: now,
@@ -317,10 +341,31 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 	}, nil
 }
 
+// nextTry puts the day autopay next tries a charge on autopay's row of
+// workers. The report alone asks it, not the side nav's dots, which it has
+// no bearing on.
+func (s *Service) nextTry(ctx context.Context, workers []Worker) error {
+	if s.opts.Autopay == nil {
+		return nil
+	}
+	next, err := s.opts.Autopay.NextTry(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range workers {
+		if workers[i].Name == jobs.Autopay {
+			workers[i].Next = next
+		}
+	}
+	return nil
+}
+
 // Dots are how the settings sections that report on something stand, for
-// the dot beside each in the side nav, by section: Sending mail by mail
-// alone; Staff sign-in, while the directory is on, by the directory; and
-// Server by all of these, each provider's payment events and every worker.
+// the dot beside each in the side nav, by section: Payments, while a payment
+// provider has its keys, by the payment events of those that do; Sending
+// mail by mail alone; Staff sign-in, while the directory is on, by the
+// directory; and Server by all of these, each provider's payment events and
+// every worker.
 // The database is left to the page, as asking it costs more than a dot is
 // worth; the directory is asked at most once a minute (staff.HealthEvery).
 func (s *Service) Dots(ctx context.Context) (map[string]string, error) {
@@ -338,16 +383,23 @@ func (s *Service) Dots(ctx context.Context) (map[string]string, error) {
 
 // dots are the side nav's dots, from how mail and each provider's payment
 // events stand, how each worker last fared, and how the directory does,
-// which has no dot while it is off (nil).
+// which has no dot while it is off (nil). Payments has none while no
+// provider has its keys, as there is nothing of its own to say.
 func dots(mail string, events []Events, workers []Worker, d *DirectoryReport) map[string]string {
-	server := mail
+	server, payments, paying := mail, OK, false
 	for _, e := range events {
 		server = worse(server, e.State)
+		if e.Ready {
+			payments, paying = worse(payments, e.State), true
+		}
 	}
 	for _, w := range workers {
 		server = worse(server, w.State)
 	}
 	out := map[string]string{settings.SectionMail: mail}
+	if paying {
+		out[settings.SectionPayments] = payments
+	}
 	if d != nil {
 		out[settings.SectionSignIn] = d.State
 		server = worse(server, d.State)
@@ -405,7 +457,7 @@ func (s *Service) eventsReport(ctx context.Context, runs map[string]models.JobRu
 	for _, name := range names {
 		catchUp := runs[s.opts.Providers.CatchUpJob(name)]
 		e := Events{
-			State: OK, Provider: name, Failed: failed[name],
+			State: OK, Provider: name, Ready: s.opts.Providers.ProviderReady(name), Failed: failed[name],
 			CatchUpFailingSince: catchUp.FailingSince, CatchUpProblem: catchUp.Problem,
 		}
 		if e.Failed > 0 || e.CatchUpFailingSince != nil {

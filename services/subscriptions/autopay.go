@@ -14,8 +14,10 @@
 package subscriptions
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -27,20 +29,30 @@ import (
 
 // AutopayComing are the runs to come whose invoices autopay charges on the
 // day on (2006-01-02), for its email a few days before each charge
+// (payments.ComingCharges), as AutopayCharges has them.
+func (s *Service) AutopayComing(ctx context.Context, on string) ([]payments.ComingCharge, error) {
+	return s.AutopayCharges(ctx, on, on)
+}
+
+// AutopayCharges are the runs to come whose invoices autopay charges on a
+// day from from through through (2006-01-02; from "" for any day through
+// it), the soonest charged first, each with that day (ComingCharge.On), for
+// its email a few days before each charge, and for Emails' Coming up
 // (payments.ComingCharges): of each subscription that sends itself and
 // charges itself, whose customer's autopay is on with a method, each run not
-// yet made whose invoice autopay charges that day, which is the run's own day
-// for a customer charged on the day an invoice is issued, and the day it is
-// due for one charged on the due date, as the customer chose or Settings ›
-// Autopay fixes. A paused one's runs are those from the day it runs again
-// from. Each comes to what its invoice would, worked out today
+// yet made whose invoice autopay charges on such a day, which is the run's
+// own day for a customer charged on the day an invoice is issued, and the day
+// it is due for one charged on the due date, as the customer chose or
+// Settings › Autopay fixes. A paused one's runs are those from the day it
+// runs again from. Each comes to what its invoice would, worked out today
 // (invoices.WorkRun). A customer archived, or paying in another currency
 // now, is left out, as their runs wait.
-func (s *Service) AutopayComing(ctx context.Context, on string) ([]payments.ComingCharge, error) {
+func (s *Service) AutopayCharges(ctx context.Context, from, through string) ([]payments.ComingCharge, error) {
 	var subs []models.Subscription
 	if err := s.db.WithContext(ctx).
 		Where("status IN ? AND send_itself = ? AND charge_itself = ? AND next_run_on <= ?",
-			[]string{models.SubscriptionScheduled, models.SubscriptionActive, models.SubscriptionPaused}, true, true, on).
+			[]string{models.SubscriptionScheduled, models.SubscriptionActive, models.SubscriptionPaused}, true, true,
+			through).
 		Order("id").Find(&subs).Error; err != nil {
 		return nil, fmt.Errorf("find the subscriptions autopay charges: %w", err)
 	}
@@ -61,16 +73,17 @@ func (s *Service) AutopayComing(ctx context.Context, on string) ([]payments.Comi
 		}
 		day, _ := c.AutopayDay(fixed)
 		before := ""
-		for _, d := range runsThrough(sub, on) {
+		for _, d := range runsThrough(sub, through) {
 			charged := d
 			if day == models.ChargeOnDue {
 				charged = d.AddDate(0, 0, sub.TermsDays)
 			}
+			on := charged.Format(time.DateOnly)
 			runOn := d.Format(time.DateOnly)
 			due := BilledAt(lines[sub.ID], runOn, before)
 			before = runOn
 			// A run before every line starts makes no invoice to charge.
-			if charged.Format(time.DateOnly) != on || len(due) == 0 {
+			if on < from || on > through || len(due) == 0 {
 				continue
 			}
 			run := invoices.Run{
@@ -83,10 +96,11 @@ func (s *Service) AutopayComing(ctx context.Context, on string) ([]payments.Comi
 			}
 			out = append(out, payments.ComingCharge{
 				CustomerID: c.ID, SubscriptionID: sub.ID, Name: sub.Name, RunOn: run.On, Month: run.Month,
-				Amount: sheet.Invoice.Total, Currency: sheet.Invoice.Currency,
+				Amount: sheet.Invoice.Total, Currency: sheet.Invoice.Currency, On: on,
 			})
 		}
 	}
+	slices.SortStableFunc(out, func(a, b payments.ComingCharge) int { return cmp.Compare(a.On, b.On) })
 	return out, nil
 }
 
@@ -164,3 +178,59 @@ func (s *Service) AutopayNext(ctx context.Context, tx *gorm.DB, c models.Custome
 // nextLooked is how many of a subscription's runs to come AutopayNext looks
 // through for the first that bills a line: a year's of one billed monthly.
 const nextLooked = 12
+
+// AutopayFirst is the soonest day autopay charges the invoice of a run to
+// come, of any subscription it charges, as AutopayComing finds them: of
+// each, the first of its next few runs (nextLooked) that bills a line, from
+// its next run, or for one paused from the day it runs again from, charged
+// that day, or on the day it is due for a customer charged on the due date.
+// A day gone by is a run the worker has yet to catch up, whose invoice is
+// charged once it is made. "" when none is to come. Settings › Server says
+// the day beside autopay's last run (payments.ComingCharges).
+func (s *Service) AutopayFirst(ctx context.Context) (string, error) {
+	var subs []models.Subscription
+	if err := s.db.WithContext(ctx).
+		Where("status IN ? AND send_itself = ? AND charge_itself = ?",
+			[]string{models.SubscriptionScheduled, models.SubscriptionActive, models.SubscriptionPaused}, true, true).
+		Order("id").Find(&subs).Error; err != nil {
+		return "", fmt.Errorf("find the subscriptions autopay charges: %w", err)
+	}
+	if len(subs) == 0 {
+		return "", nil
+	}
+	customers, lines, err := s.billedWith(ctx, subs)
+	if err != nil {
+		return "", err
+	}
+	fixed := s.settings.Current().Autopay.ChargeOn
+	first := ""
+	for _, sub := range subs {
+		c := customers[sub.CustomerID]
+		if c.ArchivedAt != nil || c.Currency != sub.Currency || c.Autopay != models.AutopayOn ||
+			c.AutopayMethodID == nil || sub.NextRunOn == nil || pausedForGood(sub) {
+			continue
+		}
+		from := *sub.NextRunOn
+		if sub.Status == models.SubscriptionPaused && sub.PausedUntil != nil {
+			from = *sub.PausedUntil
+		}
+		day, _ := c.AutopayDay(fixed)
+		before := ""
+		for _, d := range runsFrom(sub, from, nextLooked) {
+			runOn := d.Format(time.DateOnly)
+			due := BilledAt(lines[sub.ID], runOn, before)
+			before = runOn
+			if len(due) == 0 {
+				continue
+			}
+			if day == models.ChargeOnDue {
+				d = d.AddDate(0, 0, sub.TermsDays)
+			}
+			if on := d.Format(time.DateOnly); first == "" || on < first {
+				first = on
+			}
+			break
+		}
+	}
+	return first, nil
+}

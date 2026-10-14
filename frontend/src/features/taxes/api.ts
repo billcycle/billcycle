@@ -12,8 +12,8 @@ export interface Local {
 }
 
 // Region is a state the business collects sales tax in (regionResponse): its rate today, the next change set for it,
-// its towns' rates, how many customers are there and in those towns, and the numbers of the open quotes its rate
-// taxes.
+// its towns' rates, how many customers are there and in those towns, and the open quotes its rate taxes, each by its
+// number and the name of the customer it is to.
 export interface Region {
   id: number;
   country: string;
@@ -25,7 +25,7 @@ export interface Region {
   locals: Local[];
   customers: number;
   in_towns: number;
-  quotes: string[];
+  quotes: { number: string; customer: string }[];
 }
 
 // Place is how many customers are in a place no state listed covers (countResponse): a US state, by its country and

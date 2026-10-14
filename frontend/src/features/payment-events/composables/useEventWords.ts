@@ -28,10 +28,16 @@ export function useEventWords() {
   const named = (name: string): string => (te(`paymentEvents.named.${name}`) ? t(`paymentEvents.named.${name}`) : name);
   const icon = (name: string): string => ICONS[name] ?? SOME_PROVIDER;
 
-  // says is what an event means, in plain words: "A payment went through"; "" for a name these words do not know.
-  const says = (e: Pick<PaymentEvent, "type" | "provider">): string => {
+  // says is what an event means, in plain words: "A payment went through"; "" for a name these words do not know. A
+  // method the customer saved for autopay to charge says so, as drawn: "A PayPal account was saved for autopay".
+  const says = (e: Pick<PaymentEvent, "type" | "provider"> & Partial<Pick<PaymentEvent, "for_autopay">>): string => {
     const key = `paymentEvents.says.${e.type.replace(/[.-]/g, "_")}`;
-    return KEYABLE.test(e.type) && te(key) ? t(key, { provider: named(e.provider) }) : "";
+    if (!KEYABLE.test(e.type) || !te(key)) {
+      return "";
+    }
+    return e.for_autopay && te(`${key}ForAutopay`)
+      ? t(`${key}ForAutopay`, { provider: named(e.provider) })
+      : t(key, { provider: named(e.provider) });
   };
 
   // how is how the money an event is about was paid, as far as BillCycle knows: "Visa ••4242", or a bank account by

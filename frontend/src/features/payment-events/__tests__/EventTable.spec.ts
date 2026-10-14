@@ -129,16 +129,21 @@ describe("A list of payment events", () => {
       payer_email: "stay@blueheroninn.example",
       customer: { slug: "blue-heron-inn", name: "Blue Heron Inn" },
     };
+    const saved = { ...vault, type: "VAULT.PAYMENT-TOKEN.CREATED", kind: "method_saved" as const };
     const w = await open([
-      event("WH-1", { ...vault, provider: "paypal", type: "VAULT.PAYMENT-TOKEN.CREATED", kind: "method_saved" }),
+      event("WH-1", { ...saved, provider: "paypal" }),
       event("WH-2", { ...vault, provider: "dev_paypal", type: "VAULT.PAYMENT-TOKEN.DELETED", kind: "method_removed" }),
+      // One the customer saved for autopay to charge says so, as drawn.
+      event("WH-3", { ...saved, provider: "paypal", for_autopay: true }),
     ]);
     const rows = w.findAll("tbody tr").map((tr) => tr.findAll("td"));
     expect(rows.map((cells) => cells[2]!.get(".bc-cell-sub").text())).toEqual([
       "A PayPal account was saved · PayPal · Today, 9:11 AM",
       "A saved PayPal account was removed · PayPal stand-in · Today, 9:11 AM",
+      "A PayPal account was saved for autopay · PayPal · Today, 9:11 AM",
     ]);
     expect(rows.map((cells) => cells[3]!.text())).toEqual([
+      "Blue Heron Inn · PayPal · stay@blueheroninn.example",
       "Blue Heron Inn · PayPal · stay@blueheroninn.example",
       "Blue Heron Inn · PayPal · stay@blueheroninn.example",
     ]);

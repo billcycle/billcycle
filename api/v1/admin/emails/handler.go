@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
@@ -59,17 +60,25 @@ type Quotes interface {
 	ComingReminder(ctx context.Context, number string, within time.Duration) (quotes.Coming, mail.Message, error)
 }
 
+// Autopay is where Coming up finds the tries autopay will make and the
+// emails before its charges (services/payments).
+type Autopay interface {
+	TriesComing(ctx context.Context, within time.Duration) ([]payments.ComingTry, error)
+	BeforeComing(ctx context.Context, within time.Duration) ([]payments.ComingBefore, error)
+}
+
 // Handler serves Emails.
 type Handler struct {
 	mail          *mail.Service
 	invoices      Invoices
 	subscriptions Subscriptions
 	quotes        Quotes
+	autopay       Autopay
 }
 
 // NewHandler returns the handler.
-func NewHandler(m *mail.Service, i Invoices, s Subscriptions, q Quotes) *Handler {
-	return &Handler{mail: m, invoices: i, subscriptions: s, quotes: q}
+func NewHandler(m *mail.Service, i Invoices, s Subscriptions, q Quotes, a Autopay) *Handler {
+	return &Handler{mail: m, invoices: i, subscriptions: s, quotes: q, autopay: a}
 }
 
 // comingUpResponse is something BillCycle will send in the next 14 days, as
@@ -84,7 +93,10 @@ func NewHandler(m *mail.Service, i Invoices, s Subscriptions, q Quotes) *Handler
 // day's runs of the subscriptions that email their invoices
 // (comingRunsResponse). No two kinds' structs share a field's name, which
 // JSON would otherwise leave out of both. A quote's reminder in its last
-// week, quote_reminder, has the quote of its own (comingQuoteResponse).
+// week, quote_reminder, has the quote of its own (comingQuoteResponse); a try
+// autopay will make, autopay_try, the try (comingTryResponse); and a day's
+// emails before autopay's charges, autopay_before, those charges
+// (comingBeforeResponse).
 type comingUpResponse struct {
 	Kind     string            `json:"kind"`
 	SendAt   time.Time         `json:"send_at"`
@@ -94,7 +106,67 @@ type comingUpResponse struct {
 	*comingInvoiceResponse
 	*comingRemindersResponse
 	*comingRunsResponse
-	Quote *comingQuoteResponse `json:"quote,omitempty"`
+	Quote  *comingQuoteResponse  `json:"quote,omitempty"`
+	Try    *comingTryResponse    `json:"try,omitempty"`
+	Before *comingBeforeResponse `json:"before,omitempty"`
+}
+
+// comingTryResponse is a try autopay will make, as Coming up lists it: the
+// invoice it charges, by its number, or for the invoice a run to come will
+// issue, which has none yet ("" and null), the subscription and the day of
+// the run; whether it charges a bank account, whose email says that the
+// payment started rather than being its receipt; whether it emails when it
+// goes through, which a customer whose people all left receipts out is not;
+// and whether the customer is emailed when it is declined.
+type comingTryResponse struct {
+	Number       string                `json:"number"`
+	Subscription *subscriptionResponse `json:"subscription"`
+	RunOn        string                `json:"run_on"`
+	Bank         bool                  `json:"bank"`
+	Receipt      bool                  `json:"receipt"`
+	Notice       bool                  `json:"notice"`
+}
+
+// newComingTry is the try t as Coming up lists it: its emails are those it
+// sends when it goes through, or the one when it is declined, when that is
+// all it may send.
+func newComingTry(t payments.ComingTry, local func(time.Time) string) comingUpResponse {
+	try := &comingTryResponse{Bank: t.Bank, Receipt: t.Emails > 0, Notice: t.Notice}
+	if t.Invoice != nil {
+		try.Number = *t.Invoice.Number
+	} else {
+		try.Subscription = &subscriptionResponse{ID: t.Run.SubscriptionID, Name: t.Run.Name}
+		try.RunOn = t.Run.RunOn
+	}
+	return comingUpResponse{
+		Kind: "autopay_try", SendAt: t.At, Local: local(t.At), Emails: max(t.Emails, 1),
+		Customer: &customerResponse{Slug: t.Customer.Slug, Name: t.Customer.Name}, Try: try,
+	}
+}
+
+// comingBeforeResponse are a day's emails before autopay's charges, as
+// Coming up lists them: the day of the charges, as 2026-12-14, and the
+// customers they go to, by name, each once.
+type comingBeforeResponse struct {
+	On        string   `json:"on"`
+	Customers []string `json:"customers"`
+}
+
+// newComingBefore is the day's emails before autopay's charges b as Coming up
+// lists them: to one customer when there is one, and to several otherwise.
+func newComingBefore(b payments.ComingBefore, local func(time.Time) string) comingUpResponse {
+	names := make([]string, 0, len(b.Customers))
+	for _, c := range b.Customers {
+		names = append(names, c.Name)
+	}
+	out := comingUpResponse{
+		Kind: mail.TemplateAutopayBefore, SendAt: b.At, Local: local(b.At), Emails: b.Emails,
+		Before: &comingBeforeResponse{On: b.On, Customers: names},
+	}
+	if len(b.Customers) == 1 {
+		out.Customer = &customerResponse{Slug: b.Customers[0].Slug, Name: b.Customers[0].Name}
+	}
+	return out
 }
 
 // comingQuoteResponse is the quote a reminder is of, as Coming up lists it:
@@ -165,11 +237,13 @@ func newComingReminders(r invoices.Coming, local func(time.Time) string) comingU
 }
 
 // comingRunsResponse are a day's runs as Coming up lists them: how many
-// invoices they make, each emailed, and of how many subscriptions; and the
-// first, which the row opens.
+// invoices they make, each emailed, and of how many subscriptions; how many
+// of those invoices autopay charges that day, each sending its receipt; and
+// the first, which the row opens.
 type comingRunsResponse struct {
 	Runs          int               `json:"runs"`
 	Subscriptions int               `json:"subscriptions"`
+	Autopay       int               `json:"autopay"`
 	Run           comingRunResponse `json:"run"`
 }
 
@@ -192,8 +266,9 @@ type subscriptionResponse struct {
 
 // newComingRuns is the day's runs c as Coming up lists them, local writing
 // when they go where the business is: to one customer when there is one run,
-// and to several otherwise. A day lists a run only when there is one.
-func newComingRuns(c subscriptions.Coming, local func(time.Time) string) comingUpResponse {
+// and to several otherwise; autopay is how many of their invoices autopay
+// charges that day with a receipt. A day lists a run only when there is one.
+func newComingRuns(c subscriptions.Coming, autopay int, local func(time.Time) string) comingUpResponse {
 	first := c.Runs[0]
 	subs := map[uint64]bool{}
 	for _, r := range c.Runs {
@@ -202,7 +277,7 @@ func newComingRuns(c subscriptions.Coming, local func(time.Time) string) comingU
 	out := comingUpResponse{
 		Kind: "runs", SendAt: c.At, Local: local(c.At), Emails: c.Emails,
 		comingRunsResponse: &comingRunsResponse{
-			Runs: len(c.Runs), Subscriptions: len(subs),
+			Runs: len(c.Runs), Subscriptions: len(subs), Autopay: autopay,
 			Run: comingRunResponse{
 				Subscription: subscriptionResponse{ID: first.Subscription.ID, Name: first.Subscription.Name},
 				On:           first.On, Total: first.Invoice.Total, Currency: first.Invoice.Currency,

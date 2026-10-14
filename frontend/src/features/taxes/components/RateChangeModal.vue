@@ -13,8 +13,8 @@ import { calendarDay } from "@/utils/dates";
 // before that day keeps the rate it was issued with, which is why a state's rate changes from a day and is not edited.
 // With a change set already, the form starts from it, to move it or to take it back (the state's own rate typed for its
 // day). It answers with the page as the change left it, which the page is told once the window has gone (saved).
-// The list names the open quotes the rate taxes, which show the rate they were sent with until they are sent again;
-// the invoices they make are taxed on their own day.
+// The list names the open quotes the rate taxes, each with the customer it is to, which show the rate they were sent
+// with until they are sent again; the invoices they make are taxed on their own day.
 //
 // The drawing's list also names the subscriptions the new rate reaches; they join it with what they name.
 const open = defineModel<boolean>("open", { required: true });
@@ -48,11 +48,10 @@ const townsRate = computed(() => {
   const rates = new Set(props.region?.locals.map((l) => Number(l.rate)));
   return rates.size === 1 ? words.percent(String([...rates][0])) : "";
 });
-// The open quotes by number, three at most, and past that two and how many more.
+// The open quotes by number and customer, three at most, and past that two and how many more.
 const quotes = computed(() => {
-  const numbers = props.region?.quotes ?? [];
-  const named =
-    numbers.length > 3 ? [...numbers.slice(0, 2), t("taxes.moreQuotes", { n: numbers.length - 2 })] : numbers;
+  const each = (props.region?.quotes ?? []).map((q) => t("taxes.quoteNamed", { ...q }));
+  const named = each.length > 3 ? [...each.slice(0, 2), t("taxes.moreQuotes", { n: each.length - 2 })] : each;
   return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(named);
 });
 // typed is the rate as typed, without the % a person may add: "6.5%" is 6.5, as the server reads it.

@@ -119,6 +119,7 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
   problem: "",
   late: false,
   count: { reminders: 3, subscriptions: 12, milestones: 2, card_expiry: 1, domain_check: 1 }[name] ?? 0,
+  next_on: null,
   ...more,
 });
 
@@ -284,7 +285,7 @@ describe("Settings › Server", () => {
       "Mail | Last sent today, 9:31 AM. | Running",
     ]);
     expect(items(w, "Workers")).toEqual([
-      "Subscriptions | Issues the day’s subscription invoices and emails them. Daily at 6:00 AM. | Last run today, 6:00 AM | 12 invoices issued",
+      "Subscriptions | Issues the day’s subscription invoices and emails them, and ends cancelled subscriptions when the period paid for runs out. Daily at 6:00 AM. | Last run today, 6:00 AM | 12 invoices issued",
       "Milestones | Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM. | Last run today, 6:00 AM | 2 invoices drafted",
       "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
@@ -611,6 +612,26 @@ describe("Settings › Server", () => {
       "1 try made",
       "3 tries made",
       "No tries due",
+    ]);
+  });
+
+  it("says the day autopay next tries a charge after what its last run did, with its year when not this year's", async () => {
+    const w = await open(
+      admin,
+      report({
+        workers: [
+          worker("autopay", { count: 0, next_on: "2026-12-14" }),
+          worker("autopay", { count: 2, next_on: "2027-01-04" }),
+          worker("autopay", { count: 0, next_on: null }),
+          worker("autopay", { last_run_at: null, next_on: "2026-12-14" }),
+        ],
+      }),
+    );
+    expect(items(w, "Workers").map((i) => i.split(" | ").at(-1))).toEqual([
+      "No tries due · next Dec 14",
+      "2 tries made · next Jan 4, 2027",
+      "No tries due",
+      "Not run yet",
     ]);
   });
 

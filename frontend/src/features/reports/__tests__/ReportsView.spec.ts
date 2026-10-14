@@ -315,6 +315,14 @@ describe("Aging", () => {
     expect(router.currentRoute.value.fullPath).toBe("/customers/osprey-charter");
   });
 
+  it("writes a due day with its year when it is not this year's", async () => {
+    const late = aging().late;
+    const w = await open("/reports/aging", {
+      "GET /admin/reports/aging": aging({ late: [{ ...late[0]!, due_on: "2025-11-04", days: 397 }, ...late.slice(1)] }),
+    });
+    expect(body(w, "overdue").map((r) => r[2])).toEqual(["Nov 4, 2025", "Oct 20", "Nov 21"]);
+  });
+
   it("says so when nothing is owed", async () => {
     const nothing = { amount: 0, count: 0 };
     const w = await open("/reports/aging", {

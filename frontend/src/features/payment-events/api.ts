@@ -46,6 +46,9 @@ export interface PaymentEvent {
   last4: string;
   bank_name: string;
   payer_email: string;
+  // Whether it is a method saved that the customer chose, as they saved it, for autopay to charge; false for any other
+  // event, and for a method removed since.
+  for_autopay: boolean;
   // When staff last replayed it; null when nobody has.
   replayed_at: string | null;
   // Whether a failed event was marked handled, so that it no longer waits on Failed.

@@ -93,21 +93,20 @@ async function check(changes: Changes): Promise<boolean> {
   }
 }
 // answered is PayPal's answer in words: whose account the app is, as far as PayPal names it, in which mode, and whether
-// the business may save accounts; and, asked to, that the app sends every event here when nothing stands in the way.
+// the business may save accounts; and, asked to, in the same sentence as the drawing has it, that the payment events
+// are verified and every one is on, when nothing stands in the way.
 function answered(c: PayPalCheck, events: boolean): string {
   const mode = c.account.live ? t("paypalSettings.live") : t("paypalSettings.sandbox");
-  const said = [
-    c.account.name
-      ? t("paypalSettings.answeredAccount", { name: c.account.name, mode })
-      : c.account.live
-        ? t("paypalSettings.answeredLive")
-        : t("paypalSettings.answeredSandbox"),
-    c.account.vault ? t("paypalSettings.vault") : t("paypalSettings.noVault"),
-  ];
+  const account = c.account.name
+    ? t("paypalSettings.answeredAccount", { name: c.account.name, mode })
+    : c.account.live
+      ? t("paypalSettings.answeredLive")
+      : t("paypalSettings.answeredSandbox");
   if (events && c.problems.length === 0) {
-    said.push(t("paypalSettings.allEvents", { count: info.value?.events.length ?? 0 }));
+    const count = info.value?.events.length ?? 0;
+    return `${account} ${c.account.vault ? t("paypalSettings.vaultAndEvents", { count }) : t("paypalSettings.noVaultAndEvents", { count })}`;
   }
-  return said.join(" ");
+  return `${account} ${c.account.vault ? t("paypalSettings.vault") : t("paypalSettings.noVault")}`;
 }
 // differs is whether PayPal's answer to Check connection is not what was saved with the keys.
 const differs = computed(() => {

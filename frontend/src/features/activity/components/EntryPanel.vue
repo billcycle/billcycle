@@ -11,8 +11,8 @@ import { fullDay, timeOfDay } from "@/utils/dates";
 
 // One entry, opened beside the list: who did it, with their role as it is now; when, written out; the page it was done
 // on, a link for whoever may open it; the address it came from, and whether whoever did it signed in with the
-// directory; and, for a change, each value before and after, the
-// after in bold. Under them, what else the entry says, and that no entry is ever changed.
+// directory; and, for a change, each value before and after, the after in bold, and what the change did where the entry
+// says enough to tell. Under them, what else the entry says, and that no entry is ever changed.
 const props = defineProps<{ entry: Entry }>();
 const { t, te } = useI18n();
 const words = useEntryWords();
@@ -25,6 +25,7 @@ const role = computed(() => {
 const where = computed(() => words.where(props.entry));
 const from = computed(() => words.from(props.entry));
 const changes = computed(() => words.changes(props.entry));
+const did = computed(() => words.did(props.entry));
 // What the Where row says, as the line under a settings change does, is not said twice.
 const detail = computed(() => {
   const said = words.detail(props.entry);
@@ -94,6 +95,7 @@ const detail = computed(() => {
     </div>
   </template>
 
+  <p v-if="did" class="small text-body-secondary mt-3 mb-0">{{ did }}</p>
   <p v-if="detail" class="small text-body-secondary text-break mt-3 mb-0">{{ detail }}</p>
   <hr class="my-4" />
   <p class="small text-body-secondary mb-0">

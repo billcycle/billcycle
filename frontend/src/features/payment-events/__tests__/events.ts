@@ -27,6 +27,7 @@ export const event = (id: string, more: Partial<PaymentEvent> = {}): PaymentEven
   last4: "4242",
   bank_name: "",
   payer_email: "",
+  for_autopay: false,
   replayed_at: null,
   handled: false,
   replayable: false,

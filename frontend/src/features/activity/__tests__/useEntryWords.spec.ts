@@ -3105,12 +3105,35 @@ describe("what a change changed", () => {
       { what: "Support code for staff", before: "On", after: "Off" },
       { what: "Day autopay charges", before: "Let each customer choose", after: "Always on the due date" },
       { what: "Days before a charge for its email", before: "3 days before", after: "1 day before" },
-      { what: "Days a declined charge is tried again", before: "3,7,14", after: "2,5" },
+      { what: "Retry schedule", before: "3, 7 and 14 days", after: "2 and 5 days" },
       { what: "What happens after the last try", before: "Mark it uncollectible", after: "Keep it due" },
       { what: "Reminder before a card expires", before: "30 days before", after: "Off" },
       { what: "Reminder before a card expires", before: "Off", after: "60 days before" },
       { what: "Day autopay charges", before: "Weekly", after: "—" },
     ]);
+  });
+
+  it.each([
+    ["3,7", "3,7,14", "3 and 7 days", "3, 7 and 14 days", "Autopay now tries 4 times in all."],
+    ["3,7,14", "5", "3, 7 and 14 days", "5 days", "Autopay now tries 2 times in all."],
+    ["3", "", "3 days", "Tried once", "Autopay now tries once: a declined charge is not tried again"],
+    ["", "1", "Tried once", "1 day", "Autopay now tries 2 times in all."],
+  ])("says the retry schedule changed from %j to %j, and what that did", (before, after, was, now, did) => {
+    const changed = entry(1, "settings.changed", {
+      details: { section: "autopay", changes: [setting("retry_days", before, after)] },
+    });
+    expect(words().what(changed)).toBe("changed the retry schedule");
+    expect(words().changes(changed)).toEqual([{ what: "Retry schedule", before: was, after: now }]);
+    expect(words().did(changed)).toContain(did);
+    expect(words().did(changed)).toContain("Tries already made stay as they were");
+  });
+
+  it("says nothing of what a change did where the entry does not tell", () => {
+    const other = entry(1, "settings.changed", {
+      details: { section: "autopay", changes: [setting("email_before_days", 3, 1)] },
+    });
+    expect(words().did(other)).toBe("");
+    expect(words().did(entry(2, "staff.signed_in"))).toBe("");
   });
 
   it("says staff sign-in's settings as its page does, on its page", () => {

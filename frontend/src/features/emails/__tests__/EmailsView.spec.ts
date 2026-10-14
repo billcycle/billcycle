@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { json, lee, sam } from "@/__tests__/staff";
 import BasePager from "@/components/BasePager.vue";
-import type { ComingUp, Email, EmailPage, EmailRecord } from "@/features/emails/api";
+import type { ComingTry, ComingUp, Email, EmailPage, EmailRecord } from "@/features/emails/api";
 import ResendModal from "@/features/emails/components/ResendModal.vue";
 import EmailsView from "@/features/emails/EmailsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -426,7 +426,7 @@ describe("Emails", () => {
       "Subscription amount changed · Dec 2, 9:12 AM",
       "Change asked for, to staff · Dec 2, 9:12 AM",
       "Cancellation, to staff · Dec 2, 9:12 AM",
-      "Subscription cancelled · Dec 2, 9:12 AM",
+      "Cancellation · Dec 2, 9:12 AM",
       "Subscription ended · Dec 2, 9:12 AM",
       "Subscription run skipped · Dec 2, 9:12 AM",
     ]);
@@ -517,7 +517,7 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual(["quote", "quote_reminder", "quote_approved"]);
   });
 
-  it("names a portal invitation as one, and lists it with the sign-in links", async () => {
+  it("names a portal invitation as drawn, and lists it with the sign-in links", async () => {
     serve(
       page([
         email(9, { template: "portal_invite", subject: "Welcome to Fjord Works billing" }),
@@ -525,7 +525,7 @@ describe("Emails", () => {
       ]),
     );
     const w = await open();
-    expect(rows(w).map((r) => r[2])).toEqual(["Portal invitation · Dec 2, 9:12 AM", "Sign-in link · Dec 2, 9:12 AM"]);
+    expect(rows(w).map((r) => r[2])).toEqual(["Portal invite · Dec 2, 9:12 AM", "Sign-in link · Dec 2, 9:12 AM"]);
     await w.get('select[aria-label="Kind"]').setValue("signin_links");
     await flushPromises();
     expect(kindsAsked()).toEqual(["signin_link", "portal_invite"]);
@@ -564,7 +564,22 @@ describe("Emails", () => {
   it("says when one email failed, or that nothing has", async () => {
     serve(page([given]));
     let w = await open("/emails?status=failed");
-    expect(w.get(".alert-danger b").text()).toBe("1 email could not be delivered.");
+    expect(w.get(".alert-danger").text()).toBe(
+      "1 email could not be delivered. Whoever it went to does not know it failed, so fix the address or resend it.",
+    );
+    wrapper!.unmount();
+
+    // One to a customer says the customer does not know, as drawn; a notice to staff about a customer does not.
+    const harbor = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
+    serve(page([{ ...given, template: "receipt", staff_id: null, customer: harbor }]));
+    w = await open("/emails?status=failed");
+    expect(w.get(".alert-danger").text()).toBe(
+      "1 email could not be delivered. The customer does not know it failed, so fix the address or resend it.",
+    );
+    wrapper!.unmount();
+    serve(page([{ ...given, template: "autopay_stopped", customer: harbor }]));
+    w = await open("/emails?status=failed");
+    expect(w.get(".alert-danger").text()).toContain("Whoever it went to does not know it failed");
     wrapper!.unmount();
 
     serve(page([], { counts: { all: 3, queued: 0, failed: 0 } }));
@@ -985,6 +1000,7 @@ describe("Coming up", () => {
     customer: { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
     runs: 1,
     subscriptions: 1,
+    autopay: 0,
     run: { subscription: { id: 4, name: "Website hosting" }, on: "2026-12-10", total: 4_500, currency: "USD" },
   };
   const seven: ComingUp = {
@@ -1019,6 +1035,95 @@ describe("Coming up", () => {
     await card(w).findAll("tbody tr")[1]!.get("td").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/emails/coming-up/runs/1/2026-12-15");
+  });
+
+  it("says which runs autopay pays that day, with a receipt, as drawn", async () => {
+    serve(page([]), records, [
+      { ...juniper, autopay: 1 },
+      { ...seven, autopay: 2 },
+    ]);
+    const w = await open("/emails?status=queued");
+    expect(comingRows(w).map((r) => r[2])).toEqual([
+      "Juniper Ridge Veterinary's subscription, $45.00, paid by autopay with a receipt",
+      "7 subscriptions, 2 paid by autopay with a receipt",
+    ]);
+  });
+
+  // Autopay's tries: at Atlas Freight's invoice on Monday, at the invoice Kestrel Law's run of December 15 will issue,
+  // which has no number yet, and three more as Settings › Autopay and the customers have it; and the emails before its
+  // charges on Friday.
+  const tryAt = (more: Partial<ComingTry["try"]>, customer = "Atlas Freight"): ComingUp => ({
+    kind: "autopay_try",
+    send_at: "2026-12-14T12:00:00Z",
+    local: "2026-12-14T07:00",
+    emails: 1,
+    customer: { slug: customer.toLowerCase().replaceAll(" ", "-"), name: customer },
+    try: { number: "INV-2026-0412", subscription: null, run_on: "", bank: false, receipt: true, notice: true, ...more },
+  });
+
+  it("lists autopay's tries and the emails before its charges, saying what each sends, and opening nothing", async () => {
+    serve(page([]), records, [
+      tryAt({}),
+      tryAt(
+        { number: "", subscription: { id: 1, name: "Managed IT" }, run_on: "2026-12-15", notice: false },
+        "Kestrel Law",
+      ),
+      tryAt({ bank: true }),
+      tryAt({ bank: true, notice: false }),
+      tryAt({ receipt: false }),
+      {
+        kind: "autopay_before",
+        send_at: "2026-12-18T12:00:00Z",
+        local: "2026-12-18T07:00",
+        emails: 2,
+        customer: null,
+        before: { on: "2026-12-21", customers: ["Juniper Ridge Veterinary", "Kestrel Law"] },
+      },
+    ]);
+    const w = await open("/emails?status=queued");
+    expect(comingRows(w)).toEqual([
+      [
+        "Mon, Dec 14, 7:00 AM",
+        "Autopay tryAtlas Freight, INV-2026-0412: a receipt if the charge goes through, or a notice if it fails",
+        "Atlas Freight, INV-2026-0412: a receipt if the charge goes through, or a notice if it fails",
+        "1 email",
+      ],
+      [
+        "Mon, Dec 14, 7:00 AM",
+        "Autopay tryKestrel Law, Managed IT of Dec 15: a receipt if the charge goes through",
+        "Kestrel Law, Managed IT of Dec 15: a receipt if the charge goes through",
+        "1 email",
+      ],
+      [
+        "Mon, Dec 14, 7:00 AM",
+        "Autopay tryAtlas Freight, INV-2026-0412: word that the payment started if it goes through, or a notice if it fails",
+        "Atlas Freight, INV-2026-0412: word that the payment started if it goes through, or a notice if it fails",
+        "1 email",
+      ],
+      [
+        "Mon, Dec 14, 7:00 AM",
+        "Autopay tryAtlas Freight, INV-2026-0412: word that the payment started if it goes through",
+        "Atlas Freight, INV-2026-0412: word that the payment started if it goes through",
+        "1 email",
+      ],
+      [
+        "Mon, Dec 14, 7:00 AM",
+        "Autopay tryAtlas Freight, INV-2026-0412: a notice if the charge fails",
+        "Atlas Freight, INV-2026-0412: a notice if the charge fails",
+        "1 email",
+      ],
+      [
+        "Fri, Dec 18, 7:00 AM",
+        "Before an autopay chargeJuniper Ridge Veterinary and Kestrel Law, charged Dec 21",
+        "Juniper Ridge Veterinary and Kestrel Law, charged Dec 21",
+        "2 emails",
+      ],
+    ]);
+    expect(card(w).findAll("tbody a")).toHaveLength(0);
+    expect(card(w).findAll("tbody tr.bc-row-open")).toHaveLength(0);
+    await card(w).findAll("tbody tr")[0]!.get("td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/emails?status=queued");
   });
 
   it("lists the reminders of quotes in their last week, a row for each quote, each opening its email", async () => {

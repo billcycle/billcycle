@@ -105,7 +105,7 @@ describe("a new product", () => {
     expect(field("Price").element.value).toBe("");
     expect(under("Price")).toBe("");
     expect(under("Unit")).toBe("Printed after the quantity, such as 1 hour");
-    expect(under("Description")).toBe("Printed under the line on invoices.");
+    expect(under("Description")).toBe("Printed under the line on invoices and quotes.");
     expect(footer()).toEqual(["Cancel", "Save product"]);
 
     await field("Name").setValue("IT support");

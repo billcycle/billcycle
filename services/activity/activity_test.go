@@ -367,7 +367,7 @@ func TestListRefusesAnAreaThereIsNot(t *testing.T) {
 	var e *apierr.Error
 	if !errors.As(err, &e) || e.Status != 422 || e.Details["field"] != "area" ||
 		!strings.Contains(e.Message, "sign_ins, settings, quotes, invoices, late_fees, payments, subscriptions, "+
-			"credit_notes, customers, portal, projects, products") {
+			"autopay, credit_notes, customers, portal, projects, products") {
 		t.Fatalf("List = %v, want it refused, naming the area filter and the areas", err)
 	}
 }
@@ -382,9 +382,9 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The price list's area, the quotes', the invoices', the late fees',
-		// the payments', the subscriptions', the credit notes', the portal's
-		// and the projects', which the trail every other test reads has no
-		// entry in.
+		// the payments', the subscriptions', autopay's, the credit notes',
+		// the portal's and the projects', which the trail every other test
+		// reads has no entry in.
 		for _, e := range []audit.Event{
 			{Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: portal.ActionViewed,
 				Details: map[string]any{"name": "Harbor & Pine Dental"}, About: audit.Customer(tr.harbor.ID)},
@@ -404,6 +404,8 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: subscriptions.ActionMade,
 				Details: map[string]any{"name": "Website care", "amount": 90000, "currency": "USD"},
 				About:   audit.Subscription(1, tr.harbor.ID)},
+			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: payments.ActionAutopayOn,
+				Details: map[string]any{"customer": "Harbor & Pine Dental"}, About: audit.Customer(tr.harbor.ID)},
 			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: creditnotes.ActionIssued,
 				Details: map[string]any{"number": "CN-2026-0001", "amount": 15000, "currency": "USD"},
 				About:   audit.CreditNote(1, tr.harbor.ID)},
@@ -514,6 +516,11 @@ func TestAreaOf(t *testing.T) {
 		{customers.ActionNotePinned, activity.AreaCustomers},
 		{invoices.ActionDraftDeleted, activity.AreaInvoices},
 		{invoices.ActionViewed, activity.AreaInvoices},
+		{payments.ActionAutopayOn, activity.AreaAutopay},
+		{payments.ActionAutopayDeclined, activity.AreaAutopay},
+		{payments.ActionCodeSent, activity.AreaAutopay},
+		{payments.ActionExpiryReminded, activity.AreaPayments},
+		{portal.ActionAutopayLinkSent, activity.AreaSignIns},
 		{"unheard.of", activity.AreaOther},
 	}
 	for _, tt := range tests {
