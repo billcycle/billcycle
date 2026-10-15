@@ -71,7 +71,8 @@ import { callName } from "@/utils/names";
 // every month, before tax, which each invoice its subscription makes is taxed on. Until a customer is chosen there is
 // no tax to come between the subtotal and the total, so the subtotal waits for one, as the drawing's new quote has it. Preview is the quote as the customer
 // will read it, beside what sending it will say: where it goes, its language and currency, what it comes to, the
-// deposit it asks for, and the last day it can be approved.
+// deposit it asks for, and the last day it can be approved, with Send under them for the roles that send quotes, filling
+// the card, as the drawing has it and the invoice editor's Preview does.
 //
 // When they approve says what approving sets going, once a customer is chosen. What it bills once: the deposit invoice,
 // which is drafted with the quote, an invoice for all of it, or nothing yet; the deposit radio is there while Deposit's
@@ -1433,11 +1434,21 @@ watch(
             </div>
           </div>
           <div class="card-body">
-            <ul class="list-unstyled d-grid gap-2 small mb-0">
+            <ul class="list-unstyled d-grid gap-2 small" :class="canSend ? 'mb-3' : 'mb-0'">
               <li v-for="c in checks" :key="c" class="d-flex gap-2">
                 <i class="bi bi-check2 flex-none mt-1 text-success" aria-hidden="true"></i><span>{{ c }}</span>
               </li>
             </ul>
+            <div v-if="canSend" class="d-grid">
+              <button
+                type="button"
+                class="btn btn-primary d-inline-flex align-items-center gap-2"
+                :disabled="!ready || busy"
+                @click="startSending()"
+              >
+                <i class="bi bi-send" aria-hidden="true"></i>{{ t("quotes.send") }}
+              </button>
+            </div>
           </div>
         </div>
         <div class="card">

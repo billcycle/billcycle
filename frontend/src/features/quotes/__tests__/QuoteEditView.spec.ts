@@ -881,6 +881,9 @@ describe("a draft quote", () => {
     expect(checks[1]!.text()).toContain(
       "The preview is the quote as Dana Whitfield will see it: the one-time lines and the monthly ones apart.",
     );
+    // Billing write quotes but do not send them, so the checks end without a Send.
+    expect(checks[0]!.find("button").exists()).toBe(false);
+    expect(checks[0]!.get("ul").classes()).toContain("mb-0");
     // Back to Edit, as it was left.
     await router.push(wrapper!.findAll(".bc-tabs a")[0]!.attributes("href")!);
     await settle();
@@ -1105,6 +1108,20 @@ describe("sending from the editor", () => {
     expect(body.quote.lines).toHaveLength(4);
     expect(toasts()).toEqual(["Sent QUO-2026-0093 to billing@harborpine.example, dana@harborpine.example."]);
     expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093");
+  });
+
+  it("sends from the Preview's Send, filling the card under what sending will say, as from the head", async () => {
+    await open("/quotes/QUO-2026-0093/edit?view=preview", { [OUTGOING]: email }, sender);
+    const ready = wrapper!.findAll(".col-xl-4 .card").find((c) => c.get("h2").text() === "Ready to send")!;
+    expect(ready.get("ul").classes()).toContain("mb-3");
+    const send = ready.get(".d-grid > button");
+    expect(send.text()).toBe("Send");
+    expect(send.classes()).toEqual(expect.arrayContaining(["btn-primary", "d-inline-flex"]));
+    expect(send.find(".bi-send").exists()).toBe(true);
+    const shown = once("shown.bs.modal");
+    await send.trigger("click");
+    await shown;
+    expect(win().get(".modal-title").text()).toBe("Send QUO-2026-0093");
   });
 
   it("keeps the template's addresses when the editor has none", async () => {
