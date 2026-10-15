@@ -47,8 +47,9 @@ import { money } from "@/utils/money";
 // hold them all.
 //
 // The events and the emails are asked for here, as the home page's own answer carries only what every role may see;
-// what they count is the rail's count too. With nothing to show, the card says what was looked at.
-const props = defineProps<{ attention: Attention }>();
+// what they count is the rail's count too. With nothing to show, the card says what was looked at, and, as drawn, that
+// BillCycle runs the next invoices on its own while any subscription is to run (runs).
+const props = withDefaults(defineProps<{ attention: Attention; runs?: boolean }>(), { runs: false });
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const words = useEmailWords();
@@ -425,9 +426,10 @@ const count = computed(() => {
 const answered = (l: { data: { value: unknown }; error: { value: string } }): boolean =>
   l.data.value !== null || l.error.value !== "";
 const settled = computed(() => !mayReadRecords.value || (answered(emails) && answered(events)));
-const clearWords = computed(() =>
-  emails.data.value && events.data.value ? t("home.attentionClearAll") : t("home.attentionClearInvoices"),
-);
+const clearWords = computed(() => {
+  const clear = emails.data.value && events.data.value ? t("home.attentionClearAll") : t("home.attentionClearInvoices");
+  return props.runs ? t("home.attentionRuns", { clear }) : clear;
+});
 </script>
 
 <template>

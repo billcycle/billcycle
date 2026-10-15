@@ -1158,6 +1158,27 @@ describe("admin's home, on a normal day", () => {
         "No failed charges, and nothing is far overdue.",
       );
     }
+
+    // While a subscription is to run, it says, as drawn, that BillCycle runs the next invoices by itself.
+    const running = normalDay({
+      attention: firstDay().attention,
+      runs: [{ on: "2026-12-15", count: 2, amounts: [{ currency: "USD", amount: 189000 }], charged: 1 }],
+    });
+    for (const [who, want] of [
+      [
+        reader,
+        "No failed charges, nothing far overdue, every email delivered, and no payment event waiting. BillCycle runs the next invoices on its own.",
+      ],
+      [writer, "No failed charges, and nothing is far overdue. BillCycle runs the next invoices on its own."],
+    ] as const) {
+      wrapper?.unmount();
+      const runs = await open(running, who, {
+        ...asked,
+        "/api/v1/admin/emails": failures([]),
+        "/api/v1/admin/payment-events": waiting([]),
+      });
+      expect(card(runs, "Needs attention").get(".bc-empty p").text()).toBe(want);
+    }
   });
 
   it("says when the activity cannot be read, or there is none", async () => {

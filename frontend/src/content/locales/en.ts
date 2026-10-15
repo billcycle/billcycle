@@ -2599,6 +2599,8 @@ export const en = {
     attentionClear: "Nothing needs you today",
     attentionClearAll: "No failed charges, nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "No failed charges, and nothing is far overdue.",
+    // After either, as drawn, while any subscription is to run.
+    attentionRuns: "{clear} BillCycle runs the next invoices on its own.",
     // Autopay that could not charge an invoice, first of all: one it is retrying ("INV-2026-0434 · $1,250.00 · declined
     // twice, next try Dec 9"), or one it gave up on after the last try, kept due or marked uncollectible, while autopay
     // is paused for the customer until they choose another card or bank account.
