@@ -3335,7 +3335,7 @@ export const en = {
     sendToLabel: "Send invoices to",
     sendToFirst: "The email above, or others",
     sendToAdd: "Add a recipient",
-    sendToHelp: "Every address here gets each invoice and reminder.",
+    sendToHelp: "Every address here gets each invoice, reminder and receipt.",
     takeOff: "Take off {address}",
     phonePlaceholder: "(802) 555-0100",
     taxIdPlaceholder: "Printed on invoices when given",
@@ -3356,7 +3356,7 @@ export const en = {
     currencyOneNoName: "Everyone is billed in {currency}, as {settings} has it.",
     settingsGeneral: "Settings › General",
     currencyChoose:
-      "Their invoices and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
+      "Their invoices, quotes and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
     // Once anything is billed or paid in it: "Fixed: Harbor & Pine Dental has invoices in it. Nothing is ever converted."
     currencyFixedInvoices: "Fixed: {name} has invoices in it. Nothing is ever converted.",
     currencyFixedPayments: "Fixed: {name} has payments in it. Nothing is ever converted.",
@@ -3438,9 +3438,14 @@ export const en = {
       card: "Customer portal",
       invite: "Invite the contact to the portal when saved",
       inviteNamed: "Invite {name} to the portal when saved",
-      inviteHelp: "Emails a link to sign in. They see their invoices, and a password is optional.",
+      inviteHelp: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
       // While Settings › Customer portal takes no passwords.
-      inviteHelpLink: "Emails a link to sign in. They see their invoices.",
+      inviteHelpLink: "Emails a link to sign in. They see their invoices, quotes and payments.",
+      // While customers can pay online, and Settings › Customer portal lets them save a way to pay and turn on autopay.
+      inviteHelpAutopay:
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay. A password is optional.",
+      inviteHelpAutopayLink:
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay.",
       link: "signs in with an emailed link",
       passwordOrLink: "signs in with a password or an emailed link",
       formVisited: "last visit {day}",
@@ -3517,7 +3522,7 @@ export const en = {
     whenYouSave: "When you save",
     whenAdded: "The customer is added, with nothing billed yet.",
     whenInvited: "With the invite on, the contact is emailed a link to sign in.",
-    whenBilled: "Bill them with an invoice, from their page.",
+    whenBilled: "Bill them with a quote, an invoice or a subscription, from their page.",
     // The side card's line of their subscription, said as the list's Subscription column says it: "$950.00 a month",
     // with how it stands under it when it is not billing as usual, or they have others.
     sideSubscription: "Subscription",

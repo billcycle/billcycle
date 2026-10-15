@@ -408,6 +408,15 @@ const languages = computed(() => {
   }
   return codes;
 });
+// What the invitation lets the contact do, as the drawing says it: their invoices, quotes and payments, which an account
+// owner sees; saving a card and turning on autopay while customers can pay online and Settings › Customer portal lets
+// them save a way to pay and turn autopay on; and a password while it takes passwords.
+const inviteHelp = computed(() => {
+  const p = business.portal;
+  const autopay = Boolean(business.facts?.can_pay) && p.save_methods && p.autopay;
+  const key = autopay ? "customers.portal.inviteHelpAutopay" : "customers.portal.inviteHelp";
+  return t(p.passwords ? key : `${key}Link`);
+});
 // The business's name for the currency's help, when one currency is everyone's; the bar's foot has not asked for it.
 watch(currencyFixed, (fixed) => fixed && void business.load(), { immediate: true });
 const businessName = computed(() => business.facts?.name ?? "");
@@ -1302,11 +1311,7 @@ function turnedOff(now: StaffAutopay): void {
                   ? t("customers.portal.inviteNamed", { name: form.contact.trim() })
                   : t("customers.portal.invite")
               }}</label>
-              <div :id="ids.inviteHelp" class="form-text mt-0">
-                {{
-                  business.portal.passwords ? t("customers.portal.inviteHelp") : t("customers.portal.inviteHelpLink")
-                }}
-              </div>
+              <div :id="ids.inviteHelp" class="form-text mt-0">{{ inviteHelp }}</div>
             </div>
           </div>
         </div>
