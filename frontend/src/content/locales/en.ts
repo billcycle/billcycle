@@ -2839,9 +2839,16 @@ export const en = {
     byAutopay: "autopay",
     plusFee: "+ {fee} card fee",
     plusPayPalFee: "+ {fee} PayPal fee",
-    // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
+    // The Payments tab: "$11,400.00 paid this year" and "12 payments this year, all by autopay · $14.20 in processing
+    // fees" over every payment from them, the latest first.
     paidThisYear: "{amount} paid this year",
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
+    // How this year's payments came, after their count, as the drawing says it: every one by autopay, or some online
+    // and some recorded by hand. Neither is said of payments that all came another one way.
+    paymentsAutopay: "{count}, by autopay | {count}, all by autopay",
+    paymentsMixed: "{count}, online and recorded",
+    // The processing fees customers paid on top of this year's payments, after the rest, while there were some.
+    paymentsFees: "{line} · {fees} in processing fees",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
     // The Credit tab: the customer's account credit, each payment or credit note that holds some, with the day it came

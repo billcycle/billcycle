@@ -68,6 +68,8 @@ type paymentsBody struct {
 	Items          []listedPaymentBody `json:"items"`
 	Total          int64               `json:"total"`
 	ThisYear       int64               `json:"this_year"`
+	ThisAutopay    int64               `json:"this_year_autopay"`
+	ThisByHand     int64               `json:"this_year_by_hand"`
 	Paid           []sumBody           `json:"paid"`
 	Fees           []sumBody           `json:"fees"`
 	FeesBy         []waySumsBody       `json:"fees_by"`
@@ -247,7 +249,10 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 			expect(t, rec, http.StatusOK, "")
 			got := decode[paymentsBody](t, rec)
 			sum := []sumBody{{Currency: "USD", Amount: (first.Total + 10000) * tt.counted}}
+			// The check was recorded by hand, as every payment counted is,
+			// and none of them autopay made.
 			if got.Total != tt.want || int64(len(got.Items)) != tt.want || got.ThisYear != tt.counted ||
+				got.ThisByHand != tt.counted || got.ThisAutopay != 0 ||
 				got.CollectedCount != tt.counted || !slices.Equal(got.Paid, sum) || !slices.Equal(got.Collected, sum) {
 				t.Fatalf("listed: %s", rec.Body)
 			}

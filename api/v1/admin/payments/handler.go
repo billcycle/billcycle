@@ -204,7 +204,8 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 
 // paymentsResponse is a page of payments, with what the page says above
 // them whatever its filters but whose payments they are: how many came in
-// this year and what they brought in, what came in over the last 30 days and
+// this year, how many of those autopay made and how many staff recorded by
+// hand, and what they brought in, what came in over the last 30 days and
 // in how many payments, and what the bank payments still clearing are for and
 // how many there are, which the Clearing tab counts, each sum in every
 // currency, the customer's or the business's first. A bank payment's money
@@ -223,19 +224,21 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 // which the Failed tab counts.
 type paymentsResponse struct {
 	response.Page[listedResponse]
-	ThisYear       int64                  `json:"this_year"`
-	Paid           []sumResponse          `json:"paid"`
-	Fees           []sumResponse          `json:"fees"`
-	FeesBy         []methodSumsResponse   `json:"fees_by"`
-	Kept           []sumResponse          `json:"kept"`
-	KeptBy         []providerSumsResponse `json:"kept_by"`
-	Providers      []string               `json:"providers"`
-	Collected      []sumResponse          `json:"collected"`
-	CollectedCount int64                  `json:"collected_count"`
-	Clearing       []sumResponse          `json:"clearing"`
-	ClearingCount  int64                  `json:"clearing_count"`
-	Refunds        int64                  `json:"refunds"`
-	Failed         int64                  `json:"failed"`
+	ThisYear        int64                  `json:"this_year"`
+	ThisYearAutopay int64                  `json:"this_year_autopay"`
+	ThisYearByHand  int64                  `json:"this_year_by_hand"`
+	Paid            []sumResponse          `json:"paid"`
+	Fees            []sumResponse          `json:"fees"`
+	FeesBy          []methodSumsResponse   `json:"fees_by"`
+	Kept            []sumResponse          `json:"kept"`
+	KeptBy          []providerSumsResponse `json:"kept_by"`
+	Providers       []string               `json:"providers"`
+	Collected       []sumResponse          `json:"collected"`
+	CollectedCount  int64                  `json:"collected_count"`
+	Clearing        []sumResponse          `json:"clearing"`
+	ClearingCount   int64                  `json:"clearing_count"`
+	Refunds         int64                  `json:"refunds"`
+	Failed          int64                  `json:"failed"`
 }
 
 // methodSumsResponse is what payments made with one method came to, in each

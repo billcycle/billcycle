@@ -137,9 +137,10 @@ export const listedReturned: Listed = {
 };
 
 // paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
-// above them: 14 payments this year, bringing in $48,210.75, $21,145.90 in the last 30 days in 9 of them, and nothing
-// clearing; the drawing's fees, $3,877.34 this year, $3,584.25 of it on cards and $293.09 on PayPal, and what Stripe
-// and PayPal kept, $4,151.11 and $309.33; through a server with Stripe and PayPal, unless more says otherwise.
+// above them: 14 payments this year, 5 of them made by autopay and 4 recorded by hand, bringing in $48,210.75,
+// $21,145.90 in the last 30 days in 9 of them, and nothing clearing; the drawing's fees, $3,877.34 this year, $3,584.25
+// of it on cards and $293.09 on PayPal, and what Stripe and PayPal kept, $4,151.11 and $309.33; through a server with
+// Stripe and PayPal, unless more says otherwise.
 export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): PaymentPage {
   return {
     items,
@@ -147,6 +148,8 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     limit: 50,
     offset: 0,
     this_year: 14,
+    this_year_autopay: 5,
+    this_year_by_hand: 4,
     paid: [{ currency: "USD", amount: 4821075 }],
     fees: [{ currency: "USD", amount: 387734 }],
     fees_by: [

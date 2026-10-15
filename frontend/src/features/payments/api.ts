@@ -92,6 +92,9 @@ export interface PaymentPage {
   limit: number;
   offset: number;
   this_year: number;
+  // How many of this year's payments autopay made, and how many staff recorded by hand.
+  this_year_autopay: number;
+  this_year_by_hand: number;
   paid: Sum[];
   fees: Sum[];
   fees_by: MethodSums[];

@@ -279,6 +279,59 @@ func TestFigures(t *testing.T) {
 	}
 }
 
+// The figures say how this year's payments came, as a customer's Payments
+// tab says under their count: how many autopay made, a bank payment still
+// clearing among them, and how many staff recorded by hand. A failed try and
+// last year's count in neither.
+func TestFiguresSayHowTheyCame(t *testing.T) {
+	w := ledger(t)
+	var kestrel models.Customer
+	if err := w.db.Where("slug = ?", "kestrel-law").First(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range []struct {
+		method  string
+		autopay bool
+		status  string
+		day     string
+	}{
+		{models.MethodCard, true, models.PaymentSucceeded, "2026-11-01"},
+		{models.MethodBankAccount, true, models.PaymentPending, "2026-12-01"},
+		{models.MethodPayPal, false, models.PaymentSucceeded, "2026-12-02"},
+		{models.MethodCard, true, models.PaymentFailed, "2026-12-03"},
+		{models.MethodCard, true, models.PaymentSucceeded, "2025-11-01"},
+	} {
+		in := models.Payment{
+			Number: fmt.Sprintf("PAY-2026-%04d", 50+i), CustomerID: kestrel.ID, Status: p.status, Method: p.method,
+			Autopay: p.autopay, Amount: 1000, Currency: "USD", ReceivedOn: p.day, Unapplied: 1000,
+			CreatedAt: now, UpdatedAt: now,
+		}
+		if err := w.db.Create(&in).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	tests := []struct {
+		name                   string
+		customer               string
+		count, autopay, byHand int64
+	}{
+		{"Kestrel's cash, two autopay made and one by PayPal", "kestrel-law", 4, 2, 1},
+		{"Copperline's transfer and check, both recorded", "copperline-logistics", 2, 0, 2},
+		{"everybody's: the four recorded and Kestrel's three online", "", 7, 2, 4},
+		{"a customer with none", "nobody-at-all", 0, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := w.svc.Figures(t.Context(), tt.customer)
+			if err != nil || got.ThisYear != tt.count || got.ThisYearAutopay != tt.autopay ||
+				got.ThisYearByHand != tt.byHand {
+				t.Errorf("this year %d, by autopay %d, by hand %d, %v; want %d, %d, %d", got.ThisYear,
+					got.ThisYearAutopay, got.ThisYearByHand, err, tt.count, tt.autopay, tt.byHand)
+			}
+		})
+	}
+}
+
 // The payments that came through a provider this year are counted by its
 // name, as Settings › Payments says them, refunded ones among them, as
 // Figures counts this year's: not those recorded by hand or come through
