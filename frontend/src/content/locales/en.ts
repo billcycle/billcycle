@@ -3077,6 +3077,9 @@ export const en = {
     activityNone: "Nothing has happened yet.",
     details: "Details",
     contact: "Contact",
+    // Under the contact's name, as drawn: their role among the customer's people, and once they have signed in, that
+    // they sign in to the portal. Until then the role alone, as the Portal row says how far they have come.
+    contactSignsIn: "{role} · signs in to the portal",
     address: "Address",
     phone: "Phone",
     taxId: "Tax ID",

@@ -415,7 +415,7 @@ describe("a customer's details", () => {
       wrapper.findAll("dt").map((dt, i) => [dt.text(), wrapper.findAll("dd")[i]!.text()]),
     );
     expect(facts).toEqual({
-      Contact: "Dana Whitfield",
+      Contact: "Dana Whitfield Account owner · signs in to the portal",
       Phone: "(207) 555-0186",
       Address: "88 Commercial StreetSuite 2Portland, ME 04101United States",
       "Tax ID": "47-2918360",
@@ -536,6 +536,39 @@ describe("a customer's details", () => {
     vi.useRealTimers();
     const at = wrapper.findAll("dt").findIndex((dt) => dt.text() === "Portal");
     expect(wrapper.findAll("dd")[at]!.text()).toBe("Invited Dec 8, not signed in yet");
+  });
+
+  it("say under the contact's name that they own the account, and that they sign in to the portal once they have", () => {
+    const cases = [
+      { standing: "visited" as const, want: "Account owner · signs in to the portal" },
+      { standing: "invited" as const, want: "Account owner" },
+      { standing: "never" as const, want: "Account owner" },
+    ];
+    for (const c of cases) {
+      const at = c.standing === "never" ? null : "2026-12-08T15:00:00Z";
+      const wrapper = mount(CustomerDetails, {
+        props: {
+          customer: {
+            ...harbor,
+            portal: {
+              ...harbor.portal,
+              standing: c.standing,
+              at,
+              contact: { standing: c.standing, at, password: false },
+            },
+          },
+          canEdit: false,
+        },
+        global: { plugins: [makeRouter()] },
+      });
+      expect(wrapper.get('[data-test="contact-role"]').text(), c.standing).toBe(c.want);
+    }
+    // Nobody to deal with has no role to say.
+    const nobody = mount(CustomerDetails, {
+      props: { customer: juniper, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    expect(nobody.find('[data-test="contact-role"]').exists()).toBe(false);
   });
 
   it("say when the customer is left out of reminders", () => {
