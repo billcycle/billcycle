@@ -161,8 +161,9 @@ func TestFiguresOfNothing(t *testing.T) {
 	}
 }
 
-// Account credit lists each customer holding credit, by name: what payments
-// left over on one row, then each credit note's, the oldest first; with
+// Account credit lists each customer holding credit on one row, by name:
+// all they hold, what payments left over and each credit note's, named by
+// the oldest of those notes, or by none when payments left it all; with
 // their next invoice, the first of their subscriptions to run next, and the
 // open invoice it can be applied to now. Credit held in another currency than
 // the customer is billed in now, which cannot be spent, is left out.
@@ -206,9 +207,7 @@ func TestHoldings(t *testing.T) {
 	}
 	want := []string{
 		"brightwater-orthodontics payments 700 next none on none",
-		"summit-peak-hoa payments 3000 next 2026-12-20 9000 on INV-2026-0432",
-		"summit-peak-hoa CN-2026-0002 15000 next 2026-12-20 9000 on INV-2026-0432",
-		"summit-peak-hoa CN-2026-0004 5000 next 2026-12-20 9000 on INV-2026-0432",
+		"summit-peak-hoa CN-2026-0002 23000 next 2026-12-20 9000 on INV-2026-0432",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("holdings\n%q, want\n%q", got, want)

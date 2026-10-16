@@ -19,10 +19,9 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getCredit is Account credit: the account credit every customer holds, by
-// customer, each credit note's on a row of its own and what payments left
-// over on one, with the customer's next invoice and the open invoice it can
-// be applied to now.
+// getCredit is Account credit: the account credit every customer holds, on
+// a row for each customer, named by the first credit note of it, with the
+// customer's next invoice and the open invoice it can be applied to now.
 func (h *Handler) getCredit(c *gin.Context) {
 	hs, err := h.notes.Holdings(c.Request.Context())
 	if err != nil {

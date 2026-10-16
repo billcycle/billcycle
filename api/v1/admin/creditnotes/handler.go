@@ -274,11 +274,12 @@ func numberOf(inv *models.Invoice) *string {
 	return &n
 }
 
-// holdingResponse is a row of Account credit: the customer; the credit note
-// that holds the credit, by its number and why it was given, null for what
-// payments left over; how much, in the customer's currency; their next
-// invoice, null when none is coming; and the number of the open invoice it
-// can be applied to now, null when they have none.
+// holdingResponse is a row of Account credit, one for each customer
+// holding credit: the customer; the first credit note of what they hold,
+// by its number and why it was given, null when payments left over all of
+// it; how much in all, in the customer's currency; their next invoice, null
+// when none is coming; and the number of the open invoice it can be applied
+// to now, null when they have none.
 type holdingResponse struct {
 	Customer customerResponse `json:"customer"`
 	Note     *noteRefResponse `json:"note"`
