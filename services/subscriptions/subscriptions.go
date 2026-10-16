@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/portal"
 )
 
 // One is a subscription as it is kept: the subscription, its lines in order,
@@ -343,22 +344,60 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 	return out, nil
 }
 
-// History is what happened with the subscription with id, newest first: the
+// History is what happened with the subscription sub, newest first: the
 // most recent limit entries about it, with those of autopay at the invoices
 // it issued, which its page tells among its runs: each try the bank
 // declined, and autopay giving up after the last. A new card asked for is
-// the invoice's news, not the subscription's.
-func (s *Service) History(ctx context.Context, id uint64, limit int) ([]models.Activity, error) {
+// the invoice's news, not the subscription's. Its customer's news that
+// touches it is among them, from its making until it ended (customerNews).
+func (s *Service) History(ctx context.Context, sub models.Subscription, limit int) ([]models.Activity, error) {
+	issued := s.db.Model(&models.Invoice{}).Select("id").Where("subscription_id = ?", sub.ID)
+	news := "subject_kind = ? AND subject_id = ? AND action IN ? AND occurred_at >= ?"
+	args := []any{
+		models.SubjectSubscription, sub.ID, models.SubjectInvoice,
+		[]string{payments.ActionAutopayDeclined, payments.ActionAutopayGaveUp}, issued,
+		models.SubjectCustomer, sub.CustomerID, customerNews, sub.CreatedAt,
+	}
+	// What the customer did after it ended touched it no more.
+	if sub.Status == models.SubscriptionEnded {
+		end, err := s.endedAt(ctx, sub)
+		if err != nil {
+			return nil, err
+		}
+		news += " AND occurred_at <= ?"
+		args = append(args, end)
+	}
 	var out []models.Activity
-	issued := s.db.Model(&models.Invoice{}).Select("id").Where("subscription_id = ?", id)
 	if err := s.db.WithContext(ctx).
-		Where("(subject_kind = ? AND subject_id = ?) OR (subject_kind = ? AND action IN ? AND subject_id IN (?))",
-			models.SubjectSubscription, id, models.SubjectInvoice,
-			[]string{payments.ActionAutopayDeclined, payments.ActionAutopayGaveUp}, issued).
+		Where("(subject_kind = ? AND subject_id = ?) OR (subject_kind = ? AND action IN ? AND subject_id IN (?)) OR ("+
+			news+")", args...).
 		Order("occurred_at DESC").Order("id DESC").Limit(limit).Find(&out).Error; err != nil {
 		return nil, fmt.Errorf("read the subscription's history: %w", err)
 	}
 	return out, nil
+}
+
+// customerNews are the entries about a subscription's customer its History
+// tells among its own, as the drawing has them: autopay turned on, which
+// charges its invoices from then, and turned off, which stops it; and one
+// of their people invited to the portal, where they see it, and may cancel
+// it.
+var customerNews = []string{payments.ActionAutopayOn, payments.ActionAutopayOff, portal.ActionInvited}
+
+// endedAt is when sub, which has ended, ended, as its trail says. One that
+// came across ended in an import has no such entry: it ended before it came,
+// so the moment it came, when it last changed, is as late as it can have.
+func (s *Service) endedAt(ctx context.Context, sub models.Subscription) (time.Time, error) {
+	var last models.Activity
+	if err := s.db.WithContext(ctx).Select("occurred_at").
+		Where("subject_kind = ? AND subject_id = ? AND action = ?", models.SubjectSubscription, sub.ID, ActionEnded).
+		Order("occurred_at DESC").Order("id DESC").Limit(1).Find(&last).Error; err != nil {
+		return time.Time{}, fmt.Errorf("read when the subscription ended: %w", err)
+	}
+	if last.OccurredAt.IsZero() {
+		return sub.UpdatedAt, nil
+	}
+	return last.OccurredAt, nil
 }
 
 // ready is a subscription as it will be kept, its lines checked, and its

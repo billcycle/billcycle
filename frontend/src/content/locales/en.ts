@@ -5743,11 +5743,13 @@ export const en = {
       // A change that left it no run to come, and its last run.
       historyEnded: "{who} ended it",
       historyEndedItself: "Ended, its last invoice made",
-      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send; and one autopay
-      // paid: "Ran: INV-2026-0395, paid by autopay".
+      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send; one autopay
+      // paid, by what it charged, its fee with it: "Ran: INV-2026-0395, charged $978.50"; and one autopay does not
+      // charge: "Ran: INV-2026-0402, $240.00, emailed to pay".
       historyRan: "Ran: {number}, {amount}",
       historyRanDraft: "Ran: a draft of {amount}, for you to send",
-      historyRanAutopay: "Ran: {number}, paid by autopay",
+      historyRanAutopay: "Ran: {number}, charged {amount}",
+      historyRanEmailed: "Ran: {number}, {amount}, emailed to pay",
       // The payment that paid a run's invoice, by how it came: "INV-2026-0382 paid with PayPal", "INV-2026-0395 paid
       // with Visa ••4242".
       historyPaidWith: "{number} paid with {text}",
@@ -5758,6 +5760,11 @@ export const en = {
       historyTryBy: "Try {number} declined. {text} Tried now by {who}.",
       historyTryByBare: "Try {number} declined. Tried now by {who}.",
       historyGaveUp: "Autopay stopped after its last try at {number} was declined",
+      // Its customer's autopay turned on, by the method it charges, and off; and one of their people invited to the
+      // portal: "Sam Ortiz invited Hannah Lee to the portal".
+      historyAutopayOn: "{who} turned on autopay with {text}",
+      historyAutopayOff: "{who} turned off autopay",
+      historyInvited: "{who} invited {text} to the portal",
       // What staff did to it, and a pause BillCycle ended on its day: "Sam Ortiz paused it until Dec 15".
       historyRanNow: "{who} ran the {day} run now",
       historyStartedNow: "{who} started it now",

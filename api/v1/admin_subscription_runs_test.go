@@ -54,6 +54,7 @@ type subscriptionPageBody struct {
 			Method    string    `json:"method"`
 			Reference string    `json:"reference"`
 			Credit    bool      `json:"credit"`
+			Charged   int64     `json:"charged"`
 			PaidAt    time.Time `json:"paid_at"`
 		} `json:"paid_with"`
 		SentAt *time.Time `json:"sent_at"`
@@ -131,7 +132,8 @@ func TestRunningTheSubscriptions(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
 		body: checkBody(inv.Total, *inv.Number, inv.Total)}), http.StatusCreated, "")
 	if got := page().Invoices[0]; got.Standing != "paid" || got.PaidOn == "" || got.PaidWith == nil ||
-		got.PaidWith.Method != "check" || got.PaidWith.Reference != "3134" || got.PaidWith.Credit {
+		got.PaidWith.Method != "check" || got.PaidWith.Reference != "3134" || got.PaidWith.Credit ||
+		got.PaidWith.Charged != 0 {
 		t.Errorf("paid, it is %+v, with %+v", got, got.PaidWith)
 	} else {
 		// The history tells of the check at the moment it was recorded.

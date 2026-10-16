@@ -401,7 +401,7 @@ func (h *Handler) page(c *gin.Context, id uint64) {
 		response.Fail(c, err)
 		return
 	}
-	history, err := h.subscriptions.History(ctx, id, historyLimit)
+	history, err := h.subscriptions.History(ctx, one.Subscription, historyLimit)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -507,8 +507,10 @@ type issuedResponse struct {
 // paidWithResponse is how a paid invoice was paid, as a list says it: the
 // payment's method and what staff wrote with it, the card or the bank account
 // it was paid online with, or the customer's account credit; whether autopay
-// charged it; and the moment it paid the invoice, at which the history tells
-// of it ("INV-2026-0382 paid with PayPal").
+// charged it, and what it charged, the processing fee with it, which the
+// history says of its run ("Ran: INV-2026-0395, charged $978.50"), 0 for a
+// payment autopay did not make; and the moment it paid the invoice, at which
+// the history tells of it ("INV-2026-0382 paid with PayPal").
 type paidWithResponse struct {
 	Method    string    `json:"method"`
 	Reference string    `json:"reference"`
@@ -517,6 +519,7 @@ type paidWithResponse struct {
 	Last4     string    `json:"last4"`
 	Credit    bool      `json:"credit"`
 	Autopay   bool      `json:"autopay"`
+	Charged   int64     `json:"charged"`
 	PaidAt    time.Time `json:"paid_at"`
 }
 
@@ -544,6 +547,9 @@ func issuedOf(issued subsvc.Issued, today string) []issuedResponse {
 				Method: p.Payment.Method, Reference: p.Payment.Reference, Card: p.Payment.CardBrand,
 				Bank: p.Payment.BankName, Last4: p.Payment.Last4, Credit: p.Credit, Autopay: p.Payment.Autopay,
 				PaidAt: p.At(),
+			}
+			if p.Payment.Autopay {
+				r.PaidWith.Charged = p.Payment.Gross()
 			}
 		}
 		out = append(out, r)
