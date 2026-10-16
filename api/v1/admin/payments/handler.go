@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customfields"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
@@ -379,8 +380,11 @@ type sumResponse struct {
 // AutopaySince is the agreement autopay charges the PayPal account it was
 // paid from under, while it does, which the page says under the account:
 // since when it is saved for autopay, and who agreed; null for any other
-// payment. Fields are the business's own fields on payments, every one in
-// its order, with what the payment holds in each, as staff see them all.
+// payment. Saved is the card it was paid with as the customer has it saved
+// now, whose expiry the page says under the card; null for any other way,
+// and for a card they have not saved. Fields are the business's own fields
+// on payments, every one in its order, with what the payment holds in each,
+// as staff see them all.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string         `json:"provider_payment"`
@@ -410,6 +414,7 @@ type paymentResponse struct {
 	Contact       string                  `json:"contact"`
 	BankEmails    []bankEmailResponse     `json:"bank_emails"`
 	AutopaySince  *agreementResponse      `json:"autopay_since"`
+	Saved         *savedResponse          `json:"saved"`
 	// ProviderFee and DisputeFee are pointers so that a fee of nothing is
 	// told apart from one not known yet.
 	ProviderFee         *int64        `json:"provider_fee"`
@@ -477,13 +482,18 @@ type receiptEmailResponse struct {
 // paidResponse is how much of a payment went to one invoice, and what the
 // invoice was for: as the payment came in, or, from the account credit it
 // left (FromCredit), on the day AppliedOn, as AppliedBy, by name, applied it.
+// RunSent is when the subscription's run that made the invoice sent it,
+// which the payment's trail starts with ("INV-2026-0395 issued by its
+// subscription"); null for an invoice no run sent: one made otherwise, or a
+// run's draft staff sent.
 type paidResponse struct {
-	Number     string `json:"number"`
-	Title      string `json:"title"`
-	Amount     int64  `json:"amount"`
-	FromCredit bool   `json:"from_credit"`
-	AppliedOn  string `json:"applied_on"`
-	AppliedBy  string `json:"applied_by"`
+	Number     string     `json:"number"`
+	Title      string     `json:"title"`
+	Amount     int64      `json:"amount"`
+	FromCredit bool       `json:"from_credit"`
+	AppliedOn  string     `json:"applied_on"`
+	AppliedBy  string     `json:"applied_by"`
+	RunSent    *time.Time `json:"run_sent"`
 }
 
 // trailResponse is one thing that happened to a payment: who did what, and
@@ -516,6 +526,10 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	}
 	if a := f.AutopaySince; a != nil {
 		out.AutopaySince = &agreementResponse{How: a.How, AgreedBy: a.AgreedBy, AgreedAt: a.AgreedAt.UTC()}
+	}
+	if f.Saved != nil {
+		saved := savedOf(*f.Saved)
+		out.Saved = &saved
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
@@ -584,10 +598,18 @@ func newPaidResponses(in []paysvc.Paid) []paidResponse {
 		if p.Invoice.Number != nil {
 			number = *p.Invoice.Number
 		}
-		out = append(out, paidResponse{
+		r := paidResponse{
 			Number: number, Title: p.Invoice.Title, Amount: p.Amount, FromCredit: p.Credit, AppliedOn: p.AppliedOn,
 			AppliedBy: p.AppliedBy,
-		})
+		}
+		// A run sends its invoice as BillCycle, which nobody scheduled
+		// (services/invoices scheduleRun); a draft of a run staff sent says
+		// who did.
+		if inv := p.Invoice; inv.SubscriptionID != nil && inv.SentAt != nil && inv.SentBy == audit.System.Name {
+			at := inv.SentAt.UTC()
+			r.RunSent = &at
+		}
+		out = append(out, r)
 	}
 	return out
 }

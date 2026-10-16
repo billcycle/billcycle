@@ -115,6 +115,11 @@ func TestChargingThroughTheAPI(t *testing.T) {
 		p.Trail[0].Details["charged"] != true {
 		t.Errorf("its trail: %+v", p.Trail)
 	}
+	// Its page has the card as saved, whose expiry it says under the card.
+	if p.Saved == nil || p.Saved.ID != visa.ID || p.Saved.Last4 != "4242" || p.Saved.ExpMonth != visa.ExpMonth ||
+		p.Saved.ExpYear != visa.ExpYear {
+		t.Errorf("paid with %+v, saved as %+v", p.Saved, visa)
+	}
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/charges", cookie: sam,
 		body: charge(true)}), http.StatusConflict, "conflict")
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/charges", cookie: sam,

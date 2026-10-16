@@ -121,6 +121,9 @@ describe("a try autopay made that the bank declined", () => {
     const row = card("What it was for").get("tbody tr");
     expect(row.findAll("td").map((td) => td.text())).toEqual(["INV-2026-0004", "Website care, December", "$1,038.69"]);
     expect(row.get("a").attributes("href")).toBe("/invoices/INV-2026-0004");
+    expect(row.classes()).toEqual(["bc-row-open"]);
+    // What it tried is on the left, and the details on the right, from 1200 pixels wide, as drawn.
+    expect(wrapper!.findAll(".row.g-4 > div").map((d) => d.classes()[0])).toEqual(["col-xl-7", "col-xl-5"]);
     expect(details()).toEqual([
       ["Customer", "Harbor & Pine Dental"],
       ["Method", "VISAVisa ••4242Expires 08/28"],
@@ -138,6 +141,13 @@ describe("a try autopay made that the bank declined", () => {
     ]);
     expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["accent"], [], ["danger"]]);
     expect(wrapper!.get(".bc-tl li.danger a").attributes("href")).toBe("/payment-events/evt_3Qd9");
+  });
+
+  it("opens the invoice from the whole row of what it was for, a click on its link being the link's own", async () => {
+    const router = await open();
+    await card("What it was for").findAll("tbody td")[2]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0004");
   });
 
   it("says who tried it now, an earlier try with no next, and a bank account with no fee and no code", async () => {

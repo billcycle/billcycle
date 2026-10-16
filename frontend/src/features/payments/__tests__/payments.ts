@@ -224,6 +224,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
       {
         number: "INV-2026-0402",
@@ -232,6 +233,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     credit: 0,
@@ -248,6 +250,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     contact: "Maya Brooks",
     bank_emails: [],
     autopay_since: null,
+    saved: null,
     fields: [],
     ...more,
   };
@@ -300,6 +303,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     credit: 0,
@@ -316,6 +320,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     contact: "Dana Whitlock",
     bank_emails: [],
     autopay_since: null,
+    saved: null,
     fields: [],
     ...more,
   };
@@ -402,6 +407,7 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     credit: 0,
@@ -427,6 +433,7 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
     contact: "Rosa Delgado",
     bank_emails: [bankEmail("bank_started", at(16, 40, 4))],
     autopay_since: null,
+    saved: null,
     fields: [],
     ...more,
   };
@@ -663,6 +670,7 @@ export function chargedVisa(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     refundable: 233730 + 7012,

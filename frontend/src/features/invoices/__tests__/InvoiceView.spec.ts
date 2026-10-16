@@ -167,6 +167,7 @@ const payment: Payment = {
       from_credit: false,
       applied_on: "",
       applied_by: "",
+      run_sent: null,
     },
   ],
   credit: 0,
@@ -183,6 +184,7 @@ const payment: Payment = {
   contact: "",
   bank_emails: [],
   autopay_since: null,
+  saved: null,
   fields: [],
 };
 
@@ -1117,6 +1119,7 @@ describe("money given back from an invoice", () => {
               from_credit: false,
               applied_on: "",
               applied_by: "",
+              run_sent: null,
             },
           ],
         },

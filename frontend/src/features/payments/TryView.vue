@@ -31,11 +31,11 @@ import { startSentence } from "@/utils/words";
 // Settings › Autopay & retries had it, or after one the bank wanted approved; an invoice paid or voided since says so
 // instead.
 // On the left what it tried to charge, to which card, with the card fee on top, and that it moved nothing; and the
-// invoice it was for, which opens it. On the right its details, with the card's expiry while the card is still saved,
-// how it was made (by autopay itself, or tried now by staff), and the bank's code by the payment provider's name; then
-// its trail, the latest first: the next try, while this is the latest, the email that told the customer it failed, with
-// the day it said autopay would try again, and what the provider said of it, each event leading to Payment events for a
-// role that may read them.
+// invoice it was for, whose row opens it. On the right its details, with the card's expiry while the card is still
+// saved, how it was made (by autopay itself, or tried now by staff), and the bank's code by the payment provider's
+// name; then its trail, the latest first: the next try, while this is the latest, the email that told the customer it
+// failed, with the day it said autopay would try again, and what the provider said of it, each event leading to Payment
+// events for a role that may read them.
 //
 // Try now makes the invoice's next try at once, for a role that may charge, while autopay is retrying it; Ask for a new
 // card emails the customer for another, for a role that may turn autopay on, while the invoice is due and autopay was
@@ -110,6 +110,12 @@ const feeLine = computed(() =>
     : "",
 );
 const expires = computed(() => (tr.value?.charged ? expiry(tr.value.charged) : ""));
+// The row of What it was for opens the invoice, as drawn; a click on its link is the link's own.
+function openInvoice(event: MouseEvent): void {
+  if (tr.value && !(event.target as Element).closest("a, button, input")) {
+    void router.push({ name: "admin-invoice", params: { number: tr.value.invoice } });
+  }
+}
 const how = computed(() =>
   tr.value?.by ? t("payments.view.autopayNow", { who: tr.value.by }) : t("payments.tryView.own"),
 );
@@ -277,7 +283,7 @@ const emailed = (who: string): string =>
     </div>
 
     <div class="row g-4">
-      <div class="col-lg-7 d-grid gap-4 align-content-start">
+      <div class="col-xl-7 d-grid gap-4 align-content-start">
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
@@ -328,7 +334,7 @@ const emailed = (who: string): string =>
                 </tr>
               </thead>
               <tbody>
-                <tr>
+                <tr class="bc-row-open" @click="openInvoice">
                   <td>
                     <RouterLink
                       :to="{ name: 'admin-invoice', params: { number: tr.invoice } }"
@@ -344,7 +350,7 @@ const emailed = (who: string): string =>
           </div>
         </div>
       </div>
-      <div class="col-lg-5 d-grid gap-4 align-content-start">
+      <div class="col-xl-5 d-grid gap-4 align-content-start">
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">

@@ -6230,6 +6230,8 @@ export const en = {
       refunds: "Refunds",
       byHandRefunds:
         "A check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the balance right.",
+      // A check's, as the drawing has it.
+      checkRefunds: "A check is refunded outside BillCycle; record it here as a refund to keep the balance right.",
       // One paid online, until any of it has gone back: "Nothing refunded. Refund all or part, the card fee too; Stripe
       // keeps its own fee either way.", Refund all or part opening the refund window; without a card fee, no fee to
       // name. What the provider keeps of its own, by its name, ends it.
@@ -6293,6 +6295,8 @@ export const en = {
       details: "Details",
       customer: "Customer",
       method: "Method",
+      // Under a card, its expiry as it is saved now: "Expires 08/28".
+      expires: "Expires {date}",
       // Under the method of one paid with PayPal, the account it came from: "Paid from stay@blueheroninn.example".
       paidFromAccount: "Paid from {email}",
       // Under it, while autopay charges the account, since when and who agreed: "Saved for autopay since, by Martha
@@ -6398,6 +6402,9 @@ export const en = {
         bank_started: "Emailed {who}: received, pending until the bank clears it",
         bank_returned: "Emailed {who}: the bank returned the payment",
       },
+      // Where it starts, an invoice it paid that a subscription's run sent, at the moment it did: "INV-2026-0395
+      // issued by its subscription".
+      issuedByRun: "{number} issued by its subscription",
       // What the payment provider said of it, each event by its name, which leads to it on Payment events: "Stripe
       // confirmed it: payment_intent.succeeded" once the payment went through, "Stripe: payment_intent.processing", and
       // one BillCycle could not apply, which waits for staff: "Stripe: charge.dispute.created, which failed to process".

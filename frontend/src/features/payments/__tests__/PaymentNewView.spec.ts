@@ -58,6 +58,7 @@ const recorded = payment({
       from_credit: false,
       applied_on: "",
       applied_by: "",
+      run_sent: null,
     },
   ],
 });

@@ -98,13 +98,20 @@ type paymentBody struct {
 	Contact         string `json:"contact"`
 	CreatedAt       string `json:"created_at"`
 	Paid            []struct {
-		Number     string `json:"number"`
-		Title      string `json:"title"`
-		Amount     int64  `json:"amount"`
-		FromCredit bool   `json:"from_credit"`
-		AppliedOn  string `json:"applied_on"`
-		AppliedBy  string `json:"applied_by"`
+		Number     string     `json:"number"`
+		Title      string     `json:"title"`
+		Amount     int64      `json:"amount"`
+		FromCredit bool       `json:"from_credit"`
+		AppliedOn  string     `json:"applied_on"`
+		AppliedBy  string     `json:"applied_by"`
+		RunSent    *time.Time `json:"run_sent"`
 	} `json:"paid"`
+	Saved *struct {
+		ID       uint64 `json:"id"`
+		Last4    string `json:"last4"`
+		ExpMonth int    `json:"exp_month"`
+		ExpYear  int    `json:"exp_year"`
+	} `json:"saved"`
 	Trail []struct {
 		ActorKind string         `json:"actor_kind"`
 		ActorName string         `json:"actor_name"`
@@ -202,7 +209,7 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	if made.listedPaymentBody != listed || made.CreatedAt == "" || len(made.Paid) != 2 ||
 		made.Paid[0].Number != first.Number || made.Paid[0].Title != "Website redesign" ||
 		made.Paid[0].Amount != first.Total || made.Paid[1].Number != second.Number || made.Paid[1].Amount != 10000 ||
-		len(made.Trail) != 1 || made.Trail[0].Action != "payments.recorded" || made.Trail[0].ActorKind != "staff" ||
+		made.Paid[0].RunSent != nil || made.Saved != nil || len(made.Trail) != 1 || made.Trail[0].Action != "payments.recorded" || made.Trail[0].ActorKind != "staff" ||
 		made.Trail[0].ActorName != "Sam Ortiz" || made.Trail[0].Details["reference"] != "3134" ||
 		made.ProviderFee != nil || made.FeeCurrency != "" || !strings.Contains(created, `"provider_fee":null`) {
 		t.Fatalf("recorded: %s", created)
