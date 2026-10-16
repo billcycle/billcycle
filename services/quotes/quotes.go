@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -713,7 +714,9 @@ var standsActions = []string{
 // to staff, without its bytes, nil for none; and Invoices and Invites are
 // what it started beside the subscription: the invoices it made, each as it
 // stands now, and the portal invites and sign-in links sent to its
-// customer's contact since, the first first. A quote approved before
+// customer's contact since, the first first, with SignedIn, once there are
+// any, the addresses of the customer's people who have signed in to the
+// portal, whose invite has done its work. A quote approved before
 // approvals were kept has none of them.
 // Scheduled are the drafts among Invoices that a send waits for, by ID: the
 // deposit, and what the approval or a run sends, until it goes; a draft
@@ -727,6 +730,7 @@ type Page struct {
 	Proof     *models.StoredFile
 	Invoices  []models.Invoice
 	Invites   []models.Activity
+	SignedIn  []string
 	Scheduled []uint64
 }
 
@@ -810,6 +814,20 @@ func (s *Service) started(ctx context.Context, p *Page) error {
 		models.SubjectCustomer, p.Quote.CustomerID, []string{portal.ActionInvited, portal.ActionLinkSent},
 		d.DecidedAt).Order("id").Find(&p.Invites).Error; err != nil {
 		return fmt.Errorf("read the portal invites since the quote was approved: %w", err)
+	}
+	if len(p.Invites) == 0 {
+		return nil
+	}
+	// Where each invite stands now, as the drawing badges it: once the
+	// person it went to has signed in, it has done its work.
+	members, err := people.Of(ctx, s.db, p.Quote.CustomerID)
+	if err != nil {
+		return err
+	}
+	for _, m := range members {
+		if m.Membership.VisitedAt != nil && m.Person.Email != "" {
+			p.SignedIn = append(p.SignedIn, m.Person.Email)
+		}
 	}
 	return nil
 }

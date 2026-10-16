@@ -50,10 +50,11 @@ type approvedBody struct {
 			Scheduled bool `json:"scheduled"`
 		} `json:"invoices"`
 		Invites []struct {
-			Kind  string `json:"kind"`
-			To    string `json:"to"`
-			Email string `json:"email"`
-			By    string `json:"by"`
+			Kind   string `json:"kind"`
+			To     string `json:"to"`
+			Email  string `json:"email"`
+			By     string `json:"by"`
+			Active bool   `json:"active"`
 		} `json:"invites"`
 		Waiting *struct {
 			On     string `json:"on"`
@@ -138,8 +139,25 @@ func TestApprovingAQuoteThroughTheAPI(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[approvedBody](t, rec); got.Decision == nil || got.Started == nil ||
 		len(got.Started.Invites) != 1 || got.Started.Invites[0].Kind != "link_sent" ||
-		got.Started.Invites[0].By != "Sam Ortiz" || got.Started.Invites[0].To == "" {
+		got.Started.Invites[0].By != "Sam Ortiz" || got.Started.Invites[0].To == "" ||
+		got.Started.Invites[0].Active {
 		t.Errorf("page %+v", got.Started)
+	}
+	// Once the contact has signed in, the link has done its work, which
+	// the page says of it.
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Model(&models.Membership{}).Where("customer_id = ? AND role = ?", kestrel.ID, models.MemberOwner).
+		Update("visited_at", time.Now().UTC()).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[approvedBody](t, rec); got.Started == nil || len(got.Started.Invites) != 1 ||
+		!got.Started.Invites[0].Active {
+		t.Errorf("once the contact signed in, page %+v", got.Started)
 	}
 
 	// The subscription it made names the approval on its page; one made

@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -578,6 +579,52 @@ func TestAnInvoiceTheApprovalCannotSendAtOnce(t *testing.T) {
 	var sent models.Invoice
 	if err := w.db.Take(&sent, dep.ID).Error; err != nil || sent.IsDraft() {
 		t.Fatalf("deposit = %+v, %v; want it sent", sent, err)
+	}
+}
+
+// An approved quote's page says where each portal invite sent since stands:
+// once whoever it went to has signed in to the portal, it has done its
+// work. Their people that cannot be read is the server's failure.
+func TestAnApprovedQuotesInvitesSayWhoSignedIn(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	q := w.offered(t, c, nil)
+	approved := w.approve(t, q.Number, yes)
+	invite := models.Activity{
+		OccurredAt: approved.Decision.DecidedAt.Add(time.Minute), ActorKind: models.ActorStaff,
+		ActorName: "Sam Ortiz", Action: portal.ActionInvited, CustomerID: &c.ID,
+		Details:     `{"contact":"Gerald Park","to":"NORTHWIND-CYCLES@example.com"}`,
+		SubjectKind: models.SubjectCustomer, SubjectID: &c.ID,
+	}
+	if err := w.db.Create(&invite).Error; err != nil {
+		t.Fatal(err)
+	}
+	signedIn := func() []string {
+		t.Helper()
+		p, err := w.svc.Page(t.Context(), q.Number)
+		if err != nil || len(p.Invites) != 1 {
+			t.Fatalf("Page = %+v, %v; want the invite", p, err)
+		}
+		return p.SignedIn
+	}
+	if got := signedIn(); len(got) != 0 {
+		t.Errorf("before the contact signs in, signed in = %v, want nobody", got)
+	}
+	if err := w.db.Model(&models.Membership{}).Where("customer_id = ?", c.ID).
+		Update("visited_at", now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := signedIn(); !slices.Equal(got, []string{c.Email}) {
+		t.Errorf("once the contact signed in, signed in = %v, want %s", got, c.Email)
+	}
+
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "customer_people"})
+	_, err := w.svc.Page(t.Context(), q.Number)
+	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read the customers' people") {
+		t.Fatalf("got %v, want the failure to read their people", err)
+	}
+	if _, ok := apierr.As(err); ok {
+		t.Errorf("the failure %v reads as the client's fault", err)
 	}
 }
 

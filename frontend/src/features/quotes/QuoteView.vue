@@ -352,7 +352,8 @@ const declineRows = computed(() => {
 // subscription, what it bills from the quote a month and from when, for one it made; what it bills once, when the
 // subscription bills it, until the run that does, by its lines, with the day and what the run bills besides; the
 // invoices, by number once sent, with what each is for and when it is due, and one waiting to go being sent; and the
-// invites.
+// invites, each badged where it stands now, as the drawing badges it: Invited (or Sent, for a sign-in link) until
+// whoever it went to has signed in to the portal, then Active.
 interface StartedItem {
   key: string;
   icon: string;
@@ -448,7 +449,9 @@ const startedItems = computed(() => {
       title: t(invited ? "quotes.view.startedInvite" : "quotes.view.startedLink", { to: inv.to || inv.email }),
       sub: t("quotes.view.startedSentBy", { who: inv.by, date: shortDay(inv.sent_at) }),
       to: { name: "admin-customer", params: { slug: x.customer.slug } },
-      badge: { label: t(invited ? "quotes.view.invited" : "quotes.view.linkSent"), tone: "accent" },
+      badge: inv.active
+        ? { label: t("quotes.view.active"), tone: "ok" }
+        : { label: t(invited ? "quotes.view.invited" : "quotes.view.linkSent"), tone: "accent" },
     });
   });
   return out;

@@ -352,13 +352,16 @@ type startedInvoiceResponse struct {
 
 // inviteResponse is a portal invite, "invited" as the customer was added, or
 // a sign-in link sent them since, "link_sent": whom it went to, by name and
-// address, who sent it, and when.
+// address, who sent it, and when; and whether whoever has that address has
+// signed in to the portal since, active, so that the row says where their
+// access stands now.
 type inviteResponse struct {
 	Kind   string    `json:"kind"`
 	To     string    `json:"to"`
 	Email  string    `json:"email"`
 	By     string    `json:"by"`
 	SentAt time.Time `json:"sent_at"`
+	Active bool      `json:"active"`
 }
 
 // joinsResponse is the subscription a quote's lines billed every month are
@@ -482,6 +485,7 @@ func newStartedResponse(p *qsvc.Page, today string) *startedResponse {
 		out.Invites = append(out.Invites, inviteResponse{
 			Kind: strings.TrimPrefix(a.Action, "portal."), To: d.Contact, Email: d.To, By: a.ActorName,
 			SentAt: a.OccurredAt,
+			Active: d.To != "" && slices.ContainsFunc(p.SignedIn, func(e string) bool { return strings.EqualFold(e, d.To) }),
 		})
 	}
 	return out

@@ -705,6 +705,7 @@ describe("a quote approved for its customer", () => {
               scheduled: true,
             },
           ],
+          // Dana has signed in since; the office's link and Jamie's invite wait.
           invites: [
             {
               kind: "invited",
@@ -712,6 +713,7 @@ describe("a quote approved for its customer", () => {
               email: "dana@harborpine.example",
               by: "Sam Ortiz",
               sent_at: new Date(2026, 11, 4, 15, 48).toISOString(),
+              active: true,
             },
             {
               kind: "link_sent",
@@ -719,6 +721,15 @@ describe("a quote approved for its customer", () => {
               email: "office@harborpine.example",
               by: "Alex Rivera",
               sent_at: new Date(2026, 11, 8, 9, 0).toISOString(),
+              active: false,
+            },
+            {
+              kind: "invited",
+              to: "Jamie Cole",
+              email: "jamie@harborpine.example",
+              by: "Sam Ortiz",
+              sent_at: new Date(2026, 11, 8, 10, 0).toISOString(),
+              active: false,
             },
           ],
         },
@@ -751,13 +762,19 @@ describe("a quote approved for its customer", () => {
       },
       {
         icon: "bi-person-check",
-        text: "Portal invite to Dana Whitfield | Sent by Sam Ortiz on Dec 4 | Invited",
+        text: "Portal invite to Dana Whitfield | Sent by Sam Ortiz on Dec 4 | Active",
+        href: "/customers/harbor-pine-dental",
+        badge: "ok",
+      },
+      {
+        icon: "bi-person-check",
+        text: "Sign-in link to office@harborpine.example | Sent by Alex Rivera on Dec 8 | Sent",
         href: "/customers/harbor-pine-dental",
         badge: "accent",
       },
       {
         icon: "bi-person-check",
-        text: "Sign-in link to office@harborpine.example | Sent by Alex Rivera on Dec 8 | Sent",
+        text: "Portal invite to Jamie Cole | Sent by Sam Ortiz on Dec 8 | Invited",
         href: "/customers/harbor-pine-dental",
         badge: "accent",
       },

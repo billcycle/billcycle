@@ -4443,6 +4443,8 @@ export const en = {
       startedSentBy: "Sent by {who} on {date}",
       invited: "Invited",
       linkSent: "Sent",
+      // Once whoever it went to has signed in to the portal, as the drawing badges the invite.
+      active: "Active",
       // After Mark approved: "QUO-2026-0090 is approved."
       approvedToast: "{number} is approved.",
       // In More, while no run has billed what an approved quote started; and once it has moved: "QUO-2026-0091 now
