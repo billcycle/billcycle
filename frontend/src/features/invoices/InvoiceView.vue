@@ -846,7 +846,7 @@ function wasVoided(s: Sent): void {
       </div>
     </div>
     <div v-if="paidAlert" class="alert alert-success d-flex gap-2 align-items-start" role="status">
-      <i class="bi bi-check-circle flex-none mt-1" aria-hidden="true"></i>
+      <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
       <I18nT :keypath="paidAlert.keypath" tag="div" class="flex-grow-1 min-w-0" scope="global" :plural="paidAlert.n">
         <template #paid
           ><b>{{ paidAlert.paid }}</b></template

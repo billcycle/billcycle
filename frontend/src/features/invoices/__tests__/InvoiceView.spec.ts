@@ -820,7 +820,8 @@ describe("payments towards an invoice", () => {
     expect(alert.attributes("role")).toBe("status");
     expect(alert.text()).toBe("Paid by Check 3134 on December 8, 2026: $1,038.69, recorded by Sam Ortiz.");
     expect(alert.get("b").text()).toBe("Paid by Check 3134");
-    expect(alert.find(".bi-check-circle").exists()).toBe(true);
+    // The drawing's notices carry the filled icon of their tone.
+    expect(alert.find(".bi-check-circle-fill").exists()).toBe(true);
     // Its box says what it came to, not the nothing left, with when and how it was paid; nothing is asked for.
     expect(summary().get(".bc-label").text()).toBe("Paid in full");
     expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
