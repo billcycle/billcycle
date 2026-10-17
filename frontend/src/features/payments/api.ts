@@ -359,7 +359,9 @@ export interface OpenInvoice {
 // customer's currency, which a payment from them is in; next, the number the payment would take; today, the
 // business's day, which says what is late; send_to, every address their invoices go to, where the receipt is
 // emailed; and payment_fields, the business's own fields a payment from them must hold, each required, which the
-// window recording a payment from each of several customers asks for. Record a payment asks for every field itself.
+// window recording a payment from each of several customers asks for. Record a payment asks for every field itself,
+// and says the day credit left over comes off, next_invoice, the day their next invoice is made ("" when none of their
+// subscriptions will make one), and that the payment shows in their portal at once only where they have it, portal.
 export interface Open {
   customer: CustomerRef;
   currency: string;
@@ -368,6 +370,8 @@ export interface Open {
   today: string;
   send_to: string[];
   payment_fields: FieldShape[];
+  next_invoice: string;
+  portal: boolean;
 }
 
 // Apply is how much of a payment goes to one invoice, by its number (applyRequest).

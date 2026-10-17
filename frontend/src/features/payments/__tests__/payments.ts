@@ -483,7 +483,8 @@ export const soonInvoice: OpenInvoice = {
 };
 
 // openFor is the open invoices of Osprey Charter Services as recording a payment lists them, with the number the
-// payment would take, and none of the business's fields asked of a payment from them, unless more says otherwise.
+// payment would take, and none of the business's fields asked of a payment from them, no subscription to make their
+// next invoice and no portal, unless more says otherwise.
 export function openFor(more: Partial<Open> = {}): Open {
   return {
     customer: ospreyRef,
@@ -493,6 +494,8 @@ export function openFor(more: Partial<Open> = {}): Open {
     today: "2026-12-08",
     send_to: ["will@ospreycharter.example"],
     payment_fields: [],
+    next_invoice: "",
+    portal: false,
     ...more,
   };
 }

@@ -279,6 +279,10 @@ type Open struct {
 	// every field asks for, so that it is not refused for one it never
 	// showed: the window recording a payment from each of several customers.
 	Asked []models.CustomField
+	// Portal is whether any of their people was ever sent a way into the
+	// portal or signed in (models.PortalStanding), where a payment recorded
+	// shows at once, which the page says only then.
+	Portal bool
 }
 
 // Open is the open invoices of the customer whose slug is slug.
@@ -309,6 +313,8 @@ func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
 		return nil, err
 	}
 	out.ReceiptsTo = out.Customer.ReceiptsTo(members)
+	standing, _ := models.PortalStanding(members)
+	out.Portal = standing != models.PortalNever
 	if out.Asked, err = customfields.Asked(ctx, s.db, models.FieldOnPayment, out.Customer); err != nil {
 		return nil, err
 	}

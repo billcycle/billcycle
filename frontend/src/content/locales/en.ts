@@ -6492,6 +6492,7 @@ export const en = {
       leftOver: "What is left over",
       keepCredit: "Keep {amount} as account credit",
       keepCreditHelp: "It comes off their next invoice on its own.",
+      keepCreditHelpOn: "It comes off their next invoice on its own, on {day}.",
       markGiveBack: "Mark {amount} to give back",
       markGiveBackHelp: "Listed under Refunds until it is returned.",
       stillOwed: "What is still owed",
@@ -6517,6 +6518,7 @@ export const en = {
       startNote: "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
       // Under the button: "It takes the number PAY-2026-0415."
       takesNumber: "It takes the number {number}.",
+      takesNumberPortal: "It takes the number {number}, and shows in their portal at once.",
       recorded: "{number} recorded: {amount} from {customer}.",
     },
     // Recording a payment towards one invoice, in a window over it.

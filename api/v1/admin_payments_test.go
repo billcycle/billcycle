@@ -140,13 +140,42 @@ type openInvoiceBody struct {
 }
 
 // openBody is a customer's open invoices, and the number a payment from them
-// would take.
+// would take; the day their next invoice is made, and whether they have the
+// portal.
 type openBody struct {
-	Customer namedBody         `json:"customer"`
-	Currency string            `json:"currency"`
-	Invoices []openInvoiceBody `json:"invoices"`
-	Next     string            `json:"next"`
-	Today    string            `json:"today"`
+	Customer    namedBody         `json:"customer"`
+	Currency    string            `json:"currency"`
+	Invoices    []openInvoiceBody `json:"invoices"`
+	Next        string            `json:"next"`
+	Today       string            `json:"today"`
+	NextInvoice string            `json:"next_invoice"`
+	Portal      bool              `json:"portal"`
+}
+
+// Recording a payment says when credit left over comes off, the day the
+// customer's next invoice is made, and that the payment shows in their
+// portal once any of their people was sent a way in.
+func TestRecordingAPaymentSaysWhatComesOfIt(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	path := "/api/v1/admin/payments/open/kestrel-law"
+	rec := a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if open := decode[openBody](t, rec); open.NextInvoice != "" || open.Portal ||
+		!strings.Contains(rec.Body.String(), `"next_invoice":""`) {
+		t.Fatalf("with no subscription and never invited: %s", rec.Body)
+	}
+
+	start := firstOfMonths(2)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", start)}), http.StatusCreated, "")
+	if err := a.db.Model(&models.Membership{}).Where("invited_at IS NULL").Update("invited_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if open := decode[openBody](t, a.do(request{method: http.MethodGet, path: path, cookie: sam})); open.NextInvoice != start ||
+		!open.Portal {
+		t.Errorf("with a subscription and invited: %+v", open)
+	}
 }
 
 // checkBody is check 3134 from Kestrel Law for amount, shared between the
@@ -741,6 +770,8 @@ func TestPaymentsWhenTheDatabaseFails(t *testing.T) {
 		{"what recording offers", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/choices"}},
 		{"what is open", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
 		{"what a payment must hold", q("custom_fields", 0),
+			request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
+		{"when their next invoice is made", q("subscriptions", 0),
 			request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
 		{"recording one", trail, request{method: http.MethodPost, path: "/api/v1/admin/payments",
 			body: checkBody(100, sent.Number, 100)}},

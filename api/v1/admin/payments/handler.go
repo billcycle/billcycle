@@ -696,7 +696,11 @@ type choicesResponse struct {
 // payment's receipt is emailed to (models.Customer.ReceiptsTo); and
 // PaymentFields, the business's own fields a payment from them must hold
 // (customfields.Asked), which the window recording a payment from each of
-// several customers asks for. Record a payment asks for every field itself.
+// several customers asks for. Record a payment asks for every field itself,
+// and says when what is left over as credit comes off, NextInvoice, the day
+// the customer's next invoice is made ("" when none of their subscriptions
+// will make one), and that the payment shows in their portal at once only
+// where they have the portal, Portal.
 type openResponse struct {
 	Customer      customerResponse     `json:"customer"`
 	Currency      string               `json:"currency"`
@@ -705,6 +709,8 @@ type openResponse struct {
 	Today         string               `json:"today"`
 	SendTo        []string             `json:"send_to"`
 	PaymentFields []fieldAskedResponse `json:"payment_fields"`
+	NextInvoice   string               `json:"next_invoice"`
+	Portal        bool                 `json:"portal"`
 }
 
 // fieldAskedResponse is one of the business's own fields as a form asks for

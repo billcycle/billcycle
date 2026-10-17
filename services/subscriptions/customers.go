@@ -95,6 +95,34 @@ func (s *Service) OfCustomersIn(ctx context.Context, q *gorm.DB, ids []uint64) (
 	return out, nil
 }
 
+// NextInvoiceOn is the day customer c's next invoice is made, which account
+// credit they hold comes off on its own: the first of their subscriptions to
+// run next, a paused one from the day it runs again, and a run the worker
+// has yet to make today, as Account credit says it (services/creditnotes).
+// It is "" when none of theirs will make one: none runs, they are archived,
+// or each bills in another currency than they are billed in now.
+func (s *Service) NextInvoiceOn(ctx context.Context, c models.Customer) (string, error) {
+	if c.ArchivedAt != nil {
+		return "", nil
+	}
+	var subs []models.Subscription
+	if err := s.db.WithContext(ctx).Where("customer_id = ? AND currency = ? AND status IN ? AND next_run_on IS NOT NULL",
+		c.ID, c.Currency, []string{models.SubscriptionScheduled, models.SubscriptionActive, models.SubscriptionPaused}).
+		Find(&subs).Error; err != nil {
+		return "", fmt.Errorf("find the customer's next invoice: %w", err)
+	}
+	out := ""
+	for _, sub := range subs {
+		if on := NextOn(sub); on != nil && (out == "" || *on < out) {
+			out = *on
+		}
+	}
+	if out == "" {
+		return "", nil
+	}
+	return max(out, s.Today()), nil
+}
+
 // rank is where a subscription in status comes among a customer's, as a list
 // of customers chooses the one to show: billing now first, ended last.
 func rank(status string) int {

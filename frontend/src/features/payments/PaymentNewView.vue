@@ -31,10 +31,13 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // phone the due day and what is owed are hidden, and the line says what it owes in their place.
 // What a payment smaller than what is owed leaves owed is said under them, and what it brings beyond what the invoices
 // take is kept as the customer's account credit, or marked to give back, under What is left over, as the drawing's two
-// choices there have it, credit unless the other is chosen. Money marked to give back is no credit: it is listed under
-// Payments' Refunds until a refund takes it. A customer with nothing open can be paid into credit alone, or have all of
-// it marked to give back. The summary says what it comes to, what goes to each invoice, what is kept as account credit
-// or to give back and what is owed after it, with the button that records it and the number it takes.
+// choices there have it, credit unless the other is chosen. Credit comes off on the day the customer's next invoice is
+// made, which the choice says when one of their subscriptions will make one. Money marked to give back is no credit: it
+// is listed under Payments' Refunds until a refund takes it. A customer with nothing open can be paid into credit
+// alone, or have all of it marked to give back. The summary says what it comes to, what goes to each invoice, what is
+// kept as account credit or to give back and what is owed after it, with the button that records it and the number it
+// takes, and that it shows in their portal at once where they have the portal. The page is one column until 1200px, as
+// drawn.
 //
 // Shares that come to more than the amount, or give an invoice more than it owes, do not add up: the summary says so,
 // and the button waits until they do. Over the button, a switch, on unless turned off, emails the receipt to every
@@ -334,7 +337,7 @@ async function submit(): Promise<void> {
   </div>
 
   <form v-if="choices.data.value && customFields.data.value" class="row g-4" novalidate @submit.prevent="submit">
-    <div class="col-lg-8 d-grid gap-4 align-content-start">
+    <div class="col-xl-8 d-grid gap-4 align-content-start">
       <div class="card">
         <div class="card-header">
           <div class="min-w-0">
@@ -555,7 +558,13 @@ async function submit(): Promise<void> {
               <label class="form-check-label" :for="ids.credit">{{
                 t("payments.new.keepCredit", { amount: amount(leftOver) })
               }}</label>
-              <div :id="ids.creditHelp" class="form-text mt-0">{{ t("payments.new.keepCreditHelp") }}</div>
+              <div :id="ids.creditHelp" class="form-text mt-0">
+                {{
+                  open.next_invoice
+                    ? t("payments.new.keepCreditHelpOn", { day: calendarDay(open.next_invoice) })
+                    : t("payments.new.keepCreditHelp")
+                }}
+              </div>
             </div>
             <div class="form-check">
               <input
@@ -598,7 +607,7 @@ async function submit(): Promise<void> {
       </div>
     </div>
 
-    <div class="col-lg-4">
+    <div class="col-xl-4">
       <div class="card">
         <div class="card-header">
           <div class="min-w-0">
@@ -652,7 +661,9 @@ async function submit(): Promise<void> {
               >{{ t("payments.new.recordAmount", { amount: amount(typedAmount) }) }}
             </button>
             <p class="small text-body-secondary mt-2 mb-0">
-              {{ t("payments.new.takesNumber", { number: open.next }) }}
+              {{
+                t(open.portal ? "payments.new.takesNumberPortal" : "payments.new.takesNumber", { number: open.next })
+              }}
             </p>
           </template>
           <template v-else>

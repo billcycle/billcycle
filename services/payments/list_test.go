@@ -551,6 +551,42 @@ func TestACustomersOpenInvoices(t *testing.T) {
 	}
 }
 
+// Recording a payment says it shows in the customer's portal only once any
+// of their people was sent a way in, or signed in.
+func TestWhetherAPayerHasThePortal(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Osprey Charter Services", "USD")
+	for _, tc := range []struct {
+		name   string
+		column string
+		want   bool
+	}{
+		{"never sent one", "", false},
+		{"invited", "invited_at", true},
+		{"signed in", "visited_at", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := w.db.Model(&models.Membership{}).Where("customer_id = ?", c.ID).
+				Updates(map[string]any{"invited_at": nil, "visited_at": nil}).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tc.column != "" {
+				if err := w.db.Model(&models.Membership{}).Where("customer_id = ?", c.ID).
+					Update(tc.column, now).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			o, err := w.svc.Open(t.Context(), c.Slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o.Portal != tc.want {
+				t.Errorf("portal = %v, want %v", o.Portal, tc.want)
+			}
+		})
+	}
+}
+
 // The customers a payment can come from are those on the lists, by name.
 func TestPayers(t *testing.T) {
 	w := newWorld(t)
