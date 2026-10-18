@@ -290,6 +290,8 @@ describe("Subscriptions", () => {
       ],
     ]);
     expect(wrapper!.get("tbody .bc-badge").attributes("data-tone")).toBe("warn");
+    // No more runs is muted, as the drawing writes what is not there.
+    expect(wrapper!.get("tbody td:nth-child(4) > span").classes()).toContain("text-body-secondary");
   });
 
   it("names the invoice the one cancelled leaves owed by its number when its page does not list it, and leaves it out when its page cannot be read", async () => {
