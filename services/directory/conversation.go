@@ -71,7 +71,7 @@ func (d *Directory) reach(ctx context.Context, s *server) (*conversation, error)
 		}
 		return nil, c.why(err)
 	}
-	c.ldap = ldap.NewConn(&messages{Conn: encrypted, left: largest}, true)
+	c.ldap = ldap.NewConn(&messages{Conn: encrypted, raw: conn, left: largest}, true)
 	c.ldap.Start()
 	return c, nil
 }
@@ -100,8 +100,8 @@ func guard(_, address string, _ syscall.RawConn) error {
 	return nil
 }
 
-// end hangs up without a word: a server that does not listen any more would
-// keep us waiting.
+// end hangs up without a word (messages.Close): a server that does not
+// listen any more would keep us waiting.
 func (c *conversation) end() { _ = c.ldap.Close() }
 
 // why is what a request failed of. The library only knows that the

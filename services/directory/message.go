@@ -41,11 +41,21 @@ var (
 // messages has a connection hand on what the directory says one whole
 // message at a time.
 type messages struct {
-	net.Conn
+	net.Conn // what is said in TLS
 
-	left    int    // bytes that it can still say
-	message []byte // what of the last message has not been read
+	raw     net.Conn // what TLS is spoken over
+	left    int      // bytes that it can still say
+	message []byte   // what of the last message has not been read
 }
+
+// Close hangs up without a word: it closes what TLS is spoken over, and not
+// TLS, whose Close says goodbye first (close_notify) and waits up to five
+// seconds for that to be sent. Where what is sent waits for the other end
+// to read it, as over a pipe, or a connection that is full, a directory
+// that is saying its own goodbye meanwhile reads nothing until that is
+// read, and we read nothing more once we hang up, here or in the library:
+// each would wait for the other until TLS gave up.
+func (m *messages) Close() error { return m.raw.Close() }
 
 func (m *messages) Read(p []byte) (int, error) {
 	if len(m.message) == 0 {
