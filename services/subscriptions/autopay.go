@@ -179,31 +179,32 @@ func (s *Service) AutopayNext(ctx context.Context, tx *gorm.DB, c models.Custome
 // through for the first that bills a line: a year's of one billed monthly.
 const nextLooked = 12
 
-// AutopayFirst is the soonest day autopay charges the invoice of a run to
-// come, of any subscription it charges, as AutopayComing finds them: of
-// each, the first of its next few runs (nextLooked) that bills a line, from
-// its next run, or for one paused from the day it runs again from, charged
-// that day, or on the day it is due for a customer charged on the due date.
-// A day gone by is a run the worker has yet to catch up, whose invoice is
-// charged once it is made. "" when none is to come. Settings › Server says
-// the day beside autopay's last run (payments.ComingCharges).
-func (s *Service) AutopayFirst(ctx context.Context) (string, error) {
+// AutopayFirst are the first charges of the runs to come of each
+// subscription autopay charges, as AutopayComing finds them, the soonest
+// first, of which Settings › Server says the soonest that autopay will make
+// (payments.ComingCharges): of each, the first of its next few runs
+// (nextLooked) that bills a line, from its next run, or for one paused from
+// the day it runs again from, charged that day, or on the day it is due for
+// a customer charged on the due date. A day gone by is a run the worker has
+// yet to catch up, whose invoice is charged once it is made. Their amounts
+// are not worked out (invoices.WorkRun), as only their days are asked for.
+func (s *Service) AutopayFirst(ctx context.Context) ([]payments.ComingCharge, error) {
 	var subs []models.Subscription
 	if err := s.db.WithContext(ctx).
 		Where("status IN ? AND send_itself = ? AND charge_itself = ?",
 			[]string{models.SubscriptionScheduled, models.SubscriptionActive, models.SubscriptionPaused}, true, true).
 		Order("id").Find(&subs).Error; err != nil {
-		return "", fmt.Errorf("find the subscriptions autopay charges: %w", err)
+		return nil, fmt.Errorf("find the subscriptions autopay charges: %w", err)
 	}
+	out := []payments.ComingCharge{}
 	if len(subs) == 0 {
-		return "", nil
+		return out, nil
 	}
 	customers, lines, err := s.billedWith(ctx, subs)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	fixed := s.settings.Current().Autopay.ChargeOn
-	first := ""
 	for _, sub := range subs {
 		c := customers[sub.CustomerID]
 		if c.ArchivedAt != nil || c.Currency != sub.Currency || c.Autopay != models.AutopayOn ||
@@ -223,14 +224,17 @@ func (s *Service) AutopayFirst(ctx context.Context) (string, error) {
 			if len(due) == 0 {
 				continue
 			}
+			charged := d
 			if day == models.ChargeOnDue {
-				d = d.AddDate(0, 0, sub.TermsDays)
+				charged = d.AddDate(0, 0, sub.TermsDays)
 			}
-			if on := d.Format(time.DateOnly); first == "" || on < first {
-				first = on
-			}
+			out = append(out, payments.ComingCharge{
+				CustomerID: c.ID, SubscriptionID: sub.ID, Name: sub.Name, RunOn: runOn, Month: monthIn(d, c.Language),
+				Currency: sub.Currency, On: charged.Format(time.DateOnly),
+			})
 			break
 		}
 	}
-	return first, nil
+	slices.SortStableFunc(out, func(a, b payments.ComingCharge) int { return cmp.Compare(a.On, b.On) })
+	return out, nil
 }

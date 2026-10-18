@@ -27,15 +27,18 @@ import (
 )
 
 // Autopay's next try is the soonest of the days set on the invoices it waits
-// to charge or is retrying, and of the day it charges a run to come; a day
+// to charge or is retrying, and of the days it charges runs to come; a day
 // gone by is today's. An invoice of a customer whose autopay is off, of a
 // subscription it no longer charges, one with no try left, one paid, and
 // one a bank payment is clearing for all of, have none: autopay will not
-// try them.
+// try them. Nor has a run to come of a customer whose saved method autopay
+// would not charge, or while its provider takes no payments, as Emails'
+// Coming up leaves them out: another's after it is the day.
 func TestAutopaysNextTry(t *testing.T) {
 	// The world's invoice waits to be charged today, 2026-12-08, and the days
 	// after a declined try are 3, 7 and 14.
-	invoice := func(values map[string]any) func(*testing.T, *world, models.Customer, models.Invoice) {
+	type change = func(*testing.T, *world, models.Customer, models.Invoice)
+	invoice := func(values map[string]any) change {
 		return func(t *testing.T, w *world, _ models.Customer, inv models.Invoice) {
 			if err := w.db.Model(&inv).Updates(values).Error; err != nil {
 				t.Fatal(err)
@@ -48,36 +51,82 @@ func TestAutopaysNextTry(t *testing.T) {
 			"autopay_last_on": "2026-12-08",
 		}
 	}
+	charged := invoice(map[string]any{"autopay_state": models.AutopayCharged})
+	// runs are the first charges of runs to come that a test gives.
+	type runs = func(*testing.T, *world, models.Customer, models.Invoice) []payments.ComingCharge
+	// of are those of the customer's subscription on the days given.
+	of := func(days ...string) runs {
+		return func(_ *testing.T, _ *world, c models.Customer, inv models.Invoice) []payments.ComingCharge {
+			var out []payments.ComingCharge
+			for _, on := range days {
+				out = append(out, payments.ComingCharge{
+					CustomerID: c.ID, SubscriptionID: *inv.SubscriptionID, Name: "Managed IT", RunOn: on, On: on,
+				})
+			}
+			return out
+		}
+	}
 	tests := []struct {
-		name   string
-		change func(*testing.T, *world, models.Customer, models.Invoice)
-		coming coming
-		want   string
+		name    string
+		change  change
+		runs    runs
+		keyless bool
+		want    string
 	}{
-		{"an invoice waiting for today", nil, coming{}, "2026-12-08"},
-		{"an invoice waiting for its day", invoice(map[string]any{"autopay_on": "2026-12-20"}), coming{}, "2026-12-20"},
-		{"a day gone by", invoice(map[string]any{"autopay_on": "2026-12-01"}), coming{}, "2026-12-08"},
-		{"an invoice autopay is retrying", invoice(retrying(1)), coming{}, "2026-12-11"},
-		{"a run to come charged sooner", invoice(map[string]any{"autopay_on": "2026-12-20"}),
-			coming{first: "2026-12-10"}, "2026-12-10"},
-		{"a run to come charged later", invoice(map[string]any{"autopay_on": "2026-12-20"}),
-			coming{first: "2027-01-01"}, "2026-12-20"},
-		{"a run to come alone", invoice(map[string]any{"autopay_state": models.AutopayCharged}),
-			coming{first: "2027-01-01"}, "2027-01-01"},
-		{"no try left", invoice(retrying(4)), coming{}, ""},
-		{"an invoice paid", invoice(map[string]any{"status": models.InvoicePaid}), coming{}, ""},
-		{"a bank payment clearing for all of it", invoice(map[string]any{"amount_clearing": 125000}), coming{}, ""},
+		{"an invoice waiting for today", nil, nil, false, "2026-12-08"},
+		{"an invoice waiting for its day", invoice(map[string]any{"autopay_on": "2026-12-20"}), nil, false,
+			"2026-12-20"},
+		{"a day gone by", invoice(map[string]any{"autopay_on": "2026-12-01"}), nil, false, "2026-12-08"},
+		{"an invoice autopay is retrying", invoice(retrying(1)), nil, false, "2026-12-11"},
+		{"a run to come charged sooner", invoice(map[string]any{"autopay_on": "2026-12-20"}), of("2026-12-10"),
+			false, "2026-12-10"},
+		{"a run to come charged later", invoice(map[string]any{"autopay_on": "2026-12-20"}), of("2027-01-01"),
+			false, "2026-12-20"},
+		{"a run to come alone", charged, of("2027-01-01"), false, "2027-01-01"},
+		{"no try left", invoice(retrying(4)), nil, false, ""},
+		{"an invoice paid", invoice(map[string]any{"status": models.InvoicePaid}), nil, false, ""},
+		{"a bank payment clearing for all of it", invoice(map[string]any{"amount_clearing": 125000}), nil, false,
+			""},
 		{"a subscription autopay no longer charges", func(t *testing.T, w *world, _ models.Customer, inv models.Invoice) {
 			if err := w.db.Model(&models.Subscription{}).Where("id = ?", *inv.SubscriptionID).
 				Update("charge_itself", false).Error; err != nil {
 				t.Fatal(err)
 			}
-		}, coming{}, ""},
+		}, nil, false, ""},
 		{"a customer whose autopay is off", func(t *testing.T, w *world, c models.Customer, _ models.Invoice) {
 			if err := w.db.Model(&c).Update("autopay", models.AutopayOff).Error; err != nil {
 				t.Fatal(err)
 			}
-		}, coming{}, ""},
+		}, nil, false, ""},
+		{"a run to come of a method autopay would not charge", func(t *testing.T, w *world, c models.Customer,
+			inv models.Invoice,
+		) {
+			charged(t, w, c, inv)
+			w.rules.v.Autopay.BankAccounts = false
+			if err := w.db.Model(&models.PaymentMethod{}).Where("id = ?", *c.AutopayMethodID).
+				Update("kind", models.MethodBankAccount).Error; err != nil {
+				t.Fatal(err)
+			}
+		}, of("2027-01-01"), false, ""},
+		{"a run to come while its provider takes no payments", charged, of("2027-01-01"), true, ""},
+		{"a run autopay would not charge, then one it would", invoice(map[string]any{"autopay_on": "2026-12-20"}),
+			func(t *testing.T, w *world, c models.Customer, inv models.Invoice) []payments.ComingCharge {
+				// Kestrel Law's autopay charges a method no longer saved.
+				kestrel := w.customer(t, "Kestrel Law", "USD")
+				sub := w.subscribe(t, kestrel, "Bookkeeping", models.SubscriptionActive)
+				if err := w.db.Model(&kestrel).Updates(map[string]any{
+					"autopay": models.AutopayOn, "autopay_method_id": *c.AutopayMethodID + 1000,
+				}).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := w.db.Model(&sub).Update("charge_itself", true).Error; err != nil {
+					t.Fatal(err)
+				}
+				return append([]payments.ComingCharge{{
+					CustomerID: kestrel.ID, SubscriptionID: sub.ID, Name: "Bookkeeping", RunOn: "2026-12-10",
+					On: "2026-12-10",
+				}}, of("2026-12-15")(t, w, c, inv)...)
+			}, false, "2026-12-15"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,7 +135,16 @@ func TestAutopaysNextTry(t *testing.T) {
 			if tt.change != nil {
 				tt.change(t, w, harbor, inv)
 			}
-			svc.ChargeWith(payments.Charging{Coming: tt.coming})
+			var firsts []payments.ComingCharge
+			if tt.runs != nil {
+				firsts = tt.runs(t, w, harbor, inv)
+			}
+			if tt.keyless {
+				keyless := stand()
+				keyless.ready = false
+				svc = paying(t, w, keyless)
+			}
+			svc.ChargeWith(payments.Charging{Coming: coming{firsts: firsts}})
 			got, err := svc.NextTry(t.Context())
 			if err != nil {
 				t.Fatal(err)
@@ -101,6 +159,10 @@ func TestAutopaysNextTry(t *testing.T) {
 // Autopay's next try that cannot be read fails, saying what was being done.
 func TestAutopaysNextTryThatFails(t *testing.T) {
 	trouble := errors.New("the runs could not be read")
+	// sooner is the first charge of a run to come before the invoice's day,
+	// whose customer is looked up.
+	sooner := []payments.ComingCharge{{CustomerID: 1, SubscriptionID: 1, Name: "Managed IT", RunOn: "2026-12-01",
+		On: "2026-12-01"}}
 	tests := []struct {
 		name   string
 		fault  *testsupport.Fault
@@ -114,6 +176,8 @@ func TestAutopaysNextTryThatFails(t *testing.T) {
 		{"the methods", &testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}, coming{},
 			"find the method autopay charges"},
 		{"the runs to come", nil, coming{firstErr: trouble}, trouble.Error()},
+		{"the customer of a run to come", &testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
+			coming{firsts: sooner}, "find customer 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
