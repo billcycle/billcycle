@@ -577,6 +577,15 @@ describe("Payments' Refunds tab", () => {
       "A refund goes back the way it was paid, and the provider keeps its own fee.",
     );
     expect(card.findAll("th").map((th) => th.text())).toEqual(["Refund of", "Customer", "Date", "To", "Amount", "Why"]);
+    // Whose it was, the day and why show from 768px, and where the money went from 992px, as drawn.
+    expect(card.findAll("th").map((th) => th.classes().find((c) => /^d-(md|lg)-table-cell$/.test(c)) ?? "")).toEqual([
+      "",
+      "d-md-table-cell",
+      "d-md-table-cell",
+      "d-lg-table-cell",
+      "",
+      "d-md-table-cell",
+    ]);
     const rows = card.findAll("tbody tr");
     // Each row: the payment, who gave it back, and on a phone whose it was; whose, the day, where the money went, how
     // much and why: what was written, or else the reason.
