@@ -11,6 +11,7 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { issueCreditNote, workOut, type CreditNoteForm, type Worked } from "@/features/credit-notes/api";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { getChoices } from "@/features/invoices/api";
+import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -25,10 +26,11 @@ import { currencySymbol, moneyTyped, parseMoney } from "@/utils/money";
 // What happens to it: applied now to the invoice it is for, as it starts once there is one; kept as account credit,
 // which comes off their next invoice on its own; or, for a role that may refund, refunded at once through the payment
 // a refund goes back through, which its help names, and which cannot be chosen while nothing paid can take it, saying
-// why; and, on unless turned off, emailed with its PDF to the addresses the customer's invoices go to. A customer whose
-// invoices go nowhere has the switch off, and says why. When issued, beside it, says what it comes to, with each of the
-// customer's rates (nothing off while it is not taxable), and what the invoice owes now and after when it is applied
-// now, where it is refunded to, or what is kept as credit.
+// why; and, on unless turned off, emailed with its PDF to the addresses the customer's invoices go to, named as the
+// drawing names them: the first, and how many others. A customer whose invoices go nowhere has the switch off, and says
+// why. When issued, beside it, says what it comes to, with each of the customer's rates (nothing off while it is not
+// taxable), or a Sales tax row saying why a customer with none pays none, as the invoice editor says it, and what the
+// invoice owes now and after when it is applied now, where it is refunded to, or what is kept as credit.
 //
 // The server works it out as it is filled in, a moment after typing stops, recording nothing: the number it takes, the
 // customer's open invoices, their rates and the most it may come to, which the amount's help says: the invoice's
@@ -46,6 +48,7 @@ const session = useAdminSessionStore();
 const words = useCreditNoteWords();
 const pay = usePaymentWords();
 const taxWords = useTaxWords();
+const invoiceWords = useInvoiceWords();
 usePageCrumb(() => t("creditNotes.newView.crumb"));
 const ids = {
   customer: useId(),
@@ -215,8 +218,13 @@ watch(back, (now) => {
 });
 
 const amount = (minor: number): string => words.amount(minor, currency.value);
-const list = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 const rates = computed(() => mine.value?.rates ?? []);
+// Why a customer with no rates pays no sales tax, naming their place where the reason does, which When issued says in
+// a row of its own as the drawing does; "" while there is no customer, or they have rates.
+const noTax = computed(() => {
+  const c = mine.value?.customer;
+  return c && rates.value.length === 0 ? invoiceWords.noTax(mine.value!.none, c) : "";
+});
 const rateWords = computed(() => rates.value.map((r) => taxWords.applied(r)).join(" + "));
 const taxHelp = computed(() => {
   const w = mine.value;
@@ -281,7 +289,7 @@ const after = computed(() => owes.value - (mine.value?.total ?? 0));
 
 const emailLabel = computed(() =>
   addresses.value.length > 0
-    ? t("creditNotes.newView.email", { to: list(addresses.value) })
+    ? t("creditNotes.newView.email", { to: pay.toWhom(addresses.value) })
     : t("creditNotes.newView.emailSomebody"),
 );
 const nowhere = computed(() =>
@@ -527,6 +535,12 @@ async function issue(): Promise<void> {
               ><span :class="{ 'text-body-secondary': !form.taxable }"
                 ><span class="bc-money">{{ amount(r.amount) }}</span></span
               ></span
+            >
+          </div>
+          <div v-if="noTax" class="bc-row-line">
+            <span class="text-body-secondary">{{ t("invoices.salesTax") }}</span><span
+              class="text-end text-body-secondary"
+              >{{ noTax }}</span
             >
           </div>
           <template v-if="mine?.invoice && form.use === 'apply'">

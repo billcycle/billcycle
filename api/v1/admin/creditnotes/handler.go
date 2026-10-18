@@ -137,13 +137,17 @@ func newBackResponse(b *payments.NoteBack) *backResponse {
 
 // customerResponse is the customer a credit note credits, as its pages name
 // them: by name, with their contact and the contact's address, and the
-// addresses their invoices, and so their credit notes, are emailed to.
+// addresses their invoices, and so their credit notes, are emailed to; and
+// their country and region, which New credit note names in saying why they
+// pay no sales tax, as the invoice editor does.
 type customerResponse struct {
 	Slug    string   `json:"slug"`
 	Name    string   `json:"name"`
 	Contact string   `json:"contact"`
 	Email   string   `json:"email"`
 	SendTo  []string `json:"send_to"`
+	Country string   `json:"country"`
+	Region  string   `json:"region"`
 }
 
 func newCustomerResponse(c models.Customer) customerResponse {
@@ -154,7 +158,9 @@ func newCustomerResponse(c models.Customer) customerResponse {
 	if to == nil {
 		to = []string{}
 	}
-	return customerResponse{Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: to}
+	return customerResponse{
+		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: to, Country: c.Country, Region: c.Region,
+	}
 }
 
 // appliedResponse is a share of a credit note's credit an invoice took: the

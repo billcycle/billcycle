@@ -10,13 +10,16 @@ import type { NoTax, Tax } from "@/features/invoices/api";
 export type Status = "open" | "applied" | "refunded" | "void";
 
 // Customer is the customer a credit note credits (customerResponse): by name, with their contact and the contact's
-// address, and the addresses their invoices, and so their credit notes, are emailed to.
+// address, and the addresses their invoices, and so their credit notes, are emailed to; and their country and region,
+// which New credit note names in saying why they pay no sales tax.
 export interface Customer {
   slug: string;
   name: string;
   contact: string;
   email: string;
   send_to: string[];
+  country: string;
+  region: string;
 }
 
 // How is how a share of a credit note came to be applied: as the invoice was sent, as the credit note was issued, by

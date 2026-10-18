@@ -48,13 +48,20 @@ let paidBack: Back | null = null;
 
 // workedFor works New credit note out as the server would for Old Mill Brewing: their two open invoices, Vermont's
 // rates, each taking 6% and 1% off the amount when it is taxable, the invoice's balance after the credit when it is
-// applied now, and the payment a refund goes back through, which caps it when that is less.
+// applied now, and the payment a refund goes back through, which caps it when that is less. Summit Peak HOA has no
+// rates, as the business is not registered in Vermont for them, and no address their invoices go to.
 function workedFor(form: CreditNoteForm): Worked {
   if (!form.customer) {
     return worked();
   }
   if (form.customer === summit.slug) {
-    return worked({ customer: { ...summit, send_to: [] }, currency: "USD", amount: form.amount, total: form.amount });
+    return worked({
+      customer: { ...summit, send_to: [] },
+      currency: "USD",
+      none: "not_registered",
+      amount: form.amount,
+      total: form.amount,
+    });
   }
   const invoice = [fallMenu, care].find((i) => i.number === form.invoice) ?? null;
   const rates = [vermont, woodstock].map((r) => ({
@@ -291,6 +298,31 @@ describe("New credit note", () => {
     expect([email.element.disabled, email.element.checked]).toEqual([true, false]);
     expect(wrapper!.get(".form-switch .form-text").text()).toBe(
       "Summit Peak HOA has no address their invoices go to, so it cannot be emailed.",
+    );
+    // When issued keeps the drawing's Sales tax row, saying why none applies, as the invoice editor says it.
+    expect(issued()).toEqual([
+      "NumberCN-2026-0008",
+      "CustomerSummit Peak HOA",
+      "Credit$0.00",
+      "Sales taxNone: not registered in Vermont",
+      "Kept as credit$0.00",
+    ]);
+    expect(wrapper!.get("[data-test=when-issued] .bc-row-line:nth-child(4) .text-end").classes()).toContain(
+      "text-body-secondary",
+    );
+  });
+
+  it("names the first address it is emailed to and how many others, as the drawing does", async () => {
+    await open("/credit-notes/new", {
+      "POST /admin/credit-notes/work-out": worked({
+        customer: { ...oldMill, send_to: ["theo@oldmillbrewing.example", "books@oldmillbrewing.example"] },
+        currency: "USD",
+      }),
+    });
+    await select("Customer").setValue(oldMill.slug);
+    await settle();
+    expect(wrapper!.get(".form-switch label").text()).toBe(
+      "Email the credit note to theo@oldmillbrewing.example and 1 other",
     );
   });
 

@@ -99,7 +99,8 @@ func TestCreditNotesThroughTheAPI(t *testing.T) {
 	if worked.Number != first || len(worked.Invoices) != 1 || worked.Invoice == nil ||
 		worked.Invoice.Number != sent.Number || worked.Currency != "USD" || len(worked.Rates) != 2 ||
 		worked.Total <= 10000 || worked.Owes != sent.Total || worked.After != sent.Total-worked.Total ||
-		worked.Limit != sent.Total {
+		worked.Limit != sent.Total ||
+		!strings.Contains(rec.Body.String(), `"send_to":["billing@kestrel.example"],"country":"US","region":"VT"`) {
 		t.Errorf("worked out: %s", rec.Body)
 	}
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/credit-notes/work-out", cookie: sam,
