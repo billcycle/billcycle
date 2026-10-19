@@ -14,7 +14,9 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import type { FieldShape } from "@/utils/customFields";
 
 // A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
-// and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
+// and who their invoices go to, with Edit for whoever may change them (canEdit). Under the contact's name, their role,
+// as the contact is always the account's owner, and once they have signed in, that they sign in to the portal, as
+// drawn: not before, when it would not yet be so. The phone and the tax ID show when
 // there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
 // who is exempt, their certificate, which downloads the copy kept of it while there is one. A customer whose processing
 // fees are waived has it said after their language,
@@ -42,6 +44,10 @@ const charges = computed(() => {
     : "";
 });
 
+const contactLine = computed(() => {
+  const role = t("people.can.owner.title");
+  return props.customer.portal.contact.standing === "visited" ? t("customers.contactSignsIn", { role }) : role;
+});
 const address = computed(() => words.addressLines(props.customer));
 const taxSaid = computed(() => {
   const c = props.customer;
@@ -78,7 +84,10 @@ const taxFrom = computed(() => {
       <dl class="bc-dl">
         <dt>{{ t("customers.contact") }}</dt>
         <dd>
-          <template v-if="customer.contact">{{ customer.contact }}</template>
+          <template v-if="customer.contact">
+            {{ customer.contact }}
+            <span class="d-block small text-body-secondary" data-test="contact-role">{{ contactLine }}</span>
+          </template>
           <span v-else class="text-body-secondary">{{ t("customers.nothing") }}</span>
         </dd>
         <template v-if="customer.phone">

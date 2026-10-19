@@ -37,6 +37,7 @@ import { owedMonth, standing, useSubscriptionWords } from "@/features/subscripti
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { addDays, calendarDay, dayAndTime, dayAndYear, fromToday, localDay, longDay, monthName } from "@/utils/dates";
+import { callName } from "@/utils/names";
 import { startSentence, upperFirst } from "@/utils/words";
 
 // One subscription, at /subscriptions/{id}: what happens next, the invoices it issued, its details, and its history,
@@ -466,8 +467,10 @@ const waits = computed(() => {
 // ---- history
 // Each entry as the history says it: who made it, changed it or ended it, and what it billed then, kept with the entry;
 // autopay's tries at the invoices it issued, each the bank declined in red, as drawn, and autopay giving up after the
-// last; and its newest runs, by the invoice each made, at the moment it made it, in green once that invoice is paid,
-// saying so when autopay paid it. Entries of what is not built yet are left out until it is.
+// last; its customer's autopay turned on or off, and their people invited to the portal; and its newest runs, by the
+// invoice each made, at the moment it made it, in green once that invoice is paid: with what autopay charged when it
+// paid it, as drawn, and saying an invoice autopay does not charge was emailed to pay. Entries of what is not built yet
+// are left out until it is.
 interface Said {
   keypath: string;
   who: string;
@@ -584,6 +587,31 @@ function said(h: HistoryEntry): Said | null {
       return text(d.subscription)
         ? null
         : { ...base, keypath: "subscriptions.view.historyGaveUp", number: text(d.number), tone: "danger" };
+    // Its customer's news from its making until it ended, as drawn: autopay turned on, by the method it charges, in
+    // green, and off, in amber, which start and stop its charging itself; and one of their people invited to the
+    // portal, where they see it, by name, or by address for one known only by it, in blue.
+    case "payments.autopay_on":
+      return {
+        ...base,
+        keypath: "subscriptions.view.historyAutopayOn",
+        text: paymentWords.how({
+          method: text(d.method),
+          reference: "",
+          card: text(d.card),
+          bank: text(d.bank),
+          last4: text(d.last4),
+        }),
+        tone: "ok",
+      };
+    case "payments.autopay_off":
+      return { ...base, keypath: "subscriptions.view.historyAutopayOff", tone: "warn" };
+    case "portal.invited":
+      return {
+        ...base,
+        keypath: "subscriptions.view.historyInvited",
+        text: text(d.contact) || text(d.person) || text(d.to),
+        tone: "accent",
+      };
     default:
       return null;
   }
@@ -593,16 +621,18 @@ const CHANGES = ["add", "remove", "pause", "other"];
 // dayOf is a day an entry kept, as the history writes it: "Jan 1".
 const dayOf = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? calendarDay(v) : "");
 function ran(inv: Issued): Said {
-  const autopaid = inv.standing === "paid" && inv.paid_with?.autopay === true;
+  const charged = inv.standing === "paid" && inv.paid_with?.autopay === true ? inv.paid_with.charged : null;
   return {
     keypath:
       inv.number === null
         ? "subscriptions.view.historyRanDraft"
-        : autopaid
+        : charged !== null
           ? "subscriptions.view.historyRanAutopay"
-          : "subscriptions.view.historyRan",
+          : inv.autopay === ""
+            ? "subscriptions.view.historyRanEmailed"
+            : "subscriptions.view.historyRan",
     who: "",
-    amount: words.amount(inv.total, sub.value?.currency ?? ""),
+    amount: words.amount(charged ?? inv.total, sub.value?.currency ?? ""),
     before: "",
     number: inv.number ?? "",
     day: "",
@@ -951,7 +981,7 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
                   <div class="small text-body-secondary">
                     {{
                       t("subscriptions.view.keepGoingBody", {
-                        who: cancelled.by,
+                        who: callName(cancelled.by),
                         month: monthName(keptRun),
                         day: calendarDay(keptRun),
                       })

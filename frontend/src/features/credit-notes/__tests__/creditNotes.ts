@@ -21,6 +21,8 @@ export const summit: Customer = {
   contact: "Gerald Fitch",
   email: "board@summitpeak.example",
   send_to: ["board@summitpeak.example"],
+  country: "US",
+  region: "VT",
 };
 
 export const brightwater: Customer = {
@@ -29,6 +31,8 @@ export const brightwater: Customer = {
   contact: "Dr. Kim Tran",
   email: "office@brightwaterortho.example",
   send_to: ["office@brightwaterortho.example"],
+  country: "US",
+  region: "NH",
 };
 
 export const willow: Customer = {
@@ -37,6 +41,8 @@ export const willow: Customer = {
   contact: "Anna Bauer",
   email: "anna@willowcreekwine.example",
   send_to: ["anna@willowcreekwine.example"],
+  country: "US",
+  region: "VT",
 };
 
 export const oldMill: Customer = {
@@ -45,6 +51,8 @@ export const oldMill: Customer = {
   contact: "Theo Marsh",
   email: "theo@oldmillbrewing.example",
   send_to: ["theo@oldmillbrewing.example"],
+  country: "US",
+  region: "VT",
 };
 
 // kept is CN-2026-0007, $150.00 kept as Summit Peak HOA's credit.

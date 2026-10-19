@@ -2599,6 +2599,8 @@ export const en = {
     attentionClear: "Nothing needs you today",
     attentionClearAll: "No failed charges, nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "No failed charges, and nothing is far overdue.",
+    // After either, as drawn, while any subscription is to run.
+    attentionRuns: "{clear} BillCycle runs the next invoices on its own.",
     // Autopay that could not charge an invoice, first of all: one it is retrying ("INV-2026-0434 · $1,250.00 · declined
     // twice, next try Dec 9"), or one it gave up on after the last try, kept due or marked uncollectible, while autopay
     // is paused for the customer until they choose another card or bank account.
@@ -2839,9 +2841,16 @@ export const en = {
     byAutopay: "autopay",
     plusFee: "+ {fee} card fee",
     plusPayPalFee: "+ {fee} PayPal fee",
-    // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
+    // The Payments tab: "$11,400.00 paid this year" and "12 payments this year, all by autopay · $14.20 in processing
+    // fees" over every payment from them, the latest first.
     paidThisYear: "{amount} paid this year",
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
+    // How this year's payments came, after their count, as the drawing says it: every one by autopay, or some online
+    // and some recorded by hand. Neither is said of payments that all came another one way.
+    paymentsAutopay: "{count}, by autopay | {count}, all by autopay",
+    paymentsMixed: "{count}, online and recorded",
+    // The processing fees customers paid on top of this year's payments, after the rest, while there were some.
+    paymentsFees: "{line} · {fees} in processing fees",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
     // The Credit tab: the customer's account credit, each payment or credit note that holds some, with the day it came
@@ -3070,6 +3079,9 @@ export const en = {
     activityNone: "Nothing has happened yet.",
     details: "Details",
     contact: "Contact",
+    // Under the contact's name, as drawn: their role among the customer's people, and once they have signed in, that
+    // they sign in to the portal. Until then the role alone, as the Portal row says how far they have come.
+    contactSignsIn: "{role} · signs in to the portal",
     address: "Address",
     phone: "Phone",
     taxId: "Tax ID",
@@ -3325,7 +3337,7 @@ export const en = {
     sendToLabel: "Send invoices to",
     sendToFirst: "The email above, or others",
     sendToAdd: "Add a recipient",
-    sendToHelp: "Every address here gets each invoice and reminder.",
+    sendToHelp: "Every address here gets each invoice, reminder and receipt.",
     takeOff: "Take off {address}",
     phonePlaceholder: "(802) 555-0100",
     taxIdPlaceholder: "Printed on invoices when given",
@@ -3346,7 +3358,7 @@ export const en = {
     currencyOneNoName: "Everyone is billed in {currency}, as {settings} has it.",
     settingsGeneral: "Settings › General",
     currencyChoose:
-      "Their invoices and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
+      "Their invoices, quotes and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
     // Once anything is billed or paid in it: "Fixed: Harbor & Pine Dental has invoices in it. Nothing is ever converted."
     currencyFixedInvoices: "Fixed: {name} has invoices in it. Nothing is ever converted.",
     currencyFixedPayments: "Fixed: {name} has payments in it. Nothing is ever converted.",
@@ -3428,9 +3440,14 @@ export const en = {
       card: "Customer portal",
       invite: "Invite the contact to the portal when saved",
       inviteNamed: "Invite {name} to the portal when saved",
-      inviteHelp: "Emails a link to sign in. They see their invoices, and a password is optional.",
+      inviteHelp: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
       // While Settings › Customer portal takes no passwords.
-      inviteHelpLink: "Emails a link to sign in. They see their invoices.",
+      inviteHelpLink: "Emails a link to sign in. They see their invoices, quotes and payments.",
+      // While customers can pay online, and Settings › Customer portal lets them save a way to pay and turn on autopay.
+      inviteHelpAutopay:
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay. A password is optional.",
+      inviteHelpAutopayLink:
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay.",
       link: "signs in with an emailed link",
       passwordOrLink: "signs in with a password or an emailed link",
       formVisited: "last visit {day}",
@@ -3507,7 +3524,7 @@ export const en = {
     whenYouSave: "When you save",
     whenAdded: "The customer is added, with nothing billed yet.",
     whenInvited: "With the invite on, the contact is emailed a link to sign in.",
-    whenBilled: "Bill them with an invoice, from their page.",
+    whenBilled: "Bill them with a quote, an invoice or a subscription, from their page.",
     // The side card's line of their subscription, said as the list's Subscription column says it: "$950.00 a month",
     // with how it stands under it when it is not billing as usual, or they have others.
     sideSubscription: "Subscription",
@@ -4426,6 +4443,8 @@ export const en = {
       startedSentBy: "Sent by {who} on {date}",
       invited: "Invited",
       linkSent: "Sent",
+      // Once whoever it went to has signed in to the portal, as the drawing badges the invite.
+      active: "Active",
       // After Mark approved: "QUO-2026-0090 is approved."
       approvedToast: "{number} is approved.",
       // In More, while no run has billed what an approved quote started; and once it has moved: "QUO-2026-0091 now
@@ -5724,11 +5743,13 @@ export const en = {
       // A change that left it no run to come, and its last run.
       historyEnded: "{who} ended it",
       historyEndedItself: "Ended, its last invoice made",
-      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send; and one autopay
-      // paid: "Ran: INV-2026-0395, paid by autopay".
+      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send; one autopay
+      // paid, by what it charged, its fee with it: "Ran: INV-2026-0395, charged $978.50"; and one autopay does not
+      // charge: "Ran: INV-2026-0402, $240.00, emailed to pay".
       historyRan: "Ran: {number}, {amount}",
       historyRanDraft: "Ran: a draft of {amount}, for you to send",
-      historyRanAutopay: "Ran: {number}, paid by autopay",
+      historyRanAutopay: "Ran: {number}, charged {amount}",
+      historyRanEmailed: "Ran: {number}, {amount}, emailed to pay",
       // The payment that paid a run's invoice, by how it came: "INV-2026-0382 paid with PayPal", "INV-2026-0395 paid
       // with Visa ••4242".
       historyPaidWith: "{number} paid with {text}",
@@ -5739,6 +5760,11 @@ export const en = {
       historyTryBy: "Try {number} declined. {text} Tried now by {who}.",
       historyTryByBare: "Try {number} declined. Tried now by {who}.",
       historyGaveUp: "Autopay stopped after its last try at {number} was declined",
+      // Its customer's autopay turned on, by the method it charges, and off; and one of their people invited to the
+      // portal: "Sam Ortiz invited Hannah Lee to the portal".
+      historyAutopayOn: "{who} turned on autopay with {text}",
+      historyAutopayOff: "{who} turned off autopay",
+      historyInvited: "{who} invited {text} to the portal",
       // What staff did to it, and a pause BillCycle ended on its day: "Sam Ortiz paused it until Dec 15".
       historyRanNow: "{who} ran the {day} run now",
       historyStartedNow: "{who} started it now",
@@ -6204,6 +6230,8 @@ export const en = {
       refunds: "Refunds",
       byHandRefunds:
         "A check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the balance right.",
+      // A check's, as the drawing has it.
+      checkRefunds: "A check is refunded outside BillCycle; record it here as a refund to keep the balance right.",
       // One paid online, until any of it has gone back: "Nothing refunded. Refund all or part, the card fee too; Stripe
       // keeps its own fee either way.", Refund all or part opening the refund window; without a card fee, no fee to
       // name. What the provider keeps of its own, by its name, ends it.
@@ -6267,6 +6295,8 @@ export const en = {
       details: "Details",
       customer: "Customer",
       method: "Method",
+      // Under a card, its expiry as it is saved now: "Expires 08/28".
+      expires: "Expires {date}",
       // Under the method of one paid with PayPal, the account it came from: "Paid from stay@blueheroninn.example".
       paidFromAccount: "Paid from {email}",
       // Under it, while autopay charges the account, since when and who agreed: "Saved for autopay since, by Martha
@@ -6372,6 +6402,9 @@ export const en = {
         bank_started: "Emailed {who}: received, pending until the bank clears it",
         bank_returned: "Emailed {who}: the bank returned the payment",
       },
+      // Where it starts, an invoice it paid that a subscription's run sent, at the moment it did: "INV-2026-0395
+      // issued by its subscription".
+      issuedByRun: "{number} issued by its subscription",
       // What the payment provider said of it, each event by its name, which leads to it on Payment events: "Stripe
       // confirmed it: payment_intent.succeeded" once the payment went through, "Stripe: payment_intent.processing", and
       // one BillCycle could not apply, which waits for staff: "Stripe: charge.dispute.created, which failed to process".
@@ -6459,6 +6492,7 @@ export const en = {
       leftOver: "What is left over",
       keepCredit: "Keep {amount} as account credit",
       keepCreditHelp: "It comes off their next invoice on its own.",
+      keepCreditHelpOn: "It comes off their next invoice on its own, on {day}.",
       markGiveBack: "Mark {amount} to give back",
       markGiveBackHelp: "Listed under Refunds until it is returned.",
       stillOwed: "What is still owed",
@@ -6484,6 +6518,7 @@ export const en = {
       startNote: "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
       // Under the button: "It takes the number PAY-2026-0415."
       takesNumber: "It takes the number {number}.",
+      takesNumberPortal: "It takes the number {number}, and shows in their portal at once.",
       recorded: "{number} recorded: {amount} from {customer}.",
     },
     // Recording a payment towards one invoice, in a window over it.
@@ -8448,12 +8483,34 @@ export const en = {
     // One hour, as a sentence says it: "It works once, within an hour."
     anHour: "an hour",
   },
-  // The foot of a list too long for one page.
+  // The foot of every list: how many of its rows are shown, of how many and of what, "15 of 39 customers", and for a
+  // list longer than a page the pages by number.
   pager: {
-    shown: "{from}–{to} of {total}",
+    // By what the list is of, as BasePager's what names it; the words agree with how many there are in all.
+    of: {
+      customers: "{shown} of {total} customers | {shown} of {total} customer | {shown} of {total} customers",
+      quotes: "{shown} of {total} quotes | {shown} of {total} quote | {shown} of {total} quotes",
+      invoices: "{shown} of {total} invoices | {shown} of {total} invoice | {shown} of {total} invoices",
+      subscriptions:
+        "{shown} of {total} subscriptions | {shown} of {total} subscription | {shown} of {total} subscriptions",
+      payments: "{shown} of {total} payments | {shown} of {total} payment | {shown} of {total} payments",
+      declined:
+        "{shown} of {total} declined tries | {shown} of {total} declined try | {shown} of {total} declined tries",
+      clearing:
+        "{shown} of {total} bank payments clearing | {shown} of {total} bank payment clearing | {shown} of {total} bank payments clearing",
+      refunds: "{shown} of {total} refunds | {shown} of {total} refund | {shown} of {total} refunds",
+      creditNotes: "{shown} of {total} credit notes | {shown} of {total} credit note | {shown} of {total} credit notes",
+      products: "{shown} of {total} products | {shown} of {total} product | {shown} of {total} products",
+      projects: "{shown} of {total} projects | {shown} of {total} project | {shown} of {total} projects",
+      emails: "{shown} of {total} emails | {shown} of {total} email | {shown} of {total} emails",
+      events: "{shown} of {total} events | {shown} of {total} event | {shown} of {total} events",
+      entries: "{shown} of {total} entries | {shown} of {total} entry | {shown} of {total} entries",
+    },
     pages: "Pages",
     previous: "Previous page",
     next: "Next page",
+    // Where pages are left out of the numbers, between the first, the one shown and the last.
+    gap: "…",
   },
   // Reports: the figures behind the business, a tab to each report, each over a period and in one currency.
   reports: {

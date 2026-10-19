@@ -27,6 +27,7 @@ import MethodLine from "@/features/payments/components/MethodLine.vue";
 import RefundModal from "@/features/payments/components/RefundModal.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { receipted } from "@/features/payments/receipt";
+import { expiry } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
@@ -36,21 +37,21 @@ import { startSentence } from "@/utils/words";
 
 // One payment, at /payments/{number}, as the drawing's: its number and where it stands, who it came from, the day and
 // how it came. On the left the money (how it came, the figure, what went to invoices, the fees and what the business
-// keeps), what it paid (each invoice and how much went to it, each a link to the invoice, and anything kept as the
+// keeps), what it paid (each invoice and how much went to it, each row opening the invoice, and anything kept as the
 // customer's account credit, as the drawing's notes say, once a bank payment clears, or marked to give back, until a
-// refund takes it), and refunds; on the right its details and its trail, the latest first. On a phone the cards stack,
-// the money first.
+// refund takes it), and refunds; on the right its details and its trail, the latest first, which starts with each
+// invoice it paid that a subscription's run sent. Until the page is 1200 pixels wide the cards stack, the money first.
 //
 // A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says until any of
-// it has gone back. The head's Refund, for those who may give money back, opens the refund window while some of it can
-// still go back; once it has, the money says what went back and what the business keeps, an alert over the page says
-// the last refund and why, the Refunds card lists each (how much, the day, who gave it back and why, «Refunded») and
-// what can still go back, and the trail says who gave back how much. Its receipt, which shares its number, opens as a
-// PDF from the head's Receipt and from its number in the details, once its money has come in. The details say where
-// the receipt was emailed, as the drawing says it ("emailed to … and 2 others"), or that it is on its way while an email
-// waits to go; an email that failed, which nobody has dealt with, is said in its place, with Fix it, which opens it on
-// Emails. Once emailed, the trail says so, at the time it went. A number nobody has is the not-found page, at the address
-// asked for. A payment read is one opened lately, for the search box to list.
+// it has gone back, of a check as the drawing has it. The head's Refund, for those who may give money back, opens the
+// refund window while some of it can still go back; once it has, the money says what went back and what the business
+// keeps, an alert over the page says the last refund and why, the Refunds card lists each (how much, the day, who gave
+// it back and why, «Refunded») and what can still go back, and the trail says who gave back how much. Its receipt,
+// which shares its number, opens as a PDF from the head's Receipt and from its number in the details, once its money
+// has come in. The details say where the receipt was emailed, as the drawing says it ("emailed to … and 2 others"), or
+// that it is on its way while an email waits to go; an email that failed, which nobody has dealt with, is said in its
+// place, with Fix it, which opens it on Emails. Once emailed, the trail says so, at the time it went. A number nobody
+// has is the not-found page, at the address asked for. A payment read is one opened lately, for the search box to list.
 //
 // A payment paid online came through a payment provider, which charged a card: the head says it was paid online; the
 // money says what card it was charged to, and the card fee on top, named by its terms as they were when it was paid,
@@ -192,6 +193,14 @@ const howInFull = computed(() => {
 });
 // The PayPal account a payment came from, while autopay charges it, says since when, and who agreed: "Saved for autopay
 // since, by Martha Quinn in the portal, Dec 3".
+// The card's expiry, as it is saved now, under it, as drawn: "Expires 08/28".
+const expires = computed(() => (p.value?.saved ? expiry(p.value.saved) : ""));
+// A row of What it paid opens its invoice, as drawn; a click on its link is the link's own.
+function openInvoice(number: string, event: MouseEvent): void {
+  if (!(event.target as Element).closest("a, button, input")) {
+    void router.push({ name: "admin-invoice", params: { number } });
+  }
+}
 const autopaySince = computed(() => {
   const a = p.value?.autopay_since;
   if (!a) {
@@ -440,9 +449,19 @@ type TrailItem =
   | { at: string; entry: TrailEntry }
   | { at: string; to: string }
   | { at: string; event: ProviderEvent }
-  | { at: string; told: BankEmail["template"]; who: string };
+  | { at: string; told: BankEmail["template"]; who: string }
+  | { at: string; issued: string };
 const items = computed<TrailItem[]>(() => {
   const list: TrailItem[] = (p.value?.trail ?? []).filter(shown).map((e) => ({ at: e.occurred_at, entry: e }));
+  // An invoice a subscription's run sent, which the payment paid, starts the trail, as drawn: "INV-2026-0395 issued by
+  // its subscription", at the moment the run sent it.
+  const issued = new Set<string>();
+  for (const x of p.value?.paid ?? []) {
+    if (x.run_sent && !issued.has(x.number)) {
+      issued.add(x.number);
+      list.push({ at: x.run_sent, issued: x.number });
+    }
+  }
   for (const e of p.value?.events ?? []) {
     list.push({ at: e.received_at, event: e });
   }
@@ -677,7 +696,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
     </div>
 
     <div class="row g-4">
-      <div class="col-lg-7 d-grid gap-4 align-content-start">
+      <div class="col-xl-7 d-grid gap-4 align-content-start">
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
@@ -753,7 +772,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="(x, i) in p.paid" :key="`${x.number}:${i}`">
+                <tr
+                  v-for="(x, i) in p.paid"
+                  :key="`${x.number}:${i}`"
+                  class="bc-row-open"
+                  @click="openInvoice(x.number, $event)"
+                >
                   <td>
                     <RouterLink
                       :to="{ name: 'admin-invoice', params: { number: x.number } }"
@@ -864,10 +888,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
             >
             <template #keeps>{{ keepsOwn }}</template>
           </I18nT>
-          <p v-else class="small text-body-secondary m-0 p-3">{{ t("payments.view.byHandRefunds") }}</p>
+          <p v-else class="small text-body-secondary m-0 p-3">
+            {{ p.method === "check" ? t("payments.view.checkRefunds") : t("payments.view.byHandRefunds") }}
+          </p>
         </div>
       </div>
-      <div class="col-lg-5 d-grid gap-4 align-content-start">
+      <div class="col-xl-5 d-grid gap-4 align-content-start">
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
@@ -886,10 +912,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               </dd>
               <dt>{{ t("payments.view.method") }}</dt>
               <dd>
-                <MethodLine :way="p" /><span
-                  v-if="p.payer_email"
-                  class="d-block small text-body-secondary text-break"
-                  >{{ t("payments.view.paidFromAccount", { email: p.payer_email }) }}</span
+                <MethodLine :way="p" /><span v-if="expires" class="d-block small text-body-secondary">{{
+                  t("payments.view.expires", { date: expires })
+                }}</span
+                ><span v-if="p.payer_email" class="d-block small text-body-secondary text-break">{{
+                  t("payments.view.paidFromAccount", { email: p.payer_email })
+                }}</span
                 ><span v-if="autopaySince" class="d-block small text-body-secondary" data-test="autopay-since">{{
                   autopaySince
                 }}</span>
@@ -994,6 +1022,10 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 </li>
                 <li v-else-if="'told' in item">
                   {{ t(`payments.view.told.${item.told}`, { who: item.who })
+                  }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="'issued' in item">
+                  {{ t("payments.view.issuedByRun", { number: item.issued })
                   }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
                 <li v-else-if="'event' in item" :class="eventLine(item.event).tone">

@@ -443,7 +443,7 @@ const matched = computed(() => {
       </div>
       <div class="card">
         <FailedTryTable :tries="failed.items" :empty="t('payments.failedList.none')" />
-        <BasePager v-if="failed.total > LIMIT" v-model:offset="failedOffset" :total="failed.total" :limit="LIMIT" />
+        <BasePager v-model:offset="failedOffset" :total="failed.total" :limit="LIMIT" what="declined" />
       </div>
     </template>
   </template>
@@ -462,12 +462,7 @@ const matched = computed(() => {
       </div>
       <div class="card">
         <PaymentTable :payments="clearing.items" :empty="t('payments.clearingList.none')" />
-        <BasePager
-          v-if="clearing.total > LIMIT"
-          v-model:offset="clearingOffset"
-          :total="clearing.total"
-          :limit="LIMIT"
-        />
+        <BasePager v-model:offset="clearingOffset" :total="clearing.total" :limit="LIMIT" what="clearing" />
       </div>
     </template>
   </template>
@@ -490,7 +485,7 @@ const matched = computed(() => {
         </div>
       </div>
       <RefundTable :refunds="refunds.items" :empty="t('payments.refundList.none')" />
-      <BasePager v-if="refunds.total > LIMIT" v-model:offset="refundOffset" :total="refunds.total" :limit="LIMIT" />
+      <BasePager v-model:offset="refundOffset" :total="refunds.total" :limit="LIMIT" what="refunds" />
     </div>
   </template>
   <template v-else>
@@ -558,8 +553,14 @@ const matched = computed(() => {
     </div>
     <div v-if="page" class="card">
       <PaymentTable :payments="page.items" :empty="filtered ? t('payments.noMatch') : t('payments.noneThisYear')" />
-      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
-      <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
+      <BasePager
+        v-if="page.total > LIMIT || !matched"
+        v-model:offset="offset"
+        :total="page.total"
+        :limit="LIMIT"
+        what="payments"
+      />
+      <div v-else class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
     </div>
   </template>
 </template>

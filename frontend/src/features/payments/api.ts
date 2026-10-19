@@ -92,6 +92,9 @@ export interface PaymentPage {
   limit: number;
   offset: number;
   this_year: number;
+  // How many of this year's payments autopay made, and how many staff recorded by hand.
+  this_year_autopay: number;
+  this_year_by_hand: number;
   paid: Sum[];
   fees: Sum[];
   fees_by: MethodSums[];
@@ -186,6 +189,8 @@ export interface Filter {
 
 // Paid is how much of a payment went to one invoice, and what the invoice was for (paidResponse): as the payment came
 // in, or, from the account credit it left (from_credit), on the day applied_on, as applied_by, by name, applied it.
+// run_sent is when the subscription's run that made the invoice sent it, which the payment's trail starts with; null
+// for an invoice no run sent: one made otherwise, or a run's draft staff sent.
 export interface Paid {
   number: string;
   title: string;
@@ -193,6 +198,7 @@ export interface Paid {
   from_credit: boolean;
   applied_on: string;
   applied_by: string;
+  run_sent: string | null;
 }
 
 // TrailEntry is one thing that happened to a payment (trailResponse): who did what, and when, with what the words for
@@ -284,7 +290,9 @@ export interface Refund {
 // customer, by name, whom the page names as the one told if the bank returns a payment still clearing. bank_emails are
 // the emails that told the customer a bank payment started and that the bank returned it, the first first. One paid
 // from the PayPal account autopay charges has the agreement autopay charges it under (autopay_since), which says since
-// when it is saved for autopay and who agreed; null for any other payment.
+// when it is saved for autopay and who agreed; null for any other payment. One paid with a card has the card as the
+// customer has it saved now (saved), whose expiry the page says under it; null for any other way, and for a card they
+// have not saved.
 //
 // provider_fee is what the payment provider kept of it as its own fee, in minor units of provider_fee_currency, which
 // may not be the payment's: null for one recorded by hand, and until the provider says. dispute_fee is what it kept
@@ -320,6 +328,7 @@ export interface Payment extends Listed {
   bank_emails: BankEmail[];
   contact: string;
   autopay_since: AutopayAgreement | null;
+  saved: KeptMethod | null;
   fields: SentField[];
 }
 
@@ -350,7 +359,9 @@ export interface OpenInvoice {
 // customer's currency, which a payment from them is in; next, the number the payment would take; today, the
 // business's day, which says what is late; send_to, every address their invoices go to, where the receipt is
 // emailed; and payment_fields, the business's own fields a payment from them must hold, each required, which the
-// window recording a payment from each of several customers asks for. Record a payment asks for every field itself.
+// window recording a payment from each of several customers asks for. Record a payment asks for every field itself,
+// and says the day credit left over comes off, next_invoice, the day their next invoice is made ("" when none of their
+// subscriptions will make one), and that the payment shows in their portal at once only where they have it, portal.
 export interface Open {
   customer: CustomerRef;
   currency: string;
@@ -359,6 +370,8 @@ export interface Open {
   today: string;
   send_to: string[];
   payment_fields: FieldShape[];
+  next_invoice: string;
+  portal: boolean;
 }
 
 // Apply is how much of a payment goes to one invoice, by its number (applyRequest).

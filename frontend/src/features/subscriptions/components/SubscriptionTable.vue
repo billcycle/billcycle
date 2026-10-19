@@ -85,7 +85,7 @@ const soon = (s: Listed): string =>
           </td>
           <td class="d-none d-md-table-cell">
             <template v-if="cancelled(s)">
-              <span>{{ t("subscriptions.noMoreRuns") }}</span>
+              <span class="text-body-secondary">{{ t("subscriptions.noMoreRuns") }}</span>
               <span class="bc-cell-sub">{{
                 t("subscriptions.itEnds", { day: calendarDay(cancelled(s)!.ends_on) })
               }}</span>

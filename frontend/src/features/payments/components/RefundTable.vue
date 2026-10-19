@@ -14,9 +14,10 @@ import { calendarDay } from "@/utils/dates";
 // wrote or else the reason it was given for. Where the money went is the way a payment paid online came, with its mark,
 // as the payments list names it: the card or bank account it was paid with, or PayPal; one recorded by hand, through no
 // provider, was given back by hand, outside BillCycle, which the To column says, muted.
-// On a phone the list keeps the payment and the amount, and the line under the number names the customer instead. A row
-// opens the payment's page; the number is the link to it, for the keyboard. A credit note's credit given back is listed
-// by the credit note, and opens it, as drawn.
+// On a phone the list keeps the payment and the amount, and the line under the number names the customer instead; from
+// 768px it shows whose, the day and why, and where the money went from 992px, as drawn. A row opens the payment's page;
+// the number is the link to it, for the keyboard. A credit note's credit given back is listed by the credit note, and
+// opens it, as drawn.
 defineProps<{ refunds: ListedRefund[]; empty: string }>();
 const { t } = useI18n();
 const words = usePaymentWords();
@@ -48,7 +49,7 @@ function open(r: ListedRefund, event: MouseEvent): void {
           <th scope="col" class="d-none d-md-table-cell">{{ t("payments.date") }}</th>
           <th scope="col" class="d-none d-lg-table-cell">{{ t("payments.refundList.to") }}</th>
           <th scope="col" class="bc-money">{{ t("payments.amount") }}</th>
-          <th scope="col" class="d-none d-lg-table-cell">{{ t("payments.refundList.why") }}</th>
+          <th scope="col" class="d-none d-md-table-cell">{{ t("payments.refundList.why") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -76,7 +77,7 @@ function open(r: ListedRefund, event: MouseEvent): void {
             <span v-else class="text-body-secondary">{{ words.backTo(r) }}</span>
           </td>
           <td class="bc-money">{{ words.amount(r.amount, r.currency) }}</td>
-          <td class="d-none d-lg-table-cell">{{ why(r) }}</td>
+          <td class="d-none d-md-table-cell">{{ why(r) }}</td>
         </tr>
         <tr v-if="refunds.length === 0">
           <td colspan="6" class="text-center text-body-secondary py-4">{{ empty }}</td>

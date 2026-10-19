@@ -25,6 +25,7 @@ import {
   paidWithPayPal,
   payment,
   recordedEntry,
+  visaKept,
 } from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -119,6 +120,8 @@ describe("a payment", () => {
     expect(money().get(".bc-label").text()).toBe("Check 3134");
     expect(money().get(".bc-figure").text()).toBe("$1,156.25");
     expect(lines()).toEqual(["Toward invoices$1,156.25", "FeesNone", "Fjord Works keeps$1,156.25"]);
+    // The money and what it paid are on the left, and the details on the right, from 1200 pixels wide, as drawn.
+    expect(wrapper!.findAll(".row.g-4 > div").map((d) => d.classes()[0])).toEqual(["col-xl-7", "col-xl-5"]);
     // What it paid: each invoice, what it was for, and how much went to it, each a link to the invoice.
     const paid = card("What it paid");
     expect(paid.findAll("th").map((th) => th.text())).toEqual(["Invoice", "For", "Applied"]);
@@ -131,8 +134,7 @@ describe("a payment", () => {
       "/invoices/INV-2026-0402",
     ]);
     expect(card("Refunds").text()).toBe(
-      "RefundsA check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the " +
-        "balance right.",
+      "RefundsA check is refunded outside BillCycle; record it here as a refund to keep the balance right.",
     );
     // The check's number is named by how it came, so it has no row of its own.
     expect(details()).toEqual([
@@ -254,6 +256,65 @@ describe("a payment", () => {
       ["Receipt", "RCT-2026-0414"],
     ]);
     expect(trail()[0]).toBe("Sam Ortiz recorded Bank transfer for INV-2026-0401 and INV-2026-0402 | Today, 9:12 AM");
+  });
+
+  it("says a transfer or cash is given back outside BillCycle, as a check is", async () => {
+    await open("/payments/PAY-2026-0414", { [`GET ${PAYMENT}`]: payment({ method: "transfer", reference: "" }) });
+    expect(card("Refunds").text()).toBe(
+      "RefundsA check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the " +
+        "balance right.",
+    );
+  });
+
+  it("opens an invoice from its whole row of what it paid, a click on its link being the link's own", async () => {
+    const router = await open();
+    const rows = card("What it paid").findAll("tbody tr");
+    expect(rows.map((r) => r.classes())).toEqual([["bc-row-open"], ["bc-row-open"]]);
+    await rows[1]!.findAll("td")[2]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0402");
+  });
+
+  it("starts its trail with each invoice it paid that a subscription's run sent, as drawn", async () => {
+    const sent = at(6, 0, 1);
+    await open("/payments/PAY-2026-0414", {
+      [`GET ${PAYMENT}`]: payment({
+        paid: [
+          {
+            number: "INV-2026-0401",
+            title: "Contract review, October",
+            amount: 62000,
+            from_credit: false,
+            applied_on: "",
+            applied_by: "",
+            run_sent: sent,
+          },
+          {
+            number: "INV-2026-0401",
+            title: "Contract review, October",
+            amount: 1000,
+            from_credit: true,
+            applied_on: "2026-12-08",
+            applied_by: "Sam Ortiz",
+            run_sent: sent,
+          },
+          {
+            number: "INV-2026-0402",
+            title: "Contract review, November",
+            amount: 53625,
+            from_credit: false,
+            applied_on: "",
+            applied_by: "",
+            run_sent: null,
+          },
+        ],
+      }),
+    });
+    expect(trail()).toEqual([
+      "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402 | Today, 9:12 AM",
+      "INV-2026-0401 issued by its subscription | Dec 1, 6:00 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li")[1]!.classes()).toEqual([]);
   });
 
   it("lists the business's own fields on payments under its details, each with what it holds", async () => {
@@ -540,6 +601,7 @@ describe("a payment that came to more than its invoices took", () => {
             from_credit: true,
             applied_on: "2026-12-07",
             applied_by: "Lee Chen",
+            run_sent: null,
           },
         ],
       }),
@@ -809,6 +871,15 @@ describe("a payment paid online", () => {
     expect(trail()).toEqual(["Sam Ortiz charged Visa ••4242 $2,337.30 | Today, 11:20 AM"]);
   });
 
+  it("says under its card when the card expires, as it is saved now, as drawn", async () => {
+    await opened(paidOnline({ saved: visaKept }));
+    expect(details()).toContainEqual(["Method", "VISAVisa ••4242Expires 08/28"]);
+    wrapper!.unmount();
+    // A card the provider gave no expiry for says none.
+    await opened(paidOnline({ saved: { ...visaKept, exp_month: 0, exp_year: 0 } }));
+    expect(details()).toContainEqual(["Method", "VISAVisa ••4242"]);
+  });
+
   it("says autopay charged one on its own, as the drawing's Card, by autopay, and what it charged it for", async () => {
     // Autopay's own entry is BillCycle's, which names autopay rather than itself.
     const autopaid = (invoices?: unknown): TrailEntry => {
@@ -843,6 +914,7 @@ describe("what the payment provider kept of a payment", () => {
       from_credit: false,
       applied_on: "",
       applied_by: "",
+      run_sent: null,
     },
   ];
   beforeEach(() => {
@@ -1059,6 +1131,7 @@ const gaveBack = (amount: number, day: number, more: Partial<Refund> = {}): Refu
       from_credit: false,
       applied_on: "",
       applied_by: "",
+      run_sent: null,
     },
   ],
   ...more,
@@ -1415,6 +1488,7 @@ describe("money given back from a payment paid online", () => {
           from_credit: false,
           applied_on: "",
           applied_by: "",
+          run_sent: null,
         },
       ],
       ...more,
@@ -1865,6 +1939,7 @@ describe("a bank payment", () => {
           from_credit: false,
           applied_on: "",
           applied_by: "",
+          run_sent: null,
         },
         {
           number: "INV-2026-0432",
@@ -1873,6 +1948,7 @@ describe("a bank payment", () => {
           from_credit: false,
           applied_on: "",
           applied_by: "",
+          run_sent: null,
         },
       ],
       contact: "",
@@ -1880,6 +1956,7 @@ describe("a bank payment", () => {
       events: [],
       bank_emails: [],
       autopay_since: null,
+      saved: null,
       fields: [],
     });
     expect(said(wrapper!.get(".alert-info"))).toMatch(
@@ -1922,6 +1999,7 @@ describe("a bank payment", () => {
       events: [],
       bank_emails: [bankEmail("bank_started", at(16, 40, 4)), bankEmail("bank_returned", at(9, 1, 7))],
       autopay_since: null,
+      saved: null,
       fields: [],
     });
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0412Failed");
@@ -1968,6 +2046,7 @@ describe("a bank payment", () => {
           from_credit: false,
           applied_on: "",
           applied_by: "",
+          run_sent: null,
         },
         {
           number: "INV-2026-0432",
@@ -1976,6 +2055,7 @@ describe("a bank payment", () => {
           from_credit: false,
           applied_on: "",
           applied_by: "",
+          run_sent: null,
         },
       ],
       trail: [answered("payments.returned")],
@@ -1983,6 +2063,7 @@ describe("a bank payment", () => {
       // The email that says so waits to go, and joins the trail once it has gone.
       bank_emails: [bankEmail("bank_returned", null)],
       autopay_since: null,
+      saved: null,
       fields: [],
     });
     expect(said(wrapper!.get(".alert-danger"))).toBe(
@@ -2038,6 +2119,7 @@ describe("a bank payment", () => {
         bankEmail("bank_started", null),
       ],
       autopay_since: null,
+      saved: null,
       fields: [],
     });
     expect(trail().filter((line) => line.startsWith("Emailed"))).toEqual([
@@ -2053,6 +2135,7 @@ describe("a bank payment", () => {
       events: [],
       bank_emails: [bankEmail("bank_started", at(9, 1, 7)), bankEmail("bank_returned", at(9, 1, 7))],
       autopay_since: null,
+      saved: null,
       fields: [],
     });
     expect(trail().slice(0, 2)).toEqual([

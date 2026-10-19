@@ -153,8 +153,9 @@ describe("Payments", () => {
     expect(options(2)).toEqual(["This year", "Last 30 days", "Last quarter", "Any time"]);
     expect(chosen(2)).toBe("this-year");
     expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
+    // Under the list, as the drawing has it, how many it shows of how many; one page has no numbers.
     expect(wrapper!.find(".pagination").exists()).toBe(false);
-    expect(foot().exists()).toBe(false);
+    expect(foot().text()).toBe("2 of 2 payments");
     expect(wrapper!.find(".alert").exists()).toBe(false);
   });
 
@@ -373,7 +374,8 @@ describe("Payments", () => {
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
-    expect(foot().exists()).toBe(false);
+    // Unsearched, the line says how many the list shows, of how many.
+    expect(foot().text()).toMatch(/^\d+ of \d+ payments?$/);
   });
 
   it("asks once for words typed quickly, after the last key", async () => {
@@ -420,7 +422,7 @@ describe("Payments", () => {
     await router.push("/payments?when=last-quarter");
     await flushPromises();
     expect(wrapper!.get("tbody").text()).toBe("Nothing here matches. Try other filters.");
-    // No search, so no line saying how many it matched.
+    // No search, so no line saying how many it matched, and nothing listed, so no count of what is shown.
     expect(foot().exists()).toBe(false);
   });
 
@@ -431,7 +433,7 @@ describe("Payments", () => {
     expect(wrapper!.find(".pagination").exists()).toBe(true);
     // The pager says which of them are shown, in place of how many the search matched.
     expect(foot().find(".pagination").exists()).toBe(true);
-    expect(foot().text()).toBe("1–50 of 120");
+    expect(foot().get("span").text()).toBe("50 of 120 payments");
     await wrapper!.get('button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?q=check&limit=50&offset=50");
@@ -575,6 +577,15 @@ describe("Payments' Refunds tab", () => {
       "A refund goes back the way it was paid, and the provider keeps its own fee.",
     );
     expect(card.findAll("th").map((th) => th.text())).toEqual(["Refund of", "Customer", "Date", "To", "Amount", "Why"]);
+    // Whose it was, the day and why show from 768px, and where the money went from 992px, as drawn.
+    expect(card.findAll("th").map((th) => th.classes().find((c) => /^d-(md|lg)-table-cell$/.test(c)) ?? "")).toEqual([
+      "",
+      "d-md-table-cell",
+      "d-md-table-cell",
+      "d-lg-table-cell",
+      "",
+      "d-md-table-cell",
+    ]);
     const rows = card.findAll("tbody tr");
     // Each row: the payment, who gave it back, and on a phone whose it was; whose, the day, where the money went, how
     // much and why: what was written, or else the reason.
@@ -771,7 +782,7 @@ describe("Payments' Refunds tab", () => {
     const router = await open("/payments?show=refunds", biller, {
       "GET /admin/payments/refunds": twoRefunds({ total: 120 }),
     });
-    expect(foot().text()).toBe("1–50 of 120");
+    expect(foot().get("span").text()).toBe("50 of 120 refunds");
     await wrapper!.get('button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments/refunds?limit=50&offset=50");
@@ -879,7 +890,7 @@ describe("Payments' Clearing tab", () => {
     const router = await open("/payments?show=pending", biller, {
       [`GET ${CLEARING}`]: clearingPage([listedClearing], { total: 120 }),
     });
-    expect(foot().text()).toBe("1–50 of 120");
+    expect(foot().get("span").text()).toBe("50 of 120 bank payments clearing");
     await wrapper!.get('button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?show=pending&limit=50&offset=50");
@@ -1013,7 +1024,7 @@ describe("Payments' Failed tab", () => {
     await router.push("/payments?show=failed");
     await flushPromises();
     expect(wrapper!.find("[data-test=failed-notice]").exists()).toBe(true);
-    expect(foot().text()).toBe("1–50 of 120");
+    expect(foot().get("span").text()).toBe("50 of 120 declined tries");
     await wrapper!.get('button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments/tries?limit=50&offset=50");

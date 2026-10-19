@@ -21,9 +21,16 @@ import (
 
 // getOpen is the open invoices of the customer whose slug is :customer, the
 // soonest due first, for a payment from them to be shared between; the
-// number the payment would take; and the business's own fields it must hold.
+// number the payment would take; the business's own fields it must hold; and
+// the day their next invoice is made, which credit left over comes off.
 func (h *Handler) getOpen(c *gin.Context) {
-	o, err := h.payments.Open(c.Request.Context(), c.Param("customer"))
+	ctx := c.Request.Context()
+	o, err := h.payments.Open(ctx, c.Param("customer"))
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	next, err := h.subscriptions.NextInvoiceOn(ctx, o.Customer)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -32,6 +39,7 @@ func (h *Handler) getOpen(c *gin.Context) {
 		Customer: customerResponse{Slug: o.Customer.Slug, Name: o.Customer.Name}, Currency: o.Customer.Currency,
 		Invoices: make([]openInvoice, 0, len(o.Invoices)), Next: o.Next, Today: h.payments.Today(),
 		SendTo: o.ReceiptsTo, PaymentFields: make([]fieldAskedResponse, 0, len(o.Asked)),
+		NextInvoice: next, Portal: o.Portal,
 	}
 	for _, f := range o.Asked {
 		out.PaymentFields = append(out.PaymentFields, fieldAskedResponse{

@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customfields"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
@@ -204,7 +205,8 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 
 // paymentsResponse is a page of payments, with what the page says above
 // them whatever its filters but whose payments they are: how many came in
-// this year and what they brought in, what came in over the last 30 days and
+// this year, how many of those autopay made and how many staff recorded by
+// hand, and what they brought in, what came in over the last 30 days and
 // in how many payments, and what the bank payments still clearing are for and
 // how many there are, which the Clearing tab counts, each sum in every
 // currency, the customer's or the business's first. A bank payment's money
@@ -223,19 +225,21 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 // which the Failed tab counts.
 type paymentsResponse struct {
 	response.Page[listedResponse]
-	ThisYear       int64                  `json:"this_year"`
-	Paid           []sumResponse          `json:"paid"`
-	Fees           []sumResponse          `json:"fees"`
-	FeesBy         []methodSumsResponse   `json:"fees_by"`
-	Kept           []sumResponse          `json:"kept"`
-	KeptBy         []providerSumsResponse `json:"kept_by"`
-	Providers      []string               `json:"providers"`
-	Collected      []sumResponse          `json:"collected"`
-	CollectedCount int64                  `json:"collected_count"`
-	Clearing       []sumResponse          `json:"clearing"`
-	ClearingCount  int64                  `json:"clearing_count"`
-	Refunds        int64                  `json:"refunds"`
-	Failed         int64                  `json:"failed"`
+	ThisYear        int64                  `json:"this_year"`
+	ThisYearAutopay int64                  `json:"this_year_autopay"`
+	ThisYearByHand  int64                  `json:"this_year_by_hand"`
+	Paid            []sumResponse          `json:"paid"`
+	Fees            []sumResponse          `json:"fees"`
+	FeesBy          []methodSumsResponse   `json:"fees_by"`
+	Kept            []sumResponse          `json:"kept"`
+	KeptBy          []providerSumsResponse `json:"kept_by"`
+	Providers       []string               `json:"providers"`
+	Collected       []sumResponse          `json:"collected"`
+	CollectedCount  int64                  `json:"collected_count"`
+	Clearing        []sumResponse          `json:"clearing"`
+	ClearingCount   int64                  `json:"clearing_count"`
+	Refunds         int64                  `json:"refunds"`
+	Failed          int64                  `json:"failed"`
 }
 
 // methodSumsResponse is what payments made with one method came to, in each
@@ -376,8 +380,11 @@ type sumResponse struct {
 // AutopaySince is the agreement autopay charges the PayPal account it was
 // paid from under, while it does, which the page says under the account:
 // since when it is saved for autopay, and who agreed; null for any other
-// payment. Fields are the business's own fields on payments, every one in
-// its order, with what the payment holds in each, as staff see them all.
+// payment. Saved is the card it was paid with as the customer has it saved
+// now, whose expiry the page says under the card; null for any other way,
+// and for a card they have not saved. Fields are the business's own fields
+// on payments, every one in its order, with what the payment holds in each,
+// as staff see them all.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string         `json:"provider_payment"`
@@ -407,6 +414,7 @@ type paymentResponse struct {
 	Contact       string                  `json:"contact"`
 	BankEmails    []bankEmailResponse     `json:"bank_emails"`
 	AutopaySince  *agreementResponse      `json:"autopay_since"`
+	Saved         *savedResponse          `json:"saved"`
 	// ProviderFee and DisputeFee are pointers so that a fee of nothing is
 	// told apart from one not known yet.
 	ProviderFee         *int64        `json:"provider_fee"`
@@ -474,13 +482,18 @@ type receiptEmailResponse struct {
 // paidResponse is how much of a payment went to one invoice, and what the
 // invoice was for: as the payment came in, or, from the account credit it
 // left (FromCredit), on the day AppliedOn, as AppliedBy, by name, applied it.
+// RunSent is when the subscription's run that made the invoice sent it,
+// which the payment's trail starts with ("INV-2026-0395 issued by its
+// subscription"); null for an invoice no run sent: one made otherwise, or a
+// run's draft staff sent.
 type paidResponse struct {
-	Number     string `json:"number"`
-	Title      string `json:"title"`
-	Amount     int64  `json:"amount"`
-	FromCredit bool   `json:"from_credit"`
-	AppliedOn  string `json:"applied_on"`
-	AppliedBy  string `json:"applied_by"`
+	Number     string     `json:"number"`
+	Title      string     `json:"title"`
+	Amount     int64      `json:"amount"`
+	FromCredit bool       `json:"from_credit"`
+	AppliedOn  string     `json:"applied_on"`
+	AppliedBy  string     `json:"applied_by"`
+	RunSent    *time.Time `json:"run_sent"`
 }
 
 // trailResponse is one thing that happened to a payment: who did what, and
@@ -513,6 +526,10 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	}
 	if a := f.AutopaySince; a != nil {
 		out.AutopaySince = &agreementResponse{How: a.How, AgreedBy: a.AgreedBy, AgreedAt: a.AgreedAt.UTC()}
+	}
+	if f.Saved != nil {
+		saved := savedOf(*f.Saved)
+		out.Saved = &saved
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
@@ -581,10 +598,18 @@ func newPaidResponses(in []paysvc.Paid) []paidResponse {
 		if p.Invoice.Number != nil {
 			number = *p.Invoice.Number
 		}
-		out = append(out, paidResponse{
+		r := paidResponse{
 			Number: number, Title: p.Invoice.Title, Amount: p.Amount, FromCredit: p.Credit, AppliedOn: p.AppliedOn,
 			AppliedBy: p.AppliedBy,
-		})
+		}
+		// A run sends its invoice as BillCycle, which nobody scheduled
+		// (services/invoices scheduleRun); a draft of a run staff sent says
+		// who did.
+		if inv := p.Invoice; inv.SubscriptionID != nil && inv.SentAt != nil && inv.SentBy == audit.System.Name {
+			at := inv.SentAt.UTC()
+			r.RunSent = &at
+		}
+		out = append(out, r)
 	}
 	return out
 }
@@ -671,7 +696,11 @@ type choicesResponse struct {
 // payment's receipt is emailed to (models.Customer.ReceiptsTo); and
 // PaymentFields, the business's own fields a payment from them must hold
 // (customfields.Asked), which the window recording a payment from each of
-// several customers asks for. Record a payment asks for every field itself.
+// several customers asks for. Record a payment asks for every field itself,
+// and says when what is left over as credit comes off, NextInvoice, the day
+// the customer's next invoice is made ("" when none of their subscriptions
+// will make one), and that the payment shows in their portal at once only
+// where they have the portal, Portal.
 type openResponse struct {
 	Customer      customerResponse     `json:"customer"`
 	Currency      string               `json:"currency"`
@@ -680,6 +709,8 @@ type openResponse struct {
 	Today         string               `json:"today"`
 	SendTo        []string             `json:"send_to"`
 	PaymentFields []fieldAskedResponse `json:"payment_fields"`
+	NextInvoice   string               `json:"next_invoice"`
+	Portal        bool                 `json:"portal"`
 }
 
 // fieldAskedResponse is one of the business's own fields as a form asks for

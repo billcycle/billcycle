@@ -137,13 +137,17 @@ func newBackResponse(b *payments.NoteBack) *backResponse {
 
 // customerResponse is the customer a credit note credits, as its pages name
 // them: by name, with their contact and the contact's address, and the
-// addresses their invoices, and so their credit notes, are emailed to.
+// addresses their invoices, and so their credit notes, are emailed to; and
+// their country and region, which New credit note names in saying why they
+// pay no sales tax, as the invoice editor does.
 type customerResponse struct {
 	Slug    string   `json:"slug"`
 	Name    string   `json:"name"`
 	Contact string   `json:"contact"`
 	Email   string   `json:"email"`
 	SendTo  []string `json:"send_to"`
+	Country string   `json:"country"`
+	Region  string   `json:"region"`
 }
 
 func newCustomerResponse(c models.Customer) customerResponse {
@@ -154,7 +158,9 @@ func newCustomerResponse(c models.Customer) customerResponse {
 	if to == nil {
 		to = []string{}
 	}
-	return customerResponse{Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: to}
+	return customerResponse{
+		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: to, Country: c.Country, Region: c.Region,
+	}
 }
 
 // appliedResponse is a share of a credit note's credit an invoice took: the
@@ -274,11 +280,12 @@ func numberOf(inv *models.Invoice) *string {
 	return &n
 }
 
-// holdingResponse is a row of Account credit: the customer; the credit note
-// that holds the credit, by its number and why it was given, null for what
-// payments left over; how much, in the customer's currency; their next
-// invoice, null when none is coming; and the number of the open invoice it
-// can be applied to now, null when they have none.
+// holdingResponse is a row of Account credit, one for each customer
+// holding credit: the customer; the first credit note of what they hold,
+// by its number and why it was given, null when payments left over all of
+// it; how much in all, in the customer's currency; their next invoice, null
+// when none is coming; and the number of the open invoice it can be applied
+// to now, null when they have none.
 type holdingResponse struct {
 	Customer customerResponse `json:"customer"`
 	Note     *noteRefResponse `json:"note"`

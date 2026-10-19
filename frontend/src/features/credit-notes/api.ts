@@ -10,13 +10,16 @@ import type { NoTax, Tax } from "@/features/invoices/api";
 export type Status = "open" | "applied" | "refunded" | "void";
 
 // Customer is the customer a credit note credits (customerResponse): by name, with their contact and the contact's
-// address, and the addresses their invoices, and so their credit notes, are emailed to.
+// address, and the addresses their invoices, and so their credit notes, are emailed to; and their country and region,
+// which New credit note names in saying why they pay no sales tax.
 export interface Customer {
   slug: string;
   name: string;
   contact: string;
   email: string;
   send_to: string[];
+  country: string;
+  region: string;
 }
 
 // How is how a share of a credit note came to be applied: as the invoice was sent, as the credit note was issued, by
@@ -126,9 +129,9 @@ export interface Next {
   amount: number;
 }
 
-// Holding is a row of Account credit (holdingResponse): the customer; the credit note that holds the credit, null for
-// what their payments left over; how much; their next invoice, null when none is coming; and the open invoice it can be
-// applied to now, null when they have none.
+// Holding is a row of Account credit (holdingResponse), one for each customer holding credit: the customer; the first
+// credit note of what they hold, the oldest, null when their payments left over all of it; how much in all; their next
+// invoice, null when none is coming; and the open invoice it can be applied to now, null when they have none.
 export interface Holding {
   customer: Customer;
   note: { number: string; reason: string } | null;
@@ -242,8 +245,7 @@ export function getCreditNotes(filter: Filter = {}, signal?: AbortSignal): Promi
   return call<CreditNoteList>("GET", `/admin/credit-notes${qs ? `?${qs}` : ""}`, undefined, signal);
 }
 
-// getHoldings is Account credit: every customer holding credit, a row for what their payments left over and one for
-// each credit note with credit left.
+// getHoldings is Account credit: every customer holding credit, on a row of their own.
 export function getHoldings(signal?: AbortSignal): Promise<Holdings> {
   return call<Holdings>("GET", "/admin/credit-notes/credit", undefined, signal);
 }

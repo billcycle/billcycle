@@ -223,13 +223,15 @@ export interface StartedInvoice {
 }
 
 // Invite is a portal invite sent to a quote's customer since it was approved (inviteResponse): "invited" as the
-// customer was added, or a sign-in link, "link_sent"; whom it went to, by name and address, who sent it, and when.
+// customer was added, or a sign-in link, "link_sent"; whom it went to, by name and address, who sent it, and when; and
+// whether whoever has that address has signed in to the portal since (active).
 export interface Invite {
   kind: "invited" | "link_sent";
   to: string;
   email: string;
   by: string;
   sent_at: string;
+  active: boolean;
 }
 
 // Started is what a quote's approval started beside the subscription (startedResponse): whether it made the

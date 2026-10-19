@@ -666,16 +666,20 @@ describe("Emails", () => {
     const shown = () => w.getComponent(BasePager).get("span").text();
     const previous = () => w.get<HTMLButtonElement>('button[aria-label="Previous page"]');
     const next = () => w.get<HTMLButtonElement>('button[aria-label="Next page"]');
-    expect(shown()).toBe("1–50 of 120");
+    const onPage = () => w.get('.pagination [aria-current="page"]').text();
+    expect(shown()).toBe("50 of 120 emails");
+    expect(onPage()).toBe("1");
     expect([previous().element.disabled, next().element.disabled]).toEqual([true, false]);
 
     await next().trigger("click");
     await flushPromises();
     expect(lists().at(-1)!.offset).toBe("50");
-    expect(shown()).toBe("51–100 of 120");
+    expect(shown()).toBe("50 of 120 emails");
+    expect(onPage()).toBe("2");
     await next().trigger("click");
     await flushPromises();
-    expect(shown()).toBe("101–120 of 120");
+    expect(shown()).toBe("20 of 120 emails");
+    expect(onPage()).toBe("3");
     expect([previous().element.disabled, next().element.disabled]).toEqual([false, true]);
 
     const asked = lists().length;
@@ -683,7 +687,7 @@ describe("Emails", () => {
     await flushPromises();
     expect(lists()).toHaveLength(asked + 1);
     expect(lists().at(-1)).toEqual({ limit: "50", offset: "0" });
-    expect(shown()).toBe("1–50 of 120");
+    expect(shown()).toBe("50 of 120 emails");
   });
 
   it("says when email waits for a server, and where to give it one", async () => {

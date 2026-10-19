@@ -68,6 +68,8 @@ type paymentsBody struct {
 	Items          []listedPaymentBody `json:"items"`
 	Total          int64               `json:"total"`
 	ThisYear       int64               `json:"this_year"`
+	ThisAutopay    int64               `json:"this_year_autopay"`
+	ThisByHand     int64               `json:"this_year_by_hand"`
 	Paid           []sumBody           `json:"paid"`
 	Fees           []sumBody           `json:"fees"`
 	FeesBy         []waySumsBody       `json:"fees_by"`
@@ -96,13 +98,20 @@ type paymentBody struct {
 	Contact         string `json:"contact"`
 	CreatedAt       string `json:"created_at"`
 	Paid            []struct {
-		Number     string `json:"number"`
-		Title      string `json:"title"`
-		Amount     int64  `json:"amount"`
-		FromCredit bool   `json:"from_credit"`
-		AppliedOn  string `json:"applied_on"`
-		AppliedBy  string `json:"applied_by"`
+		Number     string     `json:"number"`
+		Title      string     `json:"title"`
+		Amount     int64      `json:"amount"`
+		FromCredit bool       `json:"from_credit"`
+		AppliedOn  string     `json:"applied_on"`
+		AppliedBy  string     `json:"applied_by"`
+		RunSent    *time.Time `json:"run_sent"`
 	} `json:"paid"`
+	Saved *struct {
+		ID       uint64 `json:"id"`
+		Last4    string `json:"last4"`
+		ExpMonth int    `json:"exp_month"`
+		ExpYear  int    `json:"exp_year"`
+	} `json:"saved"`
 	Trail []struct {
 		ActorKind string         `json:"actor_kind"`
 		ActorName string         `json:"actor_name"`
@@ -131,13 +140,42 @@ type openInvoiceBody struct {
 }
 
 // openBody is a customer's open invoices, and the number a payment from them
-// would take.
+// would take; the day their next invoice is made, and whether they have the
+// portal.
 type openBody struct {
-	Customer namedBody         `json:"customer"`
-	Currency string            `json:"currency"`
-	Invoices []openInvoiceBody `json:"invoices"`
-	Next     string            `json:"next"`
-	Today    string            `json:"today"`
+	Customer    namedBody         `json:"customer"`
+	Currency    string            `json:"currency"`
+	Invoices    []openInvoiceBody `json:"invoices"`
+	Next        string            `json:"next"`
+	Today       string            `json:"today"`
+	NextInvoice string            `json:"next_invoice"`
+	Portal      bool              `json:"portal"`
+}
+
+// Recording a payment says when credit left over comes off, the day the
+// customer's next invoice is made, and that the payment shows in their
+// portal once any of their people was sent a way in.
+func TestRecordingAPaymentSaysWhatComesOfIt(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	path := "/api/v1/admin/payments/open/kestrel-law"
+	rec := a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if open := decode[openBody](t, rec); open.NextInvoice != "" || open.Portal ||
+		!strings.Contains(rec.Body.String(), `"next_invoice":""`) {
+		t.Fatalf("with no subscription and never invited: %s", rec.Body)
+	}
+
+	start := firstOfMonths(2)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", start)}), http.StatusCreated, "")
+	if err := a.db.Model(&models.Membership{}).Where("invited_at IS NULL").Update("invited_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	if open := decode[openBody](t, a.do(request{method: http.MethodGet, path: path, cookie: sam})); open.NextInvoice != start ||
+		!open.Portal {
+		t.Errorf("with a subscription and invited: %+v", open)
+	}
 }
 
 // checkBody is check 3134 from Kestrel Law for amount, shared between the
@@ -200,7 +238,7 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	if made.listedPaymentBody != listed || made.CreatedAt == "" || len(made.Paid) != 2 ||
 		made.Paid[0].Number != first.Number || made.Paid[0].Title != "Website redesign" ||
 		made.Paid[0].Amount != first.Total || made.Paid[1].Number != second.Number || made.Paid[1].Amount != 10000 ||
-		len(made.Trail) != 1 || made.Trail[0].Action != "payments.recorded" || made.Trail[0].ActorKind != "staff" ||
+		made.Paid[0].RunSent != nil || made.Saved != nil || len(made.Trail) != 1 || made.Trail[0].Action != "payments.recorded" || made.Trail[0].ActorKind != "staff" ||
 		made.Trail[0].ActorName != "Sam Ortiz" || made.Trail[0].Details["reference"] != "3134" ||
 		made.ProviderFee != nil || made.FeeCurrency != "" || !strings.Contains(created, `"provider_fee":null`) {
 		t.Fatalf("recorded: %s", created)
@@ -247,7 +285,10 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 			expect(t, rec, http.StatusOK, "")
 			got := decode[paymentsBody](t, rec)
 			sum := []sumBody{{Currency: "USD", Amount: (first.Total + 10000) * tt.counted}}
+			// The check was recorded by hand, as every payment counted is,
+			// and none of them autopay made.
 			if got.Total != tt.want || int64(len(got.Items)) != tt.want || got.ThisYear != tt.counted ||
+				got.ThisByHand != tt.counted || got.ThisAutopay != 0 ||
 				got.CollectedCount != tt.counted || !slices.Equal(got.Paid, sum) || !slices.Equal(got.Collected, sum) {
 				t.Fatalf("listed: %s", rec.Body)
 			}
@@ -729,6 +770,8 @@ func TestPaymentsWhenTheDatabaseFails(t *testing.T) {
 		{"what recording offers", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/choices"}},
 		{"what is open", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
 		{"what a payment must hold", q("custom_fields", 0),
+			request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
+		{"when their next invoice is made", q("subscriptions", 0),
 			request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
 		{"recording one", trail, request{method: http.MethodPost, path: "/api/v1/admin/payments",
 			body: checkBody(100, sent.Number, 100)}},

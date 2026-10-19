@@ -391,6 +391,7 @@ describe("a subscription", () => {
               last4: "",
               credit: false,
               autopay: false,
+              charged: 0,
               paid_at: new Date(2026, 11, 3, 10, 21).toISOString(),
             },
           }),
@@ -408,6 +409,7 @@ describe("a subscription", () => {
               last4: "4242",
               credit: false,
               autopay: false,
+              charged: 0,
               paid_at: new Date(2026, 8, 2, 9, 5).toISOString(),
             },
           }),
@@ -423,6 +425,7 @@ describe("a subscription", () => {
               last4: "",
               credit: true,
               autopay: false,
+              charged: 0,
               paid_at: new Date(2026, 7, 5, 8, 0).toISOString(),
             },
           }),
@@ -475,8 +478,8 @@ describe("a subscription", () => {
     // what staff did, the latest first: the card lists the rest.
     expect(history()).toEqual([
       [["ok"], "INV-2026-0407 paid with Check 3134Dec 3, 10:21 AM"],
-      [["ok"], "Ran: INV-2026-0407, $950.00Dec 1, 6:00 AM"],
-      [[], "Ran: INV-2026-0368, $950.00Nov 1, 6:00 AM"],
+      [["ok"], "Ran: INV-2026-0407, $950.00, emailed to payDec 1, 6:00 AM"],
+      [[], "Ran: INV-2026-0368, $950.00, emailed to payNov 1, 6:00 AM"],
       [[], "Sam Ortiz started it, $950.00 a monthMay 20, 9:30 AM"],
     ]);
 
@@ -502,6 +505,7 @@ describe("a subscription", () => {
               last4: "",
               credit: false,
               autopay: false,
+              charged: 0,
               paid_at: new Date(2026, 10, 15, 10, 21).toISOString(),
             },
           }),
@@ -513,7 +517,7 @@ describe("a subscription", () => {
     // After who started it, today: the payment, and the run that made the invoice it paid.
     expect(history().slice(1)).toEqual([
       [["ok"], "INV-2026-0382 paid with PayPalNov 15, 10:21 AM"],
-      [["ok"], "Ran: INV-2026-0382, $950.00Nov 15, 6:00 AM"],
+      [["ok"], "Ran: INV-2026-0382, $950.00, emailed to payNov 15, 6:00 AM"],
     ]);
   });
 
@@ -895,6 +899,43 @@ describe("acting on a subscription", () => {
       [["warn"], "Sam Ortiz paused it until Today, 4:00 AM"],
     ]);
   });
+
+  it("tells in its history its customer's autopay turned on and off, and their people invited to the portal", async () => {
+    const at = (h: number) => new Date(2026, 11, 8, h, 0).toISOString();
+    const entry = (h: number, action: string, details: Record<string, unknown>, who = "Sam Ortiz"): HistoryEntry => ({
+      occurred_at: at(h),
+      actor_kind: who === "Sam Ortiz" ? "staff" : "customer",
+      actor_name: who,
+      action,
+      details,
+    });
+    await open("/subscriptions/7", {
+      [ONE]: running({
+        invoices: [],
+        history: [
+          entry(10, "payments.autopay_off", { method_name: "Visa ••4242" }, "Hannah Lee"),
+          entry(
+            9,
+            "payments.autopay_on",
+            { method: "bank_account", bank: "Ledyard Bank", last4: "3307" },
+            "Hannah Lee",
+          ),
+          entry(8, "payments.autopay_on", { method: "card", card: "visa", last4: "4242" }),
+          entry(7, "portal.invited", { person: "Jamie Cole", to: "jamie@maplestreetyoga.example" }),
+          entry(6, "portal.invited", { contact: "", to: "hello@maplestreetyoga.example" }),
+          entry(5, "portal.invited", { contact: "Hannah Lee", to: "hello@maplestreetyoga.example" }),
+        ],
+      }),
+    });
+    expect(history()).toEqual([
+      [["warn"], "Hannah Lee turned off autopayToday, 10:00 AM"],
+      [["ok"], "Hannah Lee turned on autopay with Ledyard Bank ••3307Today, 9:00 AM"],
+      [["ok"], "Sam Ortiz turned on autopay with Visa ••4242Today, 8:00 AM"],
+      [["accent"], "Sam Ortiz invited Jamie Cole to the portalToday, 7:00 AM"],
+      [["accent"], "Sam Ortiz invited hello@maplestreetyoga.example to the portalToday, 6:00 AM"],
+      [["accent"], "Sam Ortiz invited Hannah Lee to the portalToday, 5:00 AM"],
+    ]);
+  });
 });
 
 describe("a subscription its customer cancelled", () => {
@@ -975,7 +1016,7 @@ describe("a subscription its customer cancelled", () => {
     );
     expect(card("What happens next").find(".bc-acts").exists()).toBe(false);
     expect(card("Before it ends").get(".card-body").text()).toBe(
-      "Keep it goingUndoes the cancellation when Dana Whitfield asks you to, by phone or email. You note how the customer asked, and Activity logs who did it. The January invoice is then made on Jan 1, 2027, as before.Keep it goingEnd it nowEnds it today, not on Dec 31. INV-2026-01 stays owed, and nothing is refunded.End it now",
+      "Keep it goingUndoes the cancellation when Dana asks you to, by phone or email. You note how the customer asked, and Activity logs who did it. The January invoice is then made on Jan 1, 2027, as before.Keep it goingEnd it nowEnds it today, not on Dec 31. INV-2026-01 stays owed, and nothing is refunded.End it now",
     );
     // The number is kept whole, as drawn, so that a narrow window does not break it at a hyphen.
     expect(card("Before it ends").get(".text-nowrap").text()).toBe("INV-2026-01");
@@ -1000,7 +1041,7 @@ describe("a subscription its customer cancelled", () => {
     expect(history()).toEqual([
       [[], "Staff emailed: Harbor & Pine Dental cancelled their subscriptionDec 5, 2:14 PM"],
       [["warn"], "Dana Whitfield cancelled it in the portal: “Moving to a yearly plan.”Dec 5, 2:12 PM"],
-      [[], "Ran: INV-2026-01, $950.00Dec 1, 6:00 AM"],
+      [[], "Ran: INV-2026-01, $950.00, emailed to payDec 1, 6:00 AM"],
     ]);
   });
 
@@ -1110,6 +1151,7 @@ describe("a subscription its customer cancelled", () => {
         last4: "4242",
         credit: false,
         autopay: false,
+        charged: 0,
         paid_at: new Date(2026, 11, 2, 10, 0).toISOString(),
       },
     });
@@ -1385,6 +1427,7 @@ describe("a subscription autopay paused after its last try", () => {
       last4: "4242",
       credit: false,
       autopay: true,
+      charged: 97_850,
       paid_at: new Date(2026, 11, 1, 6, 1).toISOString(),
     };
     await open("/subscriptions/7", {
@@ -1429,7 +1472,7 @@ describe("a subscription autopay paused after its last try", () => {
       [["danger"], "Try 2 declinedToday, 7:00 AM"],
       [["danger"], "Try 1 declined. Your card has insufficient funds.Today, 6:00 AM"],
       [[], "Ran: INV-2026-0412, $950.00Dec 1, 6:00 AM"],
-      [["ok"], "Ran: INV-2026-0368, paid by autopayNov 1, 6:00 AM"],
+      [["ok"], "Ran: INV-2026-0368, charged $978.50Nov 1, 6:00 AM"],
     ]);
     // Who paused it, and who tried now, are in bold, as who did anything is.
     expect(
@@ -1456,6 +1499,7 @@ describe("a subscription autopay is failing for", () => {
     last4: "4242",
     credit: false,
     autopay: true,
+    charged: 97_850,
     paid_at: new Date(2026, 10, 1, 6, 1).toISOString(),
   };
   // The December invoice, which the bank declined on its day and again on the 4th, tried next on the 9th and last on

@@ -14,10 +14,13 @@
 package subscriptions_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // A list of customers shows one subscription for each customer who has any:
@@ -87,4 +90,77 @@ func TestOfCustomers(t *testing.T) {
 	if none, err := w.svc.OfCustomers(t.Context(), nil); err != nil || len(none) != 0 {
 		t.Errorf("OfCustomers of nobody = %+v, %v, want none", none, err)
 	}
+}
+
+// A customer's next invoice is made by the first of their subscriptions to
+// run next: a paused one from the day it runs again, and a run the worker has
+// yet to make today. One that ended, or bills in another currency than they
+// are billed in now, makes none, and nor does any of an archived customer's.
+func TestNextInvoiceOn(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	soon := w.make(t, care(harbor)).Subscription
+	later := w.make(t, care(harbor)).Subscription
+	w.set(t, later, "next_run_on", "2027-03-01")
+	next := func(t *testing.T, c models.Customer) string {
+		t.Helper()
+		on, err := w.svc.NextInvoiceOn(t.Context(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return on
+	}
+
+	for _, tc := range []struct {
+		name   string
+		column string
+		value  any
+		want   string
+	}{
+		{"the first to run", "", nil, "2027-01-01"},
+		{"a run the worker has yet to make", "next_run_on", "2026-12-01", today},
+		{"paused, from the day it runs again", "status", models.SubscriptionPaused, "2027-02-01"},
+		{"ended", "status", models.SubscriptionEnded, "2027-03-01"},
+		{"in another currency", "currency", "EUR", "2027-03-01"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			was := soon
+			if tc.column != "" {
+				w.set(t, soon, tc.column, tc.value)
+				if tc.value == models.SubscriptionPaused {
+					w.set(t, soon, "paused_until", "2027-01-15")
+				}
+				defer func() {
+					if err := w.db.Model(&models.Subscription{}).Where("id = ?", soon.ID).Updates(map[string]any{
+						"status": was.Status, "next_run_on": was.NextRunOn, "currency": was.Currency,
+						"paused_until": nil,
+					}).Error; err != nil {
+						t.Fatal(err)
+					}
+				}()
+			}
+			if got := next(t, *harbor); got != tc.want {
+				t.Errorf("next invoice on %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	nobody := w.customer(t, "Juniper Ridge Veterinary")
+	if got := next(t, *nobody); got != "" {
+		t.Errorf("with no subscriptions, next invoice on %q", got)
+	}
+	archived := *harbor
+	archived.ArchivedAt = &now
+	if got := next(t, archived); got != "" {
+		t.Errorf("archived, next invoice on %q", got)
+	}
+
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"})
+		if _, err := w.svc.NextInvoiceOn(t.Context(), *harbor); !errors.Is(err, testsupport.ErrInjected) ||
+			!strings.Contains(err.Error(), "find the customer's next invoice") {
+			t.Fatalf("got %v", err)
+		}
+	})
 }

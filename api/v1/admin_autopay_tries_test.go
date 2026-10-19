@@ -314,7 +314,8 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 			Autopay  string `json:"autopay"`
 			NextTry  string `json:"next_try"`
 			PaidWith *struct {
-				Autopay bool `json:"autopay"`
+				Autopay bool  `json:"autopay"`
+				Charged int64 `json:"charged"`
 			} `json:"paid_with"`
 		} `json:"invoices"`
 		History []struct {
@@ -322,9 +323,15 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 			Details map[string]any `json:"details"`
 		} `json:"history"`
 	}](t, rec)
+	// What autopay charged is the payment's whole, its fee with it, which
+	// the history says of the run.
+	var charged models.Payment
+	if err := a.db.Where("autopay = ?", true).Take(&charged).Error; err != nil {
+		t.Fatal(err)
+	}
 	issued := subPage.Invoices
 	if len(issued) != 1 || issued[0].Autopay != models.AutopayCharged || issued[0].NextTry != "" ||
-		issued[0].PaidWith == nil || !issued[0].PaidWith.Autopay {
+		issued[0].PaidWith == nil || !issued[0].PaidWith.Autopay || issued[0].PaidWith.Charged != charged.Gross() {
 		t.Errorf("the subscription's page: %s", rec.Body)
 	}
 	// Its history tells of the tries the bank declined at the invoice, the

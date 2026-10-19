@@ -137,9 +137,10 @@ export const listedReturned: Listed = {
 };
 
 // paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
-// above them: 14 payments this year, bringing in $48,210.75, $21,145.90 in the last 30 days in 9 of them, and nothing
-// clearing; the drawing's fees, $3,877.34 this year, $3,584.25 of it on cards and $293.09 on PayPal, and what Stripe
-// and PayPal kept, $4,151.11 and $309.33; through a server with Stripe and PayPal, unless more says otherwise.
+// above them: 14 payments this year, 5 of them made by autopay and 4 recorded by hand, bringing in $48,210.75,
+// $21,145.90 in the last 30 days in 9 of them, and nothing clearing; the drawing's fees, $3,877.34 this year, $3,584.25
+// of it on cards and $293.09 on PayPal, and what Stripe and PayPal kept, $4,151.11 and $309.33; through a server with
+// Stripe and PayPal, unless more says otherwise.
 export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): PaymentPage {
   return {
     items,
@@ -147,6 +148,8 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     limit: 50,
     offset: 0,
     this_year: 14,
+    this_year_autopay: 5,
+    this_year_by_hand: 4,
     paid: [{ currency: "USD", amount: 4821075 }],
     fees: [{ currency: "USD", amount: 387734 }],
     fees_by: [
@@ -221,6 +224,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
       {
         number: "INV-2026-0402",
@@ -229,6 +233,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     credit: 0,
@@ -245,6 +250,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     contact: "Maya Brooks",
     bank_emails: [],
     autopay_since: null,
+    saved: null,
     fields: [],
     ...more,
   };
@@ -297,6 +303,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     credit: 0,
@@ -313,6 +320,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     contact: "Dana Whitlock",
     bank_emails: [],
     autopay_since: null,
+    saved: null,
     fields: [],
     ...more,
   };
@@ -399,6 +407,7 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     credit: 0,
@@ -424,6 +433,7 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
     contact: "Rosa Delgado",
     bank_emails: [bankEmail("bank_started", at(16, 40, 4))],
     autopay_since: null,
+    saved: null,
     fields: [],
     ...more,
   };
@@ -473,7 +483,8 @@ export const soonInvoice: OpenInvoice = {
 };
 
 // openFor is the open invoices of Osprey Charter Services as recording a payment lists them, with the number the
-// payment would take, and none of the business's fields asked of a payment from them, unless more says otherwise.
+// payment would take, and none of the business's fields asked of a payment from them, no subscription to make their
+// next invoice and no portal, unless more says otherwise.
 export function openFor(more: Partial<Open> = {}): Open {
   return {
     customer: ospreyRef,
@@ -483,6 +494,8 @@ export function openFor(more: Partial<Open> = {}): Open {
     today: "2026-12-08",
     send_to: ["will@ospreycharter.example"],
     payment_fields: [],
+    next_invoice: "",
+    portal: false,
     ...more,
   };
 }
@@ -660,6 +673,7 @@ export function chargedVisa(more: Partial<Payment> = {}): Payment {
         from_credit: false,
         applied_on: "",
         applied_by: "",
+        run_sent: null,
       },
     ],
     refundable: 233730 + 7012,

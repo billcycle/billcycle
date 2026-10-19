@@ -328,7 +328,7 @@ function closed(): void {
     </p>
     <template v-else>
       <ActivityList :entries="page.items" />
-      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+      <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="entries" />
     </template>
   </div>
 

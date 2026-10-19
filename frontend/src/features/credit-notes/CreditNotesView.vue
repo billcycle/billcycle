@@ -23,10 +23,11 @@ import { calendarDay } from "@/utils/dates";
 // line under the title says how many were issued this year, and what is held as credit while anybody holds some.
 //
 // Account credit, the second tab (?show=credit), lists the customers holding credit in a card of its own, without the
-// figures, as drawn: a row for each credit note with credit left, and one for what their payments left over (An
-// overpayment); their next invoice, which a subscription makes and the credit comes off on its own; and Apply, for a
-// role that may record payments, to the invoice the credit can go to now, which opens the invoice. A row opens where
-// its credit came from: the credit note, or the customer's Credit tab for an overpayment. Each tab counts what it lists.
+// figures, as drawn: a row for each, with all the credit they hold, From naming the first credit note of it, or An
+// overpayment when their payments left over all of it; their next invoice, which a subscription makes and the credit
+// comes off on its own; and Apply, for a role that may record payments, to the invoice the credit can go to now, which
+// opens the invoice. A row opens what From names: the credit note, or the customer's Credit tab for an overpayment.
+// Each tab counts what it lists.
 //
 // With no credit note yet and nobody holding credit, the page says what a credit note is rather than show the tabs.
 // New credit note is for the roles that may void invoices, as a credit note takes back part of one.
@@ -112,7 +113,7 @@ const tabs = computed(() => [
 ]);
 
 // ---- Account credit
-// A row opens where its credit came from; Apply opens the invoice it can go to now.
+// A row opens what From names; Apply opens the invoice it can go to now.
 const source = (h: Holding): RouteLocationRaw =>
   h.note
     ? { name: "admin-credit-note", params: { number: h.note.number } }
@@ -185,7 +186,7 @@ function openHolding(h: Holding, event: MouseEvent): void {
       </div>
       <div class="card">
         <CreditNoteTable :notes="page.items" :empty="t('creditNotes.none')" />
-        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+        <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="creditNotes" />
       </div>
     </template>
 
@@ -212,11 +213,7 @@ function openHolding(h: Holding, event: MouseEvent): void {
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="h in holdings.data.value.items"
-                :key="`${h.customer.slug}:${h.note?.number ?? ''}`"
-                @click="openHolding(h, $event)"
-              >
+              <tr v-for="h in holdings.data.value.items" :key="h.customer.slug" @click="openHolding(h, $event)">
                 <td>
                   <span class="d-inline-flex align-items-center gap-2">
                     <OrgTile :name="h.customer.name" />

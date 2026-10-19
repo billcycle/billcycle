@@ -20,11 +20,12 @@ import (
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
 
-// getInvoices lists the invoices, the latest dated first, or on the Overdue
-// tab the longest overdue first. status is draft, due, overdue or void, or
-// left out for every invoice; customer is a customer's slug; made is
-// subscription for only the invoices subscriptions made; q is found in the
-// number, what the invoice is for or the customer's name, or is its total;
+// getInvoices lists the invoices, the sent ones first and then the drafts,
+// each the latest dated first, or on the Overdue tab the longest overdue
+// first. status is draft, due, overdue or void, or left out for every
+// invoice; customer is a customer's slug; made is subscription for only the
+// invoices subscriptions made; q is found in the number, what the invoice is
+// for or the customer's name, or is its total;
 // when is this-year (the default), last-30-days, last-quarter, last-year or
 // any-time. With the page come the tabs' counts, which follow
 // every filter but the status, the customers the Customer filter offers, and

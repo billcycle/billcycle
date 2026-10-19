@@ -234,7 +234,8 @@ describe("Quotes", () => {
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
-    expect(wrapper!.find(".card .border-top").exists()).toBe(false);
+    // Unsearched, the list says how many it shows, of how many, as every list does.
+    expect(wrapper!.get(".card .border-top").text()).toMatch(/^\d+ of \d+ quotes?$/);
     // Back to an address with words in it puts them in the box.
     await router.push("/quotes?q=store");
     await flushPromises();

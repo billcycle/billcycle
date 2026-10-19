@@ -326,7 +326,7 @@ describe("Account credit", () => {
     expect(apply.get(".d-none.d-md-inline").text()).toBe("Apply to INV-2026-0432");
   });
 
-  it("opens where a row's credit came from: the credit note, or the customer's Credit tab for an overpayment", async () => {
+  it("opens what a row's From names: its first credit note, or the customer's Credit tab for an overpayment", async () => {
     const router = await open("/credit-notes?show=credit", biller, {
       "GET /admin/credit-notes/credit": { items: [holding, overpaid] },
     });

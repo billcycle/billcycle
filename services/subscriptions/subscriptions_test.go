@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
@@ -574,7 +575,7 @@ func TestGetAndHistory(t *testing.T) {
 		}
 	}
 
-	history, err := w.svc.History(t.Context(), one.Subscription.ID, 10)
+	history, err := w.svc.History(t.Context(), one.Subscription, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -588,13 +589,90 @@ func TestGetAndHistory(t *testing.T) {
 	}) {
 		t.Errorf("history %v", actions)
 	}
-	if history, err := w.svc.History(t.Context(), one.Subscription.ID, 1); err != nil || len(history) != 1 {
+	if history, err := w.svc.History(t.Context(), one.Subscription, 1); err != nil || len(history) != 1 {
 		t.Errorf("history of one: %d (%v)", len(history), err)
 	}
 
 	_, err = w.svc.Get(t.Context(), 99)
 	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != "There is no subscription 99." {
 		t.Errorf("refused %s %q", e.Code, e.Message)
+	}
+}
+
+// A subscription's history tells of its customer's news that touches it,
+// from its making until it ended: autopay turned on and off, and one of
+// their people invited to the portal. What came before it was made, after
+// it ended, or of another customer is not its news, nor is autopay moved to
+// another method, or a sign-in link sent. One that came across ended in an
+// import, with no end on its trail, ended by the moment it came.
+func TestHistoryTellsOfItsCustomer(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	c := w.customer(t, "Harbor & Pine Dental")
+	other := w.customer(t, "Juniper Ridge Inn")
+	record := func(about uint64, action string) {
+		t.Helper()
+		w.clock = w.clock.Add(time.Minute)
+		if err := audit.Record(t.Context(), w.db, w.clock, audit.Event{
+			Actor: sam, Action: action, About: audit.Customer(about),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(c.ID, payments.ActionAutopayOn)
+	w.clock = w.clock.Add(time.Minute)
+	one := w.make(t, care(c))
+	w.clock = w.clock.Add(time.Minute)
+	two := w.make(t, care(c))
+	record(c.ID, portal.ActionInvited)
+	record(c.ID, portal.ActionLinkSent)
+	record(c.ID, payments.ActionAutopayMoved)
+	record(other.ID, payments.ActionAutopayOn)
+	record(c.ID, payments.ActionAutopayOff)
+	off := w.clock
+	w.clock = w.clock.Add(time.Minute)
+	if err := w.svc.End(t.Context(), sam, one.Subscription.ID, subscriptions.EndNow, "", false); err != nil {
+		t.Fatal(err)
+	}
+	record(c.ID, payments.ActionAutopayOn)
+	ended, err := w.svc.Get(t.Context(), one.Subscription.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cameEnded := two.Subscription
+	cameEnded.Status, cameEnded.UpdatedAt = models.SubscriptionEnded, off
+
+	for _, tc := range []struct {
+		name string
+		sub  models.Subscription
+		want []string
+	}{
+		{"while it runs", two.Subscription, []string{
+			payments.ActionAutopayOn, payments.ActionAutopayOff, portal.ActionInvited, subscriptions.ActionMade,
+		}},
+		{"once it ended", ended.Subscription, []string{
+			subscriptions.ActionEnded, payments.ActionAutopayOff, portal.ActionInvited, subscriptions.ActionMade,
+		}},
+		{"came across ended", cameEnded, []string{
+			payments.ActionAutopayOff, portal.ActionInvited, subscriptions.ActionMade,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			history, err := w.svc.History(t.Context(), tc.sub, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var actions []string
+			for _, h := range history {
+				actions = append(actions, h.Action)
+				if h.SubjectKind == models.SubjectCustomer && (h.SubjectID == nil || *h.SubjectID != c.ID) {
+					t.Errorf("%s is about customer %v", h.Action, h.SubjectID)
+				}
+			}
+			if !slices.Equal(actions, tc.want) {
+				t.Errorf("history %v, want %v", actions, tc.want)
+			}
+		})
 	}
 }
 

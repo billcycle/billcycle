@@ -28,8 +28,9 @@ import (
 // or by-hand for those staff recorded; when is this-year (the default),
 // last-30-days, last-quarter or any-time; customer is the address name of the
 // customer whose payments they are, as their page lists them. With the page
-// come this year's figures, its processing fees and what the providers kept
-// of it among them, the last 30 days', what is clearing, how many refunds
+// come this year's figures, how many of its payments autopay made and how
+// many were recorded, its processing fees and what the providers kept of it
+// among them, the last 30 days', what is clearing, how many refunds
 // there have been, and how many of autopay's tries the bank declined,
 // whatever the filters but whose payments they are, and the server's payment
 // providers, which the Provider filter offers.
@@ -56,7 +57,8 @@ func (h *Handler) getPayments(c *gin.Context) {
 	}
 	response.OK(c, paymentsResponse{
 		Page:     response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
-		ThisYear: figures.ThisYear, Paid: sums(figures.Paid), Fees: sums(figures.Fees),
+		ThisYear: figures.ThisYear, ThisYearAutopay: figures.ThisYearAutopay, ThisYearByHand: figures.ThisYearByHand,
+		Paid: sums(figures.Paid), Fees: sums(figures.Fees),
 		FeesBy: newMethodSums(figures.FeesBy), Kept: sums(figures.Kept), KeptBy: newProviderSums(figures.KeptBy),
 		Providers: h.payments.ProviderNames(), Collected: sums(figures.Collected),
 		CollectedCount: figures.CollectedCount, Clearing: sums(figures.Clearing), ClearingCount: figures.ClearingCount,

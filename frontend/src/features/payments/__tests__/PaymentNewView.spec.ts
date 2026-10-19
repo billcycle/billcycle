@@ -58,6 +58,7 @@ const recorded = payment({
       from_credit: false,
       applied_on: "",
       applied_by: "",
+      run_sent: null,
     },
   ],
 });
@@ -308,6 +309,35 @@ describe("recording a payment", () => {
       ],
       left_over: "credit",
     });
+  });
+
+  it("says the day credit comes off, as the drawing does, when one of their subscriptions makes their next invoice", async () => {
+    await open("/payments/new", { [OPEN]: openFor({ next_invoice: "2026-12-20" }) });
+    await choose("osprey-charter");
+    await amount().setValue("3000");
+    const keep = field<HTMLInputElement>("Keep $501.00 as account credit");
+    expect(wrapper!.get(`[id="${keep.attributes("aria-describedby")}"]`).text()).toBe(
+      "It comes off their next invoice on its own, on Dec 20.",
+    );
+  });
+
+  it("says the payment shows in their portal at once only where the customer has the portal", async () => {
+    await open("/payments/new", { [OPEN]: openFor({ portal: true }) });
+    await choose("osprey-charter");
+    await amount().setValue("1000");
+    expect(card("Summary").get("p").text()).toBe(
+      "It takes the number PAY-2026-0415, and shows in their portal at once.",
+    );
+  });
+
+  it("is one column until 1200px, as drawn", async () => {
+    await open();
+    const columns = wrapper!.get("form.row").element.children;
+    expect([...columns].map((c) => c.classList.contains("col-xl-8") || c.classList.contains("col-xl-4"))).toEqual([
+      true,
+      true,
+    ]);
+    expect(wrapper!.find("form.row .col-lg-8, form.row .col-lg-4").exists()).toBe(false);
   });
 
   it("marks what more came in than is owed to give back when that is chosen, as the drawing's second choice says, and records it so", async () => {

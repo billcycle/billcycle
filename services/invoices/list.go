@@ -88,9 +88,9 @@ type Listed struct {
 	RemindersTo []string
 }
 
-// List is a page of invoices, the latest dated first, or on the Overdue tab
-// the longest overdue first, and how many there are in all with the same
-// options.
+// List is a page of invoices, the sent ones first and then the drafts, each
+// the latest dated first, or on the Overdue tab the longest overdue first,
+// and how many there are in all with the same options.
 func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, error) {
 	switch o.Status {
 	case "", StatusDraft, StatusDue, StatusOverdue, StatusPaid, StatusVoid:
@@ -113,7 +113,13 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	if o.Status == StatusOverdue {
 		order = order.Order("invoices.due_on").Order("invoices.id")
 	} else {
-		order = order.Order("invoices.issued_on DESC").Order("invoices.id DESC")
+		// What was billed comes first, as the drawing lists All: a draft is
+		// dated the day it was made, so by its date alone a draft made today
+		// would head the list over the invoices sent to customers. The
+		// drafts follow, the latest first too; a tab of one status is
+		// ordered by its dates alone.
+		order = order.Order("CASE WHEN invoices.status = '" + models.InvoiceDraft + "' THEN 1 ELSE 0 END").
+			Order("invoices.issued_on DESC").Order("invoices.id DESC")
 	}
 	var found []models.Invoice
 	if err := order.Limit(o.Limit).Offset(o.Offset).Find(&found).Error; err != nil {

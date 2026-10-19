@@ -236,8 +236,8 @@ describe("Subscriptions", () => {
       undefined,
     ]);
     expect(wrapper!.get("tbody tr td a").attributes("href")).toBe("/subscriptions/8");
-    // No search, so no line saying how many it matched.
-    expect(foot().exists()).toBe(false);
+    // No search, so in place of a line saying how many it matched, how many it shows of how many, as drawn.
+    expect(foot().text()).toMatch(/^\d+ of \d+ subscriptions?$/);
   });
 
   it("lists those their customers cancelled on the Cancelled tab, under a notice of the one in place of the figures, as drawn", async () => {
@@ -290,6 +290,8 @@ describe("Subscriptions", () => {
       ],
     ]);
     expect(wrapper!.get("tbody .bc-badge").attributes("data-tone")).toBe("warn");
+    // No more runs is muted, as the drawing writes what is not there.
+    expect(wrapper!.get("tbody td:nth-child(4) > span").classes()).toContain("text-body-secondary");
   });
 
   it("names the invoice the one cancelled leaves owed by its number when its page does not list it, and leaves it out when its page cannot be read", async () => {
@@ -491,7 +493,7 @@ describe("Subscriptions", () => {
       "GET /admin/subscriptions": subscriptionList([kestrel], { total: 120 }),
     });
     // The pager says which of them are shown.
-    expect(foot().text()).toBe("1–50 of 120");
+    expect(foot().get("span").text()).toBe("50 of 120 subscriptions");
     await wrapper!.get('button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/subscriptions?limit=50&offset=50");

@@ -48,7 +48,8 @@ const count = (n: number): string => new Intl.NumberFormat(locale.value).format(
     </div>
     <template v-if="page.total > 0">
       <QuoteTable :quotes="page.items" :empty="t('customers.noQuotes')" :with-customer="false" :today="page.today" />
-      <BasePager v-if="page.total > limit" v-model:offset="offset" :total="page.total" :limit="limit" />
+      <!-- The drawing's tabs end with their last row: the line under a list comes only past a page. -->
+      <BasePager v-if="page.total > limit" v-model:offset="offset" :total="page.total" :limit="limit" what="quotes" />
     </template>
     <div v-else class="card-body">
       <EmptyState :title="t('customers.noQuotes')" :level="3">

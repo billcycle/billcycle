@@ -196,7 +196,7 @@ describe("the form for a new customer", () => {
     expect(field("Currency").element.disabled).toBe(false);
     expect(options("Currency")).toEqual(["US dollar (USD)", "Canadian dollar (CAD)", "Euro (EUR)"]);
     expect(under("Currency")).toBe(
-      "Their invoices and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
+      "Their invoices, quotes and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
     );
     await field("Company name").setValue("Maple Leaf Cafe");
     await field("Email").setValue("hello@mapleleaf.example");
@@ -364,14 +364,14 @@ describe("the form for a new customer", () => {
     expect((invite().element as HTMLInputElement).checked).toBe(true);
     expect(card.get("label").text()).toBe("Invite the contact to the portal when saved");
     expect(card.get(`[id="${invite().attributes("aria-describedby")}"]`).text()).toBe(
-      "Emails a link to sign in. They see their invoices, and a password is optional.",
+      "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
     );
     await field("Contact").setValue(" Dana Whitfield ");
     expect(card.get("label").text()).toBe("Invite Dana Whitfield to the portal when saved");
     expect(wrapper!.findAll(".col-xl-4 li").map((li) => li.text())).toEqual([
       "The customer is added, with nothing billed yet.",
       "With the invite on, the contact is emailed a link to sign in.",
-      "Bill them with an invoice, from their page.",
+      "Bill them with a quote, an invoice or a subscription, from their page.",
     ]);
     await field("Company name").setValue("Harbor & Pine Dental");
     await field("Email").setValue("billing@harborpine.example");
@@ -388,7 +388,48 @@ describe("the form for a new customer", () => {
     });
     const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
     expect((card.get("input[role=switch]").element as HTMLInputElement).checked).toBe(false);
-    expect(card.get(".form-text").text()).toBe("Emails a link to sign in. They see their invoices.");
+    expect(card.get(".form-text").text()).toBe(
+      "Emails a link to sign in. They see their invoices, quotes and payments.",
+    );
+  });
+
+  it("says the contact can save a card and turn on autopay only while customers can pay and the portal lets them", async () => {
+    const cases = [
+      {
+        name: "paying, saving and autopay on",
+        facts: { can_pay: true, portal: firstStart },
+        want: "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay. A password is optional.",
+      },
+      {
+        name: "and no passwords",
+        facts: { can_pay: true, portal: { ...firstStart, passwords: false } },
+        want: "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay.",
+      },
+      {
+        name: "no way to pay online",
+        facts: { can_pay: false, portal: firstStart },
+        want: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+      },
+      {
+        name: "saving turned off",
+        facts: { can_pay: true, portal: { ...firstStart, save_methods: false } },
+        want: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+      },
+      {
+        name: "autopay turned off",
+        facts: { can_pay: true, portal: { ...firstStart, autopay: false } },
+        want: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+      },
+    ];
+    for (const c of cases) {
+      await open("/customers/new", admin, { "GET /admin/business": { ...business, ...c.facts } });
+      // The business is asked once a page; each case is another day's answer.
+      await useBusinessStore().refresh();
+      await flushPromises();
+      const card = wrapper!.findAll(".card").find((x) => x.find(".card-header h2").text() === "Customer portal")!;
+      expect(card.get(".form-text").text(), c.name).toBe(c.want);
+      wrapper!.unmount();
+    }
   });
 
   it("names Settings › Late fees without a link for a role that cannot open it", async () => {

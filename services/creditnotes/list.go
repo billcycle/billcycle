@@ -202,11 +202,13 @@ func sorted(sums map[string]int64, currency string) []Sum {
 	return out
 }
 
-// Holding is account credit a customer holds, as Account credit lists it: a
-// credit note's, or what payments left over, as one; the customer, in whose
-// currency it is; how much it is; their next invoice, which it comes off,
-// nil when none is coming; and the open invoice it can be applied to now,
-// nil when they have none.
+// Holding is the account credit a customer holds, as Account credit lists
+// it, on a row of its own, as the drawing has it: the customer, in whose
+// currency it is; the first of their credit notes holding credit, the
+// oldest, which From names, nil when what payments left over is all of it;
+// how much it is in all; their next invoice, which it comes off, nil when
+// none is coming; and the open invoice it can be applied to now, nil when
+// they have none.
 type Holding struct {
 	Customer models.Customer
 	Note     *models.CreditNote
@@ -215,21 +217,16 @@ type Holding struct {
 	UseOn    *models.Invoice
 }
 
-// Holdings are the account credit customers hold, by customer, by name,
-// what payments left over first and then each credit note's, the oldest
-// first, as the credit is spent.
+// Holdings are the account credit customers hold, one for each customer
+// holding some, by name.
 func (s *Service) Holdings(ctx context.Context) ([]Holding, error) {
 	out, err := s.holdings(ctx)
 	if err != nil || len(out) == 0 {
 		return out, err
 	}
-	seen := map[uint64]bool{}
-	var cs []models.Customer
+	cs := make([]models.Customer, 0, len(out))
 	for _, h := range out {
-		if !seen[h.Customer.ID] {
-			seen[h.Customer.ID] = true
-			cs = append(cs, h.Customer)
-		}
+		cs = append(cs, h.Customer)
 	}
 	next, err := s.nextOf(ctx, s.db, cs)
 	if err != nil {
@@ -279,24 +276,33 @@ func (s *Service) holdings(ctx context.Context) ([]Holding, error) {
 	if err != nil {
 		return nil, err
 	}
-	left := map[uint64]int64{}
+	held := map[uint64]*Holding{}
+	of := func(c models.Customer) *Holding {
+		if held[c.ID] == nil {
+			held[c.ID] = &Holding{Customer: c}
+		}
+		return held[c.ID]
+	}
 	for _, p := range payments {
 		if c := customers[p.CustomerID]; p.Currency == c.Currency {
-			left[c.ID] += p.Credit()
+			of(c).Amount += p.Credit()
 		}
 	}
-	for id, amount := range left {
-		out = append(out, Holding{Customer: customers[id], Amount: amount})
-	}
+	// The notes come oldest first, so the first a customer has is the one
+	// From names.
 	for i, n := range notes {
 		if c := customers[n.CustomerID]; n.Currency == c.Currency {
-			out = append(out, Holding{Customer: c, Note: &notes[i], Amount: n.Unused})
+			h := of(c)
+			h.Amount += n.Unused
+			if h.Note == nil {
+				h.Note = &notes[i]
+			}
 		}
 	}
-	// Each customer's rows together, by name; the sort keeps the order they
-	// were added in, what payments left first and then the credit notes,
-	// the oldest first, as the credit is spent.
-	slices.SortStableFunc(out, func(a, b Holding) int {
+	for _, h := range held {
+		out = append(out, *h)
+	}
+	slices.SortFunc(out, func(a, b Holding) int {
 		return cmp.Or(cmp.Compare(a.Customer.Name, b.Customer.Name), cmp.Compare(a.Customer.ID, b.Customer.ID))
 	})
 	return out, nil

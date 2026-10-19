@@ -205,7 +205,7 @@ const beside = computed(() => runs.value.length > 0 || session.can("records.read
         <HomeAging :figures="home.data.value.figures" :currency="home.data.value.currency" />
       </div>
       <div :class="beside ? 'col-xl-7' : 'col-12'">
-        <HomeAttention :attention="home.data.value.attention" />
+        <HomeAttention :attention="home.data.value.attention" :runs="runs.length > 0" />
       </div>
       <div v-if="beside" class="col-xl-5 d-grid gap-4">
         <HomeRuns v-if="runs.length > 0" :runs="runs" />

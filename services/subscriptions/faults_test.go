@@ -87,7 +87,15 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		return err
 	}
 	history := func(t *testing.T, w *world, one *subscriptions.One) error {
-		_, err := w.svc.History(t.Context(), one.Subscription.ID, 10)
+		_, err := w.svc.History(t.Context(), one.Subscription, 10)
+		return err
+	}
+	// endedHistory reads the history of the subscription as it would be once
+	// it had ended, which first asks the trail when it did.
+	endedHistory := func(t *testing.T, w *world, one *subscriptions.One) error {
+		sub := one.Subscription
+		sub.Status = models.SubscriptionEnded
+		_, err := w.svc.History(t.Context(), sub, 10)
 		return err
 	}
 	list := func(t *testing.T, w *world, _ *subscriptions.One) error {
@@ -195,6 +203,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"get: its customer", q("customers", 0), get, "find the subscription's customer"},
 		{"get: its products", q("products", 0), get, "find the subscription's products"},
 		{"history", q("activity", 0), history, "read the subscription's history"},
+		{"history: when it ended", q("activity", 0), endedHistory, "read when the subscription ended"},
+		{"history: once it ended", q("activity", 1), endedHistory, "read the subscription's history"},
 
 		{"list: counting", q("subscriptions", 0), list, "count the subscriptions"},
 		{"list: the page", q("subscriptions", 1), list, "list the subscriptions"},

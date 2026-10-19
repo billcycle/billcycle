@@ -49,6 +49,8 @@ const openOf = (more: Partial<Open>): Open => ({
   today: "2026-12-08",
   send_to: [],
   payment_fields: [],
+  next_invoice: "",
+  portal: false,
   ...more,
 });
 const harborOpen = openOf({

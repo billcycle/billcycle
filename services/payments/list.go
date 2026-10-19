@@ -357,8 +357,12 @@ type Sum struct {
 type Figures struct {
 	// ThisYear is how many payments were received this year, by the day each
 	// started, as the list's This year has them, but for those the bank
-	// returned.
-	ThisYear int64
+	// returned. ThisYearAutopay is how many of them autopay made, and
+	// ThisYearByHand how many staff recorded, which a customer's Payments
+	// tab says under the count: all by autopay, or online and recorded.
+	ThisYear        int64
+	ThisYearAutopay int64
+	ThisYearByHand  int64
 	// Paid is what came in this year, in each currency.
 	Paid []Sum
 	// Fees are the processing fees customers paid on top this year, in each
@@ -434,6 +438,13 @@ type counted struct {
 	Amount   int64
 }
 
+// came is a payment as the figures count it: the way it came, and whether
+// autopay made it.
+type came struct {
+	Method  string
+	Autopay bool
+}
+
 // added is what rows come to in each currency.
 func added(rows []counted) map[string]int64 {
 	out := map[string]int64{}
@@ -470,9 +481,23 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 		}
 	}
 	year, _ := s.since(WhenThisYear)
-	if err := whose().Where("payments.status <> ? AND payments.received_on >= ? AND payments.received_on <= ?",
-		models.PaymentFailed, year[0], year[1]).Count(&out.ThisYear).Error; err != nil {
+	// The year's payments are read rather than counted by the database, as
+	// how each came is counted too: a customer's year is a few rows, and
+	// everybody's is read once a page, as what came in is below.
+	var ways []came
+	if err := whose().Select("payments.method", "payments.autopay").
+		Where("payments.status <> ? AND payments.received_on >= ? AND payments.received_on <= ?",
+			models.PaymentFailed, year[0], year[1]).Find(&ways).Error; err != nil {
 		return Figures{}, fmt.Errorf("count this year's payments: %w", err)
+	}
+	out.ThisYear = int64(len(ways))
+	for _, w := range ways {
+		if w.Autopay {
+			out.ThisYearAutopay++
+		}
+		if slices.Contains(models.MethodsByHand, w.Method) {
+			out.ThisYearByHand++
+		}
 	}
 	var rows []counted
 	if err := whose().Select("payments.currency", "payments.amount").

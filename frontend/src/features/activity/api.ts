@@ -17,6 +17,7 @@ export type Area =
   | "credit_notes"
   | "customers"
   | "portal"
+  | "projects"
   | "products"
   | "other";
 

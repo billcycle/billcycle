@@ -351,8 +351,14 @@ const foot = computed(() => {
     </div>
     <div v-if="page" class="card">
       <CustomerTable :customers="page.items" :empty="empty" :foot="foot" />
-      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
-      <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
+      <BasePager
+        v-if="page.total > LIMIT || !matched"
+        v-model:offset="offset"
+        :total="page.total"
+        :limit="LIMIT"
+        what="customers"
+      />
+      <div v-else class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
     </div>
   </template>
 </template>

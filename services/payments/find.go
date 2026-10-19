@@ -58,6 +58,10 @@ type Found struct {
 	// account is saved for autopay, and who agreed; nil for any other
 	// payment.
 	AutopaySince *models.AutopayAgreement
+	// Saved is the card the payment was paid with as its customer has it
+	// saved now, which gives its expiry; nil for a payment that came any
+	// other way, and for a card they have not saved (savedCard).
+	Saved *models.PaymentMethod
 	// Fields are the business's own fields on payments, every one in its
 	// order, each with what the payment holds in it, "" for nothing, as
 	// staff see them all.
@@ -153,10 +157,33 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	if out.AutopaySince, err = autopaySince(ctx, tx, p, out.Customer); err != nil {
 		return nil, err
 	}
+	if out.Saved, err = savedCard(ctx, tx, p); err != nil {
+		return nil, err
+	}
 	if out.Fields, err = customfields.Holding(ctx, tx, models.FieldOnPayment, p.ID); err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// savedCard is the card p was paid with, as its customer has it saved now,
+// read through tx: nil for a payment that came any other way, or by a card
+// they have not saved. A payment keeps the card as it was, not which saved
+// one it was, so the one saved now with the same name is taken for it, as
+// autopay's tries take the card they charged.
+func savedCard(ctx context.Context, tx *gorm.DB, p models.Payment) (*models.PaymentMethod, error) {
+	if p.Method != models.MethodCard || p.Last4 == "" {
+		return nil, nil
+	}
+	var saved []models.PaymentMethod
+	if err := tx.WithContext(ctx).Where("customer_id = ? AND kind = ? AND card_brand = ? AND last4 = ?",
+		p.CustomerID, models.MethodCard, p.CardBrand, p.Last4).Order("id DESC").Limit(1).Find(&saved).Error; err != nil {
+		return nil, fmt.Errorf("find the card the payment was paid with: %w", err)
+	}
+	if len(saved) == 0 {
+		return nil, nil
+	}
+	return &saved[0], nil
 }
 
 // autopaySince is the agreement customer c's autopay charges the PayPal
@@ -252,6 +279,10 @@ type Open struct {
 	// every field asks for, so that it is not refused for one it never
 	// showed: the window recording a payment from each of several customers.
 	Asked []models.CustomField
+	// Portal is whether any of their people was ever sent a way into the
+	// portal or signed in (models.PortalStanding), where a payment recorded
+	// shows at once, which the page says only then.
+	Portal bool
 }
 
 // Open is the open invoices of the customer whose slug is slug.
@@ -282,6 +313,8 @@ func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
 		return nil, err
 	}
 	out.ReceiptsTo = out.Customer.ReceiptsTo(members)
+	standing, _ := models.PortalStanding(members)
+	out.Portal = standing != models.PortalNever
 	if out.Asked, err = customfields.Asked(ctx, s.db, models.FieldOnPayment, out.Customer); err != nil {
 		return nil, err
 	}

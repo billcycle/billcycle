@@ -78,7 +78,10 @@ const AUTOPAY = "GET /admin/payments/autopay/harbor-pine-dental";
 // No payments at all, which is any customer's unless a test says otherwise.
 const noPayments = paymentPage([], {
   this_year: 0,
+  this_year_autopay: 0,
+  this_year_by_hand: 0,
   paid: [{ currency: "USD", amount: 0 }],
+  fees: [{ currency: "USD", amount: 0 }],
   collected: [{ currency: "USD", amount: 0 }],
   collected_count: 0,
 });
@@ -550,6 +553,14 @@ describe("a customer's page", () => {
     expect(card.find("table").exists()).toBe(false);
   });
 
+  it("ends a tab that fits one page with its last row, as drawn", async () => {
+    await open("/customers/harbor-pine-dental/invoices");
+    const card = wrapper!.get(".card");
+    expect(card.findAll("tbody tr")).toHaveLength(1);
+    expect(card.text()).not.toContain("1 of 1 invoice");
+    expect(card.find(".pagination").exists()).toBe(false);
+  });
+
   it("titles the card plainly until the year's are counted, and pages through the rest", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ ...listedDraft, id: 100 + i }));
     let yearAnswered: (r: Response) => void = () => {};
@@ -564,6 +575,8 @@ describe("a customer's page", () => {
     expect(wrapper!.get(".card h2").text()).toBe("Invoices");
     expect(wrapper!.findAll(".bc-tabs a")[1]!.text()).toBe("Invoices 45");
     expect(wrapper!.findAll("tbody tr")).toHaveLength(20);
+    // Past a page, the tab ends with the line under every list.
+    expect(wrapper!.get(".card").text()).toContain("20 of 45 invoices");
     await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toContain(
@@ -720,7 +733,10 @@ describe("a customer's payments", () => {
   const theirs = paymentPage([check, transfer], {
     limit: 20,
     this_year: 2,
+    this_year_autopay: 0,
+    this_year_by_hand: 2,
     paid: [{ currency: "USD", amount: 450000 }],
+    fees: [{ currency: "USD", amount: 0 }],
     collected: [{ currency: "USD", amount: 115625 }],
     collected_count: 1,
   });
@@ -871,6 +887,64 @@ describe("a customer's payments", () => {
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental/payments", admin, { [`GET ${PAYMENTS}`]: theirs });
     expect(wrapper!.get(".card").find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("says how this year's payments came, when all came by autopay or some online and some recorded, and their fees", async () => {
+    const cases = [
+      {
+        name: "all by autopay",
+        n: 12,
+        autopay: 12,
+        byHand: 0,
+        fees: [1420],
+        want: "12 payments this year, all by autopay · $14.20 in processing fees",
+      },
+      { name: "one, by autopay", n: 1, autopay: 1, byHand: 0, fees: [0], want: "1 payment this year, by autopay" },
+      {
+        name: "online and recorded",
+        n: 5,
+        autopay: 2,
+        byHand: 1,
+        fees: [0],
+        want: "5 payments this year, online and recorded",
+      },
+      { name: "all recorded", n: 2, autopay: 0, byHand: 2, fees: [0], want: "2 payments this year" },
+      {
+        name: "all online, not all by autopay",
+        n: 3,
+        autopay: 1,
+        byHand: 0,
+        fees: [930],
+        want: "3 payments this year · $9.30 in processing fees",
+      },
+    ];
+    for (const c of cases) {
+      await open("/customers/harbor-pine-dental/payments", admin, {
+        [`GET ${PAYMENTS}`]: paymentPage([check], {
+          this_year: c.n,
+          this_year_autopay: c.autopay,
+          this_year_by_hand: c.byHand,
+          fees: c.fees.map((amount) => ({ currency: "USD", amount })),
+        }),
+      });
+      expect(wrapper!.get(".card .bc-sub").text(), c.name).toBe(c.want);
+      wrapper!.unmount();
+    }
+    // Fees in another currency follow the customer's own.
+    await open("/customers/harbor-pine-dental/payments", admin, {
+      [`GET ${PAYMENTS}`]: paymentPage([check], {
+        this_year: 3,
+        this_year_autopay: 3,
+        this_year_by_hand: 0,
+        fees: [
+          { currency: "USD", amount: 1420 },
+          { currency: "EUR", amount: 300 },
+        ],
+      }),
+    });
+    expect(wrapper!.get(".card .bc-sub").text()).toBe(
+      "3 payments this year, all by autopay · $14.20 + €3.00 in processing fees",
+    );
   });
 
   it("says when they have no payments yet, and when their payments could not be read", async () => {

@@ -146,6 +146,48 @@ func TestChargingASavedCard(t *testing.T) {
 	}
 }
 
+// A payment's page has the card it was paid with as the customer has it
+// saved, for its expiry, by its brand and last four digits; none once the
+// card is no longer saved, and none for a bank account. Reading the card
+// failing fails the page with what was being done.
+func TestAPaymentsPageHasTheCardItWasPaidWith(t *testing.T) {
+	w := newWorld(t)
+	harbor, _, _ := harborOwes(t, w)
+	svc := paying(t, w, stand())
+	visa := w.save(t, svc, harbor, models.MethodCard, card(cardPays))
+	acct := w.save(t, svc, harbor, models.MethodBankAccount, account(accountClears))
+	byCard, err := svc.Charge(t.Context(), sam, "INV-2026-0406", agreed(visa.ID))
+	if err != nil || byCard.Payment == nil {
+		t.Fatalf("charge the card: %+v, %v", byCard, err)
+	}
+	byBank, err := svc.Charge(t.Context(), sam, "INV-2026-0435", agreed(acct.ID))
+	if err != nil || byBank.Payment == nil {
+		t.Fatalf("charge the bank account: %+v, %v", byBank, err)
+	}
+	if got := byCard.Payment.Saved; got == nil || got.ID != visa.ID || got.ExpMonth != visa.ExpMonth ||
+		got.ExpYear != visa.ExpYear || visa.ExpYear == 0 {
+		t.Errorf("paid with %+v, saved as %+v", got, visa)
+	}
+	if got := byBank.Payment.Saved; got != nil {
+		t.Errorf("a bank payment was paid with %+v", got)
+	}
+
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"})
+		_, err := svc.Get(t.Context(), byCard.Payment.Payment.Number)
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "find the card the payment was paid with") {
+			t.Fatalf("got %v", err)
+		}
+	})
+
+	if err := svc.RemoveKept(t.Context(), sam, "harbor-pine-dental", visa.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := svc.Get(t.Context(), byCard.Payment.Payment.Number); err != nil || f.Saved != nil {
+		t.Errorf("once removed, paid with %+v (%v)", f, err)
+	}
+}
+
 // A saved bank account is charged as one the customer pays from: the payment
 // starts at once, clearing until the bank confirms it, with no fee, and the
 // customer is emailed that it started. It is the staff member's, as a card's
