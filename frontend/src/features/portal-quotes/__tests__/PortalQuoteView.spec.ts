@@ -197,9 +197,9 @@ describe("a quote in the portal", () => {
     expect(sheet.props("showRates")).toBe(false);
   });
 
-  it("says when nothing is monthly, and names an untitled quote's sending alone", async () => {
+  it("says a quote with nothing monthly is one payment, as its link does, and names an untitled quote's sending alone", async () => {
     await open({ [`GET ${QUOTE}`]: opened({ monthly_total: 0, title: "" }) });
-    expect(wrapper!.get(".card-body .col-md-4 p").text()).toBe("Nothing monthly");
+    expect(wrapper!.get(".card-body .col-md-4 p").text()).toBe("one payment");
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Sent Nov 30, 2026");
   });
 

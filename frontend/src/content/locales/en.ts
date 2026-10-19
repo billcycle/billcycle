@@ -183,8 +183,8 @@ export const en = {
       title: "Quote {number}",
       onceTotal: "One-time total",
       thenMonthly: "then {amount} a month",
-      // Under the one-time total of a quote with nothing monthly, for whoever is asked to approve it. Staff's own page
-      // says "Nothing monthly" instead.
+      // Under the one-time total of a quote with nothing monthly, for whoever is asked to approve it, as the portal's
+      // quote page says it too. Staff's own page says "Nothing monthly" instead.
       onePayment: "one payment",
       validUntil: "Valid until",
       validOn: "{date} · {when}",
@@ -1820,7 +1820,8 @@ export const en = {
     subUntitled: "Sent {day}",
     onceTotal: "One-time total",
     thenMonthly: "then {amount} a month",
-    nothingMonthly: "Nothing monthly",
+    // Under the one-time total of a quote with nothing monthly, as its link says it.
+    onePayment: "one payment",
     validUntil: "Valid until",
     // "Dec 30 · in 3 weeks"
     validOn: "{date} · {when}",

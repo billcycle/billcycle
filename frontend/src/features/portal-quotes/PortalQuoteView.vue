@@ -96,10 +96,12 @@ const sub = computed(() => {
 });
 
 const amount = (minor: number): string => words.amount(minor, q.value?.currency ?? "USD");
+// Under the one-time total: what comes every month after it, or, for a quote with nothing monthly, that it is one
+// payment, as the quote's link says it.
 const monthlyLine = computed(() =>
   q.value && q.value.monthly_total > 0
     ? t("portalQuote.thenMonthly", { amount: amount(q.value.monthly_total) })
-    : t("portalQuote.nothingMonthly"),
+    : t("portalQuote.onePayment"),
 );
 const when = computed(() => (q.value ? fromToday(q.value.valid_until, q.value.today) : ""));
 // Ask for a new quote: an email to the business, about this quote, by its number.
