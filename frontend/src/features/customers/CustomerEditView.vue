@@ -408,14 +408,25 @@ const languages = computed(() => {
   }
   return codes;
 });
-// What the invitation lets the contact do, as the drawing says it: their invoices, quotes and payments, which an account
-// owner sees; saving a card and turning on autopay while customers can pay online and Settings › Customer portal lets
-// them save a way to pay and turn autopay on; and a password while it takes passwords.
+// What the invitation lets the contact do, in the drawing's words wherever they are true: their invoices, quotes and
+// payments, which an account owner sees; saving a way to pay while Settings › Customer portal lets them and one can be
+// saved in the customer's currency (choices' saving), and turning on autopay while it lets them and autopay charges one
+// of those, which are all the help names then; and a password while it takes passwords. Of the ways, a card is named
+// whenever it is among them, as the drawing names it beside the others its business offers; else the others.
 const inviteHelp = computed(() => {
   const p = business.portal;
-  const autopay = Boolean(business.facts?.can_pay) && p.save_methods && p.autopay;
-  const key = autopay ? "customers.portal.inviteHelpAutopay" : "customers.portal.inviteHelp";
-  return t(p.passwords ? key : `${key}Link`);
+  const can = p.save_methods ? o.value?.saving[form.currency || o.value.currency] : undefined;
+  const autopay = p.autopay && (can?.autopay.length ?? 0) > 0;
+  const ways = (autopay ? can?.autopay : can?.ways) ?? [];
+  const link = p.passwords ? "" : "Link";
+  if (ways.length === 0) {
+    return t(`customers.portal.inviteHelp${link}`);
+  }
+  const bank = ways.includes("bank_account");
+  const pal = ways.includes("paypal");
+  const named = ways.includes("card") ? "card" : bank && pal ? "bankOrPayPal" : bank ? "bank" : "paypal";
+  const key = autopay ? "inviteHelpAutopay" : "inviteHelpSave";
+  return t(`customers.portal.${key}${link}`, { ways: t(`customers.portal.saves.${named}`) });
 });
 // The business's name for the currency's help, when one currency is everyone's; the bar's foot has not asked for it.
 watch(currencyFixed, (fixed) => fixed && void business.load(), { immediate: true });

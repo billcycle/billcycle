@@ -134,7 +134,8 @@ export const harborAccount: Account = {
   subscription: null,
 };
 
-// choices are what the form offers a business that bills everyone in US dollars.
+// choices are what the form offers a business that bills everyone in US dollars, and takes cards, PayPal and bank
+// accounts online, autopay charging each.
 export const choices: Choices = {
   currencies: ["USD"],
   choose: false,
@@ -151,6 +152,9 @@ export const choices: Choices = {
   card_fee: null,
   paypal_fee: null,
   invite: true,
+  saving: {
+    USD: { ways: ["card", "paypal", "bank_account"], autopay: ["card", "paypal", "bank_account"] },
+  },
 };
 
 // The notes on harbor: one pinned, one not.

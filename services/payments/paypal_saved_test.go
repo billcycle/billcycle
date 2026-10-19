@@ -585,6 +585,76 @@ func TestSavingPayPalOffered(t *testing.T) {
 	}
 }
 
+// What the contact of a customer billed in each currency could save before
+// they are invited, as the customer form says it: each way Settings ›
+// Payments offers in that currency whose provider takes it now, PayPal while
+// an account can be saved, in the order the pages list them; and of those,
+// the ones autopay charges, a bank account only while Settings › Autopay
+// lets it.
+func TestWhatANewContactCouldSave(t *testing.T) {
+	p := savingPal(t)
+	keyless := stand()
+	keyless.ready = false
+	noCards := p.service(t, keyless, provider.NewSwitch(devpaypal.Name, p.pal), payPage)
+	p.rules.v.Payments.PayPalSaving = true
+	base := p.rules.v
+	tests := []struct {
+		name     string
+		currency string
+		change   func()
+		// keyless is a card provider that takes nothing now.
+		keyless       bool
+		ways, autopay string
+	}{
+		{
+			name: "every way, autopay charging bank accounts", currency: "USD",
+			change: func() { p.rules.v.Autopay.BankAccounts = true },
+			ways:   "card,paypal,bank_account", autopay: "card,paypal,bank_account",
+		},
+		{
+			name: "a bank account autopay does not charge", currency: "USD",
+			ways: "card,paypal,bank_account", autopay: "card,paypal",
+		},
+		{name: "no bank account outside US dollars", currency: "CAD", ways: "card,paypal", autopay: "card,paypal"},
+		{name: "no PayPal in a currency it refuses", currency: "HUF", ways: "card", autopay: "card"},
+		{
+			name: "no PayPal account while Payments saves none", currency: "USD",
+			change: func() { p.rules.v.Payments.PayPalSaving = false },
+			ways:   "card,bank_account", autopay: "card",
+		},
+		{
+			name: "no cards offered", currency: "USD",
+			change: func() { p.rules.v.Payments.OfferCards = false },
+			ways:   "paypal,bank_account", autopay: "paypal",
+		},
+		{name: "a card provider without keys", currency: "USD", keyless: true, ways: "paypal", autopay: "paypal"},
+		{
+			name: "nothing offered", currency: "USD",
+			change: func() {
+				p.rules.v.Payments.OfferCards, p.rules.v.Payments.OfferBankAccounts = false, false
+				p.rules.v.Payments.OfferPayPal = false
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p.rules.v = base
+			if tt.change != nil {
+				tt.change()
+			}
+			svc := p.svc
+			if tt.keyless {
+				svc = noCards
+			}
+			got := svc.SavesIn(tt.currency)
+			if got.Ways == nil || got.Autopay == nil || strings.Join(got.Ways, ",") != tt.ways ||
+				strings.Join(got.Autopay, ",") != tt.autopay {
+				t.Errorf("SavesIn(%s) = %+v, want %s and autopay %s", tt.currency, got, tt.ways, tt.autopay)
+			}
+		})
+	}
+}
+
 // palFaults is PayPal's stand-in, answering or failing where a test says.
 type palFaults struct {
 	*devpaypal.Provider

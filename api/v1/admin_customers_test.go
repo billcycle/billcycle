@@ -303,6 +303,69 @@ func TestCustomersThroughTheAPI(t *testing.T) {
 	}
 }
 
+// The customer form says what a contact invited could save in the portal, in
+// each currency a customer may be billed in: nothing while no provider takes
+// payments, and while one does, each way Settings › Payments offers in that
+// currency, with those autopay charges.
+func TestWhatTheCustomerFormSaysCanBeSaved(t *testing.T) {
+	type saving struct {
+		Ways    []string `json:"ways"`
+		Autopay []string `json:"autopay"`
+	}
+	every := []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}
+	tests := []struct {
+		name    string
+		api     func(t *testing.T) *api
+		general map[string]any
+		want    map[string]saving
+	}{
+		{
+			name: "no provider takes payments",
+			api:  func(t *testing.T) *api { return newAPI(t, "http://localhost:8080") },
+			want: map[string]saving{"USD": {Ways: []string{}, Autopay: []string{}}},
+		},
+		{
+			name: "the providers take them",
+			api:  standIn,
+			want: map[string]saving{"USD": {Ways: every, Autopay: every}},
+		},
+		{
+			name: "customers choose their currency",
+			api:  standIn, general: map[string]any{"customers_choose_currency": true, "currencies_offered": "USD,CAD,HUF"},
+			want: map[string]saving{
+				"USD": {Ways: every, Autopay: every},
+				"CAD": {Ways: every[:2], Autopay: every[:2]},
+				"HUF": {Ways: every[:1], Autopay: every[:1]},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := tt.api(t)
+			a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+			sam := a.signIn("sortiz", samPassword, computerUA)
+			if tt.general != nil {
+				expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/general", cookie: sam,
+					body: tt.general}), http.StatusOK, "")
+			}
+			rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/choices", cookie: sam})
+			expect(t, rec, http.StatusOK, "")
+			got := decode[struct {
+				Saving map[string]saving `json:"saving"`
+			}](t, rec).Saving
+			if len(got) != len(tt.want) {
+				t.Fatalf("saving %s", rec.Body)
+			}
+			for currency, want := range tt.want {
+				if s, ok := got[currency]; !ok || s.Ways == nil || s.Autopay == nil || !slices.Equal(s.Ways, want.Ways) ||
+					!slices.Equal(s.Autopay, want.Autopay) {
+					t.Errorf("saving in %s: %s", currency, rec.Body)
+				}
+			}
+		})
+	}
+}
+
 // An entry whose details are not JSON, as a row brought in from elsewhere
 // might be, is sent with none rather than spoiling the whole answer.
 func TestAnEntryWithoutDetails(t *testing.T) {

@@ -3443,11 +3443,24 @@ export const en = {
       inviteHelp: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
       // While Settings › Customer portal takes no passwords.
       inviteHelpLink: "Emails a link to sign in. They see their invoices, quotes and payments.",
-      // While customers can pay online, and Settings › Customer portal lets them save a way to pay and turn on autopay.
+      // While Settings › Customer portal lets them save a way to pay, and one can be saved in the customer's currency,
+      // named by saves.
+      inviteHelpSave:
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save {ways}. A password is optional.",
+      inviteHelpSaveLink:
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save {ways}.",
+      // While it lets them turn on autopay as well, and autopay charges a way they can save, which saves names then.
       inviteHelpAutopay:
-        "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay. A password is optional.",
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save {ways} and turn on autopay. A password is optional.",
       inviteHelpAutopayLink:
-        "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay.",
+        "Emails a link to sign in. They see their invoices, quotes and payments, and can save {ways} and turn on autopay.",
+      // The ways the help names: a card whenever one can be saved, as the drawing says it, or else the others that can.
+      saves: {
+        card: "a card",
+        bank: "a bank account",
+        paypal: "a PayPal account",
+        bankOrPayPal: "a bank account or a PayPal account",
+      },
       link: "signs in with an emailed link",
       passwordOrLink: "signs in with a password or an emailed link",
       formVisited: "last visit {day}",

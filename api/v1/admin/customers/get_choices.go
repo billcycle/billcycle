@@ -24,6 +24,11 @@ import (
 // member of staff who adds customers may not be one who reads the settings.
 func (h *Handler) getChoices(c *gin.Context) {
 	ch := h.customers.Choices()
+	saving := make(map[string]savingResponse, len(ch.Currencies))
+	for _, currency := range ch.Currencies {
+		s := h.payments.SavesIn(currency)
+		saving[currency] = savingResponse{Ways: s.Ways, Autopay: s.Autopay}
+	}
 	response.OK(c, choicesResponse{
 		Currencies: ch.Currencies, Choose: ch.Choose, Currency: ch.Currency,
 		Languages: ch.Languages, Language: ch.Language, Terms: ch.Terms, TermsDays: ch.TermsDays,
@@ -31,6 +36,6 @@ func (h *Handler) getChoices(c *gin.Context) {
 		Reminders: remindersResponse{Before: ch.RemindBefore, After: ch.RemindAfter},
 		LateFee:   sheet.NewLateFeeRule(ch.LateFee),
 		CardFee:   newFeeResponse(ch.CardFee), PayPalFee: newFeeResponse(ch.PayPalFee),
-		Invite: ch.Invite,
+		Invite: ch.Invite, Saving: saving,
 	})
 }
