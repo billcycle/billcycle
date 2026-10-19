@@ -51,8 +51,10 @@ type LateFee struct {
 	// Amount is the fee and Tax the tax on it, both in minor units of the
 	// invoice's currency, and Taxes the rates it was taxed at, each with
 	// what it came to: none when Settings › Taxes did not tax a fee that day.
-	// Total is what the fee added to the invoice's Total: Amount and Tax, or
-	// Amount alone when prices include the tax, which Tax is then part of.
+	// Total is what the fee added to the invoice's Total, Amount and Tax
+	// together. With prices that include the tax, the fee the rule worked
+	// out is Total, and its tax was taken out of it, so Amount is the fee
+	// less its tax, as the invoice prints it above the tax.
 	Amount int64        `gorm:"column:amount;not null"`
 	Tax    int64        `gorm:"column:tax;not null"`
 	Taxes  []LateFeeTax `gorm:"column:taxes;type:text;not null;serializer:json"`
