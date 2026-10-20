@@ -21,6 +21,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -263,6 +265,48 @@ func TestSettleThatCannotKeep(t *testing.T) {
 	s.settle(t.Context(), &other, made{}, time.Second, errors.New("broken"))
 	if got := reread(t, s, other.ID); got.Status != models.ExportMaking {
 		t.Errorf("settled as %s, though nothing could be kept", got.Status)
+	}
+}
+
+// A making whose export cannot be changed to made keeps no trail entry, as
+// that goes with the change; when its failure cannot be kept either, both
+// are logged, and it is left being made for failStale to find stopped,
+// with what was kept of its file deleted all the same.
+func TestSettleThatCannotKeepItMade(t *testing.T) {
+	s := service(t, 0)
+	var logged bytes.Buffer
+	s.log = slog.New(slog.NewTextHandler(&logged, nil))
+	e := keep(t, s, models.Export{Status: models.ExportMaking, StartedBy: "Alex Rivera", StartedByID: 3})
+	p := newParts(t.Context(), s.db, e.ID, s.partSize)
+	if _, err := p.Write([]byte("PK")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	n, sum := p.written()
+	testsupport.Fail(t, s.db, testsupport.Fault{Op: testsupport.Update, Table: "exports"})
+	s.settle(t.Context(), &e, made{bytes: n, sum: sum}, time.Second, nil)
+	if got := reread(t, s, e.ID); got.Status != models.ExportMaking || got.Problem != "" {
+		t.Errorf("settled as %s %q, though nothing could be kept", got.Status, got.Problem)
+	}
+	if n := partsOf(t, s, e.ID); n != 0 {
+		t.Errorf("%d parts kept", n)
+	}
+	var entries int64
+	if err := s.db.Model(&models.Activity{}).Where("action = ?", ActionExported).Count(&entries).Error; err != nil {
+		t.Fatal(err)
+	}
+	if entries != 0 {
+		t.Errorf("%d trail entries kept", entries)
+	}
+	for _, says := range []string{
+		`msg="could not keep an export as made"`, "keep the export as made: " + testsupport.ErrInjected.Error(),
+		`msg="could not mark an export failed"`,
+	} {
+		if !strings.Contains(logged.String(), says) {
+			t.Errorf("the log does not say %q:\n%s", says, logged.String())
+		}
 	}
 }
 
@@ -570,7 +614,9 @@ func TestBuildThatCannotGoOn(t *testing.T) {
 }
 
 // A maker that fails fails the export, and a ZIP whose end cannot be
-// written does too.
+// written does too: its last part, kept as the file is closed, or, with
+// parts smaller than what the ZIP writes as it ends, a part kept as it
+// ends.
 func TestWriteThatFails(t *testing.T) {
 	s := service(t, 0)
 	e := models.Export{ID: 5, Kind: "broken"}
@@ -583,9 +629,22 @@ func TestWriteThatFails(t *testing.T) {
 		_, err := z.Create("a")
 		return err
 	}
-	testsupport.Fail(t, s.db, testsupport.Fault{Op: testsupport.Create, Table: "file_parts"})
-	if _, err := s.writeWith(t.Context(), &e, half); !errors.Is(err, testsupport.ErrInjected) {
-		t.Errorf("write = %v", err)
+	for _, tt := range []struct {
+		name string
+		size int
+		says string
+	}{
+		{"the last part", 0, "keep part 0 of the export: "},
+		{"a part as the ZIP ends", 64, "end the export's file: keep part 0 of the export: "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := service(t, tt.size)
+			testsupport.Fail(t, s.db, testsupport.Fault{Op: testsupport.Create, Table: "file_parts"})
+			_, err := s.writeWith(t.Context(), &e, half)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), tt.says) {
+				t.Errorf("write = %v", err)
+			}
+		})
 	}
 }
 

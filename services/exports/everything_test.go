@@ -247,6 +247,27 @@ func TestAnExportWhoseRecordsCannotBeRead(t *testing.T) {
 	}
 }
 
+// An export whose file cannot be kept as it is written, part by part, fails
+// as the first part is kept, with what it had kept deleted: here parts of 64
+// bytes, the first of which the ZIP writes long before its end.
+func TestAnExportWhoseFileCannotBeKept(t *testing.T) {
+	w := newWorld(t, 64)
+	w.imported(t)
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Create, Table: "file_parts"})
+	w.running(t)
+	e, err := w.svc.Everything(ctx, alex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := w.waitFor(t, e.ID)
+	if got.Status != models.ExportFailed || !strings.HasPrefix(got.Problem, "Something went wrong on the server") {
+		t.Errorf("the export is %s: %q", got.Status, got.Problem)
+	}
+	if n := len(w.parts(t, e.ID)); n != 0 {
+		t.Errorf("%d parts kept", n)
+	}
+}
+
 // meanwhile is the customers service, but for what it does once, as it is
 // first asked for balances: the change made meanwhile by another request.
 type meanwhile struct {
