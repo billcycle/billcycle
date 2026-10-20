@@ -167,3 +167,34 @@ func TestAnAddressTooLongToDeliverTo(t *testing.T) {
 		t.Fatalf("Queue = %v, want the address refused", err)
 	}
 }
+
+// An email given nothing to fill its variables in with is written all the
+// same, each of them blank: kept with nothing beside it, rather than as an
+// email from before what emails say was kept, shown as it was written, and
+// sent so.
+func TestAnEmailGivenNothing(t *testing.T) {
+	h := newHarness(t)
+	m := test()
+	m.Params = nil
+	id := h.queue(m)
+	queued := h.email(id)
+	if queued.Subject == "" || queued.Written == nil || queued.Shown == nil || queued.Kept == nil ||
+		len(queued.Kept) != 0 {
+		t.Fatalf("queued %+v", queued)
+	}
+	written, err := openWritten(h.worker.secrets, *queued.Written)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown, err := h.service(config.MailSMTP).Message(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shown.HTML != written.HTML || strings.Contains(written.HTML, "mail.fjord.example") {
+		t.Errorf("shown\n%s\nwant it as written, with no server named\n%s", shown.HTML, written.HTML)
+	}
+	h.run()
+	if h.sender.count() != 1 || h.sender.sent[0].HTML != written.HTML || h.sender.sent[0].Subject != queued.Subject {
+		t.Fatalf("sent %d, want it as written", h.sender.count())
+	}
+}
