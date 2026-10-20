@@ -1109,6 +1109,8 @@ func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
 		{"letting go of what it paid nothing", less, testsupport.Fault{Op: testsupport.Delete, Table: "payment_allocations"},
 			"keep what PAY-2026-0001 paid INV-2026-0406", ""},
 		{"taking what clears off one owing nothing", less, u("invoices"), "take what is clearing off INV-2026-0406", ""},
+		{"keeping what went to no invoice", less, testsupport.Fault{Op: testsupport.Update, Table: "payments", After: 1},
+			"keep what of PAY-2026-0001 went to no invoice", ""},
 		{"finding whose it was", returned, q("customers", 1), "find the customer of PAY-2026-0001", ""},
 		{"reading what it was for", returned, q("payment_allocations", 0), "read what PAY-2026-0001 brought", ""},
 		{"marking it returned", returned, u("payments"), "mark PAY-2026-0001 returned", ""},
