@@ -174,6 +174,36 @@ func (s *Service) savable(c models.Customer, currency string) *ToPay {
 	return s.withPayPal(c, out)
 }
 
+// Saves is what the contact of a customer billed in one currency, who has
+// saved nothing yet, could save in the portal's Payment methods now, as the
+// customer form's invitation says it before they are invited.
+type Saves struct {
+	// Ways are the ways they could save (addable), in onlineMethods' order.
+	Ways []string
+	// Autopay are those of Ways that autopay charges (autopayCharges).
+	Autopay []string
+}
+
+// SavesIn is what the contact of a customer billed in currency could save
+// (Saves). Whether Settings › Customer portal lets them save one at all, and
+// turn autopay on, is not asked here: the pages have those switches already.
+func (s *Service) SavesIn(currency string) Saves {
+	c := models.Customer{Currency: currency}
+	card, bank, paypal := s.addable(c, nil)
+	can := map[string]bool{models.MethodCard: card, models.MethodBankAccount: bank, models.MethodPayPal: paypal}
+	out := Saves{Ways: []string{}, Autopay: []string{}}
+	for _, m := range onlineMethods {
+		if !can[m] {
+			continue
+		}
+		out.Ways = append(out.Ways, m)
+		if s.autopayCharges(c, m) {
+			out.Autopay = append(out.Autopay, m)
+		}
+	}
+	return out
+}
+
 // SaveMethod saves the card or bank account customer c gave the payment
 // provider's field, as by, their contact in the portal: kept by the provider
 // with c's customer there, made the first time, and listed with what of it

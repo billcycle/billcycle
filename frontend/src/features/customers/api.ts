@@ -3,6 +3,7 @@
 
 import { apiURL, call, upload } from "@/api/http";
 import type { LateFeeRule } from "@/features/invoices/api";
+import type { OnlineMethod } from "@/features/payments/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import type { Status, Unit } from "@/features/subscriptions/api";
 import type { Tax } from "@/features/taxes/api";
@@ -244,7 +245,8 @@ export interface Filter {
 // Settings › Late fees sets them: before the due date or not, and the days after it, in order; late_fee is the late
 // fee's rule it sets, null while late fees are off. card_fee and paypal_fee are the processing fees Settings › Payments
 // adds to a payment by card and with PayPal, each null while it adds none to a way it offers. invite is where "Invite the
-// contact to the portal when saved" starts for a new customer (Settings › Customer portal).
+// contact to the portal when saved" starts for a new customer (Settings › Customer portal), and saving what the contact
+// could save there in each of the currencies, which its help says.
 export interface Choices {
   currencies: string[];
   choose: boolean;
@@ -261,6 +263,15 @@ export interface Choices {
   card_fee: ProcessingFee | null;
   paypal_fee: ProcessingFee | null;
   invite: boolean;
+  saving: Record<string, Saving>;
+}
+
+// Saving is what the contact of a customer billed in one currency could save in the portal now (savingResponse): the
+// ways, in the order the pages list them, and those of them autopay charges. Whether Settings › Customer portal lets
+// them save one, and turn autopay on, is the business's facts' to say.
+export interface Saving {
+  ways: OnlineMethod[];
+  autopay: OnlineMethod[];
 }
 
 // ProcessingFee is a processing fee as Settings › Payments sets it (feeResponse): a percent of what is paid, and a fixed

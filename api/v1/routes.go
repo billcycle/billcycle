@@ -301,7 +301,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		}))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
 		can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices, d.Portal, d.Subscriptions,
-			cookies))
+			d.Payments, cookies))
 	admincustomfields.RegisterRoutes(can(staff.SeeCustomers), can(staff.BillingSettings),
 		admincustomfields.NewHandler(d.CustomFields))
 	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))

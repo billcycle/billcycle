@@ -82,29 +82,44 @@ func (s *Service) waitingTries(ctx context.Context) ([]waitingTry, error) {
 // NextTry is the day autopay next tries a charge, as 2006-01-02, which
 // Settings › Server says beside its last run: the soonest of the days of the
 // tries it will make at the invoices it waits to charge or is retrying
-// (waitingTries), and of the day it charges the invoice of a run to come
-// (ComingCharges.AutopayFirst). A day gone by is today's, as autopay makes
-// such a try at its next pass. "" when none is to come.
+// (waitingTries), and of the days it charges the invoices of runs to come
+// (ComingCharges.AutopayFirst) that it will charge, as Emails' Coming up
+// has them (chargesRun): not one whose customer's saved method it would not
+// charge, nor one whose method's provider takes no payments. A day gone by
+// is today's, as autopay makes such a try at its next pass. "" when none is
+// to come.
 func (s *Service) NextTry(ctx context.Context) (string, error) {
 	tries, err := s.waitingTries(ctx)
 	if err != nil {
 		return "", err
 	}
 	next := ""
-	soonest := func(on string) {
-		if on != "" && (next == "" || on < next) {
-			next = on
+	for _, w := range tries {
+		if next == "" || w.on < next {
+			next = w.on
 		}
 	}
-	for _, w := range tries {
-		soonest(w.on)
-	}
 	if s.charging.Coming != nil {
-		first, err := s.charging.Coming.AutopayFirst(ctx)
+		firsts, err := s.charging.Coming.AutopayFirst(ctx)
 		if err != nil {
 			return "", err
 		}
-		soonest(first)
+		for _, r := range firsts {
+			// A run no sooner than a try already to come could not change
+			// the day, so its customer is not looked up: of runs the
+			// soonest first, only those before the first that autopay
+			// charges are.
+			if next != "" && r.On >= next {
+				continue
+			}
+			_, _, ok, err := s.chargesRun(ctx, r)
+			if err != nil {
+				return "", err
+			}
+			if ok {
+				next = r.On
+			}
+		}
 	}
 	if today := s.Today(); next != "" && next < today {
 		next = today

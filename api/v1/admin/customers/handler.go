@@ -31,6 +31,7 @@ import (
 	custsvc "github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
+	paysvc "github.com/billcycle/billcycle/services/payments"
 	portalsvc "github.com/billcycle/billcycle/services/portal"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
@@ -38,21 +39,25 @@ import (
 
 // Handler serves the customers, and draws each one's statement from their
 // invoices. The list, and where each customer stands, show the customer's
-// subscription, from the subscriptions. It writes the cookie of staff's view
-// of the portal, which admin and the portal share as one site.
+// subscription, from the subscriptions. The form says what a contact invited
+// could save in the portal, from the payments. It writes the cookie of
+// staff's view of the portal, which admin and the portal share as one site.
 type Handler struct {
 	customers     *custsvc.Service
 	taxes         *taxsvc.Service
 	invoices      *invsvc.Service
 	portal        *portalsvc.Service
 	subscriptions *subsvc.Service
+	payments      *paysvc.Service
 	cookies       middlewares.Cookies
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *portalsvc.Service,
-	subs *subsvc.Service, cookies middlewares.Cookies) *Handler {
-	return &Handler{customers: s, taxes: t, invoices: i, portal: p, subscriptions: subs, cookies: cookies}
+	subs *subsvc.Service, pays *paysvc.Service, cookies middlewares.Cookies) *Handler {
+	return &Handler{
+		customers: s, taxes: t, invoices: i, portal: p, subscriptions: subs, payments: pays, cookies: cookies,
+	}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a
@@ -620,6 +625,19 @@ type choicesResponse struct {
 	// Invite is where the form's "Invite the contact to the portal when
 	// saved" starts for a new customer (Settings › Customer portal).
 	Invite bool `json:"invite"`
+	// Saving is, for each of Currencies, what the contact of a customer
+	// billed in it could save in the portal now, which the switch's help
+	// says. Whether Settings › Customer portal lets them save one, and turn
+	// autopay on, the page has from the business's facts.
+	Saving map[string]savingResponse `json:"saving"`
+}
+
+// savingResponse is what a contact could save in the portal in one currency
+// (payments.Saves): the ways, card, paypal and bank_account in that order,
+// and those of them autopay charges.
+type savingResponse struct {
+	Ways    []string `json:"ways"`
+	Autopay []string `json:"autopay"`
 }
 
 // feeResponse is a processing fee: a percent of what is paid, and a fixed

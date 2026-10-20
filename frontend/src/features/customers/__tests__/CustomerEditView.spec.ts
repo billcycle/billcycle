@@ -6,14 +6,14 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { depositSlip, drawn, poNumber } from "@/features/custom-fields/__tests__/fields";
-import type { Account, Clash, Customer, ListedSubscription } from "@/features/customers/api";
+import type { Account, Clash, Customer, ListedSubscription, Saving } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
 import type { StaffAutopay } from "@/features/payments/api";
 import type { Tax } from "@/features/taxes/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
-import { firstStart, useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore, type Portal } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -364,7 +364,7 @@ describe("the form for a new customer", () => {
     expect((invite().element as HTMLInputElement).checked).toBe(true);
     expect(card.get("label").text()).toBe("Invite the contact to the portal when saved");
     expect(card.get(`[id="${invite().attributes("aria-describedby")}"]`).text()).toBe(
-      "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+      "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay. A password is optional.",
     );
     await field("Contact").setValue(" Dana Whitfield ");
     expect(card.get("label").text()).toBe("Invite Dana Whitfield to the portal when saved");
@@ -389,40 +389,63 @@ describe("the form for a new customer", () => {
     const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
     expect((card.get("input[role=switch]").element as HTMLInputElement).checked).toBe(false);
     expect(card.get(".form-text").text()).toBe(
-      "Emails a link to sign in. They see their invoices, quotes and payments.",
+      "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay.",
     );
   });
 
-  it("says the contact can save a card and turn on autopay only while customers can pay and the portal lets them", async () => {
-    const cases = [
+  it("says the contact can save only the ways they can, and turn on autopay only while it charges one", async () => {
+    const said = "Emails a link to sign in. They see their invoices, quotes and payments";
+    const cases: { name: string; portal?: Partial<Portal>; saving?: Saving; want: string }[] = [
       {
-        name: "paying, saving and autopay on",
-        facts: { can_pay: true, portal: firstStart },
-        want: "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay. A password is optional.",
+        name: "every way, as drawn",
+        want: `${said}, and can save a card and turn on autopay. A password is optional.`,
       },
       {
         name: "and no passwords",
-        facts: { can_pay: true, portal: { ...firstStart, passwords: false } },
-        want: "Emails a link to sign in. They see their invoices, quotes and payments, and can save a card and turn on autopay.",
+        portal: { passwords: false },
+        want: `${said}, and can save a card and turn on autopay.`,
       },
       {
-        name: "no way to pay online",
-        facts: { can_pay: false, portal: firstStart },
-        want: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+        name: "nothing that can be saved",
+        saving: { ways: [], autopay: [] },
+        want: `${said}. A password is optional.`,
       },
       {
         name: "saving turned off",
-        facts: { can_pay: true, portal: { ...firstStart, save_methods: false } },
-        want: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+        portal: { save_methods: false },
+        want: `${said}. A password is optional.`,
       },
       {
         name: "autopay turned off",
-        facts: { can_pay: true, portal: { ...firstStart, autopay: false } },
-        want: "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+        portal: { autopay: false },
+        want: `${said}, and can save a card. A password is optional.`,
+      },
+      {
+        name: "autopay turned off, and no passwords",
+        portal: { autopay: false, passwords: false },
+        want: `${said}, and can save a card.`,
+      },
+      {
+        name: "no cards",
+        saving: { ways: ["paypal", "bank_account"], autopay: ["paypal", "bank_account"] },
+        want: `${said}, and can save a bank account or a PayPal account and turn on autopay. A password is optional.`,
+      },
+      {
+        name: "no cards, autopay charging PayPal alone",
+        saving: { ways: ["paypal", "bank_account"], autopay: ["paypal"] },
+        want: `${said}, and can save a PayPal account and turn on autopay. A password is optional.`,
+      },
+      {
+        name: "a bank account autopay does not charge",
+        saving: { ways: ["bank_account"], autopay: [] },
+        want: `${said}, and can save a bank account. A password is optional.`,
       },
     ];
     for (const c of cases) {
-      await open("/customers/new", admin, { "GET /admin/business": { ...business, ...c.facts } });
+      await open("/customers/new", admin, {
+        "GET /admin/customers/choices": { ...choices, saving: { USD: c.saving ?? choices.saving.USD! } },
+        "GET /admin/business": { ...business, portal: { ...firstStart, ...c.portal } },
+      });
       // The business is asked once a page; each case is another day's answer.
       await useBusinessStore().refresh();
       await flushPromises();
@@ -430,6 +453,38 @@ describe("the form for a new customer", () => {
       expect(card.get(".form-text").text(), c.name).toBe(c.want);
       wrapper!.unmount();
     }
+  });
+
+  it("says what can be saved in the currency chosen", async () => {
+    // A business that takes PayPal and bank accounts but no cards: in forints, PayPal is not offered, and a bank account
+    // pays only US dollars.
+    await open("/customers/new", staff, {
+      "GET /admin/customers/choices": {
+        ...choices,
+        choose: true,
+        currencies: ["USD", "HUF"],
+        saving: {
+          USD: { ways: ["paypal", "bank_account"], autopay: ["paypal", "bank_account"] },
+          HUF: { ways: [], autopay: [] },
+        },
+      },
+      "GET /admin/business": { ...business, portal: firstStart },
+    });
+    await useBusinessStore().refresh();
+    await flushPromises();
+    const help = () =>
+      wrapper!
+        .findAll(".card")
+        .find((x) => x.find(".card-header h2").text() === "Customer portal")!
+        .get(".form-text")
+        .text();
+    expect(help()).toBe(
+      "Emails a link to sign in. They see their invoices, quotes and payments, and can save a bank account or a PayPal account and turn on autopay. A password is optional.",
+    );
+    await field("Currency").setValue("HUF");
+    expect(help()).toBe(
+      "Emails a link to sign in. They see their invoices, quotes and payments. A password is optional.",
+    );
   });
 
   it("names Settings › Late fees without a link for a role that cannot open it", async () => {
