@@ -153,11 +153,7 @@ const stampTilt = 6.0
 func drawStamp(pdf *gopdf.GoPdf, s stampMark) error {
 	cx, cy := s.x+s.w/2, s.y+s.h/2
 	if s.art != nil {
-		img, err := gopdf.ImageHolderByBytes(s.art)
-		if err != nil {
-			return err
-		}
-		return pdf.ImageByHolder(img, (cx-s.artW/2)*ptPerPx, (cy-s.artH/2)*ptPerPx, &gopdf.Rect{W: s.artW * ptPerPx, H: s.artH * ptPerPx})
+		return drawPicture(pdf, pictureMark{x: cx - s.artW/2, y: cy - s.artH/2, w: s.artW, h: s.artH, png: s.art})
 	}
 	em := s.st.size
 	pdf.Rotate(stampTilt, cx*ptPerPx, cy*ptPerPx)
