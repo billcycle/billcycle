@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // devReminders sends the card expiry worker's reminders now, on the
@@ -90,5 +91,17 @@ func TestWhoSendsTheCardRemindersNow(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			expect(t, a.do(request{method: http.MethodPost, path: devReminders, cookie: tt.cookie}), tt.status, "")
 		})
+	}
+}
+
+// A database that fails reading the saved cards fails the reminders sent
+// now, said as a failure: nobody is reminded.
+func TestTheCardRemindersNowWhenTheDatabaseFails(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"})
+	failed(t, a.do(request{method: http.MethodPost, path: devReminders, cookie: sam}))
+	if n := a.rows(&models.Email{}); n != 0 {
+		t.Errorf("%d emails queued", n)
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/payments/paypal"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // palMethodsBody is what Payment methods shows of PayPal: the ways, the
@@ -378,5 +379,31 @@ func TestRemovingAtTheStandIn(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[methodsBody](t, rec); len(got.Saved) != 0 || got.Provider != devpay.Name {
 		t.Errorf("after removing it at the stand-in: %s", rec.Body)
+	}
+}
+
+// The stand-in's dashboard fails, said as a failure, when the database does
+// as it finds the saved method to take off, or tries the events waiting once
+// it has: the method stays listed until its event is tried.
+func TestRemovingAtTheStandInWhenTheDatabaseFails(t *testing.T) {
+	for _, tt := range []struct{ name, table string }{
+		{"finding the method", "payment_methods"},
+		{"trying the events waiting", "payment_events"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := standIn(t)
+			sam := billing(t, a)
+			visa := a.kestrelSaves(t, cardPays)
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: tt.table})
+				failed(t, a.do(request{method: http.MethodPost, path: devMethodEvents(visa.ID), cookie: sam,
+					body: map[string]any{"kind": "remove"}}))
+			})
+			rec := a.do(request{method: http.MethodGet, path: methodsPath, cookie: a.kestrelSignedIn()})
+			expect(t, rec, http.StatusOK, "")
+			if got := decode[methodsBody](t, rec); len(got.Saved) != 1 || got.Saved[0].ID != visa.ID {
+				t.Errorf("after the failure: %s", rec.Body)
+			}
+		})
 	}
 }
