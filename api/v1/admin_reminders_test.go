@@ -448,7 +448,8 @@ func TestAComingReminderThroughTheAPI(t *testing.T) {
 // naming the number the draft would be given now, which moves on when
 // another invoice takes it, over what the invoice comes to, its button
 // leading nowhere until its link is made when it goes. It is about the
-// draft, not an invoice. A draft that is not scheduled is not found.
+// draft, not an invoice. A draft that is not scheduled is not found, and
+// one named by anything but its ID is refused.
 func TestAComingInvoiceThroughTheAPI(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -492,4 +493,11 @@ func TestAComingInvoiceThroughTheAPI(t *testing.T) {
 		t.Errorf("a draft not scheduled: %s", rec.Body)
 	}
 	expect(t, opened(sent.ID), http.StatusNotFound, "not_found")
+
+	// A draft is named by its ID, which its number is not.
+	rec = a.do(request{method: http.MethodGet, cookie: sam, path: "/api/v1/admin/emails/coming-up/invoices/" + first})
+	expect(t, rec, http.StatusBadRequest, "bad_request")
+	if e := decode[errorBody](t, rec); e.Error != fmt.Sprintf("id must be a positive integer, got %q", first) {
+		t.Errorf("named by its number: %s", rec.Body)
+	}
 }
