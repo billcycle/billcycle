@@ -23,12 +23,12 @@ DOCKER_IMAGE  ?= billcycle/billcycle
 # The coverage floor. Start where the suite actually is and raise it; a floor
 # nobody can reach gets lowered, and a floor that is lowered once stops meaning
 # anything.
-COVERAGE_FLOOR ?= 99.4
+COVERAGE_FLOOR ?= 99.7
 
 # The floor for coverage across every engine (make cover-all), which also counts
 # the code only PostgreSQL or MySQL runs. It needs the databases from make up, so
 # it is checked by hand at the end of a milestone, as make test-all is, not by CI.
-COVERAGE_FLOOR_ALL ?= 99.5
+COVERAGE_FLOOR_ALL ?= 99.8
 
 # How long one package's tests may run before go test stops them. Go's default
 # is ten minutes, and the API's tests take longer than that under the race
