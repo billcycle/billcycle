@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpay"
@@ -362,4 +363,67 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
 	expect(t, a.do(request{method: http.MethodGet, path: invoicePath, cookie: sam}), http.StatusInternalServerError,
 		"internal_error")
+}
+
+// A declined try's page lists the email that told the customer, once the
+// mail server has taken it with when it did, in UTC, and the events the
+// payment provider sent about the try, once they are applied.
+func TestADeclinedTrysEmailAndEvents(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.intake()
+	sent := sentDraft(t, a, sam)
+	a.kestrelAutopaysWith(t, cardShort)
+	if err := a.db.Model(&models.Invoice{}).Where("number = ?", sent.Number).Updates(map[string]any{
+		"autopay_state": models.AutopayWaiting, "autopay_on": "2026-01-02",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: devAutopay, cookie: sam}), http.StatusOK, "")
+	if err := a.bank.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// An event may come before the charge it is about is kept, where the
+	// database has more than one writer, and names its try only once it is
+	// applied: the events are tried now, as the worker, which the tests do
+	// not run, would try them.
+	expect(t, a.do(request{method: http.MethodPost, path: devTries, cookie: sam}), http.StatusOK, "")
+	// The mail worker, which the tests do not run either, records the email
+	// taken.
+	at := time.Date(2026, 12, 8, 15, 4, 5, 0, time.FixedZone("EST", -5*60*60))
+	if err := a.db.Model(&models.Email{}).Where("template = ?", "autopay_failed").
+		Updates(map[string]any{"status": models.EmailSent, "sent_at": at}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rec := a.do(request{method: http.MethodGet, path: triesPath + "/" + sent.Number + "/1", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[struct {
+		Emails []struct {
+			Status string     `json:"status"`
+			SentAt *time.Time `json:"sent_at"`
+		} `json:"emails"`
+		Events []struct {
+			Event      string    `json:"event"`
+			Provider   string    `json:"provider"`
+			Type       string    `json:"type"`
+			Status     string    `json:"status"`
+			Handled    bool      `json:"handled"`
+			ReceivedAt time.Time `json:"received_at"`
+		} `json:"events"`
+	}](t, rec)
+	if len(page.Emails) != 1 || page.Emails[0].Status != models.EmailSent || page.Emails[0].SentAt == nil ||
+		!page.Emails[0].SentAt.Equal(at) || page.Emails[0].SentAt.Location() != time.UTC {
+		t.Errorf("the emails: %s", rec.Body)
+	}
+	if len(page.Events) == 0 {
+		t.Fatalf("no events: %s", rec.Body)
+	}
+	// Each was applied, and none is marked handled, which staff do.
+	for _, e := range page.Events {
+		if e.Event == "" || e.Provider != devpay.Name || e.Type != "payment_intent.payment_failed" ||
+			e.Status != models.EventProcessed || e.Handled || e.ReceivedAt.IsZero() || e.ReceivedAt.Location() != time.UTC {
+			t.Errorf("an event: %+v", e)
+		}
+	}
 }
