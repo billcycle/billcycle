@@ -73,12 +73,13 @@ type portalMessageBody struct {
 
 // A signed-in customer sees what they get by email and what was sent to
 // them, the newest first, with when autopay emails them, as Settings has it
-// on a first start (when a charge fails, and not before one), and how long a
-// support code works; turns their reminders and receipts off and on, each
-// their own rather than the customer's, which staff's form turns, and each
-// change on the trail as their contact's; keeps invoices coming to their address
-// while it is the only one, and stops and starts them once there is another;
-// and opens an email as it landed, with the invoice it carried.
+// on a first start (when a charge fails, and not before one) and once
+// changed, and how long a support code works; turns their reminders and
+// receipts off and on, each their own rather than the customer's, which
+// staff's form turns, and each change on the trail as their contact's; keeps
+// invoices coming to their address while it is the only one, and stops and
+// starts them once there is another; and opens an email as it landed, with
+// the invoice it carried.
 func TestThePortalsEmails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -106,6 +107,15 @@ func TestThePortalsEmails(t *testing.T) {
 	}
 	if signIn.Template != "signin_link" || !reflect.DeepEqual(signIn.To, []string{"billing@kestrel.example"}) {
 		t.Fatalf("the sign-in link's email: %+v", signIn)
+	}
+	// Settings › Autopay & retries emailing before a charge, and not when
+	// one fails, the page says how many days before.
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/autopay", cookie: sam,
+		body: map[string]any{"email_before": true, "email_failed": false}}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/emails", cookie: cookie})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[portalEmailsBody](t, rec); got.AutopayBefore != 3 || got.AutopayFailed {
+		t.Fatalf("with autopay emailing before a charge alone: %s", rec.Body)
 	}
 
 	if off := put("reminders", false); off.Reminders || !off.Invoices || len(off.Sent) != 2 {

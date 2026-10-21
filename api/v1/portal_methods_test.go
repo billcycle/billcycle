@@ -23,6 +23,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // methodBody is a saved card or bank account as the portal shows it.
@@ -147,6 +148,32 @@ func TestSavingPaymentMethodsInThePortal(t *testing.T) {
 	if got := methods(); !slices.Equal(shownAs(got.Saved), []string{"mastercard ••4444"}) {
 		t.Fatalf("after removing the bank account: %v", shownAs(got.Saved))
 	}
+}
+
+// What a customer sends that is no request is refused before anything is
+// asked of the provider or the database: saving a method, finishing the
+// saving of one, and using their account credit. A database that fails
+// reading their saved methods is a failure, said as one.
+func TestPaymentMethodsAndCreditRefusedInThePortal(t *testing.T) {
+	a := standIn(t)
+	billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	for _, tt := range []struct{ name, path string }{
+		{"saving a method", methodsPath},
+		{"finishing the saving of one", methodsPath + "/setups/seti_dev_1"},
+		{"using account credit", "/api/v1/portal/payments/credit"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, a.do(request{method: http.MethodPost, path: tt.path, cookie: kestrel, raw: []byte("{")}),
+				http.StatusUnprocessableEntity, "validation_failed")
+		})
+	}
+	if n := a.rows(&models.PaymentMethod{}); n != 0 {
+		t.Errorf("%d methods saved", n)
+	}
+
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"})
+	failed(t, a.do(request{method: http.MethodGet, path: methodsPath, cookie: kestrel}))
 }
 
 // A card whose bank wants it approved is refused with what the page opens
