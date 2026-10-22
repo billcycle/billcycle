@@ -12,7 +12,7 @@ import { globalIgnores } from "eslint/config";
 // last the switch that turns off every layout rule, because Prettier owns layout.
 export default defineConfigWithVueTs(
   { name: "app/files-to-lint", files: ["**/*.{ts,mts,vue,mjs}"] },
-  globalIgnores(["node_modules/**", "playwright-report/**", "test-results/**"]),
+  globalIgnores(["node_modules/**", "coverage/**", "playwright-report/**", "test-results/**"]),
   js.configs.recommended,
   pluginVue.configs["flat/recommended"],
   vueTsConfigs.recommended,

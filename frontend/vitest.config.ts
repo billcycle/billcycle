@@ -15,6 +15,17 @@ export default defineConfig((env) =>
       // The end-to-end tests are Playwright's.
       exclude: [...configDefaults.exclude, "e2e/**"],
       root: fileURLToPath(new URL("./", import.meta.url)),
+      // npm test measures how much of src/ the tests reach, the files that no test loads among them, and fails below
+      // these floors, as make cover-check does for the Go code. Each is just under where the suite stands: raise them
+      // as it grows, and never lower one. The summary is all a run says; README.md says how to see which lines no test
+      // reaches.
+      coverage: {
+        provider: "v8",
+        include: ["src/**/*.{ts,vue}"],
+        exclude: ["src/**/__tests__/**", "src/**/*.d.ts"],
+        reporter: ["text-summary"],
+        thresholds: { statements: 96.9, branches: 93.1, functions: 94.6, lines: 96.8 },
+      },
     },
   }),
 );
