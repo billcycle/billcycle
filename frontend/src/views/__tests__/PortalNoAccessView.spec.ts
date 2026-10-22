@@ -108,6 +108,15 @@ describe("the portal's page for a role that does not open the page", () => {
     expect(said(w)).toHaveLength(1);
   });
 
+  it("names somebody known by their address alone, and says who decides before the business's facts come", async () => {
+    const byAddress = { ...jamie, person: { ...jamie.person, name: "", first_name: "" } };
+    const { w } = await open("/payment-methods", byAddress);
+    expect(w.get("p b").text()).toBe("jamie.cole@bookkeeping.example");
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(said(w)[1]).toBe("Dana Whitlock decides what each person can do. Ask Dana.");
+  });
+
   it("signs out, even when the server cannot be told, and goes to sign-in", async () => {
     const { w, router } = await open("/payment-methods", jamie);
     await w.get("button").trigger("click");
@@ -126,7 +135,11 @@ describe("the portal's page for a role that does not open the page", () => {
     expect(again.router.currentRoute.value.name).toBe("portal-signin");
   });
 
-  it("stops staff's view and goes back to admin, rather than signing anybody out", async () => {
+  it.each([
+    ["", () => new Response(null, { status: 204 })],
+    [", even when the server cannot be told", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("stops staff's view and goes back to admin, rather than signing anybody out%s", async (_, answered) => {
+    answer(fetchMock, { "GET /business": {}, "DELETE /portal/sessions/current": answered });
     const { w } = await open("/payment-methods", { ...viewed, ...jamie, viewing: viewed.viewing });
     await w.get("button").trigger("click");
     await flushPromises();
