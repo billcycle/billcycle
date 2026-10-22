@@ -98,4 +98,32 @@ describe("Reset two-step, asked first", () => {
     w.findComponent(BaseModal).vm.$emit("closed");
     expect(w.emitted("reset")).toBeUndefined();
   });
+
+  it("forgets what the server refused once it is opened again", async () => {
+    const w = open();
+    fetchMock.mockResolvedValueOnce(json({ error: "The database is not answering.", code: "unavailable" }, 503));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.find('[role="alert"]').exists()).toBe(true);
+    // The window's own close goes through the page, which says so in turn.
+    w.findComponent(BaseModal).vm.$emit("update:open", false);
+    expect(w.emitted("update:open")).toEqual([[false]]);
+    await w.setProps({ open: false });
+    await w.setProps({ open: true });
+    expect(w.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it("resets it once however often it is asked", async () => {
+    const w = open();
+    let reply: (answer: Response) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
+    await w.get("form").trigger("submit");
+    expect(w.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+    // Enter sends the window's form whatever its button says.
+    await w.get("form").trigger("submit");
+    reply(json({ member, signed_out: 0 }));
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(w.emitted("update:open")).toEqual([[false]]);
+  });
 });
