@@ -85,4 +85,16 @@ describe("BasePanel", () => {
     expect([backdrops(), held()]).toEqual([0, ""]);
     expect(closed).not.toHaveBeenCalled();
   });
+
+  it("lets Bootstrap finish with a panel closed before it had opened, and then taken away", async () => {
+    open.value = true;
+    wrapper = mount(Page);
+    open.value = false;
+    await wrapper.vm.$nextTick();
+    expect([panel().classList.contains("showing"), panel().classList.contains("hiding")]).toEqual([true, true]);
+    wrapper.unmount();
+    wrapper = null;
+    expect(() => vi.advanceTimersByTime(400)).not.toThrow();
+    expect([backdrops(), held()]).toEqual([0, ""]);
+  });
 });

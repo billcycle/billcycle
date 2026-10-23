@@ -143,7 +143,9 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // The notices follow the page, as in App.vue: what Bootstrap puts on the page for an open panel goes after them.
+  const App = { template: `<RouterView /><div class="bc-toasts"></div>` };
+  wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
@@ -483,6 +485,35 @@ describe("admin's bar", () => {
     expect(portal.attributes()).toMatchObject({ href: "/", target: "_blank", rel: "noopener" });
     expect(portal.find(".bi-box-arrow-up-right").exists()).toBe(true);
     expect(portal.find(".visually-hidden").text()).toBe("(opens in a new tab)");
+  });
+});
+
+describe("leaving admin", () => {
+  // On a phone, the page a link in the rail's panel opens is often the one that finds the session ended, with the panel
+  // still closing, on a timer of Bootstrap's own.
+  it.each([
+    ["still closing", async (router: Router) => router.push("/customers")],
+    ["still opening", () => Promise.resolve()],
+    ["open", () => Promise.resolve(void vi.advanceTimersByTime(400))],
+  ])("lets the sign-in page scroll though the rail's panel was %s", async (how, then) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const router = await open("/", editor);
+      await wrapper!.get(".bc-menu-btn").trigger("click");
+      if (how === "still closing") {
+        vi.advanceTimersByTime(400);
+      }
+      await then(router);
+      expect(document.body.style.overflow).toBe("hidden");
+      useAdminSessionStore().forget(true);
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe("admin-sign-in");
+      expect(() => vi.advanceTimersByTime(400)).not.toThrow();
+      expect(document.body.style.overflow).toBe("");
+      expect(document.querySelectorAll(".offcanvas-backdrop")).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

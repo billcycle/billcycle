@@ -4,6 +4,8 @@ import Offcanvas from "bootstrap/js/dist/offcanvas";
 import { onBeforeUnmount, onMounted, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { letGo } from "@/utils/panels";
+
 // A record opened beside its list, such as an email's delivery: Bootstrap's offcanvas, from the right, opened and closed
 // through open (v-model:open). Closed by its own close button, Escape or a click beside it, it says so through open,
 // and emits closed once it has gone. Its title is the title slot's, where a status can stand beside the words.
@@ -31,12 +33,7 @@ onMounted(() => {
 
 watch(open, (value) => (value ? panel?.show() : panel?.hide()));
 
-// A page left while its panel is open takes the panel with it. Bootstrap tidies up after a panel it closes, not one
-// taken away, so what it put on the page for an open one goes here: the backdrop, and the hold on the page's scrolling.
-//
-// Opening and closing finish on a timer of Bootstrap's own, which finds a panel disposed before then emptied out, and
-// fails on it. A panel taken away part of the way is disposed once Bootstrap is done with it: the page it held is let
-// go if it had finished opening, while closing lets the page go by itself.
+// A page left while its panel is open takes the panel with it.
 onBeforeUnmount(() => {
   const node = el.value;
   const gone = panel;
@@ -45,30 +42,8 @@ onBeforeUnmount(() => {
     return;
   }
   node.removeEventListener("hidden.bs.offcanvas", hidden);
-  if (node.classList.contains("showing")) {
-    node.addEventListener(
-      "shown.bs.offcanvas",
-      () => {
-        gone.dispose();
-        release();
-      },
-      { once: true },
-    );
-  } else if (node.classList.contains("hiding")) {
-    node.addEventListener("hidden.bs.offcanvas", () => gone.dispose(), { once: true });
-  } else {
-    gone.dispose();
-    if (node.classList.contains("show")) {
-      release();
-    }
-  }
+  letGo(node, gone);
 });
-
-function release(): void {
-  document.querySelectorAll(".offcanvas-backdrop").forEach((backdrop) => backdrop.remove());
-  document.body.style.removeProperty("overflow");
-  document.body.style.removeProperty("padding-right");
-}
 </script>
 
 <template>

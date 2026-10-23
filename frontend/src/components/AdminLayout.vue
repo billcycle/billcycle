@@ -19,6 +19,7 @@ import { useFailingAutopayStore } from "@/stores/failingAutopay";
 import { useOverdueStore } from "@/stores/overdue";
 import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 import { useTitleStore } from "@/stores/title";
+import { letGo } from "@/utils/panels";
 
 // Admin's frame (the drawings' layout A): the ink rail down the left, and over the page a bar with where the page is
 // and who is signed in. Below 992px the rail folds away, and the menu button in the bar opens it as a panel over the
@@ -93,15 +94,19 @@ function newKey(event: KeyboardEvent): void {
   }
 }
 
-// The rail as a panel, on a phone. It closes when a link in it is followed, which changes the page.
+// The rail as a panel, on a phone. It closes when a link in it is followed, which changes the page. The page it opens
+// may be the one that finds the session ended, and the sign-in page then takes the frame's place while the panel is
+// still closing.
 const panel = useTemplateRef<HTMLElement>("panel");
 let offcanvas: Offcanvas | null = null;
 onMounted(() => {
   offcanvas = new Offcanvas(panel.value!);
 });
 onBeforeUnmount(() => {
-  offcanvas?.dispose();
-  offcanvas = null;
+  if (offcanvas) {
+    letGo(panel.value!, offcanvas);
+    offcanvas = null;
+  }
 });
 watch(
   () => route.fullPath,
