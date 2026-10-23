@@ -157,6 +157,23 @@ describe("where the signed-in customer stands", () => {
     expect([account.autopay, account.billing]).toEqual([null, null]);
   });
 
+  it("names the subscription whose next invoice comes first, of those not cancelled", async () => {
+    const sub = (id: number, on: string | null, cancelled = false) => ({
+      id,
+      next: on ? { on, due_on: on, total: 95000 } : null,
+      cancelled: cancelled ? { ends_on: "2026-12-31" } : null,
+    });
+    const coming = async (...subscriptions: ReturnType<typeof sub>[]): Promise<number | undefined> => {
+      answer(fetchMock, { "GET /portal/subscriptions": { subscriptions, today: "2026-12-13" } });
+      const account = usePortalAccountStore();
+      await account.loadAutopay();
+      return account.coming?.id;
+    };
+    expect(await coming(sub(1, "2027-01-01"), sub(2, "2026-12-20"), sub(3, "2027-02-01"))).toBe(2);
+    expect(await coming(sub(1, "2026-12-15", true), sub(2, null), sub(3, "2027-02-01"))).toBe(3);
+    expect(await coming(sub(1, null))).toBeUndefined();
+  });
+
   it("asks only what the role of the person signed in sees, as the server refuses the rest", async () => {
     const autopay = { status: "on", method: null, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
     const billing = { subscriptions: [], today: "2026-12-13" };

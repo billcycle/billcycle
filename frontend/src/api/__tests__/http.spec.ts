@@ -93,9 +93,15 @@ describe("call", () => {
     fetchMock.mockImplementation(() => Promise.resolve(json({ error: "Sign in again.", code: "unauthorized" }, 401)));
     await call("GET", "/invoices").catch(() => undefined);
     await call("GET", "/portal/invoices?page=2").catch(() => undefined);
+    const others: string[] = [];
+    const stopOthers = onUnauthorized((path) => others.push(path));
+    // Stopping twice, as a page gone from twice might, leaves the other listeners be.
+    stop();
     stop();
     await call("GET", "/invoices").catch(() => undefined);
+    stopOthers();
     expect(heard).toEqual(["/invoices", "/portal/invoices?page=2"]);
+    expect(others).toEqual(["/invoices"]);
   });
 
   it("tells nobody of a sign-in refused, which ends no session", async () => {

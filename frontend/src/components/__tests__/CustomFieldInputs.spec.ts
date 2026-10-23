@@ -196,6 +196,24 @@ describe("the custom field inputs", () => {
     w.unmount();
   });
 
+  it("describes every kind of field by what is under it, until the server refuses it", () => {
+    const every = [poRequired, manager, services, renews];
+    const help = Object.fromEntries(every.map((f) => [f.var, `What ${f.name} is for.`]));
+    const described = (w: ReturnType<typeof inputs>, f: FieldShape): string | undefined => {
+      const by = w.get(`[data-field="${f.var}"] [aria-describedby]`).attributes("aria-describedby");
+      return w.find(`#${CSS.escape(by!)}`).text();
+    };
+    let w = inputs(every, {}, { help });
+    expect(every.map((f) => described(w, f))).toEqual(every.map((f) => help[f.var]));
+    w.unmount();
+    for (const f of every) {
+      w = inputs([f], {}, { help, error: { field: `fields.${f.var}`, message: "That will not do." } });
+      expect(w.find("[aria-describedby]").exists(), f.name).toBe(false);
+      expect(w.get(".invalid-feedback").text()).toBe("That will not do.");
+      w.unmount();
+    }
+  });
+
   it("takes the column it is given", () => {
     const w = inputs([poNumber], {}, { col: "col-12" });
     expect(w.get('[data-field="po_number"]').classes()).toEqual(["col-12"]);

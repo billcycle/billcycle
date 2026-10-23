@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DATE_FORMATS, writeDate } from "@/utils/dateFormats";
 import { NAMED_ZONES, namedZone, offsetMinutes, otherZones, todayIn } from "@/utils/zones";
@@ -42,6 +42,12 @@ describe("time zones", () => {
     }
     const rest = zones.slice(1);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it("offer UTC and those that must be there in a browser that lists none", () => {
+    vi.stubGlobal("Intl", { ...Intl, supportedValuesOf: undefined });
+    expect(otherZones(["Europe/London", "America/New_York"])).toEqual(["UTC", "Europe/London"]);
+    vi.unstubAllGlobals();
   });
 });
 

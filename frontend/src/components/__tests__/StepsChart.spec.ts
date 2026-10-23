@@ -78,6 +78,15 @@ describe("the balance as the mark draws it", () => {
     expect(w.findAll("line.grid")).toHaveLength(4);
   });
 
+  it.each([
+    [300000, ["$0", "$1k", "$2k", "$3k"]],
+    [1500000, ["$0", "$5k", "$10k", "$15k"]],
+    [2400000, ["$0", "$10k", "$20k", "$30k"]],
+  ])("steps its axis by round figures to above %i cents", async (opening, steps) => {
+    const w = await draw({ ...owing.history, opening, steps: [] }, 640);
+    expect(texts(w, "text.tick[text-anchor=end]")).toEqual(steps);
+  });
+
   it("steps from the opening balance at each move, and holds to the end", async () => {
     const w = await draw(owing.history, 640);
     // 52px of axis on the left and 10 on the right leave 578 for the year's 365 days; 86px of height go from $6k at
