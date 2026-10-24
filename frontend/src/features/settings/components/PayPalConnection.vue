@@ -205,14 +205,13 @@ const unplaced = computed(() =>
 </script>
 
 <template>
-  <fieldset v-if="form.ready.value" :disabled="!canChange">
-    <div v-if="form.loadError.value" class="bc-set-pad pt-3">
-      <div class="alert alert-danger d-flex gap-2 align-items-start mb-0" role="alert">
-        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
-        <div class="flex-grow-1 min-w-0">{{ form.loadError.value }}</div>
-      </div>
+  <div v-if="form.loadError.value" class="bc-set-pad pt-3">
+    <div class="alert alert-danger d-flex gap-2 align-items-start mb-0" role="alert">
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">{{ form.loadError.value }}</div>
     </div>
-
+  </div>
+  <fieldset v-if="form.ready.value" :disabled="!canChange">
     <!-- Not connected: the steps. -->
     <div v-if="!connected" class="bc-set-pad py-4 border-bottom">
       <BaseSteps :steps="steps" :now="step" />

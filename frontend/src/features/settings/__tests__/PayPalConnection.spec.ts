@@ -514,10 +514,11 @@ describe("PayPal's connection", () => {
     expect(asked(fetchMock)).toEqual(["GET /admin/settings"]);
   });
 
-  it("says why the settings could not be read", async () => {
+  it("says why its keys could not be read", async () => {
     const w = await open("none", {
       "GET /admin/settings": () => json({ error: "The database is not answering." }, 503),
     });
+    expect(w.get("[role=alert]").text()).toBe("The database is not answering.");
     expect(w.find("fieldset").exists()).toBe(false);
     expect(w.find(".rows").exists()).toBe(true);
   });

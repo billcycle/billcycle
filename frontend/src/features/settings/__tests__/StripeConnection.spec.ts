@@ -493,6 +493,17 @@ describe("Stripe's connection", () => {
     expect(asked(fetchMock)).toEqual(["GET /admin/settings"]);
   });
 
+  it("says why its keys could not be read", async () => {
+    const w = await open("none", {
+      "GET /admin/settings": () => json({ error: "The database is not answering." }, 503),
+    });
+    expect(w.get("[role=alert]").text()).toBe("The database is not answering.");
+    expect(w.find("fieldset").exists()).toBe(false);
+    // The page's own rows are there all the same, and there is nothing to check.
+    expect(w.find(".rows").exists()).toBe(true);
+    expect(w.findAll("button").filter((b) => b.text() === "Check connection")).toEqual([]);
+  });
+
   // The clipboard the page copies with, whose writing does what the test says; a browser has one only on a page served
   // over HTTPS or from the computer it is opened on.
   describe("the payment events' address", () => {
