@@ -402,6 +402,84 @@ describe("Settings › Server", () => {
     ).toBe("Directory | The saved settings cannot be used: Give the bind account's password. | Failing");
   });
 
+  it("says a database that doesn't answer, or lacks what this version needs", async () => {
+    const r = report();
+    const down = await open(
+      admin,
+      report({
+        // Not answering, it doesn't say what it is: the environment's driver does.
+        database: {
+          ...r.database,
+          state: "danger",
+          engine: "",
+          version: "",
+          problem: "dial tcp 10.0.4.12:3306: connection refused",
+        },
+        health: { mail: "ok", server: "danger" },
+      }),
+    );
+    expect(items(down, "Health")[1]).toBe(
+      "Database | The database at 10.0.4.12 did not answer: dial tcp 10.0.4.12:3306: connection refused | Failing",
+    );
+    expect(row(down, "Database").get("p").text()).toBe(
+      "MySQL here; MariaDB, PostgreSQL and SQLite work too. The password is never shown.",
+    );
+    down.unmount();
+
+    const old = await open(
+      admin,
+      report({ database: { ...r.database, state: "danger", missing: ["exports", "payments.provider_fee"] } }),
+    );
+    expect(items(old, "Health")[1]).toBe(
+      "Database | MariaDB 11.4.2 at 10.0.4.12 answered in 2 ms. It is missing what this version needs: exports and payments.provider_fee. | Failing",
+    );
+  });
+
+  it("names an engine and a worker it has no words for as the server does", async () => {
+    const r = report();
+    const w = await open(
+      admin,
+      report({
+        database: { ...r.database, engine: "cockroachdb", version: "24.3" },
+        environment: { ...r.environment, database_driver: "cockroachdb" },
+        workers: [worker("archive")],
+      }),
+    );
+    expect(items(w, "Health")[1]).toContain("cockroachdb 24.3 at 10.0.4.12 answered in 2 ms.");
+    expect(row(w, "Database").find("p").exists()).toBe(false);
+    expect(source(w, "Database")).toBe("DB_DRIVER Set in the server's environment, so it is changed there");
+    expect(items(w, "Workers")).toEqual(["archive |  | Last run today, 4:00 PM | Done"]);
+  });
+
+  it("says mail written to the log, mail that has not been needed yet, and trouble said in a word", async () => {
+    const r = report();
+    const quiet = { last_sent_at: null, last_subject: "" };
+    const health = async (more: Partial<ServerReport>) => {
+      const w = await open(admin, report({ ...more, workers: [worker("mail")] }));
+      const said = [items(w, "Health").at(-1), items(w, "Workers")[0]!.split(" | ").at(-1)];
+      w.unmount();
+      wrapper = null;
+      return said;
+    };
+    expect(await health({ environment: { ...r.environment, mail_sender: "log" } })).toEqual([
+      "Mail | Each email is written to the server's log instead of being sent, as MAIL_SENDER=log says. | Running",
+      "Sent: Choose a new password for BillCycle",
+    ]);
+    expect(await health({ mail: { ...r.mail, ...quiet } })).toEqual([
+      "Mail | Nothing sent yet. | Running",
+      "Nothing sent yet",
+    ]);
+    // What went wrong is a sentence of its own, however the server put it.
+    const trouble = (problem: string) =>
+      health({ mail: { ...r.mail, state: "danger", failing_since: at(7, 9, 40), problem } });
+    expect((await trouble("the mail server hung up"))[0]).toBe(
+      "Mail | The mail server hung up since 9:40 AM. | Failing",
+    );
+    expect((await trouble("the mail server said no: 550 Go away."))[0]).toBe(
+      "Mail | The mail server said no since 9:40 AM: 550 Go away. | Failing",
+    );
+  });
+
   it("says a worker that is late, and what went wrong for one in trouble", async () => {
     const w = await open(
       admin,
@@ -735,6 +813,78 @@ describe("Settings › Server", () => {
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
   });
 
+  it("leaves a level being changed alone when it looks again by itself", async () => {
+    const w = await open();
+    await row(w, "Log level").get("select").setValue("warn");
+    answer("GET /api/v1/admin/server", () => json(report()));
+    vi.advanceTimersByTime(60_000);
+    await flushPromises();
+    expect(calls("GET /api/v1/admin/server")).toHaveLength(2);
+    expect(calls("GET /api/v1/admin/settings")).toHaveLength(1);
+    expect(row(w, "Log level").get<HTMLSelectElement>("select").element.value).toBe("warn");
+  });
+
+  it("saves for how long debug lasts, and says what the server refused of it, or of nothing here", async () => {
+    const w = await open();
+    // With nothing changed, there is nothing to save.
+    await w.get("form").trigger("submit");
+    await row(w, "Log level").get("select").setValue("debug");
+    await row(w, "Log level").findAll("select")[1]!.setValue("until_changed");
+    const refuse = (error: string, details: Record<string, string>) =>
+      answer("PATCH /api/v1/admin/settings/server", () => json({ error, code: "validation_failed", details }, 422));
+    refuse("The log level is one of debug, info, warn and error.", { setting: "log_level" });
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    const sent = calls("PATCH /api/v1/admin/settings/server");
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(String(sent[0]![1]!.body))).toEqual({ log_level: "debug", debug_for: "until_changed" });
+    expect(row(w, "Log level").get(".invalid-feedback").text()).toBe(
+      "The log level is one of debug, info, warn and error.",
+    );
+    expect(row(w, "Log level").get("select").classes()).toContain("is-invalid");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+
+    refuse("Changing this needs the Admin role.", {});
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(row(w, "Log level").find(".invalid-feedback").exists()).toBe(false);
+    expect(w.get(".alert-danger").text()).toBe("Changing this needs the Admin role.");
+    expect(row(w, "Log level").get<HTMLSelectElement>("select").element.value).toBe("debug");
+  });
+
+  it("goes back to the level at first start with Reset, and offers a level or a time it has no words for", async () => {
+    const stamp = { at: at(7, 9, 0), by: "Sam Ortiz" };
+    const w = await open(
+      admin,
+      report(),
+      view({
+        log_level: { value: "debug", changed: stamp, choices: ["trace", "debug", "info"] },
+        debug_for: { value: "24h", changed: stamp, choices: ["1h", "24h", "72h"] },
+      }),
+    );
+    const offered = (n: number) =>
+      row(w, "Log level")
+        .findAll("select")
+        [n]!.findAll("option")
+        .map((o) => o.text());
+    expect(offered(0)).toEqual(["trace", "debug", "info"]);
+    expect(offered(1)).toEqual(["Back to info after 1 hour", "Back to info after 1 day", "72h"]);
+    await row(w, "Log level").get(".src button").trigger("click");
+    expect(source(w, "Log level")).toBe("Not saved yet · was debug for 1 day");
+    expect(
+      row(w, "Log level")
+        .findAll<HTMLSelectElement>("select")
+        .map((x) => x.element.value),
+    ).toEqual(["info"]);
+    answer("PATCH /api/v1/admin/settings/server", () => json({ changed: [], cleared: [], settings: view() }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(JSON.parse(String(calls("PATCH /api/v1/admin/settings/server")[0]![1]!.body))).toEqual({
+      log_level: "info",
+      debug_for: "1h",
+    });
+  });
+
   it("says debug that lasts a day ends tomorrow, and how long it lasted once changed", async () => {
     const stamp = { at: at(7, 9, 0), by: "Sam Ortiz" };
     const w = await open(
@@ -758,6 +908,17 @@ describe("Settings › Server", () => {
     w = await open(admin, report(), view({ log_level: { value: "debug", default: "debug", pinned: "LOG_LEVEL" } }));
     expect(source(w, "Log level")).toBe("LOG_LEVEL Set in the server's environment, so it is changed there");
     expect(row(w, "Log level").get("fieldset").attributes("disabled")).toBeDefined();
+  });
+
+  it("says why the settings could not be read, beside a report that was", async () => {
+    answer("GET /api/v1/admin/settings", () => json({ error: "The database is not answering." }, 503));
+    const w = await open();
+    expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(w.findAll("section.card").map((s) => s.get("h2").text())).toEqual([
+      "Health",
+      "Workers",
+      "From the server's environment",
+    ]);
   });
 
   it("says the first report that fails", async () => {

@@ -99,11 +99,15 @@ const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.provi
 const outbox = { items: [], total: 5, limit: 1, offset: 0, counts: { all: 5, queued: 2, failed: 1 }, held: false };
 const Blank = { template: "<p>page</p>" };
 
-async function open(me: Staff = admin, settings = view()) {
+async function open(
+  me: Staff = admin,
+  settings: Settings | Response = view(),
+  emails: Response | Promise<Response> = json(outbox),
+) {
   useAdminSessionStore().me = me;
-  fetchMock.mockResolvedValueOnce(json(settings));
+  fetchMock.mockResolvedValueOnce(settings instanceof Response ? settings : json(settings));
   if (me.permissions.includes("records.read")) {
-    fetchMock.mockResolvedValueOnce(json(outbox));
+    fetchMock.mockReturnValueOnce(Promise.resolve(emails));
   }
   const router = createRouter({
     history: createMemoryHistory(),
@@ -176,6 +180,10 @@ function saved(change: Record<string, Partial<Setting>>, cleared: string[] = [],
   );
   return json({ changed: Object.keys(change), cleared, settings: view(stamped, health) });
 }
+
+// refused answers a save or a test with what the server refuses, in a setting or in none of them.
+const refused = (error: string, setting = "") =>
+  json({ error, code: "validation_failed", details: setting ? { setting } : {} }, 422);
 
 function sent(call: number): { method: string; path: string; body: unknown } {
   const [path, init] = fetchMock.mock.calls[call]!;
@@ -289,6 +297,73 @@ describe("Settings › Sending mail", () => {
     expect(row(w, "Password").find(".invalid-feedback").exists()).toBe(false);
   });
 
+  it.each([
+    ["the security", "smtp_security", "Security", "Check the security.", "Did not work with this server"],
+    ["the from address", "from_address", "From address", "Check the from address.", "Refused by the server"],
+  ])("says what to look at when the server would not take %s", async (_, name, title, hint, under) => {
+    const w = await open();
+    fetchMock.mockResolvedValueOnce(
+      tested({ sent: false, problem: "mail.harborpine.example said no: 550 5.7.1 No.", setting: name }),
+    );
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe(
+      `mail.harborpine.example said no: 550 5.7.1 No. ${hint} Nothing was saved.`,
+    );
+    expect(row(w, title).get(".invalid-feedback").text()).toBe(under);
+  });
+
+  it("marks the address a test went to when the server would not take it", async () => {
+    const w = await open();
+    fetchMock.mockResolvedValueOnce(
+      tested({ sent: false, problem: "mail.harborpine.example refused sam@harborpine.example", setting: "to" }),
+    );
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    // A problem said in one part is all in bold.
+    expect(w.get(".alert-danger b").text()).toBe("mail.harborpine.example refused sam@harborpine.example");
+    expect(w.get(".alert-danger").text()).toMatch(/Check the address it went to\. Nothing was saved\.$/);
+    expect(w.get(".bc-set-pad .invalid-feedback").text()).toBe("Refused by the server");
+  });
+
+  it("points at nothing when what went wrong is none of the settings'", async () => {
+    const w = await open();
+    fetchMock.mockResolvedValueOnce(
+      tested({ sent: false, problem: "mail.harborpine.example hung up: the connection was closed" }),
+    );
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe(
+      "mail.harborpine.example hung up: the connection was closed. Nothing was saved.",
+    );
+    expect(w.find(".is-invalid").exists()).toBe(false);
+  });
+
+  it("says by the button what stopped a test before it was sent", async () => {
+    const w = await open();
+    fetchMock.mockResolvedValueOnce(json({ error: "The database is not answering.", code: "unavailable" }, 503));
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(w.find(".is-invalid").exists()).toBe(false);
+  });
+
+  it("sends one test at a time, however often Enter is pressed", async () => {
+    const w = await open();
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const to = w.get('input[aria-label="Send a test to"]');
+    await to.trigger("keydown", { key: "Enter" });
+    expect(button(w, "Send a test").attributes("disabled")).toBeDefined();
+    expect(button(w, "Send a test").find(".spinner-border").exists()).toBe(true);
+    await to.trigger("keydown", { key: "Enter" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    answer(tested({ took_ms: 1000, reply: "250 OK" }));
+    await flushPromises();
+    expect(w.get(".alert-success").text()).toContain("took it in 1 second and answered 250 OK.");
+    expect(button(w, "Send a test").attributes("disabled")).toBeUndefined();
+  });
+
   it("starts a failure's words as a sentence, and marks the server it could not reach", async () => {
     const w = await open();
     await row(w, "Server").findAll("input")[1]!.setValue("2525");
@@ -367,6 +442,138 @@ describe("Settings › Sending mail", () => {
     await flushPromises();
     expect(sent(3).body).toEqual({ smtp_timeout: "1m30s" });
     expect(row(w, "Give up after").get<HTMLInputElement>("input").element.value).toBe("90");
+  });
+
+  it("keeps seconds that are no number as typed, for the server to say what is wrong with them", async () => {
+    const w = await open();
+    const field = row(w, "Give up after").get<HTMLInputElement>("input");
+    await field.setValue("a while");
+    expect(field.element.value).toBe("a while");
+    fetchMock.mockResolvedValueOnce(refused("Give up after must be a number of seconds.", "smtp_timeout"));
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    expect(sent(2).body).toEqual({ to: "sam@harborpine.example", settings: { smtp_timeout: "a while" } });
+    expect(row(w, "Give up after").get(".invalid-feedback").text()).toBe("Give up after must be a number of seconds.");
+    expect(field.classes()).toContain("is-invalid");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("writes a length of time it doesn't know as the server does", async () => {
+    const w = await open(
+      admin,
+      view({ smtp_timeout: { default: "1500ms" }, keep_trying: { value: "1d", choices: ["1d"], default: "1d" } }),
+    );
+    await row(w, "Give up after").get("input").setValue("15");
+    expect(source(w, "Give up after")).toBe("Default: 1500ms");
+    expect(row(w, "When the server is down").get("option").text()).toBe("Keep trying for 1d");
+    expect(source(w, "When the server is down")).toBe("Default: 1d");
+  });
+
+  it("puts each setting's default back with Reset, as a change to save", async () => {
+    const own = {
+      from_name: { value: "Harbor & Pine Billing", changed: stamp },
+      from_address: { value: "accounts@harborpine.example", changed: stamp },
+      reply_to: { value: "replies@harborpine.example", changed: stamp },
+      copy_to: { value: "office@harborpine.example", changed: stamp },
+      smtp_port: { value: 2525, changed: { at: "2026-12-01T14:00:00Z", by: "Lee Tran" } },
+      smtp_security: { value: "tls", changed: stamp },
+      smtp_timeout: { value: "1s", changed: stamp },
+      keep_trying: { value: "72h", changed: stamp },
+    };
+    const w = await open(admin, view(own));
+    // Set by whoever last changed the server or its port.
+    expect(source(w, "Server")).toBe("Changed by Lee Tran, Dec 1 · default none, port 587 Reset");
+    const was = [
+      ["From name", "Harbor & Pine Billing"],
+      ["From address", "accounts@harborpine.example"],
+      ["Replies go to", "replies@harborpine.example"],
+      ["Copy to staff", "office@harborpine.example"],
+      ["Server", "mail.harborpine.example, port 2525"],
+      ["Security", "TLS"],
+      ["Username", "billing@harborpine.example"],
+      ["Give up after", "1 second"],
+      ["When the server is down", "3 days"],
+    ] as const;
+    for (const [title, value] of was) {
+      await row(w, title)
+        .findAll(".src button")
+        .find((b) => b.text() === "Reset")!
+        .trigger("click");
+      expect(source(w, title)).toBe(`Not saved yet · was ${value}`);
+    }
+    // With no server left to try, nothing waits for a test.
+    expect(bar(w)).toBe("9 unsaved changes · the server asks you to sign in again");
+    fetchMock.mockResolvedValueOnce(json({ changed: [], cleared: [], settings: bare() }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(2).body).toEqual({
+      from_name: "",
+      from_address: "",
+      reply_to: "",
+      copy_to: "",
+      smtp_host: "",
+      smtp_port: 587,
+      smtp_security: "starttls",
+      smtp_username: "",
+      smtp_timeout: "15s",
+      keep_trying: "24h",
+    });
+    expect(source(w, "When the server is down")).toBe("Default: 24 hours");
+  });
+
+  it("saves who mail is from and how long it is tried, and tries the server's own settings first", async () => {
+    const w = await open();
+    await row(w, "Replies go to").get("input").setValue("replies@harborpine.example");
+    await row(w, "Copy to staff").get("input").setValue("office@harborpine.example");
+    await row(w, "When the server is down").get("select").setValue("1h");
+    expect(bar(w)).toBe("3 unsaved changes");
+    await row(w, "Security").get("select").setValue("tls");
+    await row(w, "Username").get("input").setValue("post@harborpine.example");
+    expect(bar(w)).toBe("5 unsaved changes · a test must pass first");
+    // Enter in a field asks for a save, which waits for the test.
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    fetchMock.mockResolvedValueOnce(tested({ took_ms: 300, reply: "250 OK" }));
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    fetchMock.mockResolvedValueOnce(
+      json({ changed: [], cleared: [], settings: view({ reply_to: { value: "replies@harborpine.example" } }) }),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(3).body).toEqual({
+      reply_to: "replies@harborpine.example",
+      copy_to: "office@harborpine.example",
+      smtp_security: "tls",
+      smtp_username: "post@harborpine.example",
+      keep_trying: "1h",
+    });
+    // With nothing changed, there is nothing to save.
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("says above the bar what a save refused that has no row here", async () => {
+    const w = await open();
+    await row(w, "From name").get("input").setValue("Harbor & Pine Billing");
+    fetchMock.mockResolvedValueOnce(refused("Changing this needs the Admin role."));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe("Changing this needs the Admin role.");
+    expect(w.find(".is-invalid").exists()).toBe(false);
+    expect(row(w, "From name").get<HTMLInputElement>("input").element.value).toBe("Harbor & Pine Billing");
+  });
+
+  it("says a password is sealed where the server names nobody who saved it, and what a new one stands for", async () => {
+    const w = await open(admin, view({ smtp_password: { changed: null } }));
+    expect(source(w, "Password")).toBe("Sealed and write-only");
+    w.unmount();
+    const without = await open(admin, bare());
+    await row(without, "Password").get("input").setValue("s3cret-pass");
+    expect(source(without, "Password")).toBe("Not saved yet · was none");
   });
 
   it("says when there is no server, and saves without a test what does not need one", async () => {
@@ -458,6 +665,30 @@ describe("Settings › Sending mail", () => {
       from: "billing@harborpine.example",
       subject: JSON.stringify(["billing@harborpine.example", "mail.harborpine.example", "starttls", ""]),
     });
+  });
+
+  it("says how the outbox stands when nothing failed or was sent, or it is not read", async () => {
+    const counts = (all: number, queued: number, failed: number) =>
+      json({ ...outbox, total: all, counts: { all, queued, failed } });
+    const quiet = await open(admin, view(), counts(5, 0, 0));
+    expect(row(quiet, "The outbox").get("div.min-w-0 fieldset > div").text()).toBe("Nothing waiting");
+    quiet.unmount();
+    const empty = await open(admin, view(), counts(0, 0, 0));
+    expect(row(empty, "The outbox").get("fieldset").text()).toBe("Nothing sent yet");
+    expect(row(empty, "The outbox").find("a").exists()).toBe(false);
+    empty.unmount();
+    const unread = await open(admin, view(), json({ error: "The database is not answering." }, 503));
+    expect(row(unread, "The outbox").get("fieldset").text()).toBe("The database is not answering.");
+    unread.unmount();
+    // While it is being read, the row waits with nothing said.
+    const reading = await open(admin, view(), new Promise<Response>(() => {}));
+    expect(row(reading, "The outbox").get("fieldset").text()).toBe("");
+  });
+
+  it("says why the settings could not be read", async () => {
+    const w = await open(admin, json({ error: "The database is not answering." }, 503));
+    expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(w.find("form").exists()).toBe(false);
   });
 
   it("shows a role that may only look what is set, and sends nothing", async () => {

@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { PortalFacts, Setting, Settings, Value } from "@/features/settings/api";
 import PortalView from "@/features/settings/PortalView.vue";
@@ -314,6 +314,83 @@ describe("Settings › Customer portal", () => {
     expect(row(w, "Sign-in links last").get(".src").text()).toContain("default 15 minutes");
   });
 
+  it("turns each thing customers can do off and changes each length, and puts every default back with Reset", async () => {
+    const w = await open({ [SAVE]: () => saved(sent(fetchMock, SAVE) as Record<string, Value>) });
+    const switches = [
+      "Pay invoices",
+      "Approve and decline quotes",
+      "Save payment methods",
+      "Autopay",
+      "Company details",
+      "People",
+      "Cancel subscriptions",
+      "Invite new customers",
+      "Passwords",
+      "Approve from the link",
+      "Pay from the link",
+    ];
+    const lengths = [
+      ["Sign-in links last", "10m", "10 minutes"],
+      ["Stay signed in", "24h", "1 day"],
+      ["Links last", "720h", "30 days"],
+    ] as const;
+    for (const title of switches) {
+      await row(w, title).get("input[role=switch]").setValue(false);
+    }
+    for (const [title, length] of lengths) {
+      await row(w, title).get("select").setValue(length);
+    }
+    expect(bar(w)).toContain("14 unsaved changes");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({
+      pay: false,
+      approve: false,
+      save_methods: false,
+      autopay: false,
+      company_details: false,
+      people: false,
+      cancel: false,
+      invite: false,
+      link_for: "10m",
+      passwords: false,
+      stay_for: "24h",
+      links_for: "720h",
+      approve_from_link: false,
+      pay_from_link: false,
+    });
+
+    // Each now says it was changed, and Reset puts its default back as a change to save.
+    for (const title of switches) {
+      expect(row(w, title).get(".src").text()).toBe("Changed by Sam Ortiz, Dec 9 · default onReset");
+      await row(w, title).get(".src button").trigger("click");
+      expect(row(w, title).get(".src").text()).toBe("Not saved yet· was off");
+      expect(row(w, title).get<HTMLInputElement>("input[role=switch]").element.checked).toBe(true);
+    }
+    for (const [title, , said] of lengths) {
+      await row(w, title).get(".src button").trigger("click");
+      expect(row(w, title).get(".src").text()).toBe(`Not saved yet· was ${said}`);
+    }
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({
+      pay: true,
+      approve: true,
+      save_methods: true,
+      autopay: true,
+      company_details: true,
+      people: true,
+      cancel: true,
+      invite: true,
+      link_for: "15m",
+      passwords: true,
+      stay_for: "720h",
+      links_for: "2160h",
+      approve_from_link: true,
+      pay_from_link: true,
+    });
+  });
+
   it("says where staff are told, once an address is saved, and puts the default back", async () => {
     const w = await open({
       "GET /admin/settings": settings({ tell_staff_at: { value: "desk@fjord.example", changed: now } }),
@@ -365,6 +442,29 @@ describe("Settings › Customer portal", () => {
     expect(row(w, "Notice").get(".src").text()).toBe("Not saved yet· was Closed for the holidays.");
     await row(w, "Show").get("input").setValue("");
     expect(row(w, "Show").get(".src").text()).toBe("Not saved yet· was from Dec 20, until Jan 2, 2027");
+  });
+
+  it("takes a notice down, and shows the next at once, with Reset", async () => {
+    const w = await open({
+      "GET /admin/settings": settings({
+        notice: { value: "Closed for the holidays.", changed: now },
+        notice_from: { value: "2026-12-20", changed: now },
+        notice_until: { value: "2027-01-02", changed: now },
+      }),
+      [SAVE]: () => saved({}),
+    });
+    await row(w, "Notice").get(".src button").trigger("click");
+    expect(row(w, "Notice").get<HTMLTextAreaElement>("textarea").element.value).toBe("");
+    await row(w, "Show").get(".src button").trigger("click");
+    expect(
+      row(w, "Show")
+        .findAll<HTMLInputElement>("input")
+        .map((i) => i.element.value),
+    ).toEqual(["", ""]);
+    expect(bar(w)).toContain("2 unsaved changes · taken down at once");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({ notice: "", notice_from: "", notice_until: "" });
   });
 
   it("says a refusal under the setting it names, and any other above the bar", async () => {
@@ -529,6 +629,31 @@ describe("Revoke every link", () => {
     await hidden;
     expect(calls).toBe(2);
     expect(useToastsStore().items.map((i) => i.message)).toEqual(["Every link was revoked: one stopped working."]);
+  });
+
+  it("revokes once however often it is asked, and nothing when the window is closed", async () => {
+    let answered: (r: Response) => void = () => {};
+    const w = await open({ [REVOKE]: () => new Promise<Response>((resolve) => (answered = resolve)) });
+    let win = await opening(w);
+    const cancelled = once(win, "hidden.bs.modal");
+    win.querySelector<HTMLButtonElement>("[data-bs-dismiss=modal]")!.click();
+    await cancelled;
+    expect(sent(fetchMock, REVOKE)).toBeUndefined();
+    expect(useToastsStore().items).toEqual([]);
+
+    win = await opening(w);
+    type(win, "A forwarded email reached the wrong person");
+    const form = win.querySelector("form")!;
+    form.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    expect(win.querySelector<HTMLButtonElement>("button[type=submit]")!.disabled).toBe(true);
+    // Enter in the field asks again, while the first is on its way.
+    form.dispatchEvent(new Event("submit"));
+    const hidden = once(win, "hidden.bs.modal");
+    answered(json(revoked, 201));
+    await hidden;
+    expect(asked(fetchMock).filter((a) => a === REVOKE)).toHaveLength(1);
+    expect(useToastsStore().items).toHaveLength(1);
   });
 
   it("says what else the server refused, and revokes nothing once the password is put aside", async () => {

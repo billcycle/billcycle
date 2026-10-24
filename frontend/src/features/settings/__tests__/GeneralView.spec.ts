@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { json, sam } from "@/__tests__/staff";
 import type { Setting, Settings, Value } from "@/features/settings/api";
 import GeneralView from "@/features/settings/GeneralView.vue";
+import { i18n } from "@/i18n";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -84,9 +85,12 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
 
 const Blank = { template: "<p>page</p>" };
 
-async function open(me: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing"] }, settings = view()) {
+async function open(
+  me: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing"] },
+  settings: Settings | Response = view(),
+) {
   useAdminSessionStore().me = me;
-  fetchMock.mockResolvedValueOnce(json(settings));
+  fetchMock.mockResolvedValueOnce(settings instanceof Response ? settings : json(settings));
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -147,6 +151,25 @@ function sent(call = 1): { method: string; path: string; body: unknown } {
   return { method: init!.method!, path: String(path), body: JSON.parse(String(init!.body)) };
 }
 
+// refused is the server's refusal of a setting, "" for one it doesn't name.
+const refused = (error: string, setting = "") =>
+  json({ error, code: "validation_failed", details: setting ? { setting } : {} }, 422);
+
+// asking is the window that says what moves with the time zone, once it has opened; closing waits until it is gone.
+async function asking(w: VueWrapper): Promise<HTMLElement> {
+  const dialog = document.body.querySelector<HTMLElement>(".modal")!;
+  const shown = new Promise((resolve) => dialog.addEventListener("shown.bs.modal", resolve, { once: true }));
+  await w.get("form").trigger("submit");
+  await shown;
+  return dialog;
+}
+async function closing(dialog: HTMLElement): Promise<void> {
+  const hidden = new Promise((resolve) => dialog.addEventListener("hidden.bs.modal", resolve, { once: true }));
+  dialog.querySelector<HTMLButtonElement>("[data-bs-dismiss=modal]")!.click();
+  await hidden;
+  await flushPromises();
+}
+
 describe("Settings › General", () => {
   it("says where each value came from", async () => {
     const w = await open();
@@ -160,6 +183,11 @@ describe("Settings › General", () => {
       "Every change here is saved when you press Save, and logged under Activity.",
     );
     expect(w.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+  });
+
+  it("says the currency is the default until one of its three settings is changed", async () => {
+    const w = await open(undefined, view({ currency: { changed: null }, currencies_offered: { changed: null } }));
+    expect(source(w, "Currency")).toBe("Default: one currency for everyone, US dollars");
   });
 
   it("counts a change, says what saving it does, and sends only it", async () => {
@@ -180,6 +208,58 @@ describe("Settings › General", () => {
     });
     expect(row(w, "Address").classes()).not.toContain("dirty");
     expect(w.get(".bc-savebar").classes()).not.toContain("dirty");
+  });
+
+  it("saves the business's own details and how dates are written together, and nothing when nothing changed", async () => {
+    const w = await open();
+    await w.get("form").trigger("submit");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await row(w, "Business name").get("input").setValue("Harbor & Pine Dental");
+    await row(w, "Legal name").get("input").setValue("Harbor & Pine Dental LLC");
+    await row(w, "Tax number").get("input").setValue("12-3456789");
+    await row(w, "Billing email").get("input").setValue("accounts@harborpine.example");
+    await row(w, "Dates").get("select").setValue("iso");
+    await row(w, "Weeks start on").get("select").setValue("monday");
+    expect(source(w, "Dates")).toBe("Not saved yet · was the month first, as in Dec 8, 2026");
+    expect(source(w, "Tax number")).toBe("Not saved yet · was none");
+    // None of these needs a word of what saving it does.
+    expect(w.get(".bc-savebar .grow").text()).toBe("6 unsaved changes");
+    fetchMock.mockResolvedValueOnce(saved({ date_format: "iso" }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent().body).toEqual({
+      business_name: "Harbor & Pine Dental",
+      legal_name: "Harbor & Pine Dental LLC",
+      tax_number: "12-3456789",
+      billing_email: "accounts@harborpine.example",
+      date_format: "iso",
+      week_start: "monday",
+    });
+    expect(source(w, "Dates")).toBe("Changed by Sam Ortiz, Dec 7 · default the month first, as in Dec 8, 2026 Reset");
+    await row(w, "Dates").get(".src button").trigger("click");
+    expect(source(w, "Dates")).toBe("Not saved yet · was the year first, as in 2026-12-08");
+    expect(row(w, "Dates").get<HTMLSelectElement>("select").element.value).toBe("month_day_year");
+  });
+
+  it("writes to new customers in another language, once there is one, and in English again with Reset", async () => {
+    i18n.global.mergeLocaleMessage("en", { languages: { fr: "French" } });
+    const w = await open(undefined, view({ language: { choices: ["en", "fr"] } }));
+    await row(w, "Language").get("select").setValue("fr");
+    expect(source(w, "Language")).toBe("Not saved yet · was English");
+    fetchMock.mockResolvedValueOnce(
+      json({
+        changed: ["language"],
+        cleared: [],
+        settings: view({ language: { choices: ["en", "fr"], value: "fr", changed: stamp } }),
+      }),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent().body).toEqual({ language: "fr" });
+    expect(source(w, "Language")).toBe("Changed by Sam Ortiz, Nov 2 · default English Reset");
+    await row(w, "Language").get(".src button").trigger("click");
+    expect(row(w, "Language").get<HTMLSelectElement>("select").element.value).toBe("en");
   });
 
   it("puts a default back as a change, and discards changes", async () => {
@@ -217,6 +297,67 @@ describe("Settings › General", () => {
     expect(sent().body).toEqual({ time_zone: "America/Chicago" });
     await hidden;
     expect(source(w, "Time zone")).toBe("Set by Sam Ortiz, Dec 7");
+  });
+
+  it("leaves the time zone as it was when the window is put aside", async () => {
+    const w = await open();
+    await row(w, "Time zone").get("select").setValue("America/Phoenix");
+    const dialog = await asking(w);
+    await closing(dialog);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The choice is still there to save, or to discard.
+    expect(source(w, "Time zone")).toBe("Not saved yet · was Eastern");
+    expect(row(w, "Time zone").get<HTMLSelectElement>("select").element.value).toBe("America/Phoenix");
+    // Opened again, it is asked again.
+    expect((await asking(w)).querySelector(".modal-title")!.textContent).toBe("Change the time zone to Arizona?");
+  });
+
+  it.each([
+    ["America/New_York", "Asia/Kabul", "9 hours and 30 minutes earlier"],
+    ["America/New_York", "America/Halifax", "an hour earlier"],
+    ["Asia/Dubai", "Asia/Tehran", "30 minutes later"],
+  ])("says how far everything moves from %s to %s", async (from, to, amount) => {
+    const w = await open(undefined, view({ time_zone: { value: from } }));
+    await row(w, "Time zone").get("select").setValue(to);
+    const dialog = await asking(w);
+    expect(dialog.querySelector(".modal-body p")!.textContent).toBe(
+      `Everything BillCycle does at a time of day happens ${amount} than it does now.`,
+    );
+    // A zone with no everyday name is called by its own.
+    expect(dialog.querySelector(".modal-title")!.textContent).toBe(`Change the time zone to ${to}?`);
+  });
+
+  it("bills everyone in another currency, or in one again", async () => {
+    const w = await open(
+      undefined,
+      view({ customers_choose_currency: { value: true, changed: stamp }, currencies_offered: { value: "USD" } }),
+    );
+    // With no other currency offered, the example is the one customers start in.
+    expect(w.get('[role="note"]').text()).toContain("A customer who chooses US dollars is billed in US dollars");
+    await row(w, "Currency").findAll('input[type="radio"]')[0]!.setValue(true);
+    expect(w.find('[role="note"]').exists()).toBe(false);
+    expect(row(w, "Currency").findAll('input[type="checkbox"]')).toHaveLength(0);
+    await row(w, "Currency").get("select").setValue("EUR");
+    expect(source(w, "Currency")).toBe("Not saved yet · was customers choose from US dollars");
+    fetchMock.mockResolvedValueOnce(refused("Euros are not a currency Stripe can charge here.", "currency"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent().body).toEqual({ customers_choose_currency: false, currency: "EUR" });
+    expect(row(w, "Currency").get(".invalid-feedback").text()).toBe("Euros are not a currency Stripe can charge here.");
+    expect(row(w, "Currency").get("select").classes()).toContain("is-invalid");
+  });
+
+  it("stops offering a currency, and puts the list to add from away when nothing is chosen in it", async () => {
+    const w = await open(undefined, view({ customers_choose_currency: { value: true, changed: stamp } }));
+    await row(w, "Currency").findAll('input[type="checkbox"]')[1]!.setValue(false);
+    await row(w, "Currency").get(".ps-4 button").trigger("click");
+    await row(w, "Currency").get("select.bc-currency-add").trigger("blur");
+    expect(row(w, "Currency").find("select.bc-currency-add").exists()).toBe(false);
+    expect(row(w, "Currency").get(".ps-4 button").text()).toBe("Add a currency");
+    fetchMock.mockResolvedValueOnce(saved({ currencies_offered: "USD,EUR" }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent().body).toEqual({ currencies_offered: "USD,EUR" });
   });
 
   it("lets customers choose their currency, as one change", async () => {
@@ -297,6 +438,22 @@ describe("Settings › General", () => {
     expect(website.get("input").classes()).toContain("is-invalid");
     expect(website.get(".invalid-feedback").text()).toBe("The website must be an address, such as example.com.");
     expect(website.classes()).toContain("dirty");
+  });
+
+  it("says above the bar what the server refused that has no row here", async () => {
+    const w = await open();
+    await row(w, "Phone").get("input").setValue("(207) 555-0142");
+    fetchMock.mockResolvedValueOnce(refused("Changing this needs the Billing role."));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe("Changing this needs the Billing role.");
+    expect(w.find(".is-invalid").exists()).toBe(false);
+  });
+
+  it("says why the settings could not be read", async () => {
+    const w = await open(undefined, json({ error: "The database is not answering." }, 503));
+    expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(w.find("form").exists()).toBe(false);
   });
 
   it("shows a role that may only look what is set, and changes nothing", async () => {
