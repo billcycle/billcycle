@@ -449,6 +449,30 @@ describe("Stripe's connection", () => {
     expect(toasts()).toEqual([]);
   });
 
+  it("forgets what Stripe said of a new key once the window is put aside", async () => {
+    let taken = false;
+    const w = await open("connected", {
+      [CHECK]: () => (taken ? json(answered()) : refused("Stripe refused the secret key.", "stripe_secret_key")),
+    });
+    const win = await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51Other");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    await closing("Cancel");
+    // The saved key was not refused.
+    expect(w.find(".alert-danger").exists()).toBe(false);
+
+    taken = true;
+    await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51New");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    // What it says of the new key is said in the window alone, and goes with it.
+    expect(w.find(".alert-success").exists()).toBe(false);
+    await closing("Cancel");
+    expect(w.find(".alert-success").exists()).toBe(false);
+  });
+
   it("says under the signing secret what the server refused in it", async () => {
     const w = await open("unsigned", {
       [SAVE]: () => refused("Stripe's signing secrets start with whsec_.", "stripe_webhook_secret"),
