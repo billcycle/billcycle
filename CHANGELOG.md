@@ -325,3 +325,4 @@ release notes from pull request labels, not here.
 * [BUGFIX] On a phone, admin's sign-in page scrolls when it takes the place of a page opened from the menu, as it does when the session had ended. It was held still, as the page under the open menu is, and said that something went wrong.
 * [BUGFIX] Settings › Payments forgets what Stripe said of a new secret key once the window it is typed in is closed. A key Stripe refused, put aside, left “Stripe refused the secret key” on the page, as if the key in use had been refused.
 * [BUGFIX] Settings › Payments says why Stripe's or PayPal's connection could not be read. The section showed the rest of its settings with nothing of the connection, and no way to make one.
+* [BUGFIX] Settings › Customer portal says every link was never revoked only when it knows that. It said “Last done: never” while that was still being read or could not be, and went on saying it after every link had been revoked there.

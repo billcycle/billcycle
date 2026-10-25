@@ -656,6 +656,26 @@ describe("Revoke every link", () => {
     expect(useToastsStore().items).toHaveLength(1);
   });
 
+  it("doesn't say it was never done while that is not known, and says it once it is done here", async () => {
+    const w = await open({
+      [FACTS]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+      [REVOKE]: () => json(revoked, 201),
+    });
+    expect(row(w, "Revoke every link").get(".src").text()).toBe("");
+    const win = await opening(w);
+    // Nor for how many customers, which could not be counted.
+    expect(win.querySelector(".modal-body p")!.textContent).toBe(
+      "Every View invoice, Review quote and View receipt link sent so far stops working at once, and so does every " +
+        "sign-in link not yet used.",
+    );
+    type(win, "A forwarded email reached the wrong person");
+    const hidden = once(win, "hidden.bs.modal");
+    win.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    await hidden;
+    expect(row(w, "Revoke every link").get(".src").text()).toBe("Last done: Dec 9, by Sam Ortiz");
+  });
+
   it("says what else the server refused, and revokes nothing once the password is put aside", async () => {
     const w = await open({
       [REVOKE]: () => json({ error: "For this, type your password again.", code: "recent_sign_in_required" }, 403),
