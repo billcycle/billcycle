@@ -803,7 +803,9 @@ describe("Settings › Staff sign-in", () => {
         }),
     });
     await box(w, "Server").setValue("ldaps://dc9.example.com");
-    expect(source(w, "Bind account")).toBe("Not saved yet type the bind password again for the new server or account");
+    expect(source(w, "Bind account")).toBe(
+      "Not saved yet · type the bind password again for the new server or account",
+    );
     expect(row(w, "Bind account").get("input[readonly]").classes()).not.toContain("is-invalid");
     await row(w, "Sign in with the directory").get("input[role=switch]").setValue(false);
     await save(w);
@@ -899,9 +901,11 @@ describe("Settings › Staff sign-in", () => {
 
     await row(w, "Certificate").get(".src button").trigger("click");
     expect(certificate(w)).toEqual(["The public authorities", "Add a certificate"]);
-    expect(source(w, "Certificate")).toBe("Not saved yet · was A certificate of your own");
+    expect(source(w, "Certificate")).toBe("Not saved yet · was a certificate of your own");
     // The bind password goes only to servers known by the certificate it was typed for.
-    expect(source(w, "Bind account")).toBe("Not saved yet type the bind password again for the new server or account");
+    expect(source(w, "Bind account")).toBe(
+      "Not saved yet · type the bind password again for the new server or account",
+    );
   });
 
   it("names the saved certificate, and who signed in with each group's role", async () => {

@@ -10291,8 +10291,9 @@ export const en = {
       // Without a certificate of the business's own, the directory's is checked against these alone.
       publicAuthorities: "the public authorities",
       publicOnly: "The public authorities",
-      // A certificate that was saved, before the server says whose it is.
+      // A certificate that was saved, before the server says whose it is, and as a source line says that one was.
       ownCertificate: "A certificate of your own",
+      ownCertificateWas: "a certificate of your own",
       // A saved certificate by whom it is for and when it stops working: "Fjord Works Root CA · until Dec 1, 2036". A
       // bundle is named by its first, and the one that stops working first.
       certificateSaid: "{subject} · until {date}",
@@ -10310,8 +10311,8 @@ export const en = {
       // Under the bind password kept sealed: who saved it, and when.
       sealed: "Sealed and write-only",
       sealedBy: "Sealed and write-only · saved by {who}, {when}",
-      // The bind password goes only to the servers and the bind account it was typed for.
-      passwordAgain: "type the bind password again for the new server or account",
+      // After "Not saved yet": the bind password goes only to the servers and the bind account it was typed for.
+      passwordAgain: "· type the bind password again for the new server or account",
       cleared:
         "The bind password was removed: it was typed for the servers and the bind account before they changed. Type it again before turning the directory on.",
       where: "Where people are",

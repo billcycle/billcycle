@@ -185,7 +185,7 @@ const savedCertificate = computed(() => {
 });
 const certificateSaid = (v: Value | null | undefined): string =>
   String(v ?? "").trim()
-    ? t("signinSettings.directory.ownCertificate")
+    ? t("signinSettings.directory.ownCertificateWas")
     : t("signinSettings.directory.publicAuthorities");
 
 // The bind password: null while the sealed one is kept, the text typed otherwise.
