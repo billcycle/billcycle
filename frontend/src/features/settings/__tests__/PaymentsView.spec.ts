@@ -421,6 +421,63 @@ describe("Settings › Payments", () => {
     expect(source(w, "Methods")).toBe("Changed by Sam Ortiz, Dec 10 · default check, bank transfer, other Reset");
   });
 
+  it("stops offering cards, and offers them again", async () => {
+    const w = await open({ [SAVE]: () => saved({ offer_cards: false }) });
+    await flip(w, "Cards", false);
+    expect(source(w, "Cards")).toBe("Not saved yet · was on");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ offer_cards: false });
+    expect(on(w, "Cards")).toBe(false);
+    expect(source(w, "Cards")).toBe("Changed by Sam Ortiz, Dec 10 · default on Reset");
+    await row(w, "Cards").get(".src button").trigger("click");
+    expect(on(w, "Cards")).toBe(true);
+  });
+
+  it("puts each row back to its default with Reset, as changes to save", async () => {
+    const values = {
+      offer_cards: false,
+      offer_bank_accounts: false,
+      card_fee_wording: "Cards cost 3% more.",
+      offer_paypal: false,
+      paypal_saving: false,
+      paypal_fee_wording: "PayPal costs 3.5% more.",
+      part_payments: true,
+      part_payment_least: 5000,
+      hand_methods: "cash",
+    };
+    const w = await open({
+      "GET /admin/settings": settings(
+        Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { value, changed: alex }])),
+      ),
+      [SAVE]: () => saved({}),
+    });
+    for (const [title, rows] of [
+      ["Stripe", ["Cards", "US bank accounts (ACH)", "What the customer reads"]],
+      ["PayPal", ["PayPal", "Saved PayPal accounts", "What the customer reads"]],
+      ["Paying online", ["Part payments"]],
+      ["Payments recorded by hand", ["Methods"]],
+    ] as const) {
+      for (const named of rows) {
+        await row(section(w, title), named).get(".src button").trigger("click");
+        expect(source(section(w, title), named), `${title}: ${named}`).toMatch(/^Not saved yet · was /);
+      }
+    }
+    expect(bar(w)).toBe("8 unsaved changes");
+    expect(box(w, "Smallest part payment").element.value).toBe("1.00");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      offer_cards: true,
+      offer_bank_accounts: true,
+      card_fee_wording: "",
+      offer_paypal: true,
+      paypal_saving: true,
+      paypal_fee_wording: "",
+      part_payments: false,
+      part_payment_least: 100,
+      hand_methods: "check,transfer,other",
+    });
+  });
+
   it("sends what does not read as a figure as typed, and marks the row the server refuses", async () => {
     const refusal = (setting: string, error: string) => () =>
       json({ error, code: "validation_failed", details: { setting } }, 422);

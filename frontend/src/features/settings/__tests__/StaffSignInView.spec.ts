@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Setting, Settings, Value } from "@/features/settings/api";
 import StaffSignInView from "@/features/settings/StaffSignInView.vue";
@@ -443,6 +443,57 @@ describe("Settings › Staff sign-in", () => {
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
   });
 
+  it("saves the lengths and the switches as chosen, and puts each one's default back", async () => {
+    const w = await open({
+      [SAVE]: () =>
+        saved({
+          password_length: 16,
+          refuse_common: false,
+          reset_link_lasts: "1h",
+          two_step: true,
+          idle_after: "30m",
+          session_lasts: "8h",
+        }),
+      "GET /admin/session": { staff: admin, rules: FIRST_RULES },
+    });
+    const isOn = (title: string) => row(w, title).get<HTMLInputElement>("input[role=switch]").element.checked;
+    await box(w, "Least length").setValue("16");
+    await row(w, "Common passwords").get("input[role=switch]").setValue(false);
+    await choose(w, "Reset links last").setValue("1h");
+    await row(w, "Ask for a code").get("input[role=switch]").setValue(true);
+    await choose(w, "Sign out when unused for").setValue("30m");
+    await choose(w, "Sign out at the latest after").setValue("8h");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      password_length: 16,
+      refuse_common: false,
+      reset_link_lasts: "1h",
+      two_step: true,
+      idle_after: "30m",
+      session_lasts: "8h",
+    });
+
+    for (const title of [
+      "Passwords are at least",
+      "Common passwords",
+      "Reset links last",
+      "Ask for a code",
+      "Sign out when unused for",
+      "Sign out at the latest after",
+    ]) {
+      await row(w, title).get(".src button").trigger("click");
+      expect(source(w, title), title).toMatch(/^Not saved yet · was /);
+    }
+    expect(box(w, "Least length").element.value).toBe("12");
+    expect([isOn("Common passwords"), isOn("Ask for a code")]).toEqual([true, false]);
+    expect(
+      ["Reset links last", "Sign out when unused for", "Sign out at the latest after"].map(
+        (l) => choose(w, l).element.value,
+      ),
+    ).toEqual(["15m", "1h", "12h"]);
+    expect(bar(w)).toBe("6 unsaved changes");
+  });
+
   it("sends a figure that is not a whole number as typed, and says beside its row what the server refused", async () => {
     const refusal = (setting: string, error: string) => () =>
       json({ error, code: "validation_failed", details: { setting } }, 422);
@@ -639,6 +690,74 @@ describe("Settings › Staff sign-in", () => {
     expect(w.get(".alert-danger").text()).toBe("The directory is not answering.");
   });
 
+  it("finds people by the filter typed, and turns the directory off again with Reset", async () => {
+    const filter = "(&(objectClass=person)(uid={username}))";
+    const w = await open({ "GET /admin/settings": onDirectory(), [SAVE]: () => saved({ directory: false }) });
+    await w.get('textarea[aria-label="User filter"]').setValue(filter);
+    expect(source(w, "Where people are")).toBe("Not saved yet · was DC=example,DC=com");
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+    // Turned off, its settings are put away as they were typed, and saving them tries nothing.
+    await row(w, "Sign in with the directory").get(".src button").trigger("click");
+    expect(titles(w)).not.toContain("Where people are");
+    expect(bar(w)).toBe("2 unsaved changes");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ directory: false, user_filter: filter });
+    expect(source(w, "Sign in with the directory")).toBe("Changed by Sam Ortiz, Dec 24 · default off Reset");
+  });
+
+  // The server refuses to save a group without a role, or with one that BillCycle doesn't have, so one is only ever
+  // met where the settings were written some other way.
+  it("shows a group that has no role it knows with none chosen, and gives it the one chosen", async () => {
+    const w = await open({
+      "GET /admin/settings": onDirectory({
+        directory_groups: { value: "CN=Bosses,DC=example,DC=com\nowner: CN=Owners,DC=example,DC=com", changed: alex },
+        bind_password: { set: true, changed: null },
+      }),
+      [SAVE]: () =>
+        json(
+          {
+            error: "Give each group a role.",
+            code: "validation_failed",
+            details: { setting: "directory_groups", line: 2 },
+          },
+          422,
+        ),
+    });
+    expect(groupRows(w)).toEqual([
+      ["Bosses CN=Bosses,DC=example,DC=com", ""],
+      ["Owners CN=Owners,DC=example,DC=com", ""],
+    ]);
+    await choose(w, "Role for Bosses").setValue("admin");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      directory_groups: "admin: CN=Bosses,DC=example,DC=com\nowner: CN=Owners,DC=example,DC=com",
+    });
+    expect(choose(w, "Role for Owners").classes()).toContain("is-invalid");
+    expect(choose(w, "Role for Bosses").classes()).not.toContain("is-invalid");
+    // A bind password that nobody is known to have saved is said to be sealed, and no more.
+    expect(row(w, "Bind account").get(".d-grid .src").text()).toBe("Sealed and write-only");
+  });
+
+  it("marks the first server when the servers are refused as a whole", async () => {
+    const w = await open({
+      [SAVE]: () =>
+        json(
+          {
+            error: "Give the directory's server.",
+            code: "validation_failed",
+            details: { setting: "directory_servers" },
+          },
+          422,
+        ),
+    });
+    await row(w, "Sign in with the directory").get("input[role=switch]").setValue(true);
+    await row(w, "Servers").get("button").trigger("click");
+    await save(w);
+    expect(row(w, "Servers").get(".invalid-feedback").text()).toBe("Give the directory's server.");
+    expect(box(w, "Server").classes()).toContain("is-invalid");
+    expect(box(w, "Backup server").classes()).not.toContain("is-invalid");
+  });
+
   it("says what the server refused at the box or the group it names", async () => {
     const refusal = (setting: string, line: number, error: string) => () =>
       json({ error, code: "validation_failed", details: { setting, line } }, 422);
@@ -716,6 +835,23 @@ describe("Settings › Staff sign-in", () => {
     expect(toasts()).toEqual(["Saved: the directory answered from dc1 and 10.0.4.12."]);
     expect(box(w, "Backup server").element.value).toBe("ldap://10.0.4.12");
 
+    // One server that answered is named alone.
+    answer(
+      fetchMock,
+      answers({
+        [SAVE]: () =>
+          json({
+            changed: ["base_dn"],
+            cleared: [],
+            answered: ["ldaps://dc1.example.com:636"],
+            settings: onDirectory({ base_dn: { value: "OU=Staff,DC=example,DC=com", changed: now } }),
+          }),
+      }),
+    );
+    await box(w, "Base DN").setValue("OU=Staff,DC=example,DC=com");
+    await save(w);
+    expect(toasts().at(-1)).toBe("Saved: the directory answered from dc1.");
+
     // A refusal of turning it on is said at its switch.
     w.unmount();
     const off = await open({
@@ -748,6 +884,24 @@ describe("Settings › Staff sign-in", () => {
     expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ directory_ca: pem });
+  });
+
+  it("opens the file chooser with its button, keeps the certificate when no file is chosen, and goes back to the public authorities with Reset", async () => {
+    const w = await open({ "GET /admin/settings": onDirectory() });
+    const field = w.get<HTMLInputElement>('input[type=file][aria-label="Choose the authority\'s certificate, in PEM"]');
+    const opened = vi.spyOn(field.element, "click").mockImplementation(() => {});
+    await row(w, "Certificate").get("button").trigger("click");
+    expect(opened).toHaveBeenCalledOnce();
+    await field.trigger("change");
+    await flushPromises();
+    expect(certificate(w)).toEqual(["A certificate of your own", "Replace"]);
+    expect(bar(w)).toBe("Saving tries the directory first, so a change cannot lock you out.");
+
+    await row(w, "Certificate").get(".src button").trigger("click");
+    expect(certificate(w)).toEqual(["The public authorities", "Add a certificate"]);
+    expect(source(w, "Certificate")).toBe("Not saved yet · was A certificate of your own");
+    // The bind password goes only to servers known by the certificate it was typed for.
+    expect(source(w, "Bind account")).toBe("Not saved yet type the bind password again for the new server or account");
   });
 
   it("names the saved certificate, and who signed in with each group's role", async () => {
@@ -998,6 +1152,75 @@ describe("Settings › Staff sign-in", () => {
         "dc1's certificate is not trusted: x509: certificate signed by unknown authority. Check the certificate, and that the server's name is the one on its own. Nothing was saved.",
       ],
       [
+        "a server that would not encrypt",
+        {
+          stopped: step("reach", dc1, { state: "failed", why: "not_encrypted", detail: "it does not take StartTLS" }),
+          answered: [],
+          person: null,
+        },
+        "alert-danger",
+        "dc1 would not encrypt the connection: it does not take StartTLS. Use ldaps://, or a server that takes StartTLS. Nothing was saved.",
+      ],
+      [
+        "a bind account it doesn't have",
+        {
+          stopped: step("bind", dc1, { state: "failed", why: "otherwise", detail: "invalid DN syntax (LDAP 34)" }),
+          answered: [],
+          person: null,
+        },
+        "alert-danger",
+        "dc1 would not take the bind account: invalid DN syntax (LDAP 34). Check the bind DN. Nothing was saved.",
+      ],
+      [
+        "a base DN it doesn't have",
+        {
+          stopped: step("base", dc1, { state: "failed", why: "otherwise", detail: "no such object (LDAP 32)" }),
+          answered: [],
+          person: null,
+        },
+        "alert-danger",
+        "dc1 could not search the base DN: no such object (LDAP 32). Check the base DN, and that the bind account may read it. Nothing was saved.",
+      ],
+      [
+        "several people",
+        {
+          stopped: step("person", dc1, { state: "failed", why: "several", detail: "(sAMAccountName=arivera)" }),
+          person: null,
+        },
+        "alert-danger",
+        "Several people in the directory have the username arivera, so nobody could sign in with it. It looked for (sAMAccountName=arivera). Have the user filter find one.",
+      ],
+      [
+        "a search refused",
+        {
+          stopped: step("person", dc1, { state: "failed", why: "otherwise", detail: "size limit exceeded (LDAP 4)" }),
+          person: null,
+        },
+        "alert-danger",
+        "The directory could not look for arivera: size limit exceeded (LDAP 4).",
+      ],
+      [
+        "a person kept out",
+        { stopped: step("password", dc1, { state: "failed", why: "kept_out", detail: "the account is disabled" }) },
+        "alert-danger",
+        "The directory keeps you out: the account is disabled.",
+      ],
+      [
+        "the groups not said",
+        {
+          stopped: step("groups", dc1, { state: "failed", why: "not_answering", detail: "the connection was closed" }),
+          person: { ...alexFound, role: "", group: "" },
+        },
+        "alert-danger",
+        "The directory could not say which groups you are in: the connection was closed.",
+      ],
+      [
+        "somebody with no name or email there, tested by an Admin from the directory",
+        { took_ms: 0, person: { ...alexFound, name: "", email: "" }, you_are_local: false },
+        "alert-success",
+        "The directory answered in under 1 ms, from dc1. Found arivera in BillCycle Admins, so you would sign in as an Admin.",
+      ],
+      [
         "a local account with that username",
         { local_has_username: true },
         "alert-warning",
@@ -1011,6 +1234,73 @@ describe("Settings › Staff sign-in", () => {
       expect(note(w).text().replace(/\s+/g, " "), name).toBe(words);
       w.unmount();
     }
+  });
+
+  it.each([
+    ["Servers", "reach", "not_encrypted", "it does not take StartTLS", "Would not encrypt"],
+    ["Servers", "reach", "not_answering", "connection refused", "Not answering"],
+    ["Certificate", "reach", "not_trusted", "x509: certificate signed by unknown authority", "Not trusted"],
+    ["Bind account", "bind", "otherwise", "invalid DN syntax (LDAP 34)", "Refused: invalid DN syntax"],
+    ["Where people are", "base", "otherwise", "no such object (LDAP 32)", "Could not search it"],
+  ])("points to %s when a server stops the test at %s: %s", async (title, name, why, detail, words) => {
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [TESTS]: tested({ stopped: step(name, dc1, { state: "failed", why, detail }), answered: [], person: null }),
+    });
+    await testAs(w);
+    expect(row(w, title).get(".invalid-feedback").text()).toBe(words);
+    expect(w.findAll(".invalid-feedback")).toHaveLength(1);
+    // Saving the settings as tested would be refused the same, so it waits.
+    await row(w, "Common passwords").get("input[role=switch]").setValue(false);
+    expect(bar(w)).toBe("1 unsaved change · the directory must answer first");
+  });
+
+  it("tests once however often it is asked, with Enter in either box", async () => {
+    let answered: (r: Response) => void = () => {};
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [TESTS]: () => new Promise<Response>((resolve) => (answered = resolve)),
+    });
+    const [username, password] = w.findAll<HTMLInputElement>("[data-test=directory-try] input");
+    await username!.setValue("arivera");
+    await password!.setValue("correct-horse");
+    await username!.trigger("keydown", { key: "Enter" });
+    const button = w.get("[data-test=directory-try] button");
+    expect(button.attributes("disabled")).toBeDefined();
+    expect(button.find(".spinner-border").exists()).toBe(true);
+    await password!.trigger("keydown", { key: "Enter" });
+    answered(json(tested()));
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === TESTS)).toHaveLength(1);
+    expect(note(w).classes()).toContain("alert-success");
+    expect(button.attributes("disabled")).toBeUndefined();
+    // Of somebody else, it says nothing until they are tested.
+    await username!.setValue("sortiz");
+    expect(w.find("[data-test=directory-test]").exists()).toBe(false);
+  });
+
+  it.each([
+    [
+      "what is not typed",
+      () =>
+        json(
+          { error: "Type your directory username.", code: "validation_failed", details: { field: "username" } },
+          422,
+        ),
+      "Type your directory username.",
+    ],
+    [
+      "a server that fails",
+      () => json({ error: "Something went wrong.", code: "internal" }, 500),
+      "Something went wrong.",
+    ],
+  ])("says %s under the boxes, and holds nothing", async (_, refusal, words) => {
+    const w = await open({ "GET /admin/settings": onDirectory(), [TESTS]: refusal });
+    await testAs(w, "", "");
+    expect(note(w).classes()).toContain("alert-danger");
+    expect(note(w).text()).toBe(words);
+    expect(w.find(".invalid-feedback").exists()).toBe(false);
+    expect(bar(w)).toBe("Saving tries the directory first, so a change cannot lock you out.");
   });
 
   it("says a refusal of the settings as sent at the row it names, and holds nothing", async () => {
@@ -1033,6 +1323,28 @@ describe("Settings › Staff sign-in", () => {
     expect(box(w, "Backup server").classes()).toContain("is-invalid");
     expect(row(w, "Servers").get(".invalid-feedback").text()).toBe('"ldap//dc2" is not a server.');
     expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+
+    // A refusal of a setting of one line names no line of it.
+    answer(
+      fetchMock,
+      answers({
+        [TESTS]: () =>
+          json(
+            {
+              error: "Type the bind password again: the servers changed.",
+              code: "validation_failed",
+              details: { setting: "bind_password" },
+            },
+            422,
+          ),
+      }),
+    );
+    await box(w, "Backup server").setValue("ldap://dc2.example.com");
+    await testAs(w);
+    expect(row(w, "Bind account").get(".invalid-feedback").text()).toBe(
+      "Type the bind password again: the servers changed.",
+    );
+    expect(row(w, "Servers").find(".invalid-feedback").exists()).toBe(false);
   });
 
   it("says why it could not read the settings", async () => {

@@ -416,6 +416,10 @@ describe("Settings › Autopay & retries", () => {
         .text(),
     ).toBe("Something went wrong.");
     wrapper!.unmount();
+    // While it is being read, only where the count comes from.
+    const reading = row(await open({ [ON_NOW]: () => new Promise<Response>(() => {}) }), "On autopay now");
+    expect(reading.text()).toBe("On autopay nowCounted from the subscriptions");
+    wrapper!.unmount();
     fetchMock.mockClear();
     const w = await open({}, viewer);
     expect(w.findAll(".bc-set h3").map((h) => h.text())).not.toContain("On autopay now");
@@ -667,6 +671,82 @@ describe("Settings › Autopay & retries", () => {
     expect(source(w, "When to charge")).toBe("Changed by Sam Ortiz, Dec 13 · default let each customer choose Reset");
     await row(w, "When to charge").get("input[value=due]").setValue(true);
     expect(source(w, "When to charge")).toBe("Not saved yet · was always on the issue date");
+  });
+
+  it("puts each row back to its default with Reset, as changes to save", async () => {
+    const values = {
+      support_code: false,
+      bank_accounts: false,
+      charge_on: "issued",
+      retry_days: "1,2",
+      email_failed: false,
+      after_last: "keep_due",
+      pause_subscription: true,
+      tell_staff: false,
+      expiry_reminder: 60,
+    };
+    const w = await open({
+      "GET /admin/settings": settings(
+        Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { value, changed: alex }])),
+      ),
+      [SAVE]: () => saved({}),
+    });
+    for (const title of [
+      "Staff turning it on",
+      "Bank accounts",
+      "When to charge",
+      "Try again after",
+      "Email after a failed try",
+      "After the last try",
+      "Tell staff",
+      "Remind the customer",
+    ]) {
+      await row(w, title).get(".src button").trigger("click");
+      expect(source(w, title), title).toMatch(/^Not saved yet · was /);
+    }
+    expect(days(w)).toEqual(["3", "7", "14"]);
+    expect(bar(w)).toBe("8 unsaved changes");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      support_code: true,
+      bank_accounts: true,
+      charge_on: "customer",
+      retry_days: "3,7,14",
+      email_failed: true,
+      after_last: "uncollectible",
+      pause_subscription: false,
+      tell_staff: true,
+      expiry_reminder: 30,
+    });
+  });
+
+  it("tries a charge once with every box emptied, and leaves one box to type in once that is saved", async () => {
+    const w = await open({ [SAVE]: () => saved({ retry_days: "" }) });
+    for (const i of [0, 1, 2]) {
+      await boxes(w)[i]!.setValue("");
+    }
+    expect(days(w)).toEqual(["", "", ""]);
+    expect(row(w, "As it plays out").get(".small").text()).toBe("It is not tried again.");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ retry_days: "" });
+    expect(days(w)).toEqual([""]);
+    expect(source(w, "Try again after")).toBe("Changed by Sam Ortiz, Dec 13 · default 3, 7 and 14 days Reset");
+  });
+
+  // A page left open while BillCycle is upgraded may be sent a choice that it has no words for.
+  it("names a choice it has no words for as the server does", async () => {
+    const w = await open({
+      "GET /admin/settings": settings({
+        charge_on: { value: "weekly", choices: ["customer", "issued", "due", "weekly"], changed: alex },
+      }),
+    });
+    expect(
+      row(w, "When to charge")
+        .findAll(".form-check-label")
+        .map((l) => l.text()),
+    ).toEqual(["Let each customer choose", "Always on the issue date", "Always on the due date", "weekly"]);
+    await row(w, "When to charge").get("input[value=due]").setValue(true);
+    expect(source(w, "When to charge")).toBe("Not saved yet · was weekly");
   });
 
   it("marks the row a refusal names, and says one it has no row for above the bar", async () => {

@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: Apache-2.0
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { answer, sent } from "@/__tests__/answer";
+import { json } from "@/__tests__/staff";
+import type { Setting, Settings, Value } from "@/features/settings/api";
+import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+afterEach(() => {
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
+
+const setting = (name: string, value: Value | null, more: Partial<Setting> = {}): Setting => ({
+  name,
+  kind: "text",
+  value,
+  default: "",
+  secret: false,
+  set: false,
+  recent: false,
+  choices: null,
+  required: false,
+  pinned: "",
+  changed: null,
+  ...more,
+});
+
+// settings are a mail server with its password saved, beside the business's name, and everything the server says with
+// them: 14 payments through PayPal this year, and two customers' autopay that charges a PayPal account.
+const settings: Settings = {
+  sections: [
+    { name: "general", settings: [setting("business_name", "Fjord Works")] },
+    {
+      name: "mail",
+      settings: [
+        setting("smtp_host", "smtp.example.com"),
+        setting("smtp_password", null, { default: null, secret: true, set: true }),
+      ],
+    },
+  ],
+  health: { mail: "ok" },
+  debug_ends_at: "2026-12-26T18:00:00Z",
+  in_use: { currencies: { USD: 40 }, languages: { en: 40 }, terms: { "30": 40 } },
+  stripe: { webhook_url: "https://billing.example.com/webhooks/stripe", events: [], last_event_at: null },
+  paypal: {
+    webhook_url: "https://billing.example.com/webhooks/paypal",
+    events: [],
+    last_event_at: null,
+    payments: 14,
+    ready: true,
+    saving: true,
+    autopay: 2,
+  },
+  online: true,
+  paying: {
+    site: "billing.example.com",
+    methods: ["card"],
+    fee_percent: 0,
+    fee_fixed: 0,
+    paypal_fee_percent: 0,
+    paypal_fee_fixed: 0,
+  },
+  expiring: [
+    {
+      id: 7,
+      customer: { slug: "atlas-fabrication", name: "Atlas Fabrication" },
+      brand: "visa",
+      last4: "4242",
+      exp_month: 1,
+      exp_year: 2027,
+      ends_on: "2027-01-31",
+    },
+  ],
+  last_code: {
+    by: "Sam Ortiz",
+    customer: { slug: "atlas-fabrication", name: "Atlas Fabrication" },
+    at: "2026-12-05T15:42:00Z",
+  },
+  charge_days: { issued: 19, due: 3 },
+  late_fee_figures: { count: 1, totals: [{ currency: "USD", total: 2500 }], example: null },
+  pictures: { logo: "/files/logo.png", logo_dark: "", icon: "" },
+};
+
+// said is what the server says beside the settings, as a page reads it from the form.
+const said = (form: ReturnType<typeof useSettingsForm>) => ({
+  health: form.health.value,
+  debug: form.debugEndsAt.value,
+  inUse: form.inUse.value,
+  stripe: form.stripe.value,
+  paypal: form.paypal.value,
+  online: form.online.value,
+  paying: form.paying.value,
+  expiring: form.expiring.value,
+  lastCode: form.lastCode.value,
+  chargeDays: form.chargeDays.value,
+  fees: form.lateFeeFigures.value,
+  pictures: form.pictures.value,
+});
+const everything = {
+  health: settings.health,
+  debug: settings.debug_ends_at,
+  inUse: settings.in_use,
+  stripe: settings.stripe,
+  paypal: settings.paypal,
+  online: true,
+  paying: settings.paying,
+  expiring: settings.expiring,
+  lastCode: settings.last_code,
+  chargeDays: settings.charge_days,
+  fees: settings.late_fee_figures,
+  pictures: settings.pictures,
+};
+
+describe("one section of the settings as a form", () => {
+  it("has nothing to say until the settings are read, says why they could not be, and all of it once they are", async () => {
+    const form = useSettingsForm("mail");
+    const nothing = {
+      health: null,
+      debug: null,
+      inUse: null,
+      stripe: null,
+      paypal: null,
+      online: false,
+      paying: null,
+      expiring: [],
+      lastCode: null,
+      chargeDays: null,
+      fees: null,
+      pictures: null,
+    };
+    expect(form.ready.value).toBe(false);
+    expect(said(form)).toEqual(nothing);
+    expect(form.other("general", "business_name")).toBeNull();
+    expect(form.dirty.value).toEqual([]);
+
+    answer(fetchMock, { "GET /admin/settings": () => json({ error: "The database is not answering." }, 503) });
+    await form.load();
+    expect(form.loadError.value).toBe("The database is not answering.");
+    expect(form.ready.value).toBe(false);
+    expect(said(form)).toEqual(nothing);
+
+    answer(fetchMock, { "GET /admin/settings": settings });
+    await form.load();
+    expect(form.loadError.value).toBe("");
+    expect(form.ready.value).toBe(true);
+    expect(said(form)).toEqual(everything);
+    expect(form.values).toEqual({ smtp_host: "smtp.example.com", smtp_password: null });
+    expect(form.other("general", "business_name")?.value).toBe("Fjord Works");
+    expect(form.other("general", "phone")).toBeNull();
+  });
+
+  it("keeps what the page had of what a save could not read again", async () => {
+    const form = useSettingsForm("mail");
+    answer(fetchMock, {
+      "GET /admin/settings": settings,
+      "PATCH /admin/settings/mail": {
+        changed: ["smtp_host"],
+        cleared: ["smtp_password"],
+        settings: {
+          ...settings,
+          sections: [{ name: "mail", settings: [setting("smtp_host", "mail.example.com")] }],
+          health: null,
+          in_use: null,
+          expiring: null,
+          last_code: null,
+          charge_days: null,
+          late_fee_figures: null,
+          pictures: null,
+          paypal: { ...settings.paypal, payments: null, autopay: null },
+        },
+      },
+    });
+    await form.load();
+    form.values.smtp_host = "mail.example.com";
+    expect(await form.save()).toBe(true);
+    expect(sent(fetchMock, "PATCH /admin/settings/mail")).toEqual({ smtp_host: "mail.example.com" });
+    expect(form.settings.value.smtp_host?.value).toBe("mail.example.com");
+    expect(form.cleared.value).toEqual(["smtp_password"]);
+    expect(said(form)).toEqual(everything);
+  });
+
+  it("puts a setting's default back, and leaves alone a secret, which has none, and what is no setting", async () => {
+    const form = useSettingsForm("mail");
+    answer(fetchMock, { "GET /admin/settings": settings });
+    await form.load();
+    for (const name of ["smtp_host", "smtp_password", "smtp_fax"]) {
+      form.reset(name);
+    }
+    expect(form.values).toEqual({ smtp_host: "", smtp_password: null });
+    expect(form.dirty.value).toEqual(["smtp_host"]);
+    form.discard();
+    expect(form.values.smtp_host).toBe("smtp.example.com");
+  });
+});

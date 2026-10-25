@@ -336,6 +336,40 @@ describe("Settings › Branding", () => {
     expect(patched(1).body).toEqual({ logo: 0, logo_dark: 0, icon: 0 });
   });
 
+  it("replaces the pictures it has, each in its place, and saves them together", async () => {
+    const w = await open(yours());
+    fetchMock.mockResolvedValueOnce(uploaded(31, "logo"));
+    await choose(w, "Logo", png());
+    expect(row(w, "Logo").get(".border[data-bs-theme=light] img").attributes("src")).toMatch(
+      /^data:image\/png;base64,/,
+    );
+    expect(source(w, "Logo")).toBe("Not saved yet · was your logo");
+    fetchMock.mockResolvedValueOnce(uploaded(32, "logo_dark"));
+    await choose(w, "Logo for dark grounds", png("fjord-works-light.png"));
+    expect((fetchMock.mock.calls[2]![1]!.body as FormData).get("purpose")).toBe("logo_dark");
+    expect(row(w, "Logo for dark grounds").get(".border[data-bs-theme=dark] img").attributes("src")).toMatch(
+      /^data:image\/png;base64,/,
+    );
+    fetchMock.mockResolvedValueOnce(saved({ logo: 31, logo_dark: 32, icon: 13 }, own));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(patched(3).body).toEqual({ logo: 31, logo_dark: 32 });
+  });
+
+  it("puts BillCycle's logo and colour back with Reset", async () => {
+    const w = await open(view({ logo: 11, accent: "#197F64" }, own));
+    expect(source(w, "Accent colour")).toBe("Changed by Sam Ortiz, Nov 2 · default #2F5BFF, signal blue Reset");
+    await row(w, "Logo").get(".src button").trigger("click");
+    expect(row(w, "Logo").find(".bc-logo svg").exists()).toBe(true);
+    await row(w, "Accent colour").get(".src button").trigger("click");
+    expect((row(w, "Accent colour").get("input").element as HTMLInputElement).value).toBe("#2F5BFF");
+    expect(source(w, "Accent colour")).toBe("Not saved yet · was #197F64");
+    fetchMock.mockResolvedValueOnce(saved({ logo: 0, accent: "#2F5BFF" }, none));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(patched(1).body).toEqual({ logo: 0, accent: "#2F5BFF" });
+  });
+
   it("holds Save for a colour too faint on light pages, and offers the nearest shade that passes", async () => {
     const w = await open();
     const input = row(w, "Accent colour").get("input");
