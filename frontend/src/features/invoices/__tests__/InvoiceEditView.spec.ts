@@ -1426,6 +1426,27 @@ describe("a draft", () => {
     expect(wrapper!.get("h1").text()).toBe("New invoice");
   });
 
+  // What comes of a draft whose address has been left is about a page that is not there any more.
+  it.each<[string, () => Response]>([
+    ["found", () => json(draft)],
+    ["not found", () => json({ error: "There is no draft 4.", code: "not_found" }, 404)],
+    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("keeps to the draft its address names when the one before it is %s late", async (_what, late) => {
+    const before = pending();
+    const router = await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      [`GET ${DRAFT}`]: before.answer,
+      "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting, December" },
+    });
+    await router.push("/invoices/drafts/5");
+    await settle();
+    before.release(late());
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/5");
+    expect(value("Title")).toBe("Hosting, December");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
+
   it("asks nothing more once it is gone", async () => {
     const work = pending();
     await open("/invoices/drafts/4", { [WORK]: work.answer });

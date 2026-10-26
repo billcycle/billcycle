@@ -736,6 +736,26 @@ describe("changing a subscription", () => {
     expect(value("Name")).toBe("");
     expect(wrapper!.get("h1").text()).toBe("New subscription");
   });
+
+  // What comes of a subscription whose address has been left is about a page that is not there any more.
+  it.each<[string, () => Response]>([
+    ["found", () => json(subscription())],
+    ["not found", () => json({ error: "There is no subscription 7.", code: "not_found" }, 404)],
+    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
+    let before: (r: Response) => void = () => {};
+    const router = await open("/subscriptions/7/edit", {
+      [`GET ${ONE}`]: () => new Promise<Response>((resolve) => (before = resolve)),
+      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
+    });
+    await router.push("/subscriptions/8/edit");
+    await settle();
+    before(late());
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/8/edit");
+    expect(value("Name")).toBe("Managed hosting");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
 });
 
 describe("charging a subscription by itself", () => {

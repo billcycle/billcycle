@@ -530,6 +530,26 @@ describe("a project", () => {
     expect(wrapper!.find(".alert-danger").exists()).toBe(true);
     expect(wrapper!.find("[data-test=details]").exists()).toBe(false);
   });
+
+  // What comes of a project whose address has been left is about a page that is not there any more.
+  it.each<[string, () => Response]>([
+    ["found", () => json(openedMove)],
+    ["not found", () => json({ code: "not_found", error: "There is no project 4." }, 404)],
+    ["refused", () => json({ code: "internal_error", error: "internal error" }, 500)],
+  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
+    let before: (r: Response) => void = () => {};
+    const router = await open(openedMove, {
+      "GET /admin/projects/4": () => new Promise<Response>((resolve) => (before = resolve)),
+      [`GET /admin/projects/${openedBackups.id}`]: openedBackups,
+    });
+    await router.push(`/projects/${openedBackups.id}`);
+    await flushPromises();
+    before(late());
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe(`/projects/${openedBackups.id}`);
+    expect(wrapper!.get("h1 > span").text()).toBe(openedBackups.name);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
 });
 
 describe("invoicing a project", () => {

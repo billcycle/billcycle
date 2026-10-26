@@ -1029,15 +1029,22 @@ describe("a draft quote", () => {
     expect(wrapper!.get("h1").text()).toBe("New quote");
   });
 
-  it("keeps only the quote last asked for, when the address changes as it is read", async () => {
+  // What comes of a quote whose address has been left is about a page that is not there any more.
+  it.each<[string, () => Response]>([
+    ["found", () => json({ ...kept, number: "QUO-2026-0095", title: "Hosting" })],
+    ["not found", () => json({ error: "There is no quote QUO-2026-0095.", code: "not_found" }, 404)],
+    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("keeps to the quote its address names when the one before it is %s late", async (_what, late) => {
     const slow = pending();
     const router = await open("/quotes/new", { "GET /admin/quotes/QUO-2026-0095": slow.answer });
     await router.push("/quotes/QUO-2026-0095/edit");
     await router.push("/quotes/QUO-2026-0093/edit");
     await settle();
-    slow.release(json({ ...kept, number: "QUO-2026-0095", title: "Hosting" }));
+    slow.release(late());
     await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
     expect(value("Title")).toBe("Second office");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 
   it("asks nothing more once it is gone", async () => {

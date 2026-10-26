@@ -873,6 +873,10 @@ watch(
       recent.note(`quote:${q.number}`);
       fill(q);
     } catch (e) {
+      // What became of one whose address has been left is not said of the one here now.
+      if (number.value !== now) {
+        return;
+      }
       if (!isRefusal(e, "not_found")) {
         loadError.value = errorMessage(e);
         return;
