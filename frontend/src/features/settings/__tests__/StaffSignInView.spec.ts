@@ -149,10 +149,10 @@ const titles = (w: VueWrapper): string[] => w.findAll(".bc-set h3").map((h) => h
 // box is a figure's box, found by what it is called.
 const box = (w: VueWrapper, label: string) => w.get<HTMLInputElement>(`input[aria-label="${label}"]`);
 const choose = (w: VueWrapper, label: string) => w.get<HTMLSelectElement>(`select[aria-label="${label}"]`);
-// source is a row's source line as it reads.
+// source is a row's source line as it reads: the one after its control, as a control can hold a line of its own.
 const source = (w: VueWrapper, title: string): string =>
   row(w, title)
-    .get(".src")
+    .get("fieldset ~ .src")
     .findAll(":scope > *")
     .map((part) => part.text())
     .join(" ");
@@ -595,6 +595,7 @@ describe("Settings › Staff sign-in", () => {
     expect(w.find('input[aria-label="Backup server"]').exists()).toBe(false);
     // The button spans the box, as the backup's box will once it is asked for.
     expect(row(w, "Servers").get(".d-grid > button").text()).toBe("Add a backup server");
+    expect(source(w, "Servers")).toBe("Changed by Alex Rivera, Nov 2 · default none Reset");
 
     expect(help(w, "Certificate")).toBe("The authority that signed the directory's certificate, when it is your own.");
     expect(certificate(w)).toEqual(["A certificate of your own", "Replace"]);
@@ -610,6 +611,7 @@ describe("Settings › Staff sign-in", () => {
     expect(row(w, "Bind account").get(".d-grid .src").text()).toBe(
       "Sealed and write-only · saved by Alex Rivera, Nov 2",
     );
+    expect(source(w, "Bind account")).toBe("Changed by Alex Rivera, Nov 2 · default none Reset");
 
     expect(help(w, "Where people are")).toBe("The base DN to search under, and how a username is found.");
     expect(box(w, "Base DN").element.value).toBe("DC=example,DC=com");
@@ -619,12 +621,14 @@ describe("Settings › Staff sign-in", () => {
     expect(w.get<HTMLTextAreaElement>('textarea[aria-label="User filter"]').attributes("placeholder")).toBe(
       "(&(objectClass=user)(sAMAccountName={username}))",
     );
+    expect(source(w, "Where people are")).toBe("Changed by Alex Rivera, Nov 2 · default none Reset");
 
     expect(help(w, "Groups and roles")).toMatch(/^Each group gives a role, Admin included\./);
     expect(groupRows(w)).toEqual([
       ["BillCycle Admins CN=BillCycle Admins,OU=Groups,DC=example,DC=com", "admin"],
       ["Accounting CN=Accounting,OU=Groups,DC=example,DC=com", "billing"],
     ]);
+    expect(source(w, "Groups and roles")).toBe("Changed by Alex Rivera, Nov 2 · default no groups Reset");
     expect(
       choose(w, "Role for Accounting")
         .findAll("option")
@@ -703,6 +707,95 @@ describe("Settings › Staff sign-in", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ directory: false, user_filter: filter });
     expect(source(w, "Sign in with the directory")).toBe("Changed by Sam Ortiz, Dec 24 · default off Reset");
+  });
+
+  // Reset puts back the default of nothing, as it was before the directory was set up. While the directory is on, the
+  // server refuses to be without a server, a bind account or a base DN, which is said under the row as ever.
+  const reset = (w: VueWrapper, title: string) => row(w, title).get("fieldset ~ .src button").trigger("click");
+  const refusing = (setting: string, error: string) => ({
+    [SAVE]: () => json({ error, code: "validation_failed", details: { setting } }, 422),
+  });
+
+  it("clears the servers with Reset, the backup too, and asks for the bind password again", async () => {
+    const needed = "Give the directory's server, such as ldaps://dc1.example.com.";
+    const w = await open({
+      "GET /admin/settings": onDirectory({
+        directory_servers: { value: "ldaps://dc1.example.com:636\nldap://10.0.4.12", changed: alex },
+      }),
+      ...refusing("directory_servers", needed),
+    });
+    expect(box(w, "Backup server").element.value).toBe("ldap://10.0.4.12");
+    await reset(w, "Servers");
+    expect(box(w, "Server").element.value).toBe("");
+    expect(w.find('input[aria-label="Backup server"]').exists()).toBe(false);
+    expect(row(w, "Servers").get(".d-grid > button").text()).toBe("Add a backup server");
+    expect(source(w, "Servers")).toBe("Not saved yet · was dc1 and 10.0.4.12");
+    expect(source(w, "Bind account")).toBe(
+      "Not saved yet · type the bind password again for the new server or account",
+    );
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ directory_servers: "" });
+    expect(row(w, "Servers").get(".invalid-feedback").text()).toBe(needed);
+    expect(box(w, "Server").classes()).toContain("is-invalid");
+  });
+
+  it("clears the bind account and its sealed password together with Reset, until the change is discarded", async () => {
+    const needed = "Give the bind account that looks people up, such as cn=billcycle,ou=service,dc=example,dc=com.";
+    const w = await open({ "GET /admin/settings": onDirectory(), ...refusing("bind_dn", needed) });
+    const dn = () => w.get<HTMLTextAreaElement>('textarea[aria-label="Bind DN"]').element;
+    await reset(w, "Bind account");
+    expect(dn().value).toBe("");
+    // The dots of the sealed password give way to an empty field, as when it is left empty to remove it.
+    expect(row(w, "Bind account").find("input[readonly]").exists()).toBe(false);
+    expect(row(w, "Bind account").get<HTMLInputElement>("input[type=password]").element.value).toBe("");
+    expect(row(w, "Bind account").find(".d-grid .src").exists()).toBe(false);
+    expect(source(w, "Bind account")).toBe(
+      "Not saved yet · was CN=svc-billcycle,OU=Service Accounts,DC=example,DC=com",
+    );
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ bind_dn: "", bind_password: "" });
+    expect(row(w, "Bind account").get(".invalid-feedback").text()).toBe(needed);
+    expect(dn().classList).toContain("is-invalid");
+
+    await w
+      .findAll(".bc-savebar button")
+      .find((b) => b.text() === "Discard")!
+      .trigger("click");
+    expect(dn().value).toBe("CN=svc-billcycle,OU=Service Accounts,DC=example,DC=com");
+    expect(row(w, "Bind account").find("input[readonly]").exists()).toBe(true);
+    expect(source(w, "Bind account")).toBe("Changed by Alex Rivera, Nov 2 · default none Reset");
+  });
+
+  it("clears the base DN and the user filter together with Reset", async () => {
+    const needed = "Give the base DN to look for people under, such as dc=example,dc=com.";
+    const w = await open({ "GET /admin/settings": onDirectory(), ...refusing("base_dn", needed) });
+    await reset(w, "Where people are");
+    expect(box(w, "Base DN").element.value).toBe("");
+    expect(w.get<HTMLTextAreaElement>('textarea[aria-label="User filter"]').element.value).toBe("");
+    expect(source(w, "Where people are")).toBe("Not saved yet · was DC=example,DC=com");
+    expect(bar(w)).toBe("1 unsaved change · the directory is tried again first");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ base_dn: "", user_filter: "" });
+    expect(row(w, "Where people are").get(".invalid-feedback").text()).toBe(needed);
+  });
+
+  it("clears the groups with Reset, and saves them so with the directory turned off", async () => {
+    const w = await open({
+      "GET /admin/settings": onDirectory(),
+      [SAVE]: () => saved({ directory: false, directory_groups: "" }),
+    });
+    await reset(w, "Groups and roles");
+    expect(groupRows(w)).toEqual([]);
+    // No group is left to make an Admin, so there is nothing to warn of.
+    expect(w.find(".alert-warning[role=note]").exists()).toBe(false);
+    expect(source(w, "Groups and roles")).toBe("Not saved yet · was 2 groups");
+    await row(w, "Sign in with the directory").get("input[role=switch]").setValue(false);
+    expect(bar(w)).toBe("2 unsaved changes");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ directory: false, directory_groups: "" });
+    expect(toasts()).toEqual(["Saved."]);
   });
 
   // The server refuses to save a group without a role, or with one that BillCycle doesn't have, so one is only ever
