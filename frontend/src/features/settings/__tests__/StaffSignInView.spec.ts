@@ -768,6 +768,19 @@ describe("Settings › Staff sign-in", () => {
     expect(source(w, "Bind account")).toBe("Changed by Alex Rivera, Nov 2 · default none Reset");
   });
 
+  // A password that went with its server, or was never saved, was none; one that was sealed is said to have been.
+  it.each<[boolean, string]>([
+    [true, "the sealed password"],
+    [false, "none"],
+  ])("says what the bind password was while it alone is changed: sealed %s", async (set, was) => {
+    const w = await open({ "GET /admin/settings": onDirectory({ bind_password: { set, changed: null } }) });
+    if (set) {
+      await row(w, "Bind account").get(".input-group button").trigger("click");
+    }
+    await row(w, "Bind account").get("input[type=password]").setValue("looks people up");
+    expect(source(w, "Bind account")).toBe(`Not saved yet · was ${was}`);
+  });
+
   it("clears the base DN and the user filter together with Reset", async () => {
     const needed = "Give the base DN to look for people under, such as dc=example,dc=com.";
     const w = await open({ "GET /admin/settings": onDirectory(), ...refusing("base_dn", needed) });

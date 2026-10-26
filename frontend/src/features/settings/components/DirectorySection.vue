@@ -301,13 +301,16 @@ const useRow = computed(() =>
 );
 const serversRow = computed(() => rowOf(["directory_servers"], (v) => serversSaid(linesOf(v("directory_servers")))));
 const certificateRow = computed(() => rowOf(["directory_ca"], (v) => certificateSaid(v("directory_ca"))));
-// Bind account's source line says what the account was, or, while its password alone is changed, that the password was.
+// Bind account's source line says what the account was, or, while its password alone is changed, what the password was.
 const bindRow = computed(() =>
-  rowOf(["bind_dn", "bind_password"], (v) =>
-    props.form.isDirty("bind_password") && !props.form.isDirty("bind_dn")
+  rowOf(["bind_dn", "bind_password"], (v) => {
+    if (!props.form.isDirty("bind_password") || props.form.isDirty("bind_dn")) {
+      return orNone(v("bind_dn"));
+    }
+    return settings.value.bind_password?.set
       ? t("signinSettings.directory.sealedPassword")
-      : orNone(v("bind_dn")),
-  ),
+      : t("signinSettings.directory.none");
+  }),
 );
 const whereRow = computed(() => rowOf(["base_dn", "user_filter"], (v) => orNone(v("base_dn"))));
 const groupsRow = computed(() => rowOf(["directory_groups"], (v) => groupsSaid(v("directory_groups"))));
