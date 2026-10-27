@@ -79,6 +79,7 @@ const draftWorked = worked([50_000, 62_000, -11_200], {
 });
 const refused = (error: string, field?: string) => () =>
   json({ error, code: "validation", details: field ? { field } : {} }, 422);
+const failing = () => json({ error: "internal error", code: "internal_error" }, 500);
 // pending is an answer that never comes, or comes when it is let go.
 function pending(): { answer: () => Response; release: (r: Response) => void } {
   let release: (r: Response) => void = () => {};
@@ -350,6 +351,31 @@ describe("a new invoice", () => {
     expect(feedback("Customer").exists()).toBe(false);
   });
 
+  it.each<[string, () => Response, () => Response]>([
+    ["read", () => json(kestrel), () => json(staffAutopay())],
+    ["refused", failing, failing],
+  ])("keeps to the customer last chosen when what it asked of the one before is %s late", async (_what, c, a) => {
+    const before = pending();
+    const autopayBefore = pending();
+    await open("/invoices/new", {
+      "GET /admin/customers/kestrel-law": before.answer,
+      "GET /admin/payments/autopay/kestrel-law": autopayBefore.answer,
+    });
+    await field("Customer").setValue("kestrel-law");
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle();
+    before.release(c());
+    autopayBefore.release(a());
+    await settle();
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(value("Terms", "select")).toBe("15");
+    expect(feedback("Customer").exists()).toBe(false);
+    expect(wrapper!.get('[data-test="autopay-card"] .card-body').text()).toBe(
+      "Harbor & Pine Dental does not pay by autopay: they pay this invoice from the email or the portal.",
+    );
+  });
+
   it("works the totals out a moment after the lines change, from the lines ready to be", async () => {
     await open("/invoices/new?customer=harbor-pine-dental", {
       [WORK]: worked([30_000], { taxes: [maine(30_000, 1650)], tax_total: 1650, total: 31_650 }),
@@ -398,7 +424,10 @@ describe("a new invoice", () => {
     expect(works()).toHaveLength(before + 1);
   });
 
-  it("keeps only the answer to the last asking, and says nothing of one given up", async () => {
+  it.each<[string, () => Response]>([
+    ["worked out", () => json(worked([10_000]))],
+    ["refused", refused("A rate is 10,000,000.00 at most.", "lines")],
+  ])("keeps only the answer to the last asking when the one given up is %s late", async (_what, late) => {
     const first = pending();
     await open("/invoices/new?customer=harbor-pine-dental");
     vi.useFakeTimers();
@@ -409,9 +438,10 @@ describe("a new invoice", () => {
     await tableRows()[0]!.get('input[aria-label="Rate"]').setValue("200");
     await settle(300);
     expect(amounts()).toEqual(["$200.00"]);
-    first.release(json(worked([10_000])));
+    first.release(late());
     await settle();
     expect(amounts()).toEqual(["$200.00"]);
+    expect(wrapper!.find(".bc-admin-totals .text-danger").exists()).toBe(false);
     const signals = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => init!.signal!);
     expect(signals.at(-2)!.aborted).toBe(true);
   });
@@ -830,6 +860,19 @@ describe("a draft", () => {
     expect(wrapper!.find("table .invalid-feedback").exists()).toBe(false);
   });
 
+  it("says nothing of a line refused once the line has been taken away", async () => {
+    const put = pending();
+    await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await tableRows()[1]!.get('button[aria-label="Remove the line"]').trigger("click");
+    put.release(refused("A quantity is above nothing.", "lines.1.quantity")());
+    await settle();
+    expect(descriptions()).toEqual(["Website care", "Discount"]);
+    expect(wrapper!.find("table .invalid-feedback").exists()).toBe(false);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
   it("says a refusal of the lines as a whole under the totals, and one of nothing it shows over the form", async () => {
     await open("/invoices/drafts/4", {
       [WORK]: draftWorked,
@@ -899,6 +942,18 @@ describe("a draft", () => {
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
   });
 
+  it("leaves a line just taken away out of the preview, before the totals without it have come", async () => {
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked });
+    answer(fetchMock, answers({ [WORK]: pending().answer }));
+    await tableRows()[1]!.get('button[aria-label="Remove the line"]').trigger("click");
+    await router.push("/invoices/drafts/4?view=preview");
+    await settle();
+    const lines = wrapper!.findAll(".bc-sheet .bc-lines tbody tr").map((tr) => tr.text());
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("Website care");
+    expect(lines[1]).toContain("Discount");
+  });
+
   it("takes the deposit off a draft for the rest of a quote, in its totals and its preview", async () => {
     const rest = { ...draft, total: 78_869, deposit: { amount: 25_000, number: "INV-2026-0042" } };
     const router = await open("/invoices/drafts/4", { [`GET ${DRAFT}`]: rest, [WORK]: draftWorked });
@@ -914,6 +969,11 @@ describe("a draft", () => {
     expect(sheet.findAll(".bc-totals dt").map((d) => d.text())).toContain("Deposit, INV-2026-0042");
     expect(sheet.get(".bc-totals dd.total").text()).toBe("$788.69");
     expect(sheet.get(".bc-totals dd.due").text()).toBe("$788.69");
+    // A deposit invoice not sent yet has no number to name.
+    wrapper!.unmount();
+    const unsent = { ...rest, deposit: { amount: 25_000, number: "" } };
+    await open("/invoices/drafts/4", { [`GET ${DRAFT}`]: unsent, [WORK]: draftWorked });
+    expect(totals()[2]).toEqual(["Deposit", "−$250.00"]);
   });
 
   it("previews how the invoice will say it can be paid online, as one sent now would", async () => {
@@ -1330,7 +1390,6 @@ describe("a draft", () => {
 
   it("says in Preview why it has no invoice to show once a customer is chosen, and nothing while they are read", async () => {
     const pane = () => wrapper!.get(".bc-preview-pane");
-    const failing = () => json({ error: "internal error", code: "internal_error" }, 500);
     await open("/invoices/drafts/4?view=preview", {
       [WORK]: draftWorked,
       "GET /admin/customers/harbor-pine-dental": failing,
@@ -1447,6 +1506,22 @@ describe("a draft", () => {
     expect(value("Customer")).toBe("");
     expect(descriptions()).toEqual([""]);
     expect(wrapper!.get("h1").text()).toBe("New invoice");
+  });
+
+  it("reads only the draft its address names once what the editor offers has been read", async () => {
+    const offered = pending();
+    const router = await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/choices": offered.answer,
+      "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting, December" },
+    });
+    await router.push("/invoices/drafts/5");
+    await settle();
+    offered.release(json(choices));
+    await settle();
+    expect(asked(fetchMock)).toContain("GET /admin/invoices/drafts/5");
+    expect(asked(fetchMock)).not.toContain(`GET ${DRAFT}`);
+    expect(value("Title")).toBe("Hosting, December");
   });
 
   // What comes of a draft whose address has been left is about a page that is not there any more.
@@ -1985,6 +2060,14 @@ describe("the editor's Autopay card", () => {
       sender,
     );
     expect(ready()).toContain("Charged to Visa ••4242 by autopay on December 22, 2026");
+    // Nothing is said of autopay when it could not be read.
+    wrapper!.unmount();
+    await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked, [HARBOR_AUTOPAY]: failing }, sender);
+    expect(ready()).toEqual([
+      "Due December 22, 2026, net 15",
+      "In English and US dollars, as set for Harbor & Pine Dental",
+      "Takes the number INV-2026-0004",
+    ]);
   });
 });
 
@@ -2049,6 +2132,15 @@ describe("the invoice's custom fields", () => {
     expect(toasts()).toEqual(["Draft saved."]);
   });
 
+  it("sends a field of several choices with none ticked as an empty list", async () => {
+    const rooms: CustomField = { ...poNumber, id: 8, name: "Rooms", var: "rooms", kind: "several_of" };
+    rooms.choices = ["Front desk", "Server room"];
+    await open("/invoices/drafts/4", { "GET /admin/custom-fields": { items: [rooms] }, [WORK]: draftWorked });
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ fields: { rooms: [] } });
+  });
+
   it("previews them as the invoice sent will print them: its own in the facts, the customer's under Bill to", async () => {
     await open("/invoices/drafts/4?view=preview", {
       "GET /admin/custom-fields": { items: [poRequired, shownManager, poNumber, batch] },
@@ -2069,6 +2161,25 @@ describe("the invoice's custom fields", () => {
     expect(sheet.get(".bc-sheet-party").text()).toContain("Account manager: Priya Nair");
     expect(sheet.text()).not.toContain("PO required");
     expect(sheet.text()).not.toContain("B-7");
+  });
+
+  it("previews a yes-or-no field as yes or no, and nothing of a field left empty", async () => {
+    const shownRequired: CustomField = { ...poRequired, on_pdf: true };
+    const printed = async (theirs: Customer["fields"]) => {
+      wrapper?.unmount();
+      await open("/invoices/drafts/4?view=preview", {
+        "GET /admin/custom-fields": { items: [shownRequired, shownManager, poNumber] },
+        "GET /admin/customers/harbor-pine-dental": { ...harbor, fields: theirs },
+        [WORK]: draftWorked,
+      });
+      return wrapper!.get(".bc-sheet");
+    };
+    const yes = await printed({ po_required: "yes" });
+    expect(yes.get(".bc-sheet-party").text()).toContain("PO required: Yes");
+    expect(yes.text()).not.toContain("Account manager");
+    expect(yes.findAll(".bc-sheet-facts dt").map((d) => d.text())).not.toContain("PO number");
+    // One never answered is no, as the server keeps it.
+    expect((await printed({})).get(".bc-sheet-party").text()).toContain("PO required: No");
   });
 
   it("says over the form what stops the fields being read", async () => {
@@ -2193,13 +2304,33 @@ describe("the editor's project time", () => {
     ).toEqual([undefined, undefined, undefined, ref]);
   });
 
-  it("offers only the project a draft bills, and chooses among several", async () => {
-    const two = {
-      items: [
-        project(9, "Patient portal integration", { unbilled_minutes: 75, drafted_minutes: 0 }),
-        project(13, "Phones", { unbilled_minutes: 45, drafted_minutes: 0 }),
-      ],
-    };
+  // Two of the customer's projects with time to invoice.
+  const two = {
+    items: [
+      project(9, "Patient portal integration", { unbilled_minutes: 75, drafted_minutes: 0 }),
+      project(13, "Phones", { unbilled_minutes: 45, drafted_minutes: 0 }),
+    ],
+  };
+
+  it("offers only the project a draft bills already", async () => {
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        [`GET ${DRAFT}`]: withTime,
+        [`PUT ${DRAFT}`]: withTime,
+        "GET /admin/customers/harbor-pine-dental/projects": two,
+        "GET /admin/projects/9/unbilled": unbilled,
+      },
+      invoicer,
+    );
+    await chooseTime();
+    const w = await opened();
+    expect(w.find("select").exists()).toBe(false);
+    expect(asked(fetchMock)).toContain("GET /admin/projects/9/unbilled");
+    expect(asked(fetchMock)).not.toContain("GET /admin/projects/13/unbilled");
+  });
+
+  it("chooses among the customer's projects when several have time, and opens again once closed", async () => {
     await open(
       `${DRAFT.replace("/admin", "")}`,
       {
@@ -2215,6 +2346,26 @@ describe("the editor's project time", () => {
     await w.get("select").setValue("13");
     await settle();
     expect(asked(fetchMock)).toContain("GET /admin/projects/13/unbilled");
+    const gone = new Promise((resolve) => w.element.addEventListener("hidden.bs.modal", resolve, { once: true }));
+    await w.get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await gone;
+    await chooseTime();
+    expect((await opened()).get<HTMLSelectElement>("select").element.value).toBe("9");
+  });
+
+  it("offers no project while the draft could not be kept first, and says why", async () => {
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        [`PUT ${DRAFT}`]: refused("A title is 200 characters at most.", "title"),
+        "GET /admin/customers/harbor-pine-dental/projects": two,
+      },
+      invoicer,
+    );
+    await chooseTime();
+    expect(feedback("Title").text()).toBe("A title is 200 characters at most.");
+    expect(asked(fetchMock)).not.toContain("GET /admin/customers/harbor-pine-dental/projects");
+    expect(document.body.querySelector(".modal.show")).toBeNull();
   });
 
   it("says when the customer has no project with time to invoice, and offers none to the roles that do not invoice time", async () => {

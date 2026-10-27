@@ -383,6 +383,34 @@ describe("the window recording payments from several customers", () => {
     expect(footer()).toEqual(["Cancel", "Record 1 payment"]);
   });
 
+  it("is closed from its own Cancel", async () => {
+    const w = await open();
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await hidden;
+    expect(w.emitted("update:open")).toEqual([[false]]);
+    expect(posted()).toEqual([]);
+  });
+
+  it("keeps what is typed when what was read for it as it was opened before comes late", async () => {
+    answer(fetchMock, reading);
+    const kept = hold([CHOICES]);
+    wrapper = mount(RecordPaymentsModal, {
+      props: { open: false, payments: two, passedOver: [] },
+      attachTo: document.body,
+    });
+    const shown = once(win().element, "shown.bs.modal");
+    await wrapper.setProps({ open: true });
+    await shown;
+    await reopen(wrapper);
+    await flushPromises();
+    await field<HTMLInputElement>("Reference", payments()[0]!).setValue("Check 10482");
+    kept.get(CHOICES)!();
+    await flushPromises();
+    expect(payments()).toHaveLength(2);
+    expect(field<HTMLInputElement>("Reference", payments()[0]!).element.value).toBe("Check 10482");
+  });
+
   it("pays no heed to what was read for it as it was opened before", async () => {
     let tries = 0;
     const failingFirst = () =>
