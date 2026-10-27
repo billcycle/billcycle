@@ -1328,6 +1328,29 @@ describe("a draft", () => {
     expect(wrapper!.get(".bc-preview-pane").text()).toBe("Choose a customer to see the invoice as they will.");
   });
 
+  it("says in Preview why it has no invoice to show once a customer is chosen, and nothing while they are read", async () => {
+    const pane = () => wrapper!.get(".bc-preview-pane");
+    const failing = () => json({ error: "internal error", code: "internal_error" }, 500);
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      "GET /admin/customers/harbor-pine-dental": failing,
+    });
+    expect(pane().find(".bc-sheet").exists()).toBe(false);
+    expect(pane().get("[role=alert]").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    // The email is the server's, and is shown; what sending will do is said of the customer, and is not.
+    expect(wrapper!.findAll(".col-xl-4 .card h2").map((h) => h.text())).toEqual(["The email"]);
+    wrapper!.unmount();
+    await open("/invoices/new?customer=harbor-pine-dental&view=preview", { [WORK]: failing });
+    // Their terms, read with them, have the totals asked for again a moment later.
+    await settle(300);
+    expect(pane().get("[role=alert]").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    wrapper!.unmount();
+    await open("/invoices/new?customer=harbor-pine-dental&view=preview", {
+      "GET /admin/customers/harbor-pine-dental": pending().answer,
+    });
+    expect(pane().text()).toBe("");
+  });
+
   it("is deleted from More, once asked, and the list says so", async () => {
     const router = await open("/invoices/drafts/4", { [WORK]: draftWorked });
     await wrapper!.get('.bc-head button[aria-label="More"]').trigger("click");
@@ -1918,6 +1941,22 @@ describe("the editor's Autopay card", () => {
     );
     expect(body().text()).toContain("Harbor & Pine Dental does not pay by autopay");
     expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("names the customer though the rest of them could not be read, and whose agreement the tick needs", async () => {
+    const unread = {
+      "GET /admin/customers/harbor-pine-dental": () => json({ error: "internal error", code: "internal_error" }, 500),
+    };
+    await open("/invoices/drafts/4", unread);
+    expect(body().text()).toBe(
+      "Harbor & Pine Dental does not pay by autopay: they pay this invoice from the email or the portal.",
+    );
+    expect(linesSub()).toContain("Harbor & Pine Dental’s address sets the rate.");
+    wrapper!.unmount();
+    await open("/invoices/drafts/4", { ...unread, [HARBOR_AUTOPAY]: staffAutopay() });
+    expect(wrapper!.get(`[id="${tick().getAttribute("aria-describedby")}"]`).text()).toBe(
+      "Only if Harbor & Pine Dental agreed to this invoice being charged. Otherwise they pay it from the email or the portal.",
+    );
   });
 
   it("says in the checks beside Preview whether autopay charges it, and to what", async () => {

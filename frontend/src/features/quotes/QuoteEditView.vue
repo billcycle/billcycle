@@ -805,6 +805,11 @@ const sheet = computed<SheetQuote | null>(() => {
     one_time_as: form.oneTimeAs,
   };
 });
+// Why Preview has no quote to show though a customer is chosen: they could not be read, or what it comes to could not be
+// worked out. The form says so beside what it is about, which Preview hides.
+const previewError = computed(
+  () => customerError.value || (worked.value ? "" : (standing(workRefusal.value)?.message ?? "")),
+);
 // The fields the preview prints, as the quote sent now would keep them.
 const sheetFields = computed(() =>
   draftFields(customFields.data.value ?? [], "quote", values.value, chosen.value?.fields ?? {}),
@@ -1427,7 +1432,10 @@ watch(
             :fields="sheetFields.own"
             :customer-fields="sheetFields.customer"
           />
-          <p v-else class="text-body-secondary text-center my-5">{{ t("quotes.previewWaits") }}</p>
+          <p v-else-if="!form.customer" class="text-body-secondary text-center my-5">
+            {{ t("quotes.previewWaits") }}
+          </p>
+          <div v-else-if="previewError" class="alert alert-danger mb-0" role="alert">{{ previewError }}</div>
         </div>
       </div>
       <div v-if="chosen && checks.length > 0" class="col-xl-4 d-grid gap-4 align-content-start">

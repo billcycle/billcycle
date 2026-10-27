@@ -653,6 +653,21 @@ describe("a new quote", () => {
     expect(wrapper!.get(".bc-preview-pane").text()).toBe("Choose a customer to see the quote as they will.");
     expect(wrapper!.text()).not.toContain("Ready to send");
   });
+
+  it("says in Preview why it has no quote to show once a customer is chosen, and nothing while they are read", async () => {
+    const pane = () => wrapper!.get(".bc-preview-pane");
+    const failing = () => json({ error: "internal error", code: "internal_error" }, 500);
+    const at = "/quotes/new?customer=harbor-pine-dental&view=preview";
+    await open(at, { "GET /admin/customers/harbor-pine-dental": failing });
+    expect(pane().find(".bc-sheet").exists()).toBe(false);
+    expect(pane().get("[role=alert]").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    wrapper!.unmount();
+    await open(at, { [WORK]: failing });
+    expect(pane().get("[role=alert]").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    wrapper!.unmount();
+    await open(at, { "GET /admin/customers/harbor-pine-dental": pending().answer });
+    expect(pane().text()).toBe("");
+  });
 });
 
 describe("a draft quote", () => {
