@@ -177,6 +177,33 @@ describe("choosing a new password with a reset link", () => {
     expect(w.get<HTMLInputElement>('input[autocomplete="new-password"]').element.value).toBe("");
   });
 
+  it("drops what an earlier link says of itself once a newer one has taken its place", async () => {
+    let answer!: (r: Response) => void;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const w = await open();
+    fetchMock.mockResolvedValueOnce(json(link({ name: "Sam Ortiz", username: "sortiz" })));
+    await router.push("/reset#Zp4mW8qT1xR6vB3nK9cL2hY7sJ5dF0gA8uE3iO6tPwQ");
+    await flushPromises();
+    answer(json(link()));
+    await flushPromises();
+    expect(w.get(".bg-body-tertiary .min-w-0").text()).toBe("Sam Ortiz · sortiz · Staff");
+  });
+
+  it("waits while the two copies do not match, and says so under the second until they do", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(link())));
+    const w = await open();
+    await type(w, "quiet-ledger-maple-77");
+    const again = w.findAll<HTMLInputElement>('input[autocomplete="new-password"]')[1]!;
+    const save = w.get<HTMLButtonElement>('button[type="submit"]').element;
+    await again.setValue("quiet-ledger-maple-7");
+    expect(w.get(".invalid-feedback").text()).toBe("The two copies do not match.");
+    expect(again.attributes("aria-describedby")).toBe(w.get(".invalid-feedback").attributes("id"));
+    expect(save.disabled).toBe(true);
+    await again.setValue("quiet-ledger-maple-77");
+    expect(w.find(".invalid-feedback").exists()).toBe(false);
+    expect(save.disabled).toBe(false);
+  });
+
   it("says when the link stops working while the page is open", async () => {
     fetchMock.mockResolvedValueOnce(json(link()));
     const w = await open();

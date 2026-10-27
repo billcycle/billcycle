@@ -100,6 +100,23 @@ describe("staff sign-in", () => {
     expect(unsaid.get('input[type="password"]').attributes("aria-describedby")).toBeUndefined();
   });
 
+  it("says over the form what else kept somebody out, and keeps what was typed for another try", async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({ error: "Too many wrong passwords have come from your network.", code: "rate_limited" }, 429),
+    );
+    const { wrapper, router } = await signInAs("sortiz", "harbor-lantern-26-fig");
+    expect(wrapper.get('[role="alert"]').text()).toBe("Too many wrong passwords have come from your network.");
+    const password = wrapper.get<HTMLInputElement>('input[type="password"]');
+    expect([password.element.value, password.classes().includes("is-invalid")]).toEqual([
+      "harbor-lantern-26-fig",
+      false,
+    ]);
+    fetchMock.mockResolvedValueOnce(json({ staff: sam }, 201));
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/");
+  });
+
   it("says until when an account is locked, takes nothing until then, and opens again after", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     vi.setSystemTime(new Date(2026, 11, 7, 9, 52));

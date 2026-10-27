@@ -202,13 +202,23 @@ describe("the code at staff sign-in", () => {
     // A wrong code ends no session: the page is still at the code.
     expect(useAdminSessionStore().me).toEqual(waiting);
 
+    // A backup code's wrong tries count alike, and an answer that does not say the lock says nothing of it.
     await wrapper.get(".justify-content-between button").trigger("click");
-    fetchMock.mockResolvedValueOnce(json({ error: "x", code: "two_step_code_wrong" }, 401));
+    fetchMock.mockResolvedValueOnce(
+      json({ error: "x", code: "two_step_code_wrong", details: { tries: 5, minutes: 15 } }, 401),
+    );
     await type(wrapper, "7kq2-m9xd");
     expect(wrapper.get('[role="alert"]').text()).toBe(
       "That is not one of your backup codes. Or it has been used. Check it and try again.",
     );
+    expect(wrapper.get(".form-text").text()).toBe(
+      "After 5 wrong tries in a row, the account is locked for 15 minutes.",
+    );
+    expect(wrapper.get("input").attributes("aria-describedby")).toBe(wrapper.get(".form-text").attributes("id"));
+    fetchMock.mockResolvedValueOnce(json({ error: "x", code: "two_step_code_wrong" }, 401));
+    await type(wrapper, "7kq2-m9xd");
     expect(wrapper.find(".form-text").exists()).toBe(false);
+    expect(wrapper.get("input").attributes("aria-describedby")).toBeUndefined();
   });
 
   it("says until when an account is locked, takes nothing until then, and opens again after", async () => {
@@ -251,11 +261,21 @@ describe("the code at staff sign-in", () => {
     await type(wrapper, "482913");
     expect(wrapper.get('[role="alert"]').text()).toBe("Too many wrong passwords have come from your network.");
     expect(wrapper.find(".invalid-feedback").exists()).toBe(false);
+
+    await wrapper.get(".justify-content-between button").trigger("click");
+    const unlike = "A backup code is eight letters and digits, such as 7kq2-m9xd.";
+    fetchMock.mockResolvedValueOnce(json({ error: unlike, code: "validation", details: { field: "code" } }, 422));
+    await type(wrapper, "7kq2");
+    expect(wrapper.get(".invalid-feedback").text()).toBe(unlike);
+    expect(wrapper.get("input").attributes("aria-describedby")).toBe(wrapper.get(".invalid-feedback").attributes("id"));
   });
 
-  it("signs out for somebody who is not who the password said, and begins afresh", async () => {
+  it.each<[string, () => Response]>([
+    ["", () => new Response(null, { status: 204 })],
+    [" though the server could not be told", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("signs out for somebody who is not who the password said, and begins afresh%s", async (_what, out) => {
     const { wrapper } = await atTheCode();
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    fetchMock.mockResolvedValueOnce(out());
     await wrapper.get(".justify-content-between span button").trigger("click");
     await flushPromises();
     expect(sent(1)).toEqual(["/api/v1/admin/sessions/current", "DELETE", undefined]);
