@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -260,11 +262,46 @@ func TestEmailsBeforeACharge(t *testing.T) {
 	}
 }
 
+// An invoice paid by check between being found waiting for the day and its
+// email before the charge being written is not emailed about: autopay will
+// not charge it.
+func TestNoEmailBeforeAChargeOfAnInvoicePaidMeanwhile(t *testing.T) {
+	w := newWorld(t)
+	svc, harbor, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardPays))
+	if err := w.db.Model(&inv).Update("autopay_on", "2026-12-11").Error; err != nil {
+		t.Fatal(err)
+	}
+	paid := false
+	name := "test:paid once found waiting for the day"
+	if err := w.db.Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
+		if paid || tx.Statement.Table != "invoices" || !strings.Contains(tx.Statement.SQL.String(), "autopay_on =") {
+			return
+		}
+		paid = true
+		w.record(t, check(harbor, inv, 125000))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.db.Callback().Query().Remove(name) })
+
+	got, err := svc.ChargeAutopay(t.Context(), "2026-12-08", true)
+	if err != nil || got != (payments.AutopayPass{}) || !paid {
+		t.Fatalf("got %+v, %v; paid meanwhile %v", got, err, paid)
+	}
+	if after := w.reread(t, inv); after.Status != models.InvoicePaid {
+		t.Errorf("the invoice is %s", after.Status)
+	}
+	if told := w.mailsOf(t, mail.TemplateAutopayBefore); len(told) != 0 {
+		t.Errorf("emailed %+v", told)
+	}
+}
+
 // A service without an outbox charges and declines all the same, emailing
-// nobody; staff cannot ask for a card through it.
+// nobody; staff cannot ask for a card through it; and autopay is turned on
+// through it without the customer's copy of what they agreed to.
 func TestAutopayWithoutAnOutbox(t *testing.T) {
 	w := newWorld(t)
-	_, _, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
+	_, harbor, saved, inv := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
 	w.staffed(t)
 	w.rules.v.Autopay.RetryDays = ""
 	quiet := payments.New(w.db, w.rules, w.counts, payments.Receipts{Documents: w.paper, Links: w.links},
@@ -288,5 +325,18 @@ func TestAutopayWithoutAnOutbox(t *testing.T) {
 	}
 	if _, ok := apierr.As(err); ok {
 		t.Errorf("%v reads as the client's fault", err)
+	}
+
+	// The customer agrees to autopay charging on the due date instead: the
+	// agreement is kept, and nobody is sent their copy of it.
+	words := autopayOf(t, quiet, harbor).Words[strconv.FormatUint(saved.ID, 10)][models.ChargeOnDue]
+	a, err := quiet.TurnOnAutopay(t.Context(), audit.Contact(harbor), harbor, saved.ID,
+		payments.AutopayChoice{ChargeOn: models.ChargeOnDue, Words: words})
+	if err != nil || a.Status != models.AutopayOn || a.ChargeOn != models.ChargeOnDue || a.Agreement == nil ||
+		a.Agreement.Words != words {
+		t.Fatalf("turning autopay on: %+v, %v", a, err)
+	}
+	if len(w.outbox(t)) != 0 {
+		t.Errorf("emailed %+v", w.outbox(t))
 	}
 }

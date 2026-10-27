@@ -393,3 +393,43 @@ func TestWhatApprovingAQuoteDoesThroughTheAPI(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body}),
 		http.StatusUnprocessableEntity, "validation_failed")
 }
+
+// A quote that adds to a subscription autopay charges says so on its page,
+// as the subscription's own page does: that autopay is on, the card it
+// charges, and on which day.
+func TestAQuoteAddingToASubscriptionAutopayCharges(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.kestrelTurnsOnAutopay(t)
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/choices", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	today := decode[struct {
+		Today string `json:"today"`
+	}](t, rec).Today
+	care := careBody("kestrel-law", firstOfMonths(1))
+	care["charge_itself"] = true
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam, body: care})
+	expect(t, rec, http.StatusCreated, "")
+	sub := decode[subscriptionBody](t, rec)
+
+	body := planBody("kestrel-law", today)
+	body["monthly_as"], body["subscription"] = "add", sub.ID
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[struct {
+		Number string `json:"number"`
+	}](t, rec).Number
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/quotes/" + number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[struct {
+		Subscription *struct {
+			ID      uint64       `json:"id"`
+			Charges *chargesBody `json:"charges"`
+		} `json:"subscription"`
+	}](t, rec)
+	if s := page.Subscription; s == nil || s.ID != sub.ID || s.Charges == nil || s.Charges.Status != models.AutopayOn ||
+		s.Charges.Method == nil || s.Charges.Method.Method != models.MethodCard || s.Charges.Method.Brand != "visa" ||
+		s.Charges.Method.Last4 != "4242" || s.Charges.ChargeOn != models.ChargeOnIssued || s.Charges.Fixed {
+		t.Errorf("the page's subscription: %s", rec.Body)
+	}
+}

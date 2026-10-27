@@ -196,6 +196,43 @@ func TestARunBillingAPartInvoicedAlready(t *testing.T) {
 	}
 }
 
+// A run that cannot find the quote whose one-time part it bills, or whether
+// that part has an invoice, makes nothing, saying so, and the part's lines
+// wait on the subscription for the next pass.
+func TestARunBillingAPartWhenTheDatabaseFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"the quote", testsupport.Fault{Op: testsupport.Query, Table: "quotes"}, "find the quote the run bills"},
+		{"its invoice", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find the quote's invoice"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+			q := w.offered(t, c, func(in *quotes.Input) { in.OneTimeAs = models.QuoteOnceSubscription })
+			sub := w.approve(t, q.Number, yes).Joins.Subscription
+			lines := w.subscriptionLines(t, sub.ID)
+			w.clock = time.Date(2027, 1, 1, 15, 0, 0, 0, time.UTC)
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, tt.fault)
+				_, err := w.subs.RunDue(t.Context(), "2027-01-01")
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+				}
+			})
+			if runs := w.runInvoices(t, sub.ID); len(runs) != 0 {
+				t.Errorf("invoices = %+v, want none", runs)
+			}
+			if got := w.subscriptionLines(t, sub.ID); !slices.Equal(got, lines) {
+				t.Errorf("lines = %q, want them waiting still, %q", got, lines)
+			}
+		})
+	}
+}
+
 // The days an approved quote's parts are billed from, which notes beside
 // its lines say: a subscription of its own's first run, or the start of the
 // lines added to one, and the run billing the one-time part with them, as

@@ -163,14 +163,16 @@ func TestTheSignedCopyIsEmailed(t *testing.T) {
 	}
 }
 
-// A signed copy that cannot read what approving the quote started is not
-// drawn: it would say less than happened.
+// A signed copy that cannot read the answer the quote was given, or what
+// approving it started, is not drawn: it would say less than happened.
 func TestTheSignedCopyWhenTheDatabaseFails(t *testing.T) {
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
 		says  string
 	}{
+		{"the answer", testsupport.Fault{Op: testsupport.Query, Table: "quote_decisions"},
+			"read the quote's answer"},
 		{"the invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"},
 			"read the invoices the quote started"},
 		{"the subscription", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"},

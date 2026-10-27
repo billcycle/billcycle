@@ -375,9 +375,14 @@ func TestLeavingTheCustomFieldsOut(t *testing.T) {
 
 func TestWritingCustomFieldsFails(t *testing.T) {
 	// only is the sample with only the records of kind holding anything in
-	// custom fields, so that theirs is the first value written.
-	only := func(t *testing.T, kind string) []byte {
+	// custom fields, so that theirs is the first value written, and, when
+	// required, with its PO number required while PO required says yes.
+	only := func(t *testing.T, kind string, required bool) []byte {
 		f := sample(t)
+		if required {
+			po := fieldOf(t, f, "cf-po-number")
+			po.Required, po.RequiredWhen = true, "cf-po-required"
+		}
 		for i := range f.Customers {
 			if kind != "customers" {
 				f.Customers[i].Fields = nil
@@ -401,31 +406,40 @@ func TestWritingCustomFieldsFails(t *testing.T) {
 		return fileOf(t, f)
 	}
 	for _, tc := range []struct {
-		name  string
-		kind  string
-		leave []string
-		fault testsupport.Fault
+		name     string
+		kind     string
+		required bool
+		leave    []string
+		fault    testsupport.Fault
+		says     string
 	}{
-		{"reading the fields set by hand", "customers", nil, testsupport.Fault{Op: testsupport.Query,
-			Table: "custom_fields"}},
-		{"a field", "customers", nil, testsupport.Fault{Op: testsupport.Create, Table: "custom_fields"}},
-		{"what the customers hold", "customers", nil, testsupport.Fault{Op: testsupport.Create,
-			Table: "custom_values"}},
-		{"what a quote holds", "quotes", nil, testsupport.Fault{Op: testsupport.Create, Table: "custom_values"}},
-		{"what an invoice holds", "invoices", nil, testsupport.Fault{Op: testsupport.Create, Table: "custom_values"}},
-		{"what the payments hold", "payments", nil, testsupport.Fault{Op: testsupport.Create,
-			Table: "custom_values"}},
+		{"reading the fields set by hand", "customers", false, nil, testsupport.Fault{Op: testsupport.Query,
+			Table: "custom_fields"}, ""},
+		{"a field", "customers", false, nil, testsupport.Fault{Op: testsupport.Create, Table: "custom_fields"},
+			"write custom field cf-"},
+		// The field another requires it by is named once both are written.
+		{"when a field is required", "customers", true, nil, testsupport.Fault{Op: testsupport.Update,
+			Table: "custom_fields"}, "write when custom field cf-po-number is required: "},
+		{"what the customers hold", "customers", false, nil, testsupport.Fault{Op: testsupport.Create,
+			Table: "custom_values"}, ""},
+		{"what a quote holds", "quotes", false, nil, testsupport.Fault{Op: testsupport.Create,
+			Table: "custom_values"}, ""},
+		{"what an invoice holds", "invoices", false, nil, testsupport.Fault{Op: testsupport.Create,
+			Table: "custom_values"}, ""},
+		{"what the payments hold", "payments", false, nil, testsupport.Fault{Op: testsupport.Create,
+			Table: "custom_values"}, ""},
 		// With no document sent, nothing reads what the records hold before
 		// it is read back.
-		{"reading what they hold back", "customers", leaveDocuments.Leave, testsupport.Fault{Op: testsupport.Query,
-			Table: "custom_values"}},
+		{"reading what they hold back", "customers", false, leaveDocuments.Leave, testsupport.Fault{
+			Op: testsupport.Query, Table: "custom_values"}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)
-			data := only(t, tc.kind)
+			data := only(t, tc.kind, tc.required)
 			testsupport.Fail(t, l.db, tc.fault)
-			if _, err := l.tryWorkOut(data, Choices{Leave: tc.leave}, nil); !errors.Is(err, testsupport.ErrInjected) {
-				t.Errorf("err = %v, want the injected failure", err)
+			_, err := l.tryWorkOut(data, Choices{Leave: tc.leave}, nil)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tc.says) {
+				t.Errorf("err = %v, want the injected failure, saying %q", err, tc.says)
 			}
 		})
 	}

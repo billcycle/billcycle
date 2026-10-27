@@ -416,6 +416,33 @@ func TestWhoTurnsAutopayOff(t *testing.T) {
 	}
 }
 
+// A subscription its customer cancelled runs no more, so autopay has no
+// next invoice of it to charge: staff's view of the customer's autopay lists
+// it, as autopay pays it, and names no next charge.
+func TestStaffAutopayOfACancelledSubscription(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.kestrelTurnsOnAutopay(t)
+	today := decode[subscriptionsBody](t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/subscriptions",
+		cookie: sam})).Today
+	body := careBody("kestrel-law", today)
+	body["charge_itself"] = true
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[subscriptionBody](t, rec)
+	expect(t, a.do(request{method: http.MethodPost, path: devRuns, cookie: sam}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/portal/subscriptions/%d/cancel", made.ID),
+		cookie: a.kestrelSignedIn(), body: map[string]any{"reason": "Moving the practice"}}), http.StatusOK, "")
+
+	rec = a.do(request{method: http.MethodGet, path: staffAutopayPath, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[staffAutopayBody](t, rec)
+	if got.Status != models.AutopayOn || len(got.Subscriptions) != 1 || got.Subscriptions[0].ID != made.ID ||
+		got.Subscriptions[0].Status != models.SubscriptionActive || !got.Subscriptions[0].Charges || got.Next != nil {
+		t.Fatalf("with its one subscription cancelled: %s", rec.Body)
+	}
+}
+
 // A database that fails is a failure, said as one, reading a customer's
 // autopay for staff and turning it off: reading the customer, the
 // subscriptions it pays, or its charges this year.

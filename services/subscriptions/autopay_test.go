@@ -20,7 +20,10 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/testsupport"
@@ -250,6 +253,69 @@ func TestAPauseAutopayMade(t *testing.T) {
 	}
 }
 
+// A pause autopay made that staff resume, or whose customer turns autopay
+// off, between the pass finding it and locking it, is left as it then is:
+// resumed by staff, or paused still, and the pass resumes nothing.
+func TestAPauseAutopayMadeChangedMeanwhile(t *testing.T) {
+	tests := []struct {
+		name      string
+		meanwhile func(t *testing.T, w *world, sub models.Subscription, c *models.Customer)
+		status    string
+		// resumedBy are the kinds of whoever the trail says resumed it.
+		resumedBy []string
+	}{
+		{"staff resumed it", func(t *testing.T, w *world, sub models.Subscription, _ *models.Customer) {
+			if err := w.svc.Resume(t.Context(), sam, sub.ID); err != nil {
+				t.Fatal(err)
+			}
+		}, models.SubscriptionActive, []string{models.ActorStaff}},
+		{"its customer turned autopay off", func(t *testing.T, w *world, _ models.Subscription, c *models.Customer) {
+			w.autopay(t, c, models.AutopayOff)
+		}, models.SubscriptionPaused, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			sub := w.active(t)
+			var c models.Customer
+			if err := w.db.Take(&c, sub.CustomerID).Error; err != nil {
+				t.Fatal(err)
+			}
+			w.autopay(t, &c, models.AutopayOn)
+			w.pausedByAutopay(t, sub)
+			w.on("2027-01-20")
+			changed := false
+			name := "test:changed once the pause was found"
+			if err := w.db.Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
+				if changed || tx.Statement.Table != "subscriptions" {
+					return
+				}
+				changed = true
+				tt.meanwhile(t, w, sub, &c)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = w.db.Callback().Query().Remove(name) })
+
+			w.runDue(t, "2027-01-20")
+			if got := w.sub(t, sub.ID); !changed || got.Status != tt.status {
+				t.Fatalf("changed meanwhile %v; the subscription is %s", changed, got.Status)
+			}
+			var trail []models.Activity
+			if err := w.db.Where("action = ?", subscriptions.ActionResumed).Order("id").Find(&trail).Error; err != nil {
+				t.Fatal(err)
+			}
+			var by []string
+			for _, e := range trail {
+				by = append(by, e.ActorKind)
+			}
+			if !slices.Equal(by, tt.resumedBy) {
+				t.Errorf("resumed by %v, want %v", by, tt.resumedBy)
+			}
+		})
+	}
+}
+
 // A pass that cannot find the pauses autopay made, or read a customer of
 // one, says so, and leaves the subscription paused.
 func TestAPauseAutopayMadeThatCannotEnd(t *testing.T) {
@@ -413,6 +479,13 @@ func TestAutopayNext(t *testing.T) {
 		}, ""},
 		{"a subscription that does not send itself", changed("send_itself", false), ""},
 		{"a paused subscription", changed("status", models.SubscriptionPaused), ""},
+		{"a cancelled subscription, which runs no more", func(t *testing.T, w *world, c *models.Customer) {
+			sub := w.charging(t, c, "2027-01-01")
+			w.set(t, sub, "status", models.SubscriptionActive)
+			if err := w.svc.Cancel(t.Context(), audit.Contact(*c), *c, sub.ID, "Moving on."); err != nil {
+				t.Fatal(err)
+			}
+		}, ""},
 		{"an ended subscription", changed("status", models.SubscriptionEnded), ""},
 		{"a subscription in another currency", changed("currency", "CAD"), ""},
 	}

@@ -137,6 +137,28 @@ func TestTheInvoiceCreditIsOfferedOn(t *testing.T) {
 	}
 }
 
+// Asked for no customers, as a list with nobody holding credit would ask,
+// the invoices credit can be used on are none, and nothing is read for
+// them: here a database that would fail the read.
+func TestTheInvoiceCreditIsOfferedOnForNobody(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		cs   []models.Customer
+	}{
+		{"none given", nil},
+		{"an empty list", []models.Customer{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+			on, err := w.svc.UseOn(t.Context(), tt.cs)
+			if err != nil || on == nil || len(on) != 0 {
+				t.Fatalf("UseOn = %v, %v; want an empty map", on, err)
+			}
+		})
+	}
+}
+
 // Credit is used only on an invoice of the customer's that is owed and can
 // be paid something now, and only from credit they have in its currency:
 // another customer's invoice, a void one and a number nobody has are not

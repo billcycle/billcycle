@@ -176,6 +176,7 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"open: counting the view", nil, op(testsupport.Update, "document_links", 0), open, "record that a link was opened"},
 		{"open: the trail", nil, op(testsupport.Create, "activity", 0), open, "record invoices.viewed"},
 		{"open: its lines", nil, q("invoice_lines", 0), open, "read the invoice's lines"},
+		{"open: what paid it", nil, q("payment_allocations", 0), open, "read the invoices' payments"},
 
 		{"renew: the link", nil, q("document_links", 0), renew, "find a link"},
 		{"renew: the invoice", nil, q("invoices", 0), renew, "find the linked invoice"},

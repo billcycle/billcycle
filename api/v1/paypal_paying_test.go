@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpaypal"
 	"github.com/billcycle/billcycle/services/payments/paypal"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // palPayBody is what the portal's Pay page and an invoice's link offer of
@@ -295,6 +296,64 @@ func TestWhatComesOfPayPal(t *testing.T) {
 			t.Fatalf("settled: %s", rec.Body)
 		}
 	})
+}
+
+// The stand-in's dashboard says so when a capture it settled cannot be
+// handed over or tried: a request that ends while the event is being handed
+// over is answered as one the client closed, and a database that fails as
+// the events waiting are tried is a failure, said as one. Neither records
+// the payment.
+func TestSettlingAHeldBackCaptureThatFails(t *testing.T) {
+	settles := func(token string, sam *http.Cookie) request {
+		return request{method: http.MethodPost, path: "/api/v1/admin/dev/paypal/" + token + "/events", cookie: sam,
+			body: map[string]any{"kind": devpaypal.SimulateComplete}}
+	}
+	for _, tt := range []struct {
+		name   string
+		settle func(t *testing.T, a *api, req request) *httptest.ResponseRecorder
+		status int
+		code   string
+	}{
+		{"handing the event over", func(t *testing.T, a *api, req request) *httptest.ResponseRecorder {
+			ctx, hangUp := context.WithCancel(t.Context())
+			defer hangUp()
+			release := make(chan struct{})
+			defer close(release)
+			// The webhook takes its time with the event, and the client
+			// hangs up meanwhile.
+			a.pal.Attach(func(context.Context, http.Header, []byte) error {
+				hangUp()
+				<-release
+				return nil
+			})
+			return a.doWith(ctx, req)
+		}, 499, "client_closed_request"},
+		{"trying the events waiting", func(t *testing.T, a *api, req request) *httptest.ResponseRecorder {
+			testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_events"})
+			return a.do(req)
+		}, http.StatusInternalServerError, "internal_error"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := standIn(t)
+			sam := billing(t, a)
+			kestrel := a.kestrelSignedIn()
+			sent := sentDraft(t, a, sam)
+			token, ref := opensPayPal(t, a, "/api/v1/portal/payments", kestrel, map[string]any{
+				"invoices": []string{sent.Number}, "amount": 0, "method": models.MethodPayPal,
+			})
+			a.answer(token, devpaypal.AnswerPending, "")
+			expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments/" + ref + "/returns",
+				cookie: kestrel}), http.StatusOK, "")
+			var rec *httptest.ResponseRecorder
+			t.Run("failing", func(t *testing.T) {
+				rec = tt.settle(t, a, settles(token, sam))
+			})
+			expect(t, rec, tt.status, tt.code)
+			if n := a.rows(&models.Payment{}); n != 0 {
+				t.Errorf("%d payments recorded", n)
+			}
+		})
+	}
 }
 
 // Whoever has an invoice's link pays it with PayPal: PayPal's page sends

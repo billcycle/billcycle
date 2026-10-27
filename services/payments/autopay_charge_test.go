@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/mail"
@@ -810,6 +812,46 @@ func TestAutopayChargingAnInvoicePaidMeanwhile(t *testing.T) {
 				t.Errorf("the trail says %+v", trail)
 			}
 		})
+	}
+}
+
+// An invoice another server tried between this one finding it due and
+// locking it, the try declined and the next set for a later day, is left
+// for that day: no try is made, and nothing of it changes.
+func TestAutopayChargingAnInvoiceTriedMeanwhile(t *testing.T) {
+	w := newWorld(t)
+	svc, _, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardPays))
+	var (
+		tried    bool
+		tryFails error
+	)
+	name := "test:tried by another server once found due"
+	if err := w.db.Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table != "invoices" || tried {
+			return
+		}
+		tried = true
+		tryFails = w.db.Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(map[string]any{
+			"autopay_state": models.AutopayRetrying, "autopay_tries": 1, "autopay_first_on": "2026-12-08",
+			"autopay_last_on": "2026-12-08",
+		}).Error
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.db.Callback().Query().Remove(name) })
+
+	pass(t, svc, "2026-12-08", payments.AutopayPass{})
+	if !tried || tryFails != nil {
+		t.Fatalf("the other server's try: made %v, %v", tried, tryFails)
+	}
+	after := w.reread(t, inv)
+	if after.Status != models.InvoiceDue || after.AutopayState != models.AutopayRetrying || after.AutopayTries != 1 ||
+		after.AutopayHeldUntil != nil {
+		t.Errorf("the invoice is %s, autopay %s, %d tries, held %v", after.Status, after.AutopayState,
+			after.AutopayTries, after.AutopayHeldUntil)
+	}
+	if n := w.tries(t); n != 0 {
+		t.Errorf("%d tries made", n)
 	}
 }
 

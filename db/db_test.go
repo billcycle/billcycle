@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -498,21 +499,40 @@ func TestWithTxStopsRetryingWhenTheContextEnds(t *testing.T) {
 
 	t.Run("while it waits to retry", func(t *testing.T) {
 		gdb := setup(t)
-		ctx, cancel := context.WithCancel(t.Context())
+		going, cancel := context.WithCancel(t.Context())
 		defer cancel()
+		ctx := &endsOnceSeen{Context: going, cancel: cancel}
 
-		// The first wait is at least 10ms, so the context ends during it,
-		// after the attempt has been rolled back.
+		// The attempt over, WithTx looks whether the context has ended,
+		// finds it going and waits. It ends then, however slowly the
+		// machine runs, where a timer could fire after the wait.
 		attempts := 0
 		err := db.WithTx(ctx, gdb, 3, func(*gorm.DB) error {
 			attempts++
-			time.AfterFunc(2*time.Millisecond, cancel)
+			ctx.armed.Store(true)
 			return errConflict
 		})
-		if attempts != 1 || !errors.Is(err, context.Canceled) {
-			t.Fatalf("WithTx = %v after %d attempts, want the cancellation after 1", err, attempts)
+		if attempts != 1 || !errors.Is(err, context.Canceled) || errors.Is(err, errConflict) {
+			t.Fatalf("WithTx = %v after %d attempts, want the cancellation alone after 1", err, attempts)
 		}
 	})
+}
+
+// endsOnceSeen is a context that, once armed, ends just after it is asked
+// whether it has: the moment between WithTx's look at it and the wait that
+// follows, which a test cannot reach from outside.
+type endsOnceSeen struct {
+	context.Context
+	cancel context.CancelFunc
+	armed  atomic.Bool
+}
+
+func (c *endsOnceSeen) Err() error {
+	err := c.Context.Err()
+	if c.armed.Load() {
+		c.cancel()
+	}
+	return err
 }
 
 func TestWithTxHonoursContextCancellation(t *testing.T) {

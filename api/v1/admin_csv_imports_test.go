@@ -101,6 +101,57 @@ func TestUploadingACSVFile(t *testing.T) {
 	}
 }
 
+// A CSV file of customers may fill in the custom fields on customers: the
+// page is sent each, by its key and name, and a column named as one goes to
+// it.
+func TestACSVFileGoesToCustomFields(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	fields := a.addFields(sam, map[string]any{"on": "customer", "kind": "yes_no", "name": "PO required"},
+		map[string]any{"on": "invoice", "kind": "text", "name": "PO number"})
+	var required customFieldBody
+	for _, f := range fields.Items {
+		if f.Name == "PO required" {
+			required = f
+		}
+	}
+	key := fmt.Sprintf("field:%d", required.ID)
+	data := []byte("Company,Email,PO required\nHarbor & Pine Family Dental,billing@harborpine.example,yes\n")
+
+	rec := a.upload(importsPath, sam, "customers.csv", data, map[string]string{"source": "csv", "holds": "customers"})
+	expect(t, rec, http.StatusCreated, "")
+	up := decode[importBody](t, rec)
+	a.importUntil(sam, up.ID, models.ImportCounted)
+	got := a.csvOf(sam, up.ID)
+	if required.ID == 0 || len(got.Fields) != 1 || got.Fields[0].Key != key || got.Fields[0].Name != "PO required" ||
+		len(got.Columns) != 3 || got.Columns[2].To != key || got.Columns[2].First != "yes" {
+		t.Fatalf("counted with a field on customers, %s: %+v", key, got)
+	}
+}
+
+// A CSV file that cannot be read is not counted: its import stops with its
+// problems, each naming the file and the line it is on.
+func TestACSVFileThatCannotBeRead(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sam", samPassword, computerUA)
+	a.runImports()
+	data := []byte("Company,Email\nHarbor & Pine Family Dental,billing@harborpine.example,Ledyard\n")
+
+	rec := a.upload(importsPath, sam, "customers.csv", data, map[string]string{"source": "csv", "holds": "customers"})
+	expect(t, rec, http.StatusCreated, "")
+	got := a.importUntil(sam, decode[importBody](t, rec).ID, models.ImportProblems)
+	if got.Result == nil || len(got.Result.Problems) != 1 || got.Result.MoreProblems != 0 {
+		t.Fatalf("stopped with %+v", got.Result)
+	}
+	if p := got.Result.Problems[0]; p.File != "customers.csv" || p.Line != 2 || p.ID != "" ||
+		p.Text != "this row has 3 values, and the first row names 2 columns." {
+		t.Errorf("the problem is %+v", p)
+	}
+}
+
 // Each kind a CSV file may hold has a sample to download, under its name,
 // for whoever may import.
 func TestDownloadingTheCSVSamples(t *testing.T) {
