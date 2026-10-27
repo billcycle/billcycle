@@ -143,11 +143,28 @@ describe("a try autopay made that the bank declined", () => {
     expect(wrapper!.get(".bc-tl li.danger a").attributes("href")).toBe("/payment-events/evt_3Qd9");
   });
 
-  it("opens the invoice from the whole row of what it was for, a click on its link being the link's own", async () => {
+  it("opens the invoice from the whole row of what it was for", async () => {
     const router = await open();
     await card("What it was for").findAll("tbody td")[2]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0004");
+  });
+
+  it("opens the invoice once from its number in the row, a click on the link being the link's own", async () => {
+    const router = await open();
+    const push = vi.spyOn(router, "push");
+    await card("What it was for").get("tbody a").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0004");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a card with no fee charged none, that the bank gave no reason, and nothing more once autopay is done with it", async () => {
+    await open("/payments/tries/INV-2026-0004/2", viewer, {
+      [TRY]: declinedTryPage({ fee: 0, amount: 103869, reason: "", code: "", state: "waiting", next: "", said: "" }),
+    });
+    expect(lines()).toEqual(["Toward invoices$1,038.69", "FeesNone", "Moved$0.00"]);
+    expect(notice().text()).toBe("No money moved. The bank gave no reason.");
   });
 
   it("says who tried it now, an earlier try with no next, and a bank account with no fee and no code", async () => {
@@ -328,6 +345,30 @@ describe("a try autopay made that the bank declined", () => {
     expect(buttons()).toEqual(["Ask to pay this invoice"]);
   });
 
+  it("leaves the invoice to the customer, by their name, where their contact has none", async () => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
+      [TRY]: declinedTryPage({ code: "authentication_required", state: "kept_due", next: "", said: "", contact: "" }),
+    });
+    expect(notice().text()).toContain("the invoice stays due for Harbor & Pine Dental to pay.");
+  });
+
+  it("reddens in its trail only the provider's word that it was declined", async () => {
+    const event = declinedTryPage().events[0]!;
+    await open("/payments/tries/INV-2026-0004/2", viewer, {
+      [TRY]: declinedTryPage({
+        latest: false,
+        emails: [],
+        events: [event, { ...event, event: "evt_3Qd8", type: "payment_intent.created" }],
+      }),
+    });
+    expect(
+      wrapper!.findAll(".bc-tl li").map((li) => [li.text().split(": ")[1]!.split("Yest")[0], li.classes()]),
+    ).toEqual([
+      ["payment_intent.payment_failed", ["danger"]],
+      ["payment_intent.created", []],
+    ]);
+  });
+
   it("has no trail with nothing in it, and says an event it could not apply failed", async () => {
     await open("/payments/tries/INV-2026-0004/2", viewer, {
       [TRY]: declinedTryPage({ latest: false, emails: [], events: [] }),
@@ -363,6 +404,46 @@ describe("a try autopay made that the bank declined", () => {
     expect(toasts()).toEqual(["PAY-2026-0415 charged: $2,407.42 to Visa ••4242."]);
     expect(notice().text()).toContain("INV-2026-0004 has been paid since.");
     expect(buttons()).toEqual([]);
+  });
+
+  // What came of it is said as Charge says it: a bank payment only starts, and the provider may still be at a card's.
+  it.each([
+    [
+      "that a bank payment started",
+      () =>
+        chargedVisa({
+          status: "pending",
+          method: "bank_account",
+          card: "",
+          bank: "Ledyard Bank",
+          last4: "3307",
+          fee: 0,
+        }),
+      "PAY-2026-0415 started: $2,337.30 from Ledyard Bank ••3307, clearing in a few business days.",
+    ],
+    [
+      "that the provider is still at it",
+      () => null,
+      "Autopay's try is still going through. The invoice shows the payment once it does.",
+    ],
+  ])("tries again now, and says %s", async (_, made, said) => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
+      [TRY_NOW]: () => json({ reference: "try-0011", status: "processing", payment: made() }, 201),
+    });
+    await wrapper!.get("[data-test=try-now]").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([said]);
+  });
+
+  it("asks for the rail's count of failing subscriptions again only for a role that sees it", async () => {
+    await open(
+      "/payments/tries/INV-2026-0004/2",
+      { ...biller, permissions: ["payments.charge"] },
+      { [TRY_NOW]: () => json({ reference: "try-0011", status: "succeeded", payment: chargedVisa() }, 201) },
+    );
+    await wrapper!.get("[data-test=try-now]").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).slice(1)).toEqual([TRY_NOW, TRY]);
   });
 
   it("says why a try now was declined, over the page read again", async () => {

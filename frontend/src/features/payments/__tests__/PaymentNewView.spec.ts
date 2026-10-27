@@ -363,6 +363,17 @@ describe("recording a payment", () => {
     expect(sent(fetchMock, RECORD)).toMatchObject({ amount: 300000, left_over: "give_back" });
   });
 
+  it("keeps it as account credit after all when that is chosen again", async () => {
+    await open("/payments/new", { [RECORD]: () => json(recorded, 201) });
+    await choose("osprey-charter");
+    await amount().setValue("3000");
+    await field<HTMLInputElement>("Mark $501.00 to give back").setValue(true);
+    await field<HTMLInputElement>("Keep $501.00 as account credit").setValue(true);
+    expect(summary()).toContain("Account credit$501.00");
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ amount: 300000, left_over: "credit" });
+  });
+
   it("says nothing of what is left over once the invoices take all of it, whatever was chosen for it", async () => {
     await open("/payments/new", { [RECORD]: () => json(recorded, 201) });
     await choose("osprey-charter");
