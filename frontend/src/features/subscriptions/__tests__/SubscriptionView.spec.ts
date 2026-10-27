@@ -674,6 +674,37 @@ describe("a subscription", () => {
     );
   });
 
+  // A window belongs to the subscription it was opened on: left open as the address changes, as the browser's Back
+  // does, it would open again by itself over the next, to end that one.
+  it("does not open a window of the one left over the one gone to", async () => {
+    const router = await open("/subscriptions/7", {
+      [ONE]: running(),
+      "GET /admin/subscriptions/8": running({ id: 8, name: "Managed hosting" }),
+    });
+    await opens(action("End"), "End this subscription?");
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
+    expect((await opens(action("Pause"), "Pause this subscription?")).classes()).toContain("show");
+    expect(dialog("End this subscription?").classes()).not.toContain("show");
+  });
+
+  it("keeps to the one its address names when the one before it is resumed late, and says it was", async () => {
+    let resumed: (r: Response) => void = () => {};
+    const router = await open("/subscriptions/7", {
+      [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "Sam Ortiz", skip_to: null }),
+      "POST /admin/subscriptions/7/resume": () => new Promise<Response>((resolve) => (resumed = resolve)),
+      "GET /admin/subscriptions/8": running({ id: 8, name: "Managed hosting" }),
+    });
+    await action("Resume").trigger("click");
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    resumed(json(running()));
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
+    expect(toasts()).toEqual(["It runs again. The next invoice is on Jan 1, 2027."]);
+  });
+
   it("is the not-found page for one nobody has, and says when one could not be read", async () => {
     const router = await open("/subscriptions/99", {
       "GET /admin/subscriptions/99": () => json({ error: "There is no subscription 99.", code: "not_found" }, 404),

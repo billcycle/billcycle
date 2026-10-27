@@ -230,9 +230,12 @@ const skipping = ref(false);
 const ending = ref(false);
 const resuming = ref(false);
 
-// acted shows the page as an action left it, and says what it did.
+// acted shows the page as an action left it, and says what it did. An action on one whose address has been left since
+// is said too, but the page is another's by then.
 function acted(page: SubscriptionPage, said: string): void {
-  sub.value = page;
+  if (page.id === id.value) {
+    sub.value = page;
+  }
   toasts.success(said);
 }
 function ranNow(page: SubscriptionPage): void {
@@ -700,6 +703,10 @@ watch(
     sub.value = null;
     customer.value = null;
     loadError.value = "";
+    // A window left open belongs to the one whose address has been left: it would open again by itself over this one.
+    for (const open of [running, pausing, skipping, ending, keeping, endingNow]) {
+      open.value = false;
+    }
     try {
       const s = await getSubscription(now);
       if (id.value !== now) {
