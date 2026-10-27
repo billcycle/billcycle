@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, sent } from "@/__tests__/answer";
+import { answer, asked, sent } from "@/__tests__/answer";
 import { json, lee, sam } from "@/__tests__/staff";
 import type { Session } from "@/features/profile/api";
 import ProfilePassword from "@/features/profile/components/ProfilePassword.vue";
@@ -123,6 +123,20 @@ describe("changing your password", () => {
   it("says nothing of when it was changed for an account that has none it chose", async () => {
     const w = await open({ ...lee, must_choose_password: false });
     expect(w.find(".bc-sub").exists()).toBe(false);
+  });
+
+  it("sends nothing while the two copies do not match, and says so until they do", async () => {
+    answer(fetchMock, { [PUT]: { signed_out: [] } });
+    const w = await open(sam);
+    await type(w, "harbor-lantern-41", "quiet-ledger-maple-77", "quiet-ledger-maple-7");
+    expect(said(w, "Type it again")).toBe("The two copies do not match.");
+    await change(w);
+    expect(asked(fetchMock)).toEqual([]);
+    expect(said(w, "Type it again")).toBe("The two copies do not match.");
+    await field(w, "Type it again").setValue("quiet-ledger-maple-77");
+    expect(said(w, "Type it again")).toBeNull();
+    await change(w);
+    expect(asked(fetchMock)).toEqual([PUT]);
   });
 
   it.each([
