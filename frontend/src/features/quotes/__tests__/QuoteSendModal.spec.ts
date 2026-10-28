@@ -140,17 +140,31 @@ describe("the quote's send window", () => {
 
   it("sends the email as changed, and says it was sent once it has closed", async () => {
     const { w, sends } = await open();
+    await labelled("To").setValue("ava@northwindcycles.example");
+    await labelled("To").trigger("keydown", { key: "Enter" });
+    expect(chips()).toEqual(["shop@northwindcycles.example", "ava@northwindcycles.example"]);
     await labelled("Subject").setValue("Your quote");
+    await labelled("Message").setValue("Hi Ava,\n\nAs we said.");
     await labelled("Attach the PDF").setValue(false);
     await submit();
     expect(sends).toHaveBeenCalledWith({
-      to: ["shop@northwindcycles.example"],
+      to: ["shop@northwindcycles.example", "ava@northwindcycles.example"],
       subject: "Your quote",
-      message: email.message,
+      message: "Hi Ava,\n\nAs we said.",
       attach_pdf: false,
     });
     expect(w.emitted("sent")).toEqual([[sentQuote()]]);
     expect(w.emitted("update:open")).toEqual([[false]]);
+  });
+
+  it("sends nothing when it is closed by its own button", async () => {
+    const { w, sends } = await open();
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await hidden;
+    expect(w.emitted("update:open")).toEqual([[false]]);
+    expect(w.emitted("sent")).toBeUndefined();
+    expect(sends).not.toHaveBeenCalled();
   });
 
   it("extends with a last day first, which starts as the one Settings gives", async () => {

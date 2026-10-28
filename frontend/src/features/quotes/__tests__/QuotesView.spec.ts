@@ -164,6 +164,15 @@ describe("Quotes", () => {
     await router.push("/quotes?status=pending&q=office");
     await flushPromises();
     expect(wrapper!.get(".alert-info b").text()).toBe("2 quotes waiting: €900.00 once.");
+    // Nothing billed once is said as nothing, in the business's currency.
+    answer(fetchMock, {
+      "GET /admin/quotes": quoteList([harbor], {
+        figures: { ...figures, waiting: { ...figures.waiting, count: 1, once: [{ currency: "USD", amount: 0 }] } },
+      }),
+    });
+    await router.push("/quotes?status=pending");
+    await flushPromises();
+    expect(wrapper!.get(".alert-info b").text()).toBe("1 quote waiting: $0.00 once and $485.00 a month.");
     // Another tab has neither.
     await router.push("/quotes?status=draft");
     await flushPromises();
