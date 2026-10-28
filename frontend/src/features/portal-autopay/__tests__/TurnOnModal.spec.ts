@@ -4,15 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
+import { fakeStripe } from "@/__tests__/stripe";
 import { autopayOff, autopayOn, said as agreeTo, visa } from "@/features/portal-autopay/__tests__/autopay";
 import type { Autopay } from "@/features/portal-autopay/api";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
 import type { SavedMethod } from "@/features/portal-pay/api";
+import { stripeFor } from "@/features/portal-pay/stripe";
 import { care, hosting, line, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
+vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -24,6 +27,7 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   fetchMock.mockReset();
+  vi.mocked(stripeFor).mockReset();
   vi.mocked(leaveFor).mockClear();
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
@@ -77,6 +81,12 @@ const submit = async () => {
   await dialog().get("form").trigger("submit");
   await flushPromises();
 };
+async function typeCard(number = "4242 4242 4242 4242"): Promise<void> {
+  await dialog().get('input[autocomplete="cc-number"]').setValue(number);
+  await dialog().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+  await dialog().get('input[autocomplete="cc-csc"]').setValue("123");
+  await dialog().get('input[autocomplete="postal-code"]').setValue("04101");
+}
 const toasts = () => useToastsStore().items.map((t) => [t.kind, t.message]);
 
 describe("turning autopay on", () => {
@@ -149,10 +159,7 @@ describe("turning autopay on", () => {
   it("saves a new card for autopay, agreed as it is saved", async () => {
     await open(autopayOff, { [SAVE]: { ...visa, id: 4 }, "GET /portal/autopay": autopayOn });
     expect(rows()).toEqual(["Card or bank account Saved by Stripe. A card adds the 3% fee; a bank account has none"]);
-    await dialog().get('input[autocomplete="cc-number"]').setValue("4242 4242 4242 4242");
-    await dialog().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
-    await dialog().get('input[autocomplete="cc-csc"]').setValue("123");
-    await dialog().get('input[autocomplete="postal-code"]').setValue("04101");
+    await typeCard();
     await submit();
     expect(sent(fetchMock, SAVE)).toEqual({
       method: "card",
@@ -176,10 +183,7 @@ describe("turning autopay on", () => {
           409,
         ),
     });
-    await dialog().get('input[autocomplete="cc-number"]').setValue("4242 4242 4242 4242");
-    await dialog().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
-    await dialog().get('input[autocomplete="cc-csc"]').setValue("123");
-    await dialog().get('input[autocomplete="postal-code"]').setValue("04101");
+    await typeCard();
     await submit();
     expect(agree()).toBe("What you agree to I agree to be charged.");
     expect(dialog().text()).toContain("What you agree to has changed.");
@@ -439,5 +443,179 @@ describe("turning autopay on with a PayPal account", () => {
       "What you agree to has changed. Read it again before you turn autopay on.",
     );
     expect(leaveFor).not.toHaveBeenCalled();
+  });
+});
+
+// A new card its bank wants approved: the bank's window is the development stand-in's, over the page with this one put
+// away, as over Payment methods.
+const BANK = "POST /dev/authentications";
+const CARD_SETUP = "POST /portal/payment-methods/setups/seti_1";
+const approval = () =>
+  json(
+    {
+      error: "Your bank wants you to approve this card.",
+      code: "payment_requires_action",
+      details: { client_secret: "seti_1_secret_2", setup: "seti_1" },
+    },
+    402,
+  );
+const bankWindow = () => modal(1);
+// The stand-in's card whose bank asks for approval.
+const ASKS = "4000 0025 0000 3155";
+
+describe("a card for autopay the bank wants approved", () => {
+  // Off, with a Visa saved, which the window opens on.
+  const withVisa: Autopay = { ...autopayOn, status: "off", method: null, agreement: null };
+  // A new card chosen in place of the Visa, on its due date, and typed: what the window is put away with.
+  async function another(): Promise<void> {
+    await dialog().findAll(".bc-method input")[1]!.setValue(true);
+    await dialog().get("fieldset").findAll("input")[1]!.setValue(true);
+    await typeCard(ASKS);
+    const shown = once(bankWindow(), "shown.bs.modal");
+    await submit();
+    await shown;
+  }
+  const isAsItWas = () => {
+    expect(chosen()).toBe("0");
+    expect(dialog().get<HTMLInputElement>("fieldset input:checked").element.value).toBe("due");
+    expect(dialog().get<HTMLInputElement>('input[autocomplete="cc-number"]').element.value).toBe(ASKS);
+  };
+
+  it("puts the window away for the bank's, and turns autopay on once the card is approved", async () => {
+    await open(autopayOff, {
+      [SAVE]: approval,
+      [BANK]: () => new Response(null, { status: 204 }),
+      [CARD_SETUP]: { ...visa, id: 4 },
+      "GET /portal/autopay": autopayOn,
+    });
+    await typeCard(ASKS);
+    const away = once(dialog(), "hidden.bs.modal");
+    const shown = once(bankWindow(), "shown.bs.modal");
+    await submit();
+    await away;
+    await shown;
+    expect(bankWindow().get(".modal-title").text()).toBe("Approve this card");
+    const hidden = once(bankWindow(), "hidden.bs.modal");
+    await bankWindow().get("form").trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(sent(fetchMock, BANK)).toEqual({ client_secret: "seti_1_secret_2", approve: true });
+    // What was agreed to goes with the card, asked after once it is approved.
+    expect(sent(fetchMock, CARD_SETUP)).toEqual({
+      replaces: 0,
+      autopay: { charge_on: "issued", words: agreeTo("this card or bank account", issued) },
+    });
+    expect(wrapper!.emitted("changed")).toEqual([[autopayOn]]);
+    expect(toasts()).toEqual([["success", "Autopay is on. Visa ••4242 pays each invoice of this subscription."]]);
+    expect(dialog().classes()).not.toContain("show");
+  });
+
+  it("comes back as it was, saying the card wasn't approved, once the bank's window is closed unanswered", async () => {
+    await open(withVisa, { [SAVE]: approval });
+    await another();
+    const back = once(dialog(), "shown.bs.modal");
+    await bankWindow().get(".btn-close").trigger("click");
+    await back;
+    expect(said(dialog().get(".alert-danger"))).toBe(
+      "The card wasn't approved. Nothing was saved. Save it again to approve it, or try another card.",
+    );
+    isAsItWas();
+    // Closed, and opened again from the page, it starts afresh.
+    await wrapper!.setProps({ open: false });
+    await once(dialog(), "hidden.bs.modal");
+    const shown = once(dialog(), "shown.bs.modal");
+    await wrapper!.setProps({ open: true });
+    await shown;
+    expect(dialog().find(".alert-danger").exists()).toBe(false);
+    expect(chosen()).toBe(String(visa.id));
+  });
+
+  it("comes back as it was, marking the card the bank refused", async () => {
+    await open(withVisa, {
+      [SAVE]: approval,
+      [BANK]: () => new Response(null, { status: 204 }),
+      [CARD_SETUP]: () =>
+        json(
+          {
+            error: "Your card wasn't approved. Nothing was saved.",
+            code: "payment_failed",
+            details: { code: "setup_intent_authentication_failure" },
+          },
+          402,
+        ),
+    });
+    await another();
+    const back = once(dialog(), "shown.bs.modal");
+    await bankWindow().findAll(".modal-footer button")[0]!.trigger("click");
+    await back;
+    expect(sent(fetchMock, BANK)).toEqual({ client_secret: "seti_1_secret_2", approve: false });
+    expect(said(dialog().get(".alert-danger"))).toBe(
+      "The card wasn't approved. Your bank didn't approve it, and nothing was saved. Try another card.",
+    );
+    expect(dialog().get('input[autocomplete="cc-number"]').classes()).toContain("is-invalid");
+    isAsItWas();
+  });
+
+  it("comes back with the words as they are now, when they changed while the bank was asked", async () => {
+    await open(withVisa, {
+      [SAVE]: approval,
+      [BANK]: () => new Response(null, { status: 204 }),
+      [CARD_SETUP]: () =>
+        json(
+          {
+            error: "What you agree to has changed. Read it again before you turn autopay on.",
+            code: "words_changed",
+            details: { words: "I agree to be charged." },
+          },
+          409,
+        ),
+    });
+    await another();
+    const back = once(dialog(), "shown.bs.modal");
+    await bankWindow().get("form").trigger("submit");
+    await back;
+    expect(said(dialog().get(".alert-danger"))).toBe(
+      "What you agree to has changed. Read it again before you turn autopay on.",
+    );
+    expect(agree()).toBe("What you agree to I agree to be charged.");
+    isAsItWas();
+  });
+
+  it("is approved with Stripe.js under Stripe, and comes back to say when that can't be loaded", async () => {
+    const fake = fakeStripe();
+    vi.mocked(stripeFor).mockResolvedValue(fake.stripe);
+    const onStripe: Autopay = { ...autopayOff, provider: "stripe", publishable_key: "pk_test_51Pharbor" };
+    await open(onStripe, { [SAVE]: approval });
+    await flushPromises();
+    // Nothing can be agreed to until Stripe has drawn its field.
+    const turnOn = () => dialog().get(".modal-footer button[type=submit]");
+    expect(turnOn().attributes("disabled")).toBeDefined();
+    await submit();
+    expect(asked(fetchMock)).toEqual([]);
+    fake.ready();
+    await flushPromises();
+    expect(turnOn().attributes("disabled")).toBeUndefined();
+
+    vi.mocked(stripeFor).mockResolvedValue(null);
+    const back = once(dialog(), "shown.bs.modal");
+    await submit();
+    await back;
+    expect(sent(fetchMock, SAVE)).toMatchObject({ method: "card", token: "ctok_1Harbor" });
+    expect(said(dialog().get(".alert-danger"))).toBe(
+      "The card field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks " +
+        "js.stripe.com, then try again.",
+    );
+
+    // Tried again, it is approved, and autopay is on.
+    vi.mocked(stripeFor).mockResolvedValue(fake.stripe);
+    answer(fetchMock, { [SAVE]: approval, [CARD_SETUP]: { ...visa, id: 4 }, "GET /portal/autopay": autopayOn });
+    const gone = once(dialog(), "hidden.bs.modal");
+    await submit();
+    await gone;
+    await flushPromises();
+    expect(stripeFor).toHaveBeenLastCalledWith("pk_test_51Pharbor");
+    expect(fake.stripe.handleNextAction).toHaveBeenCalledWith({ clientSecret: "seti_1_secret_2" });
+    expect(wrapper!.emitted("changed")).toEqual([[autopayOn]]);
+    expect(document.body.querySelectorAll(".modal")).toHaveLength(1);
   });
 });

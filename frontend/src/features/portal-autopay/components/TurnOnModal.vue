@@ -182,7 +182,6 @@ const saving = useSaveMethod(
     },
     back: () => {
       if (away) {
-        away = false;
         open.value = true;
       }
     },
@@ -217,9 +216,14 @@ const notSavedSaid = computed(
 
 // Each time it opens, it starts from what autopay is now: the first saved method it may charge, or a new one, a card
 // or bank account before a PayPal account, as the drawing's rows come, and the day the customer chose, with the words
-// that follow them. Back from PayPal's page with no account saved, PayPal is chosen, and why is kept.
+// that follow them. Back from the bank's window with no card saved, it comes back as it was put away, with what was
+// chosen and typed, and why. Back from PayPal's page with no account saved, PayPal is chosen, and why is kept.
 watch(open, (now) => {
-  if (!now || away) {
+  if (!now) {
+    return;
+  }
+  if (away) {
+    away = false;
     return;
   }
   const back = palBack;
