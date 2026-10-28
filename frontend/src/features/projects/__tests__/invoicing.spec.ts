@@ -52,6 +52,12 @@ describe("time invoiced", () => {
       "Move day: network and phones | 12-08 · Sam Ortiz | 75",
     ]);
     expect(lines("entry", [])).toEqual([]);
+    // Oldest first, however the entries come.
+    u.entries.reverse();
+    expect(lines("entry", [101, 103])).toEqual([
+      "Move day: network and phones | 11-25 · Priya Nair | 240",
+      "Move day: network and phones | 12-08 · Sam Ortiz | 75",
+    ]);
   });
 
   it("calls an entry on no task with no note by the line's name, and puts the same day's in the order made", () => {

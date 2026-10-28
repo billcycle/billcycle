@@ -297,6 +297,113 @@ describe("a new project", () => {
     expect(win().find(".alert-danger").text()).toBe("No.");
   });
 
+  // A project may be led by those who log time, which whoever starts it may not.
+  it("is led by nobody until one is chosen, where whoever starts it may not lead one", async () => {
+    await open(null, {
+      "GET /admin/projects/choices": { ...choices(), leads: choices().leads.filter((m) => m.id !== sam.id) },
+      "POST /admin/projects": () => json(openedMove, 201),
+    });
+    expect(options("Lead")).toEqual(["Nobody", "Priya Nair"]);
+    expect(chosen("Lead")).toBe("Nobody");
+    await submit();
+    expect(sent(fetchMock, "POST /admin/projects")).toMatchObject({ lead: null });
+    await field("Lead").setValue("3");
+    await submit();
+    expect(sent(fetchMock, "POST /admin/projects")).toMatchObject({ lead: 3 });
+  });
+
+  // The quotes of a customer chosen by mistake, or why they could not be read, are nothing to the next one.
+  it.each<[string, () => Response]>([
+    ["read", () => json(choices(true))],
+    ["refused", () => json({ code: "internal_error", error: "internal error" }, 500)],
+  ])("keeps to the customer chosen when the quotes of the one before are %s late", async (_what, late) => {
+    let before: (r: Response) => void = () => {};
+    await open(null, {
+      "GET /admin/projects/choices?customer=kestrel-law": () => new Promise<Response>((resolve) => (before = resolve)),
+      "GET /admin/projects/choices?customer=maple-co": choices(),
+    });
+    await field("Customer").setValue("kestrel-law");
+    await field("Customer").setValue("maple-co");
+    await flushPromises();
+    before(late());
+    await flushPromises();
+    expect(options("From a quote")).toEqual(["None"]);
+    expect(win().find(".alert-danger").exists()).toBe(false);
+  });
+
+  it.each([
+    ["name", "Name", "Another project of theirs has that name."],
+    ["due_on", "Due", "The day it is due is before it starts."],
+    ["lead", "Lead", "Priya Nair does not log time."],
+    ["quote", "From a quote", "Another project started from that quote."],
+  ])("says a refusal of its %s under it", async (refused, label, error) => {
+    await open(null, {
+      "POST /admin/projects": () => json({ code: "validation_failed", error, details: { field: refused } }, 422),
+    });
+    expect(field(label).classes()).not.toContain("is-invalid");
+    await submit();
+    expect(under(label)).toBe(error);
+    expect(field(label).classes()).toContain("is-invalid");
+    expect(win().find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("says a refusal of how it is billed under the three ways", async () => {
+    await open(null, {
+      "POST /admin/projects": () =>
+        json({ code: "validation_failed", error: "Choose how it is billed.", details: { field: "billing" } }, 422),
+    });
+    await submit();
+    expect(win().get("[role=radiogroup] + .invalid-feedback").text()).toBe("Choose how it is billed.");
+    expect(radio("hourly").classes()).toContain("is-invalid");
+    expect(win().find(".alert-danger").exists()).toBe(false);
+  });
+
+  // An amount left empty is sent as nothing, for the server to refuse in its own words.
+  it("says a refusal of its milestones under them, and forgets one of a row as the rows change", async () => {
+    const refuse = (error: string, refused: string) => () =>
+      json({ code: "validation_failed", error, details: { field: refused } }, 422);
+    await open(null, { "POST /admin/projects": refuse("The milestones add up to nothing.", "milestones") });
+    await radio("fixed").setValue(true);
+    await win().find("[data-test=milestones] .btn-sm").trigger("click");
+    await inputs(0)[0]!.setValue("Design");
+    await inputs(1)[0]!.setValue("Build");
+    await submit();
+    expect(sent(fetchMock, "POST /admin/projects")).toMatchObject({
+      milestones: [
+        { name: "Design", amount: 0 },
+        { name: "Build", amount: 0 },
+      ],
+    });
+    const said = () =>
+      win()
+        .findAll("[data-test=milestones] .invalid-feedback")
+        .map((e) => e.text());
+    expect(said()).toEqual(["The milestones add up to nothing."]);
+    expect(milestones()[0]!.find(".invalid-feedback").exists()).toBe(false);
+
+    // What is wrong with the second row is not said of the row that takes its place.
+    answer(fetchMock, { "POST /admin/projects": refuse("Build needs an amount.", "milestones.1.amount") });
+    await submit();
+    expect(milestones()[1]!.find(".invalid-feedback").text()).toBe("Build needs an amount.");
+    await milestones()[0]!.find("button").trigger("click");
+    expect(milestones()).toHaveLength(1);
+    expect(said()).toEqual([]);
+  });
+
+  it("starts one project, however often it is sent before the answer comes", async () => {
+    let answered: (r: Response) => void = () => {};
+    const w = await open(null, {
+      "POST /admin/projects": () => new Promise<Response>((resolve) => (answered = resolve)),
+    });
+    void win().get("form").trigger("submit");
+    await win().get("form").trigger("submit");
+    expect(asked(fetchMock).filter((a) => a.startsWith("POST"))).toHaveLength(1);
+    expect(button("Create project").attributes("disabled")).toBeDefined();
+    answered(json(openedMove, 201));
+    await flushPromises();
+    expect(w.emitted("saved")).toEqual([[openedMove, true]]);
+  });
+
   it("says why the choices could not be read, and sends nothing until they are", async () => {
     await open(null, {
       "GET /admin/projects/choices": () => json({ code: "internal_error", message: "internal error" }, 500),
@@ -305,6 +412,11 @@ describe("a new project", () => {
     expect(button("Create project").attributes("disabled")).toBeDefined();
     await submit();
     expect(asked(fetchMock).filter((a) => a.startsWith("POST"))).toEqual([]);
+    // Nor is an amount typed read as money until its currency is known.
+    await radio("fixed").setValue(true);
+    await inputs(0)[1]!.setValue("3000");
+    expect(win().find("[data-test=milestones] .input-group-text").text()).toBe("");
+    expect(win().find("[data-test=milestones-total]").text()).toBe("Total");
   });
 });
 
