@@ -51,7 +51,7 @@ const emit = defineEmits<{ changed: [a: Autopay] }>();
 const { t, locale } = useI18n();
 const words = useAutopayWords();
 const toasts = useToastsStore();
-const ids = { when: useId(), ways: useId() };
+const ids = { when: useId(), ways: useId(), with: useId() };
 
 const a = computed(() => props.autopay);
 const first = computed(() => props.sub.status === "scheduled");
@@ -307,6 +307,7 @@ watch(
           v-model="choice"
           class="form-check-input flex-none m-0"
           type="radio"
+          :name="ids.with"
           :value="m.id"
           :aria-label="words.method(m)"
         />
@@ -320,7 +321,14 @@ watch(
         <span class="small text-body-secondary text-nowrap">{{ feeTag(m) }}</span>
       </label>
       <label v-if="offersNew" class="bc-method" :class="{ on: choice === 0 }">
-        <input v-model="choice" class="form-check-input flex-none m-0" type="radio" :value="0" :aria-label="newTitle" />
+        <input
+          v-model="choice"
+          class="form-check-input flex-none m-0"
+          type="radio"
+          :name="ids.with"
+          :value="0"
+          :aria-label="newTitle"
+        />
         <span class="bc-brand" aria-hidden="true"><i class="bi bi-credit-card"></i></span>
         <span class="grow">
           <span class="d-block fw-semibold">{{ newTitle }}</span>
@@ -332,6 +340,7 @@ watch(
           v-model="choice"
           class="form-check-input flex-none m-0"
           type="radio"
+          :name="ids.with"
           :value="PAYPAL"
           :aria-label="t('portalAutopay.newPayPal')"
         />
@@ -376,7 +385,14 @@ watch(
       </p>
       <div v-else class="small">
         <div v-for="d in CHARGE_ONS" :key="d" class="form-check">
-          <input :id="`${ids.when}-${d}`" v-model="day" class="form-check-input" type="radio" :value="d" />
+          <input
+            :id="`${ids.when}-${d}`"
+            v-model="day"
+            class="form-check-input"
+            type="radio"
+            :name="ids.when"
+            :value="d"
+          />
           <label class="form-check-label" :for="`${ids.when}-${d}`">
             {{ words.choice(d, sub.next, first, sub.today).label
             }}<span v-if="sub.next" class="text-body-secondary text-nowrap">

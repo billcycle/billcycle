@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, reactive, useTemplateRef, watch } from "vue";
+import { computed, reactive, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { PayMethod } from "@/features/portal-pay/api";
@@ -41,6 +41,7 @@ const props = withDefaults(
   { saving: false, feesOff: false },
 );
 const { t } = useI18n();
+const ids = { ways: useId() };
 const business = useBusinessStore();
 const devCard = useTemplateRef<InstanceType<typeof DevCardField>>("devCard");
 const devBank = useTemplateRef<InstanceType<typeof DevBankField>>("devBank");
@@ -80,7 +81,7 @@ defineExpose({ ready, token, refuse });
   <div class="bc-payel">
     <div class="bc-paytabs" role="radiogroup" :aria-labelledby="labelledby">
       <label v-for="m in methods" :key="m" class="bc-paytab" :class="{ on: method === m }">
-        <input v-model="method" class="visually-hidden" type="radio" :value="m" />
+        <input v-model="method" class="visually-hidden" type="radio" :name="ids.ways" :value="m" />
         <i class="bi" :class="m === 'card' ? 'bi-credit-card' : 'bi-bank'" aria-hidden="true"></i>
         {{ t(`portalPay.methods.${m}`) }}
         <span v-if="!feesOff" class="fw-normal small">

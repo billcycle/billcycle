@@ -73,7 +73,7 @@ const router = useRouter();
 const business = useBusinessStore();
 const session = usePortalSessionStore();
 const viewing = computed(() => session.me?.viewing != null);
-const ids = { all: useId(), part: useId(), partBox: useId(), partHelp: useId(), how: useId() };
+const ids = { much: useId(), all: useId(), part: useId(), partBox: useId(), partHelp: useId(), how: useId() };
 // PAYPAL is what using is while PayPal is chosen, as no saved one has an ID below 1.
 const PAYPAL = -1;
 
@@ -418,12 +418,26 @@ const sub = computed(() => {
                 </label>
               </div>
               <div class="form-check">
-                <input :id="ids.all" v-model="whole" class="form-check-input" type="radio" :value="true" />
+                <input
+                  :id="ids.all"
+                  v-model="whole"
+                  class="form-check-input"
+                  type="radio"
+                  :name="ids.much"
+                  :value="true"
+                />
                 <label class="form-check-label" :for="ids.all">{{ t("portalPay.all", { amount: say(due) }) }}</label>
               </div>
               <template v-if="pay.least > 0">
                 <div class="form-check mt-1">
-                  <input :id="ids.part" v-model="whole" class="form-check-input" type="radio" :value="false" />
+                  <input
+                    :id="ids.part"
+                    v-model="whole"
+                    class="form-check-input"
+                    type="radio"
+                    :name="ids.much"
+                    :value="false"
+                  />
                   <label class="form-check-label" :for="ids.part">{{ t("portalPay.part") }}</label>
                 </div>
                 <div class="ps-4 mt-2" style="max-width: 16rem">
@@ -476,6 +490,7 @@ const sub = computed(() => {
                     v-model="using"
                     class="form-check-input flex-none m-0"
                     type="radio"
+                    :name="ids.how"
                     :value="m.id"
                     :aria-label="savedName(m)"
                   />
@@ -493,6 +508,7 @@ const sub = computed(() => {
                     v-model="using"
                     class="form-check-input flex-none m-0"
                     type="radio"
+                    :name="ids.how"
                     :value="PAYPAL"
                     :aria-label="palSaved ? t('portalPay.paypal.another') : t('portalPay.methods.paypal')"
                   />
@@ -514,6 +530,7 @@ const sub = computed(() => {
                     v-model="using"
                     class="form-check-input flex-none m-0"
                     type="radio"
+                    :name="ids.how"
                     :value="0"
                     :aria-label="anotherTitle"
                   />

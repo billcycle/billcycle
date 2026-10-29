@@ -55,7 +55,14 @@ const ids = { autopay: useId(), when: useId() };
         </p>
         <div v-else class="small">
           <div v-for="d in CHARGE_ONS" :key="d" class="form-check">
-            <input :id="`${ids.when}-${d}`" v-model="day" class="form-check-input" type="radio" :value="d" />
+            <input
+              :id="`${ids.when}-${d}`"
+              v-model="day"
+              class="form-check-input"
+              type="radio"
+              :name="ids.when"
+              :value="d"
+            />
             <label class="form-check-label" :for="`${ids.when}-${d}`">
               {{ autopayWords.choice(d, next, first, today).label
               }}<span v-if="next" class="text-body-secondary text-nowrap">

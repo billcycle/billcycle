@@ -226,6 +226,7 @@ async function turnOff(): Promise<void> {
                 v-model="day"
                 class="form-check-input"
                 type="radio"
+                :name="ids.when"
                 :value="d"
                 :disabled="viewing || choosing"
                 @change="choose"
