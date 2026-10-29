@@ -165,6 +165,16 @@ describe("the Autopay card", () => {
     expect(wrapper!.emitted("changed")).toBeUndefined();
   });
 
+  it("offers neither day for a method autopay may charge no longer, which has no words to agree to", async () => {
+    await open({ ...autopayOn, charge_on: "due", methods: [], words: autopayOff.words });
+    const days = card().findAll<HTMLInputElement>("input[type=radio]");
+    expect(days.map((r) => r.element.disabled)).toEqual([true, true]);
+    expect(days.map((r) => r.element.checked)).toEqual([false, true]);
+    // The rest can still be put right.
+    expect(card().get("a").text()).toBe("Use another method");
+    expect(button(card(), "Turn off autopay").attributes("disabled")).toBeUndefined();
+  });
+
   it("follows the day agreed to elsewhere", async () => {
     await open(autopayOn);
     await wrapper!.setProps({ autopay: { ...autopayOn, charge_on: "due" } });
