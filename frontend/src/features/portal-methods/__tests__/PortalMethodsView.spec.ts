@@ -1036,6 +1036,17 @@ describe("a card that runs out before autopay charges it", () => {
     expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Expires 12/26 · saved Dec 3 Replace Remove");
   });
 
+  it("offers no other card in its place while only a PayPal account can be saved", async () => {
+    const w = await open(
+      { ...harbor, saved: [granite], methods: ["card", "paypal"], ready: false },
+      { [AUTOPAY]: onGranite, ...paying },
+    );
+    expect(said(warning(w))).toContain("Visa ••1881 expires at the end of December 2026.");
+    expect(warning(w).find("button").exists()).toBe(false);
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 12/26 · pays Website care Remove");
+    expect(w.findAll(".card-body > .d-flex > button").map((b) => said(b))).toEqual(["Add a PayPal account"]);
+  });
+
   it("says nothing while the card lasts past the next charge, autopay charges nothing, or charges another", async () => {
     const january: SavedMethod = { ...granite, exp_month: 1, exp_year: 2027 };
     let w = await open({ ...harbor, saved: [january] }, { [AUTOPAY]: { ...onGranite, method: january }, ...paying });
