@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
-import { autopayOff, autopayOn, said as agreeTo } from "@/features/portal-autopay/__tests__/autopay";
+import { autopayOff, autopayOn, said as agreeTo, visa } from "@/features/portal-autopay/__tests__/autopay";
 import type { Autopay } from "@/features/portal-autopay/api";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
 import type { PayPalBack } from "@/features/portal-methods/composables/useSavePayPal";
@@ -37,6 +37,7 @@ async function open(
   viewing = false,
   payPalBack: PayPalBack | null = null,
   manage = true,
+  turnOn = false,
 ): Promise<VueWrapper> {
   answer(fetchMock, more);
   const router = createRouter({
@@ -48,7 +49,7 @@ async function open(
   });
   await router.push("/");
   wrapper = mount(AutopayCard, {
-    props: { autopay, sub, viewing, business: "Fjord Works", payPalBack, manage },
+    props: { autopay, sub, viewing, business: "Fjord Works", payPalBack, manage, turnOn },
     global: { plugins: [router] },
   });
   await flushPromises();
@@ -86,6 +87,10 @@ async function once(m: DOMWrapper<HTMLElement>, event: "shown.bs.modal" | "hidde
   await new Promise<void>((resolve) => m.element.addEventListener(event, () => resolve(), { once: true }));
   await flushPromises();
 }
+// opened waits for the next window to open, the one the card opens as it is shown; turning is Turning autopay on.
+const opened = () =>
+  new Promise<void>((resolve) => document.body.addEventListener("shown.bs.modal", () => resolve(), { once: true }));
+const turning = () => modal("Pay Website care automatically");
 const toasts = () => useToastsStore().items.map((t) => [t.kind, t.message]);
 const PUT = "PUT /portal/autopay";
 const DELETE = "DELETE /portal/autopay";
@@ -160,6 +165,17 @@ describe("the Autopay card", () => {
     expect(wrapper!.emitted("changed")).toBeUndefined();
   });
 
+  it("follows the day agreed to elsewhere", async () => {
+    await open(autopayOn);
+    await wrapper!.setProps({ autopay: { ...autopayOn, charge_on: "due" } });
+    expect(
+      card()
+        .findAll<HTMLInputElement>("input[type=radio]")
+        .map((r) => r.element.checked),
+    ).toEqual([false, true]);
+    expect(asked(fetchMock)).toEqual([]);
+  });
+
   it("says the day an Admin fixed for everyone in place of the choice", async () => {
     await open({ ...autopayOn, fixed: true, charge_on: "due" });
     expect(card().findAll("input[type=radio]")).toHaveLength(0);
@@ -171,6 +187,14 @@ describe("the Autopay card", () => {
   it("leaves out when the next charge comes while no invoice is", async () => {
     await open(autopayOn, {}, { ...carePage, next: null });
     expect(choices()).toEqual(["The day each invoice is issued", "Its due date"]);
+  });
+
+  it("says an invoice due on receipt is charged the same day either way", async () => {
+    await open(autopayOn, {}, { ...carePage, next: { ...care.next!, due_on: care.next!.on } });
+    expect(choices()).toEqual([
+      "The day each invoice is issued · next Jan 1, 2027",
+      "Its due date, the day it is issued · next Jan 1, 2027",
+    ]);
   });
 
   it("turns autopay off once asked, which emails nobody, and says so", async () => {
@@ -189,6 +213,27 @@ describe("the Autopay card", () => {
     expect(asked(fetchMock)).toEqual([DELETE]);
     expect(wrapper!.emitted("changed")).toEqual([[autopayOff]]);
     expect(toasts()).toEqual([["success", "Autopay is off. Each invoice waits for you to pay it."]]);
+  });
+
+  it("is turned off once, however quickly it is pressed again, and stays on when its window is closed", async () => {
+    await open(autopayOn, { [DELETE]: autopayOff });
+    const off = modal("Turn off autopay?");
+    const shown = once(off, "shown.bs.modal");
+    await button(card(), "Turn off autopay").trigger("click");
+    await shown;
+    const hidden = once(off, "hidden.bs.modal");
+    await button(off, "Keep autopay").trigger("click");
+    await hidden;
+    expect(asked(fetchMock)).toEqual([]);
+
+    const again = once(off, "shown.bs.modal");
+    await button(card(), "Turn off autopay").trigger("click");
+    await again;
+    void off.get("form").trigger("submit");
+    await off.get("form").trigger("submit");
+    expect(said(off.get("button[type=submit]"))).toBe("Turning off…");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([DELETE]);
   });
 
   it("says why it was not turned off", async () => {
@@ -261,6 +306,32 @@ describe("the Autopay card", () => {
     // A PayPal account can still be saved for it while Stripe can't save a card.
     await open({ ...autopayOff, ready: false, kinds: ["paypal"] });
     expect(button(card(), "Turn on autopay").attributes("disabled")).toBeUndefined();
+    wrapper!.unmount();
+    // Nor can a card that has run out be charged, while another saved one can.
+    const gone: SavedMethod = { ...visa, id: 5, last4: "0005", exp_year: 2020 };
+    await open({ ...autopayOff, ready: false, kinds: [], methods: [gone] });
+    expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();
+    wrapper!.unmount();
+    await open({ ...autopayOff, ready: false, kinds: [], methods: [gone, visa] });
+    expect(button(card(), "Turn on autopay").attributes("disabled")).toBeUndefined();
+  });
+
+  it.each([
+    ["opens for an address that asks for it", autopayOff, carePage, true],
+    ["stays closed while autopay is on already", autopayOn, carePage, false],
+    ["stays closed while there is nothing to charge", { ...autopayOff, ready: false }, carePage, false],
+  ] as const)("Turning autopay on %s", async (_, autopay, sub, opens) => {
+    const shown = opened();
+    await open(autopay, {}, sub, false, null, true, true);
+    if (opens) {
+      await shown;
+    }
+    expect(turning().classes().includes("show")).toBe(opens);
+  });
+
+  it("asks nothing of Turning autopay on for a subscription that has ended", async () => {
+    await open(autopayOff, {}, { ...carePage, status: "ended", next: null }, false, null, true, true);
+    expect(document.body.textContent).not.toContain("Pay Website care automatically");
   });
 
   it("says autopay waits for a method once the one it charged went, and offers to choose one or turn it off", async () => {
@@ -273,7 +344,13 @@ describe("the Autopay card", () => {
     const shown = once(turning, "shown.bs.modal");
     await button(card(), "Choose a method").trigger("click");
     await shown;
+    const hidden = once(turning, "hidden.bs.modal");
+    await button(turning, "Cancel").trigger("click");
+    await hidden;
     const off = modal("Turn off autopay?");
+    const asks = once(off, "shown.bs.modal");
+    await button(card(), "Turn off autopay").trigger("click");
+    await asks;
     expect(said(off.get(".modal-body"))).toBe("Each invoice then waits for you to pay it.");
   });
 
@@ -451,9 +528,6 @@ const stay: SavedMethod = {
 };
 const palOff: Autopay = { ...autopayOff, kinds: ["card", "paypal", "bank_account"] };
 const palOn: Autopay = { ...palOff, status: "on", method: stay, methods: [stay] };
-const opened = () =>
-  new Promise<void>((resolve) => document.body.addEventListener("shown.bs.modal", () => resolve(), { once: true }));
-const turning = () => modal("Pay Website care automatically");
 
 describe("back from PayPal's page", () => {
   it("says autopay is on with the PayPal account PayPal saved", async () => {

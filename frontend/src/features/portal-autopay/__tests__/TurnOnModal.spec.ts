@@ -117,6 +117,10 @@ describe("turning autopay on", () => {
     );
     expect(dialog().find(".bc-payel").exists()).toBe(true);
     expect(dialog().text()).toContain("Saved for autopay. Nothing is charged now.");
+    // Back on the saved one, the field goes and the words are its own again.
+    await dialog().findAll(".bc-method input")[0]!.setValue(true);
+    expect(dialog().find(".bc-payel").exists()).toBe(false);
+    expect(agree()).toContain("charge Visa ••4242 for each of your subscription invoices on its due date.");
   });
 
   it("agrees to a saved card, and says autopay is on", async () => {
@@ -129,6 +133,27 @@ describe("turning autopay on", () => {
     });
     expect(wrapper!.emitted("changed")).toEqual([[autopayOn]]);
     expect(toasts()).toEqual([["success", "Autopay is on. Visa ••4242 pays each invoice of this subscription."]]);
+  });
+
+  it("agrees once, however quickly Turn on autopay is pressed again", async () => {
+    await open({ ...autopayOn, status: "off", method: null, agreement: null }, { [PUT]: autopayOn });
+    void dialog().get("form").trigger("submit");
+    await submit();
+    expect(asked(fetchMock)).toEqual([PUT]);
+    expect(wrapper!.emitted("changed")).toHaveLength(1);
+  });
+
+  it("says why a saved card was not agreed to, with the words it had", async () => {
+    await open(
+      { ...autopayOn, status: "off", method: null, agreement: null },
+      { [PUT]: () => json({ error: "That card or bank account is no longer saved.", code: "not_found" }, 404) },
+    );
+    const words = agree();
+    await submit();
+    expect(said(dialog().get(".alert-danger"))).toBe("That card or bank account is no longer saved.");
+    expect(agree()).toBe(words);
+    expect(dialog().classes()).toContain("show");
+    expect(wrapper!.emitted("changed")).toBeUndefined();
   });
 
   it("shows the words as they are now when they changed, to agree to again", async () => {
@@ -169,6 +194,43 @@ describe("turning autopay on", () => {
     });
     expect(asked(fetchMock)).toEqual([SAVE, "GET /portal/autopay"]);
     expect(wrapper!.emitted("changed")).toEqual([[autopayOn]]);
+  });
+
+  it("saves a bank account for autopay from its own tab, in the same words", async () => {
+    await open(autopayOff, { [SAVE]: { ...visa, id: 4 }, "GET /portal/autopay": autopayOn });
+    const words = agree();
+    await dialog().findAll(".bc-paytab input")[1]!.setValue(true);
+    expect(agree()).toBe(words);
+    const [routing, account] = dialog().findAll(".bc-payel input.form-control");
+    await routing!.setValue("110000000");
+    await account!.setValue("000123456789");
+    await submit();
+    expect(sent(fetchMock, SAVE)).toMatchObject({
+      method: "bank_account",
+      token: "ctok_dev_bank_110000000_000123456789",
+      autopay: { charge_on: "issued", words: agreeTo("this card or bank account", issued) },
+    });
+  });
+
+  it("sends nothing until the card is typed right", async () => {
+    await open(autopayOff);
+    await submit();
+    expect(dialog().findAll(".invalid-feedback")).toHaveLength(4);
+    expect(asked(fetchMock)).toEqual([]);
+    expect(dialog().get(".modal-footer button[type=submit]").attributes("disabled")).toBeUndefined();
+  });
+
+  it("reads autopay again when the ways to pay it have changed since", async () => {
+    const now: Autopay = { ...autopayOff, kinds: ["bank_account"] };
+    await open(autopayOff, {
+      [SAVE]: () => json({ error: "Choose a way to pay that is offered.", code: "validation_failed" }, 422),
+      "GET /portal/autopay": now,
+    });
+    await typeCard();
+    await submit();
+    expect(asked(fetchMock)).toEqual([SAVE, "GET /portal/autopay"]);
+    expect(wrapper!.emitted("changed")).toEqual([[now]]);
+    expect(said(dialog().get(".alert-danger"))).toBe("Choose a way to pay that is offered.");
   });
 
   it("shows the words as they are now when they changed while a new card was being saved", async () => {
@@ -243,6 +305,11 @@ describe("turning autopay on", () => {
       "VISA Visa ••4242 Expires 12/30 · saved +3% fee",
       "A new card Saved by Stripe. A card adds the 3% fee",
     ]);
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    // With none saved, it is not called new.
+    await open({ ...autopayOff, kinds: ["card"] });
+    expect(rows()).toEqual(["Card Saved by Stripe. A card adds the 3% fee"]);
   });
 
   it("says nothing of fees to a customer whose processing fees are waived", async () => {
@@ -399,6 +466,14 @@ describe("turning autopay on with a PayPal account", () => {
     expect(said(dialog().findAll(".modal-body > p").at(-1)!)).toBe(
       "Then you come back here. PayPal keeps the account; staff see only its address.",
     );
+  });
+
+  it("offers PayPal alone where autopay may charge nothing else", async () => {
+    await open({ ...palOff, kinds: ["paypal"] });
+    expect(rows()).toEqual(["PayPal Saved by PayPal, which asks you to agree. Adds the 3.5% fee"]);
+    expect(chosen()).toBe("-1");
+    expect(dialog().find(".bc-payel").exists()).toBe(false);
+    expect(footer()).toEqual(["Cancel"]);
   });
 
   it("offers the PayPal account saved, by its address and with its fee, and no other", async () => {

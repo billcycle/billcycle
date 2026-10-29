@@ -13,7 +13,7 @@ import type { Methods } from "@/features/portal-methods/api";
 import PortalMethodsView from "@/features/portal-methods/PortalMethodsView.vue";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
-import { care, hosting, old } from "@/features/portal-subscriptions/__tests__/subscriptions";
+import { care, hosting, old, support } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -420,6 +420,37 @@ describe("saving one", () => {
     expect(asked(fetchMock)).toEqual(READ);
   });
 
+  it("saves a card once, however quickly Save card is pressed again", async () => {
+    const w = await open(harbor, { [SAVE]: () => json(mastercard, 201) });
+    await add(w, "Add a card");
+    await typeCard();
+    void dialog().get("form").trigger("submit");
+    await saveNow();
+    expect(asked(fetchMock).filter((a) => a === SAVE)).toHaveLength(1);
+    expect(toasts()).toHaveLength(1);
+  });
+
+  it("stays closed when a card is declined after its window was closed, and says nothing of it once opened again", async () => {
+    let decline!: () => void;
+    const w = await open(harbor, {
+      [SAVE]: () => new Promise<Response>((resolve) => (decline = () => resolve(declinedWith("expired_card")()))),
+    });
+    await add(w, "Add a card");
+    await typeCard();
+    await saveNow();
+    expect(said(dialog().get('button[type="submit"]'))).toBe("Saving…");
+    const hidden = once(dialog(), "hidden.bs.modal");
+    await button(dialog(), "Cancel").trigger("click");
+    await hidden;
+    decline();
+    await flushPromises();
+    expect(dialog().classes()).not.toContain("show");
+    expect(toasts()).toEqual([]);
+    await add(w, "Add a card");
+    expect(dialog().find(".modal-body .alert-danger").exists()).toBe(false);
+    expect(said(dialog().get('button[type="submit"]'))).toBe("Save card");
+  });
+
   it("says in the window a card the bank declined, marking its number, and forgets it once the window is closed", async () => {
     const w = await open(harbor, { [SAVE]: declinedWith("expired_card") });
     await add(w, "Add a card");
@@ -629,6 +660,15 @@ describe("asked to add one by a link from elsewhere in the portal", () => {
 });
 
 describe("removing one", () => {
+  it("is asked of the server once, however quickly it is pressed again", async () => {
+    const w = await open(harbor, { "DELETE /portal/payment-methods/9": () => new Response(null, { status: 204 }) });
+    void button(w, "Remove Visa ••4242").trigger("click");
+    await button(w, "Remove Visa ••4242").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a.startsWith("DELETE"))).toHaveLength(1);
+    expect(toasts()).toHaveLength(1);
+  });
+
   it("removes it at once, says so, and reads what is saved again", async () => {
     let removed!: () => void;
     const w = await open(harbor, {
@@ -697,6 +737,14 @@ describe("staff viewing the portal as the customer", () => {
     const buttons = w.findAll("button");
     expect(buttons.map((b) => said(b))).toEqual(["Replace", "Remove", "Add a card", "Add a bank account", "Add one"]);
     expect(buttons.every((b) => b.attributes("disabled") !== undefined)).toBe(true);
+  });
+
+  it("are asked for nothing by a link that asks the customer to add one", async () => {
+    usePortalSessionStore().me = viewed;
+    await open(harbor, {}, "/payment-methods?add=card");
+    expect(router.currentRoute.value.fullPath).toBe("/payment-methods");
+    expect(dialog().classes()).not.toContain("show");
+    expect(dialog().find(".bc-payel").exists()).toBe(false);
   });
 });
 
@@ -802,6 +850,23 @@ describe("autopay on payment methods", () => {
     await typeCard("5555 5555 5555 4444");
     await saveNow();
     expect(sent(fetchMock, SAVE)).toMatchObject({ autopay: { charge_on: "due", words: words("card", "due") } });
+  });
+
+  it("dates autopay by the soonest invoice it would pay, whichever subscription comes first", async () => {
+    const sameDay = { ...hosting, id: 10, name: "Backups", next: { ...hosting.next!, on: "2027-01-01" } };
+    const w = await open(harbor, { [SUBS]: { subscriptions: [hosting, care, sameDay, support], today } });
+    await add(w, "Add a card");
+    expect(said(dialog().get(".form-switch"))).toBe(
+      "Use it for autopay Pays each invoice of Hosting, Website care, Backups, and Support hours by itself, from " +
+        "January 1, 2027.",
+    );
+    // Of the two that day, the first listed, whose invoice is due on the 16th.
+    expect(
+      dialog()
+        .get("fieldset")
+        .findAll(".form-check")
+        .map((c) => said(c)),
+    ).toEqual(["The day each invoice is issued · next Jan 1, 2027", "Its due date, 15 days later · next Jan 16, 2027"]);
   });
 
   it("says the day an Admin fixed, and agrees to it", async () => {
@@ -1155,6 +1220,21 @@ describe("a PayPal account", () => {
     expect(palButton().find(".spinner-border").exists()).toBe(true);
   });
 
+  it("closes PayPal's window on Cancel, asking PayPal nothing, and opens it afresh", async () => {
+    const w = await open(blueHeron, { [SAVE]: refusal(409, "conflict", "PayPal can't be asked just now.") });
+    await addPayPal(w);
+    await palButton().trigger("click");
+    await flushPromises();
+    expect(palWindow().find(".alert-danger").exists()).toBe(true);
+    const hidden = once(palWindow(), "hidden.bs.modal");
+    await button(palWindow(), "Cancel").trigger("click");
+    await hidden;
+    expect(leaveFor).not.toHaveBeenCalled();
+    await addPayPal(w);
+    expect(palWindow().classes()).toContain("show");
+    expect(palWindow().find(".alert-danger").exists()).toBe(false);
+  });
+
   it("lists the account saved once the customer is back from PayPal, says so, and offers no other", async () => {
     let reads = 0;
     const methods = () => json(reads++ === 0 ? blueHeron : { ...blueHeron, saved: [stay] });
@@ -1401,6 +1481,15 @@ describe("a PayPal account for autopay", () => {
     expect(toasts()).toEqual([["success", "Your PayPal account is saved. Autopay charges it from now on."]]);
     // The account card beside the page reads autopay again, as the page does.
     expect(asked(fetchMock)).toEqual([...READ, PAL_SETUP, ...READ, AUTOPAY, SUBS]);
+  });
+
+  it("says the next charge of the first listed when autopay charges two on the same day", async () => {
+    const backups = { ...care, id: 10, name: "Backups", next: { ...care.next!, total: 1000 } };
+    const w = await open(
+      { ...blueHeron, saved: [stay] },
+      { [AUTOPAY]: heronOn, [SUBS]: { subscriptions: [care, backups], today } },
+    );
+    expect(rows(w)[0]).toContain("Pays Website care and Backups · next $983.25 on Jan 1, 2027, with the 3.5% fee");
   });
 
   it("says what the account autopay charges pays and its next charge, with PayPal's fee, and keeps it", async () => {
