@@ -4,7 +4,18 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { mix, onColour, partners, passes, passing, ratio, ratioText, valid } from "@/utils/contrast";
+import {
+  DARK_SURFACE,
+  mix,
+  onColour,
+  partners,
+  passes,
+  passing,
+  ratio,
+  ratioText,
+  SIGNAL_BLUE,
+  valid,
+} from "@/utils/contrast";
 
 // The table the sums are held to, here and on the server (services/brand/contrast_test.go), so that the two never
 // differ on whether a colour passes.
@@ -47,6 +58,13 @@ describe("the contrast sums", () => {
 
   it.each(cases.partners)("partners $accent", ({ accent, light, onLight, dark, onDark }) => {
     expect(partners(accent)).toEqual({ light, on_light: onLight, dark, on_dark: onDark });
+  });
+
+  // Settings › Branding has nothing to say of a colour too faint on dark pages, as there is none.
+  it("gives every colour a shade that can be read on dark pages", () => {
+    const parts = ["00", "33", "66", "99", "CC", "FF"];
+    const colours = parts.flatMap((r) => parts.flatMap((g) => parts.map((b) => `#${r}${g}${b}`)));
+    expect([SIGNAL_BLUE, ...colours].filter((c) => !passes(partners(c).dark, DARK_SURFACE))).toEqual([]);
   });
 
   it.each(cases.valid)("takes $colour as a colour: $valid", ({ colour, valid: ok }) => {
