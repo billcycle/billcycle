@@ -173,6 +173,13 @@ describe("People", () => {
     expect(rows(w)[2]![2]).toBe("ana@harborpine.example / One sign-in for every customer that adds them");
   });
 
+  it("names no business in the foot while the server has not said which this is", async () => {
+    const w = await open();
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(w.get(".card-footer").text()).toContain("Jamie Cole pays for other customers too, and switches");
+  });
+
   it("leaves the foot out when nobody but the person signed in signs in for other customers", async () => {
     const people = harborPeople().map((p) => ({ ...p, elsewhere: p.you ? ("pays" as const) : ("" as const) }));
     const w = await open(people);

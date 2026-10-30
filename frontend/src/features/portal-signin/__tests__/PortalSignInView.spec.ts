@@ -132,6 +132,16 @@ describe("the customers' sign-in", () => {
     expect(wrapper.text()).toContain("If office@harborpine.example has an account, a sign-in link is on its way.");
   });
 
+  it("says a link is on its way without a business's name while the server has not said whose invoices these are", async () => {
+    answer(fetchMock, linkAsked);
+    const { wrapper } = await open();
+    useBusinessStore().facts = null;
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.text()).toContain("If office@harborpine.example has an account, a sign-in link is on its way.");
+  });
+
   it("says under the address what the server refused in it", async () => {
     answer(fetchMock, {
       "POST /portal/sign-in-links": () =>
@@ -240,6 +250,24 @@ describe("the customers' sign-in", () => {
     });
   });
 
+  it("carries what was ticked from one way in to the other, where it can be unticked", async () => {
+    answer(fetchMock, { "POST /portal/sessions": () => json(dana, 201) });
+    const { wrapper } = await open();
+    const tick = () => wrapper.get<HTMLInputElement>('input[type="checkbox"]');
+    await tick().setValue(true);
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Sign in with a password")!
+      .trigger("click");
+    expect(tick().element.checked).toBe(true);
+    await tick().setValue(false);
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get('input[type="password"]').setValue("harbor-pine-front-desk");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/sessions")).toMatchObject({ remember: false });
+  });
+
   it("goes to Choose an account after a password, for somebody who signs in for several, and on from it after", async () => {
     for (const [from, to] of [
       ["/sign-in?next=/invoices", "/accounts?next=/invoices"],
@@ -320,6 +348,42 @@ describe("the customers' sign-in", () => {
       remember: false,
     });
     expect(wrapper.get("h1").text()).toBe("Check your email");
+  });
+
+  it("leaves alone what is said since, of a link asked for meanwhile, when the password's lock lifts", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(new Date(2026, 11, 9, 9, 2));
+    const until = new Date(2026, 11, 9, 9, 17).toISOString();
+    answer(fetchMock, {
+      "POST /portal/sessions": () => json({ error: "x", code: "account_locked", details: { until } }, 423),
+      ...linkAsked,
+    });
+    const { wrapper } = await open();
+    const press = (says: string) =>
+      wrapper
+        .findAll("button")
+        .find((b) => b.text() === says)!
+        .trigger("click");
+    await press("Sign in with a password");
+    await wrapper.get('input[type="email"]').setValue("office@harborpine.example");
+    await wrapper.get('input[type="password"]').setValue("harbor-pine-back-door");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    await press("Email me a sign-in link instead");
+    await flushPromises();
+    expect(wrapper.get("h1").text()).toBe("Check your email");
+    const often = "Too many sign-in links have been asked for from your network. Try again in a few minutes.";
+    answer(fetchMock, {
+      "POST /portal/sign-in-links": () => json({ error: often, code: "rate_limited" }, 429),
+    });
+    await press("Send it again");
+    await flushPromises();
+    expect(wrapper.get('[role="alert"]').text()).toBe(often);
+
+    vi.advanceTimersByTime(15 * 60 * 1000);
+    await flushPromises();
+    expect(wrapper.get("h1").text()).toBe("Check your email");
+    expect(wrapper.get('[role="alert"]').text()).toBe(often);
   });
 
   it("says an archived customer's account is closed", async () => {

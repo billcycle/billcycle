@@ -110,6 +110,17 @@ describe("choosing an account", () => {
     }
   });
 
+  it("names no business while the server has not said which this is", async () => {
+    answer(fetchMock, { "GET /portal/accounts": { items: jamiesAccounts } });
+    const { wrapper } = await open();
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(wrapper.get("p.text-body-secondary").text()).toBe(
+      "Signed in as Jamie Cole, Cole Bookkeeping. You pay for these customers. Switch between them at any time from " +
+        "the account card.",
+    );
+  });
+
   it("opens the customer chosen, and goes on to where signing in was going", async () => {
     answer(fetchMock, {
       "GET /portal/accounts": { items: jamiesAccounts },
