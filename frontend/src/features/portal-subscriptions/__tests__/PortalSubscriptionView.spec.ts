@@ -240,22 +240,19 @@ describe("a subscription in the portal", () => {
     ]);
     expect(card.get("p.small").text()).toBe("From quote QUO-2026-0091, approved by Hannah Lee on December 3, 2026.");
 
-    // One approved before approvals were kept says only which quote; one grown says nothing of the one-time lines; a
-    // quote that cannot be read leaves the card out.
+    // One whose lines' days are not known says none under them; a quote that cannot be read leaves the card out.
     wrapper!.unmount();
     await open(
       {
-        "GET /portal/subscriptions/8": { ...maple, quote: { ...made, approved_by: "", approved_on: "" } },
+        "GET /portal/subscriptions/8": maple,
         "GET /portal/quotes/QUO-2026-0091": { ...quote, one_time_as: "later", billed_from: { monthly: "", once: "" } },
       },
       "/subscriptions/8",
     );
-    const unkept = wrapper!.get('[data-test="whats-in"]');
-    expect(lines(unkept)).toEqual([
+    expect(lines(wrapper!.get('[data-test="whats-in"]'))).toEqual([
       ["Website setup", "$600.00"],
       ["Website care", "$79.00 a month"],
     ]);
-    expect(unkept.get("p.small").text()).toBe("From quote QUO-2026-0091.");
     wrapper!.unmount();
     await open(
       {

@@ -231,7 +231,7 @@ describe("a new project", () => {
     });
   });
 
-  it("is for nobody when internal, in the business's currency", async () => {
+  it("is for nobody when internal, with no rate and no price", async () => {
     await open(null, { "POST /admin/projects": () => json(openedBackups, 201) });
     await field("Customer").setValue("maple-co");
     await radio("internal").setValue(true);

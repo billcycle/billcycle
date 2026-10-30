@@ -29,8 +29,8 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 //
 // The fields are the drawing's, for a project by the hour. A fixed price has no rate: it is its milestones, each with
 // its name, its amount, and the day it is invoiced on or what it waits for, added up under them. An internal project
-// is the business's own, for nobody, so it has no customer and no rate either. The price is in the currency of the
-// customer chosen, and an internal project's in the business's.
+// is the business's own, for nobody, so it has no customer, no rate and no price. A price is in the currency of the
+// customer chosen, and in the business's until one is.
 //
 // A quote chosen fills in what it gives: its title as the name, while none is typed; the price of its time as the
 // rate, which says the product it came from while it is unchanged; and its hours as the budget, which says the quote's
@@ -211,13 +211,13 @@ const leads = computed(() => {
 // Nobody is offered only for a project that has nobody leading it, as a new one has somebody from the start.
 const nobody = computed(() => props.project !== null && props.project.lead === null);
 
-const currency = computed(() => {
-  const business = choices.value?.currency ?? props.project?.currency ?? "";
-  if (internal.value) {
-    return business;
-  }
-  return customers.value.find((c) => c.slug === form.customer)?.currency ?? props.project?.currency ?? business;
-});
+const currency = computed(
+  () =>
+    customers.value.find((c) => c.slug === form.customer)?.currency ??
+    props.project?.currency ??
+    choices.value?.currency ??
+    "",
+);
 // Until the choices are read, a new project's currency is not known, and nothing typed is read as money.
 const symbol = computed(() => (currency.value ? currencySymbol(currency.value, locale.value) : ""));
 const amount = (minor: number): string => (currency.value ? money(minor, currency.value, locale.value) : "");

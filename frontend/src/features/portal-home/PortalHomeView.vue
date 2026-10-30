@@ -170,7 +170,7 @@ const firstBills = computed(() => {
       s.currency,
     ),
   };
-  return s.quote?.approved_on
+  return s.quote
     ? t("portalHome.firstBillsQuote", { ...said, day: calendarDay(s.quote.approved_on, thisYear()) })
     : t("portalHome.firstBillsSetup", said);
 });
@@ -533,13 +533,11 @@ const outlook = computed(() => {
                 >
                 <div class="small text-body-secondary">
                   {{
-                    q.approved_on
-                      ? t("portalHome.quoteApproved", {
-                          number: q.number,
-                          day: calendarDay(q.approved_on, thisYear()),
-                          name: q.approved_by,
-                        })
-                      : q.number
+                    t("portalHome.quoteApproved", {
+                      number: q.number,
+                      day: calendarDay(q.approved_on, thisYear()),
+                      name: q.approved_by,
+                    })
                   }}
                 </div>
               </div>

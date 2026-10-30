@@ -30,25 +30,22 @@ const amount = (q: OpenedQuote, l: Line): string => {
 };
 
 // note is when the subscription bills a line: the monthly lines from the first run billing them, and a one-time part
-// billed with the subscription on the run billing it, the first of one the quote made; none while the day is not known.
+// billed with the subscription on the run billing it, which makes its first invoice, as the quote made the subscription;
+// none while the day is not known.
 function note(q: OpenedQuote, l: Line): string {
   const b = q.billed_from;
   if (l.monthly) {
     return b.monthly ? t("quotes.sheet.monthlyFrom", { date: dayAndYear(b.monthly) }) : "";
   }
-  return b.once && q.one_time_as === "subscription"
-    ? t(q.subscription?.made ? "quotes.sheet.billedFirst" : "quotes.sheet.billedNext", { date: monthDay(b.once) })
-    : "";
+  return b.once && q.one_time_as === "subscription" ? t("quotes.sheet.billedFirst", { date: monthDay(b.once) }) : "";
 }
 
 const from = (): string =>
-  props.quote.approved_on
-    ? t("portalSubscriptions.fromQuoteBy", {
-        number: props.quote.number,
-        name: props.quote.approved_by,
-        day: longDay(props.quote.approved_on),
-      })
-    : t("portalSubscriptions.fromQuoteNumber", { number: props.quote.number });
+  t("portalSubscriptions.fromQuoteBy", {
+    number: props.quote.number,
+    name: props.quote.approved_by,
+    day: longDay(props.quote.approved_on),
+  });
 </script>
 
 <template>

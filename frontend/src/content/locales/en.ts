@@ -1413,7 +1413,6 @@ export const en = {
     whatsIn: "What's in it",
     quotePDF: "Quote",
     fromQuoteBy: "From quote {number}, approved by {name} on {day}.",
-    fromQuoteNumber: "From quote {number}.",
     aMonth: "{amount} a month",
     // Under the next invoice's day on the list: "$950.00, in 3 weeks"; over its figure on the page: "January 1, 2027,
     // in 3 weeks".
