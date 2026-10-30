@@ -59,7 +59,12 @@ async function submit(): Promise<void> {
   problem.value = "";
   try {
     page = await cancelSubscription(props.sub.id, reason.value.trim());
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while it was being cancelled: it was cancelled all the same, and the page says so now, with what keeps it.
+      closed();
+    }
   } catch (e) {
     problem.value = errorMessage(e);
   } finally {

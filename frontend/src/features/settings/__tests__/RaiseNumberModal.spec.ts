@@ -169,4 +169,20 @@ describe("Raising the next invoice number", () => {
     expect(refusal().exists()).toBe(false);
     expect(w.emitted("raised")).toBeUndefined();
   });
+
+  it("tells of a number raised after the window was closed while it was being raised", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open({
+      [RAISE]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await field().setValue("500");
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("raised")).toBeUndefined();
+    release(json(raised));
+    await flushPromises();
+    expect(w.emitted("raised")).toEqual([[raised]]);
+  });
 });

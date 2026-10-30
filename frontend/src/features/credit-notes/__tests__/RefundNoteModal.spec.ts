@@ -141,4 +141,19 @@ describe("the credit note's refund window", () => {
     await flushPromises();
     await hidden;
   });
+
+  it("tells of money given back after the window was closed while it was going", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open(undefined, {
+      [REFUND]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await win().get("form").trigger("submit");
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("refunded")).toBeUndefined();
+    release(json(refunded));
+    await flushPromises();
+    expect(w.emitted("refunded")).toEqual([[refunded]]);
+  });
 });

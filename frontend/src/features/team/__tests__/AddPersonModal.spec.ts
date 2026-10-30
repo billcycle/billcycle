@@ -99,6 +99,23 @@ describe("Add a person", () => {
     expect(w.emitted("added")).toHaveLength(1);
   });
 
+  it("hands on the temporary password of one added after the window was closed while they were being added", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open(false, {
+      "POST /admin/team": () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await fill();
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await settle();
+    expect(isOpen()).toBe(false);
+    expect(w.emitted("added")).toBeUndefined();
+    release(json(given, 201));
+    await flushPromises();
+    expect(w.emitted("added")).toEqual([[given]]);
+  });
+
   it.each([
     ["name", "Name"],
     ["username", "Username"],

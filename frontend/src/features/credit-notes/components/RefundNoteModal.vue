@@ -61,7 +61,13 @@ async function submit(): Promise<void> {
   refusal.value = "";
   try {
     done = await refundCreditNote(props.number);
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the money was being given back: it went all the same, and the page says so now, or it would go on
+      // offering to give it back.
+      closed();
+    }
   } catch (e) {
     refusal.value = errorMessage(e);
   } finally {

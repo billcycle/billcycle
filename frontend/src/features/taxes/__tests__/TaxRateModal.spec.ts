@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
@@ -52,6 +52,23 @@ describe("Add a rate", () => {
     await field("Rate").setValue("6 %");
     await submit();
     expect(sent(fetchMock, "POST /admin/taxes/rates")).toEqual({ name: "Sales tax", rate: "6", default: true });
+    expect(w.emitted("saved")).toEqual([[answered, "Added Sales tax.", ""]]);
+  });
+
+  it("tells of a rate added after the window was closed while it was being added", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open(null, [], {
+      ["POST /admin/taxes/rates"]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await field("Name").setValue("Sales tax");
+    await field("Rate").setValue("6");
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("saved")).toBeUndefined();
+    release(json(answered, 201));
+    await flushPromises();
     expect(w.emitted("saved")).toEqual([[answered, "Added Sales tax.", ""]]);
   });
 

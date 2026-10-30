@@ -52,7 +52,12 @@ async function submit(): Promise<void> {
   refusal.value = null;
   try {
     done = await voidInvoice(props.number, { reason: form.reason, confirm: form.confirm });
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the invoice was being voided: it was voided all the same, and the page shows it so now.
+      closed();
+    }
   } catch (e) {
     const field = refusedField(e);
     refusal.value = { field, message: errorMessage(e), seen: held(field) };

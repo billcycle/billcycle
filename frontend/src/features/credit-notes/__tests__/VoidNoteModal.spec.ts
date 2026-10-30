@@ -96,6 +96,22 @@ describe("the credit note's void window", () => {
     expect(w.emitted("voided")).toEqual([[voided]]);
   });
 
+  it("tells of a credit note voided after the window was closed while it was being voided", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open({
+      [VOID]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await confirm().setValue("CN-2026-0007");
+    await submit();
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("voided")).toBeUndefined();
+    release(json(voided));
+    await flushPromises();
+    expect(w.emitted("voided")).toEqual([[voided]]);
+  });
+
   it("says under the field what the server refused in it until it is changed, and anything else under it", async () => {
     const w = await open({ [VOID]: refused("Type CN-2026-0007 to confirm.", "confirm") });
     await confirm().setValue("CN-2026-0007");

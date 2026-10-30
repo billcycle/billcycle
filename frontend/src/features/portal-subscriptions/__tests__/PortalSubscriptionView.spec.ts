@@ -759,6 +759,28 @@ describe("cancelling a subscription in the portal", () => {
     expect(asking.classes()).toContain("show");
   });
 
+  it("says it is cancelled after its window was closed while it was being cancelled", async () => {
+    let release: (r: Response) => void = () => {};
+    await open({
+      "GET /portal/subscriptions/7": carePage,
+      "POST /portal/subscriptions/7/cancel": () =>
+        new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+      ...glance,
+    });
+    const title = "Cancel Website care?";
+    const asking = await opens(button("Cancel subscription"), title);
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    const hidden = once("hidden.bs.modal", title);
+    await asking.get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    release(json(cancelledPage));
+    await flushPromises();
+    expect(toasts()).toEqual(["Subscription cancelled. You'll get an email saying so."]);
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Cancelled");
+  });
+
   it("asks staff for a change in the drawing's window, and says the request went", async () => {
     await open({
       "GET /portal/subscriptions/7": carePage,
@@ -790,6 +812,25 @@ describe("cancelling a subscription in the portal", () => {
       more: "One seat fewer",
       from: "2027-01-01",
     });
+    expect(toasts()).toEqual(["Request sent. Fjord Works replies by email."]);
+  });
+
+  it("says the request went after its window was closed while it was going", async () => {
+    let release: (r: Response) => void = () => {};
+    await open({
+      "GET /portal/subscriptions/7": carePage,
+      "POST /portal/subscriptions/7/change": () =>
+        new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    const asking = await opens(button("Ask for a change"), "Ask for a change");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    const hidden = once("hidden.bs.modal", "Ask for a change");
+    await asking.get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    release(new Response(null, { status: 204 }));
+    await flushPromises();
     expect(toasts()).toEqual(["Request sent. Fjord Works replies by email."]);
   });
 

@@ -6,9 +6,9 @@ import type { SubscriptionPage } from "@/features/subscriptions/api";
 
 // useSubscriptionAction is what each window acting on a subscription shares. send sends the action, one at a time, and
 // closes the window once it is done; the page as the action left it is handed on (done) only once the window has gone
-// (closed), so that what the page says next is not hidden behind it. What the server refuses is said under the field it
-// names, of fields, while that field still holds what was refused (held), and anything else under the fields
-// (formError). reset starts the window afresh, each time it opens.
+// (closed), so that what the page says next is not hidden behind it; at once, when the window had been closed before the
+// answer came. What the server refuses is said under the field it names, of fields, while that field still holds what
+// was refused (held), and anything else under the fields (formError). reset starts the window afresh, each time it opens.
 export function useSubscriptionAction(
   open: Ref<boolean>,
   fields: string[],
@@ -36,7 +36,13 @@ export function useSubscriptionAction(
     refusal.value = null;
     try {
       page = await action();
-      open.value = false;
+      if (open.value) {
+        open.value = false;
+      } else {
+        // Closed before the answer came: it was done all the same, and is handed on now, or the page would go on
+        // showing the subscription as it was.
+        closed();
+      }
     } catch (e) {
       const field = refusedField(e);
       refusal.value = { field, message: errorMessage(e), seen: held(field) };

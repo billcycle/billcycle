@@ -656,6 +656,23 @@ describe("Revoke every link", () => {
     expect(useToastsStore().items).toHaveLength(1);
   });
 
+  it("says they were revoked after its window was closed while they were being revoked", async () => {
+    let answered: (r: Response) => void = () => {};
+    const w = await open({ [REVOKE]: () => new Promise<Response>((resolve) => (answered = resolve)) });
+    const win = await opening(w);
+    type(win, "A forwarded email reached the wrong person");
+    win.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    const hidden = once(win, "hidden.bs.modal");
+    win.querySelector<HTMLButtonElement>("[data-bs-dismiss=modal]")!.click();
+    await hidden;
+    expect(useToastsStore().items).toEqual([]);
+    answered(json(revoked, 201));
+    await flushPromises();
+    expect(useToastsStore().items.map((i) => i.message)).toEqual(["Every link was revoked: 41 stopped working."]);
+    expect(row(w, "Revoke every link").get(".src").text()).toBe("Last done: Dec 9, by Sam Ortiz");
+  });
+
   it("doesn't say it was never done while that is not known, and says it once it is done here", async () => {
     const w = await open({
       [FACTS]: () => json({ error: "Something went wrong.", code: "internal" }, 500),

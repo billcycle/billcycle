@@ -126,4 +126,18 @@ describe("Reset two-step, asked first", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(w.emitted("update:open")).toEqual([[false]]);
   });
+
+  it("tells of one reset after the window was closed while it was being reset", async () => {
+    const w = open();
+    const reset = { member: { ...member, two_step: false }, signed_out: 2 };
+    let reply: (answer: Response) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
+    await w.get("form").trigger("submit");
+    await w.setProps({ open: false });
+    w.findComponent(BaseModal).vm.$emit("closed");
+    expect(w.emitted("reset")).toBeUndefined();
+    reply(json(reset));
+    await flushPromises();
+    expect(w.emitted("reset")).toEqual([[reset]]);
+  });
 });

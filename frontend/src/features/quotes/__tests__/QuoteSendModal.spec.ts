@@ -157,6 +157,19 @@ describe("the quote's send window", () => {
     expect(w.emitted("update:open")).toEqual([[false]]);
   });
 
+  it("tells of a quote sent after the window was closed while it was being sent", async () => {
+    let went: (q: Quote) => void = () => {};
+    const { w } = await open({ send: () => new Promise<Quote>((resolve) => (went = resolve)) });
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("sent")).toBeUndefined();
+    went(sentQuote());
+    await flushPromises();
+    expect(w.emitted("sent")).toEqual([[sentQuote()]]);
+  });
+
   it("sends nothing when it is closed by its own button", async () => {
     const { w, sends } = await open();
     const hidden = once(win().element, "hidden.bs.modal");

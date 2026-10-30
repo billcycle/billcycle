@@ -70,7 +70,12 @@ async function submit(): Promise<void> {
   refusal.value = null;
   try {
     done = { record: await resend(props.record.id, typed.value, billing.value && !same.value), to: typed.value };
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the email was being sent again: it went all the same, and the page says so now.
+      closed();
+    }
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e), seen: to.value };
   } finally {

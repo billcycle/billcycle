@@ -34,7 +34,13 @@ const sending = useAction(async () => {
     }
     throw e;
   }
-  open.value = false;
+  if (open.value) {
+    open.value = false;
+  } else {
+    // Closed while they were being invited: they were all the same, and the page says so now, or it would go on offering
+    // to invite them.
+    closed();
+  }
 });
 
 // Each time it opens, it starts afresh, from the list as it stands.

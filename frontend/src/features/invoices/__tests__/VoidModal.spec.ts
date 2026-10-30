@@ -158,4 +158,21 @@ describe("the void window", () => {
     expect(confirm().element.value).toBe("");
     expect(voidButton().element.disabled).toBe(true);
   });
+
+  it("tells of an invoice voided after the window was closed while it was being voided", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open({
+      [VOID]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await why().setValue("Sent twice.");
+    await confirm().setValue("INV-2026-0004");
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("voided")).toBeUndefined();
+    release(json(voided));
+    await flushPromises();
+    expect(w.emitted("voided")).toEqual([[voided]]);
+  });
 });

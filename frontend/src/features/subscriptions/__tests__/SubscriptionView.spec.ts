@@ -1015,6 +1015,26 @@ describe("acting on a subscription", () => {
     expect(actions()).toEqual([]);
   });
 
+  it("shows it ended after its window was closed while it was being ended", async () => {
+    let release: (r: Response) => void = () => {};
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/end": () =>
+        new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    const asking = await opens(action("End"), "End this subscription?");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    const hidden = once("hidden.bs.modal", "End this subscription?");
+    await asking.get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    release(json(running({ ends: "on", ends_on: "2027-01-31" })));
+    await flushPromises();
+    expect(toasts()).toEqual(["It ends on January 31, 2027."]);
+    expect(details()[5]).toEqual(["Ends", "Jan 31, 2027"]);
+  });
+
   it("asks for no end on a day without the day, and says under it why one is refused, until it is changed", async () => {
     await open("/subscriptions/7", {
       [ONE]: running(),

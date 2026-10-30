@@ -65,7 +65,12 @@ async function raise(): Promise<void> {
   Object.assign(error, { field: "", message: "" });
   try {
     answer = await raiseCounter(props.count.kind, to.value);
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the number was being raised: it was raised all the same, and the page shows it now.
+      closed();
+    }
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
   } finally {

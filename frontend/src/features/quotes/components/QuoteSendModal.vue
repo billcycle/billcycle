@@ -123,7 +123,13 @@ async function submit(): Promise<void> {
   }
   try {
     done = await props.send(email);
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the quote was being sent: it went all the same, and the page says so now, or it would go on offering to
+      // send it.
+      closed();
+    }
   } catch (e) {
     const field = refusedField(e);
     refusal.value = { field, message: errorMessage(e), seen: held(field) };

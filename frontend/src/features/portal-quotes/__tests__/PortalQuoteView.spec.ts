@@ -412,6 +412,29 @@ describe("a quote in the portal", () => {
     expect(wrapper!.find(".card-body li").exists()).toBe(false);
   });
 
+  it("says it is declined after its window was closed while it was being declined", async () => {
+    let release: (r: Response) => void = () => {};
+    const router = await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/decline`]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Decline QUO-2026-0090?";
+    const shown = once("shown.bs.modal", title);
+    await button("Decline").trigger("click");
+    await shown;
+    await dialog(title).get("form").trigger("submit");
+    await flushPromises();
+    const hidden = once("hidden.bs.modal", title);
+    await dialog(title).get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    release(json({ ...approvedBy(), status: "declined" }));
+    await flushPromises();
+    expect(toasts()).toEqual(["QUO-2026-0090 is declined. Fjord Works has been told."]);
+    expect(router.currentRoute.value.name).toBe("portal-quotes");
+  });
+
   it("reads the quote again when an approval is refused as answered meanwhile, and says why", async () => {
     await open({
       [`GET ${QUOTE}`]: asking(),

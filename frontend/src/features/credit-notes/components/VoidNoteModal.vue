@@ -47,7 +47,12 @@ async function submit(): Promise<void> {
   refusal.value = null;
   try {
     done = await voidCreditNote(props.number, form.confirm);
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the credit note was being voided: it was voided all the same, and the page shows it so now.
+      closed();
+    }
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e), seen: form.confirm };
   } finally {

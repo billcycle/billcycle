@@ -210,7 +210,7 @@ async function scheduleAt(when: string): Promise<void> {
       at: when,
     });
     done = { scheduled: draft };
-    open.value = false;
+    away();
   } catch (e) {
     const field = refusedField(e);
     if (field === "at" && !choosing.value) {
@@ -251,7 +251,7 @@ async function submit(): Promise<void> {
   }
   try {
     done = { sent: await props.send(outgoing) };
-    open.value = false;
+    away();
   } catch (e) {
     const now = numberNow(e);
     if (now && outgoing.number) {
@@ -265,6 +265,16 @@ async function submit(): Promise<void> {
     }
   } finally {
     busy.value = false;
+  }
+}
+
+// away takes the window away once the invoice is sent, or scheduled. Closed already, while that was being done, it hands
+// on what came of it at once, or the page would go on offering to send the invoice.
+function away(): void {
+  if (open.value) {
+    open.value = false;
+  } else {
+    closed();
   }
 }
 
