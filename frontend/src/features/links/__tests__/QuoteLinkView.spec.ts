@@ -548,6 +548,20 @@ describe("a quote opened from its email", () => {
     ).toEqual(["Ask for a new quote", "Download PDF"]);
   });
 
+  it("offers only to ask for a new quote once declined, to a business with no phone", async () => {
+    const q = asking({
+      status: "declined",
+      terms: "",
+      decision: { ...approvedBy().decision!, answer: "declined", typed_name: "", reason: "" },
+    });
+    q.sent_as = { ...q.sent_as, business: { ...q.sent_as.business, phone: "" } };
+    await open({ [`GET ${LINK}`]: q });
+    expect(box().findAll("p").at(-1)!.text()).toBe(
+      "Changed your mind, or need something different? Ask for a new quote.",
+    );
+    expect(box().find("[data-test=reason]").exists()).toBe(false);
+  });
+
   it("says a decline refused in its window, and reads the quote again when it was answered meanwhile", async () => {
     await open({
       [`GET ${LINK}`]: asking(),
@@ -687,6 +701,20 @@ describe("a quote opened from its email", () => {
     await flushPromises();
     late(json(opened()));
     await flushPromises();
+    expect(useTitleStore().own).toBe("Quote QUO-2026-0091");
+  });
+
+  it("leaves a late refusal of the link before alone", async () => {
+    let late: (r: Response) => void = () => {};
+    const router = await open({
+      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (late = resolve)) as unknown as Response,
+      "GET /quote-links/other": opened({ number: "QUO-2026-0091" }),
+    });
+    await router.push("/q/other");
+    await flushPromises();
+    late(expired("d•••a@harborpine.example")());
+    await flushPromises();
+    expect(wrapper!.find(".bc-entry-icon").exists()).toBe(false);
     expect(useTitleStore().own).toBe("Quote QUO-2026-0091");
   });
 });

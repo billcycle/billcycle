@@ -729,4 +729,32 @@ describe("an invoice opened from its email", () => {
     expect(wrapper!.find(".bc-entry-icon").exists()).toBe(false);
     expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
   });
+
+  it("leaves an invoice read again too late, after a payment, off another link's page", async () => {
+    let reads = 0;
+    let late: (r: Response) => void = () => {};
+    const router = await open(
+      {
+        [`GET ${LINK}`]: () =>
+          reads++ === 0
+            ? json(linked({ pay: offer }))
+            : (new Promise<Response>((resolve) => (late = resolve)) as unknown as Response),
+        [`POST ${LINK}/payments/ref-harbor-0004/returns`]: {
+          reference: "ref-harbor-0004",
+          status: "succeeded",
+          number: "PAY-2026-0415",
+          receipt_to: [],
+        },
+        "GET /links/5-Zx9": linked({ number: "INV-2026-0005" }),
+      },
+      "/i/4-Hq2Lk7?paying=ref-harbor-0004",
+    );
+    expect(reads).toBe(2);
+    await router.push("/i/5-Zx9");
+    await flushPromises();
+    late(json(linked({ status: "paid", amount_paid: 103869, balance: 0 })));
+    await flushPromises();
+    expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
+    expect(box().get(".bc-label").text()).toBe("Amount due");
+  });
 });
