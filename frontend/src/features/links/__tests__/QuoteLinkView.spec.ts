@@ -460,6 +460,41 @@ describe("a quote opened from its email", () => {
     expect(box().find("form").exists()).toBe(false);
   });
 
+  it("says so when the quote could not be read again, until it can be", async () => {
+    const changed = () =>
+      json(
+        {
+          error:
+            "QUO-2026-0090 was changed and sent again since this page was opened: read it again before you answer it.",
+          code: "conflict",
+        },
+        409,
+      );
+    await open({ [`GET ${LINK}`]: asking(), [`POST ${LINK}/approve`]: changed });
+    const refused = async () => {
+      await button("Approve").trigger("click");
+      await box().get("form").trigger("submit");
+      await flushPromises();
+    };
+    answer(fetchMock, {
+      [`GET ${LINK}`]: () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
+      [`POST ${LINK}/approve`]: changed,
+    });
+    await refused();
+    // The quote on the page is the one read before, which the refusal alone would pass off as the one changed.
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database did not answer.");
+    expect(box().get(".alert-warning").text()).toContain("was changed and sent again");
+    expect(box().get(".bc-figure").text()).toBe("$9,138.95");
+
+    answer(fetchMock, {
+      [`GET ${LINK}`]: asking({ version: 2, total: 905_000 }),
+      [`POST ${LINK}/approve`]: changed,
+    });
+    await refused();
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(box().get(".bc-figure").text()).toBe("$9,050.00");
+  });
+
   it("declines it in the portal's window, saying why, and then says it was declined, with the reason", async () => {
     const declined = asking({
       status: "declined",

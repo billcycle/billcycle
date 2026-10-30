@@ -161,9 +161,12 @@ const mode = ref<"" | "approving">("");
 const notice = ref("");
 const declining = ref(false);
 async function reload(): Promise<void> {
+  loadError.value = "";
   try {
     opened.value = await getQuoteLink(token.value);
   } catch (e) {
+    // The quote stays as it was read before, and the page says so: the refusal alone would pass it off as the quote
+    // that changed.
     loadError.value = errorMessage(e);
   }
 }
@@ -246,6 +249,7 @@ const renewing = useAction(async () => {
         </div>
         <div class="col-lg-4 order-1 order-lg-2">
           <div class="d-grid gap-3">
+            <div v-if="loadError" class="alert alert-danger mb-0" role="alert">{{ loadError }}</div>
             <div class="card">
               <div class="card-body">
                 <template v-if="opened.status === 'expired'">
