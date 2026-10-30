@@ -37,6 +37,15 @@ describe("loading Stripe.js", () => {
     expect(tags()).toHaveLength(1);
   });
 
+  it("loads the script once for two keys asked for while it loads", async () => {
+    const [first, second] = [loader.stripeFor("pk_test_1"), loader.stripeFor("pk_test_2")];
+    expect(tags()).toHaveLength(1);
+    window.Stripe = vi.fn(stripeOf);
+    tags()[0]!.dispatchEvent(new Event("load"));
+    expect(await Promise.all([first, second])).toEqual([{ key: "pk_test_1" }, { key: "pk_test_2" }]);
+    expect(tags()).toHaveLength(1);
+  });
+
   it("uses Stripe.js already in the page", async () => {
     window.Stripe = vi.fn(stripeOf);
     expect(await loader.stripeFor("pk_test_1")).toEqual({ key: "pk_test_1" });

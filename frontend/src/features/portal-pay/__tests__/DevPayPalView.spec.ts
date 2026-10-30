@@ -145,6 +145,18 @@ describe("the PayPal stand-in's page", () => {
     expect(leaveFor).toHaveBeenCalledWith(BACK);
   });
 
+  it("says why it could not go back, and can be asked again", async () => {
+    const w = await open({
+      [`GET ${ORDER}`]: harbor({ open: false }),
+      [ANSWERS]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    await button(w, "Go back").trigger("click");
+    await flushPromises();
+    expect(leaveFor).not.toHaveBeenCalled();
+    expect(w.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(button(w, "Go back").attributes("disabled")).toBeUndefined();
+  });
+
   it("says an order the stand-in does not have in the server's words", async () => {
     const w = await open({
       [`GET ${ORDER}`]: () =>

@@ -608,6 +608,7 @@ describe("account credit", () => {
       "GET /portal/pay": () => json({ error: "not ready", code: "conflict" }, 409),
     });
     const button = card(w).get("button");
+    void button.trigger("click");
     await button.trigger("click");
     expect(button.attributes("disabled")).toBeDefined();
     await button.trigger("click");
