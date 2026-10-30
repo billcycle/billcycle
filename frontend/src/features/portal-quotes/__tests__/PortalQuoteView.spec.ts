@@ -289,6 +289,32 @@ describe("a quote in the portal", () => {
     expect(wrapper!.get("a[href='/invoices']").text()).toBe("See invoices");
   });
 
+  it("says what it started: an invoice for all of it, and a subscription of its own from its first day", async () => {
+    const own = { ...asking().subscription!, name: "Website care", starts_on: "2027-01-01", made: true, method: null };
+    await open({
+      [`GET ${QUOTE}`]: {
+        ...approvedBy(),
+        one_time_as: "invoice",
+        deposit: 0,
+        subscription: own,
+        started: [
+          { part: "one_time", number: "INV-2026-0042", total: 913_895, to: "office@harborpine.example", others: 0 },
+        ],
+      },
+    });
+    expect(wrapper!.findAll(".card-body li").map((li) => li.text())).toEqual([
+      "An invoice for the one-time total, $9,138.95, is on its way to office@harborpine.example.",
+      "$390.00 a month as your new Website care subscription, from January 1, 2027.",
+    ]);
+  });
+
+  it("says nothing of autopay for a subscription it joins that is emailed to pay", async () => {
+    await open({ [`GET ${QUOTE}`]: asking({ subscription: { ...asking().subscription!, method: null } }) });
+    expect(adds()).toBe(
+      "$390.00 a month added to your Managed IT & website care subscription, making it $1,340.00 a month.",
+    );
+  });
+
   it("says a quote approved for them by staff, how it was given, and leaves its invoices out until it made some", async () => {
     await open({
       [`GET ${QUOTE}`]: {
@@ -464,6 +490,127 @@ describe("a quote in the portal", () => {
     await hidden;
     expect(asked(fetchMock).filter((a) => a === `GET ${QUOTE}`)).toHaveLength(2);
     expect(wrapper!.get(".alert-warning").text()).toBe("QUO-2026-0090 was declined already.");
+  });
+
+  // asks presses a button of the box, and gives the window it opens once it has opened.
+  async function asks(words: string, title: string) {
+    const shown = once("shown.bs.modal", title);
+    await button(words).trigger("click");
+    await shown;
+    return dialog(title);
+  }
+  // leaves closes a window by its own Cancel.
+  async function leaves(title: string): Promise<void> {
+    const hidden = once("hidden.bs.modal", title);
+    await dialog(title).get('.modal-footer [data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+  }
+
+  it("approves it once, signed with the name typed, however often Approve quote is pressed", async () => {
+    await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/approve`]: approvedBy(),
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Approve QUO-2026-0090";
+    const d = await asks("Approve", title);
+    await d.get("input[type=text]").setValue(" Dana M. Whitlock ");
+    await d.get("input[type=checkbox]").setValue(true);
+    const hidden = once("hidden.bs.modal", title);
+    void d.get("form").trigger("submit");
+    await d.get("form").trigger("submit");
+    await hidden;
+    expect(asked(fetchMock).filter((a) => a === `POST ${QUOTE}/approve`)).toHaveLength(1);
+    expect(sent(fetchMock, `POST ${QUOTE}/approve`)).toMatchObject({ name: "Dana M. Whitlock", agreed: true });
+  });
+
+  it("approves nothing when the window is closed by its own button, and starts it afresh the next time", async () => {
+    await open({ [`GET ${QUOTE}`]: asking() });
+    const title = "Approve QUO-2026-0090";
+    const d = await asks("Approve", title);
+    await d.get("input[type=text]").setValue("Someone else");
+    await d.get("input[type=checkbox]").setValue(true);
+    await leaves(title);
+    expect(asked(fetchMock)).toEqual([`GET ${QUOTE}`]);
+    const again = await asks("Approve", title);
+    expect((again.get("input[type=text]").element as HTMLInputElement).value).toBe("Dana Whitlock");
+    expect((again.get("input[type=checkbox]").element as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("says in the window why it could not be approved, above the form or under what was refused", async () => {
+    await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/approve`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    const d = await asks("Approve", "Approve QUO-2026-0090");
+    await d.get("input[type=checkbox]").setValue(true);
+    await d.get("form").trigger("submit");
+    await flushPromises();
+    expect(d.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    // What was typed and ticked is kept, to try again as it is.
+    expect((d.get("input[type=checkbox]").element as HTMLInputElement).checked).toBe(true);
+    answer(fetchMock, {
+      [`POST ${QUOTE}/approve`]: () =>
+        json({ error: "Type your full name to sign.", code: "validation_failed", details: { field: "name" } }, 422),
+    });
+    await d.get("form").trigger("submit");
+    await flushPromises();
+    expect(d.find(".alert-danger").exists()).toBe(false);
+    expect(d.get("input[type=text]").classes()).toContain("is-invalid");
+    expect(d.get(".invalid-feedback").text()).toBe("Type your full name to sign.");
+    // The quote was not read again: it stands as it did.
+    expect(asked(fetchMock).filter((a) => a === `GET ${QUOTE}`)).toHaveLength(1);
+  });
+
+  it("declines it once, however often Decline quote is pressed", async () => {
+    const router = await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/decline`]: { ...approvedBy(), status: "declined" },
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Decline QUO-2026-0090?";
+    const d = await asks("Decline", title);
+    const hidden = once("hidden.bs.modal", title);
+    void d.get("form").trigger("submit");
+    await d.get("form").trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === `POST ${QUOTE}/decline`)).toHaveLength(1);
+    expect(router.currentRoute.value.name).toBe("portal-quotes");
+  });
+
+  it("declines nothing when the window is closed by its own button, and forgets the reason typed", async () => {
+    const router = await open({ [`GET ${QUOTE}`]: asking() });
+    const title = "Decline QUO-2026-0090?";
+    const d = await asks("Decline", title);
+    await d.get("textarea").setValue("The price");
+    await leaves(title);
+    expect(asked(fetchMock)).toEqual([`GET ${QUOTE}`]);
+    expect(toasts()).toEqual([]);
+    expect(router.currentRoute.value.name).toBe("portal-quote");
+    const again = await asks("Decline", title);
+    expect((again.get("textarea").element as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("says in the window why it could not be declined, and reads the quote again only when it was answered", async () => {
+    await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/decline`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    const d = await asks("Decline", "Decline QUO-2026-0090?");
+    await d.get("form").trigger("submit");
+    await flushPromises();
+    expect(d.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(asked(fetchMock).filter((a) => a === `GET ${QUOTE}`)).toHaveLength(1);
+    answer(fetchMock, {
+      [`GET ${QUOTE}`]: approvedBy(),
+      [`POST ${QUOTE}/decline`]: () => json({ error: "QUO-2026-0090 was approved already.", code: "conflict" }, 409),
+    });
+    await d.get("form").trigger("submit");
+    await flushPromises();
+    expect(d.get(".alert-danger").text()).toBe("QUO-2026-0090 was approved already.");
+    expect(d.classes()).toContain("show");
+    expect(wrapper!.get("h1").text()).toBe("QUO-2026-0090Approved");
   });
 
   it("offers nothing to staff viewing the portal, and no Approve for a quote in another currency", async () => {
