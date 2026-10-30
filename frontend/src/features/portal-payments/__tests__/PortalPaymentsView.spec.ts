@@ -340,12 +340,17 @@ describe("Payments and autopay", () => {
     expect(w.find(".bc-kpi .sub a").exists()).toBe(false);
   });
 
-  it("names a bank account autopay charges, and that autopay is paused or off", async () => {
+  it("names a bank account or PayPal where autopay charges one, and that autopay is paused or off", async () => {
     const cases: [AutopayGlance | null, Paying, string[] | null][] = [
       [
         { ...autopayOn, method: { method: "bank_account", brand: "", bank: "Ledyard Bank", last4: "3307" } },
         autopaid,
         ["By autopay", "1 of 3", "bi-arrow-repeat", "Ledyard Bank ••3307"],
+      ],
+      [
+        { ...autopayOn, method: { method: "paypal", brand: "", bank: "", last4: "" } },
+        autopaid,
+        ["By autopay", "1 of 3", "bi-arrow-repeat", "PayPal"],
       ],
       [
         { ...autopayOn, status: "paused", method: null },

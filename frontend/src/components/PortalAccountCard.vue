@@ -10,7 +10,7 @@ import type { AutopayGlance, Billing, PortalOverview } from "@/stores/portalAcco
 import type { PortalCustomer } from "@/stores/portalSession";
 import { calendarDay, monthAndYear } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
-import { bankName, cardName, payPalName } from "@/utils/methodNames";
+import { savedName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // The account card at the top of the portal's side (the drawings' layout B): the customer, since when the business has
@@ -73,12 +73,7 @@ const glance = computed<Glance | null>(() => {
   }
   const m = a.method;
   if (a.status === "on" && m) {
-    const name =
-      m.method === "paypal"
-        ? payPalName()
-        : m.method === "bank_account"
-          ? bankName(m.bank, m.last4)
-          : cardName(m.brand, m.last4);
+    const name = savedName(m);
     // The fee follows what autopay charges: a card's, PayPal's, or none for a bank account.
     const terms = m.method === "paypal" ? a.paypal_fee : m.method === "card" ? a.card_fee : { percent: 0, fixed: 0 };
     const due = a.charge_on === "due";

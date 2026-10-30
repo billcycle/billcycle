@@ -227,6 +227,19 @@ describe("a quote in the portal", () => {
     expect(wrapper!.findAll(".card-body .btn").map((b) => b.text())).toEqual(["Download PDF"]);
   });
 
+  // adds is what What approving starts says of the subscription the quote's monthly lines join.
+  const adds = () => wrapper!.findAll(".card-body li")[1]!.text();
+  const added =
+    "$390.00 a month added to your Managed IT & website care subscription, making it $1,340.00 a month. Autopay pays it with";
+
+  it.each([
+    ["Ledyard Bank ••3307", { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" }],
+    ["PayPal", { method: "paypal" as const, brand: "", bank: "", last4: "" }],
+  ])("says autopay pays their subscription with %s, where it does", async (name, method) => {
+    await open({ [`GET ${QUOTE}`]: asking({ subscription: { ...asking().subscription!, method } }) });
+    expect(adds()).toBe(`${added} ${name}.`);
+  });
+
   it("approves it in the drawn window, signed as the person signed in, and then says by whom and what it started", async () => {
     await open({
       [`GET ${QUOTE}`]: asking(),

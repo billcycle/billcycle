@@ -255,31 +255,29 @@ describe("a quote waiting on its customer", () => {
       "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month.",
       "bi-hourglass-split The one-time part, $9,138.95, waits for you to invoice it.",
     ]);
-    // A bank account pays the same way, named by its bank.
+    // A quote that bills nothing monthly says nothing of the subscription.
     wrapper!.unmount();
-    const bank = {
-      ...managed,
-      charges: {
-        ...managed.charges!,
-        method: { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" },
-      },
-    };
     await open("/quotes/QUO-2026-0090", {
-      [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, monthly_as: "add", subscription: bank }),
+      [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, monthly_as: "add", subscription: managed }),
     });
     expect(approves()).toEqual(["bi-receipt An invoice for all $9,138.95 is sent at once."]);
-    wrapper!.unmount();
+  });
+
+  it.each([
+    ["Ledyard Bank ••3307", { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" }],
+    ["PayPal", { method: "paypal" as const, brand: "", bank: "", last4: "" }],
+  ])("says the subscription is charged to %s, where autopay charges it", async (name, method) => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: sentQuote({
         subtotal: 0,
         total: 0,
         one_time_as: "invoice",
         monthly_as: "add",
-        subscription: bank,
+        subscription: { ...managed, charges: { ...managed.charges!, method } },
       }),
     });
     expect(approves()).toEqual([
-      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Ledyard Bank ••3307 by autopay.",
+      `bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to ${name} by autopay.`,
     ]);
   });
 

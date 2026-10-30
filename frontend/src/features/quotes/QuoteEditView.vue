@@ -51,7 +51,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import type { FieldValues } from "@/utils/customFields";
 import { addDays, longDay } from "@/utils/dates";
-import { bankName, cardName } from "@/utils/methodNames";
+import { savedName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 import { callName } from "@/utils/names";
 
@@ -413,9 +413,7 @@ function takerHelp(s: Taker): string {
   if (!m) {
     return t("quotes.monthlyAddEmailed");
   }
-  return t("quotes.monthlyAddAutopay", {
-    method: m.method === "card" ? cardName(m.brand, m.last4) : bankName(m.bank, m.last4),
-  });
+  return t("quotes.monthlyAddAutopay", { method: savedName(m) });
 }
 // The groups show for the parts the quote bills: the monthly one once it bills something monthly, and the one-time
 // one unless it bills nothing else.

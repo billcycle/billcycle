@@ -7,7 +7,7 @@ import { useI18n } from "vue-i18n";
 import type { OpenedQuote, QuoteInvoice } from "@/features/links/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { longDay } from "@/utils/dates";
-import { bankName, cardName } from "@/utils/methodNames";
+import { savedName } from "@/utils/methodNames";
 
 // Start is a line of What approving starts, or of What it started, with the drawing's icon for it.
 export interface Start {
@@ -66,10 +66,8 @@ export function useQuoteStarts() {
         // Once approved, what the subscription bills already counts the quote's lines.
         const total = approved ? sub.monthly : sub.monthly + q.monthly_total;
         text = t("quoteAnswer.adds", { monthly, name: sub.name, amount: amount(total) });
-        const m = sub.method;
-        if (m) {
-          const method = m.method === "card" ? cardName(m.brand, m.last4) : bankName(m.bank, m.last4);
-          text += " " + t("quoteAnswer.autopay", { method });
+        if (sub.method) {
+          text += " " + t("quoteAnswer.autopay", { method: savedName(sub.method) });
         }
       } else if (sub) {
         text = t("quoteAnswer.startedOwn", { monthly, name: sub.name, date: longDay(sub.starts_on) });

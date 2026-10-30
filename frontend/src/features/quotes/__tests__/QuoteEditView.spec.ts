@@ -1441,8 +1441,10 @@ describe("what approving a quote does", () => {
     expect(groups()[0]).toEqual(["(•) Invoice all $4,050.00 at once", "( ) Nothing yet; I will invoice it"]);
   });
 
-  it("names the bank account a subscription is charged to", async () => {
-    const bank = { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" };
+  it.each([
+    ["Ledyard Bank ••3307", { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" }],
+    ["PayPal", { method: "paypal" as const, brand: "", bank: "", last4: "" }],
+  ])("says a subscription is charged to %s, where autopay charges it", async (name, method) => {
     await open("/quotes/new?customer=harbor-pine-dental", {
       [WORK]: worked([], { monthly: 15_000 }),
       "GET /admin/subscriptions": subscriptionList([
@@ -1451,12 +1453,12 @@ describe("what approving a quote does", () => {
           status: "active",
           amount: 32_000,
           monthly: 32_000,
-          charges: { status: "on", method: bank, charge_on: "issued", fixed: false },
+          charges: { status: "on", method, charge_on: "issued", fixed: false },
         }),
       ]),
     });
     expect(groups()[0]![0]).toBe(
-      "(•) Add it to Website & online store, which becomes $470.00 a month | From its first run after approval. Charged to Ledyard Bank ••3307 by autopay, as now.",
+      `(•) Add it to Website & online store, which becomes $470.00 a month | From its first run after approval. Charged to ${name} by autopay, as now.`,
     );
   });
 
