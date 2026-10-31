@@ -24,7 +24,7 @@ export default defineConfig((env) =>
         include: ["src/**/*.{ts,vue}"],
         exclude: ["src/**/__tests__/**", "src/**/*.d.ts"],
         reporter: ["text-summary"],
-        thresholds: { statements: 96.9, branches: 93.1, functions: 94.6, lines: 96.8 },
+        thresholds: { statements: 99.5, branches: 95.9, functions: 99.6, lines: 99.4 },
       },
     },
   }),
