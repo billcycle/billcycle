@@ -337,7 +337,10 @@ main:focus {
     display: inline-flex;
     margin-left: auto;
   }
-  .bc-acct b,
+  // The name leaves the pill but not the page: it is what a screen reader calls the button, whose initials it skips.
+  .bc-acct b {
+    @include visually-hidden;
+  }
   .bc-top .bc-new-label {
     display: none;
   }

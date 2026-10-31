@@ -74,6 +74,16 @@ function row(page: Page, user: string) {
   return page.getByRole("listitem").filter({ has: page.getByText(user, { exact: true }) });
 }
 
+test("the account button is named for whoever is signed in, on a phone too, where only their initials show", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/sign-in");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  await page.getByRole("button", { name: ADMIN.name }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+});
+
 test("staff sign in, are brought back to the page they asked for, and sign out", async ({ page }) => {
   await page.goto("/admin/settings/team");
   await expect(page.getByRole("heading", { level: 1, name: "Staff sign-in" })).toBeVisible();
