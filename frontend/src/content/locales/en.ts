@@ -1979,8 +1979,9 @@ export const en = {
     // office manager".
     whose: "{name}, {title}",
     remove: "Remove",
-    // Remove, as a screen reader hears it: "Stop sending invoices to office@harborpine.example".
-    removeAbout: "Stop sending invoices to {email}",
+    // Remove, as a screen reader hears it: "Remove office@harborpine.example, and stop sending invoices there". It
+    // begins with the button's own word, which is what somebody who speaks to their computer says to press it.
+    removeAbout: "Remove {email}, and stop sending invoices there",
     addLabel: "Add an address",
     addPlaceholder: "name{'@'}company.example",
     add: "Add",

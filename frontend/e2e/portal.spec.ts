@@ -968,12 +968,14 @@ test("a customer changes their company's details, which staff then see, and wher
   const books = mine("books");
   const listed = page.locator(".list-group-item");
   await expect(listed).toHaveCount(1);
-  await expect(listed.first().getByRole("button", { name: `Stop sending invoices to ${email}` })).toBeDisabled();
+  await expect(
+    listed.first().getByRole("button", { name: `Remove ${email}, and stop sending invoices there` }),
+  ).toBeDisabled();
   await page.getByLabel("Add an address").fill(books);
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await expect(page.getByText(`Invoices go to ${books} too from now on.`)).toBeVisible();
   await expect(listed).toHaveCount(2);
-  await page.getByRole("button", { name: `Stop sending invoices to ${books}` }).click();
+  await page.getByRole("button", { name: `Remove ${books}, and stop sending invoices there` }).click();
   await expect(page.getByText(`Invoices no longer go to ${books}.`)).toBeVisible();
   await expect(listed).toHaveCount(1);
 });

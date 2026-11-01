@@ -59,14 +59,14 @@ const session = useAdminSessionStore();
   <PageHead :title="t('settings.title')" />
   <div class="bc-side">
     <nav class="bc-sidenav" :aria-label="t('settings.title')">
-      <h6>{{ t("settings.groups.business") }}</h6>
+      <h2 class="h6">{{ t("settings.groups.business") }}</h2>
       <RouterLink :to="{ name: 'admin-settings-general' }">
         <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("settings.general") }}</span>
       </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-branding' }">
         <i class="bi bi-palette" aria-hidden="true"></i><span>{{ t("settings.branding") }}</span>
       </RouterLink>
-      <h6>{{ t("settings.groups.billing") }}</h6>
+      <h2 class="h6">{{ t("settings.groups.billing") }}</h2>
       <RouterLink :to="{ name: 'admin-settings-invoicing' }">
         <i class="bi bi-receipt" aria-hidden="true"></i><span>{{ t("settings.invoicing") }}</span>
       </RouterLink>
@@ -86,7 +86,7 @@ const session = useAdminSessionStore();
       <RouterLink :to="{ name: 'admin-settings-late-fees' }">
         <i class="bi bi-hourglass-split" aria-hidden="true"></i><span>{{ t("settings.late_fees") }}</span>
       </RouterLink>
-      <h6>{{ t("settings.groups.customers") }}</h6>
+      <h2 class="h6">{{ t("settings.groups.customers") }}</h2>
       <RouterLink :to="{ name: 'admin-settings-custom-fields' }">
         <i class="bi bi-ui-checks" aria-hidden="true"></i><span>{{ t("settings.custom_fields") }}</span>
       </RouterLink>
@@ -98,7 +98,7 @@ const session = useAdminSessionStore();
           <i class="bi bi-envelope-paper" aria-hidden="true"></i><span>{{ t("settings.templates") }}</span>
         </a>
       </RouterLink>
-      <h6>{{ t("settings.groups.system") }}</h6>
+      <h2 class="h6">{{ t("settings.groups.system") }}</h2>
       <RouterLink :to="{ name: 'admin-settings-mail' }">
         <i class="bi bi-send" aria-hidden="true"></i><span>{{ t("settings.mail") }}</span>
         <span v-if="dots.mail" class="bc-dot" :class="dots.mail"></span>

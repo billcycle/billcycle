@@ -340,3 +340,4 @@ release notes from pull request labels, not here.
 * [BUGFIX] The page a quote's email opens says when the quote could not be read again, after an answer was refused because the quote had changed. It said only that the quote had changed, over the quote as it was before.
 * [BUGFIX] On a phone, the account button at the top of every page, admin's and the portal's, is called by the name of whoever is signed in, as on a wide screen. Only their initials show there, and a screen reader said “button” alone.
 * [BUGFIX] A screen reader says what the last column of People holds, on a customer's page and in the portal, and the first of the lines of an invoice, a quote and a subscription being written: Edit and Move. Their heads were empty, as they look.
+* [BUGFIX] Remove, beside each address invoices go to on the portal's Company details, is pressed by saying the word on it, for those who speak to their computer. It answered only to “Stop sending invoices to” the address.

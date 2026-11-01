@@ -125,7 +125,7 @@ describe("Settings › Custom fields", () => {
     expect(w.get(".bc-head .btn-primary").text()).toBe("Add a field");
     expect(w.get("tbody .btn").attributes("aria-label")).toBe("Edit PO required");
     // The side nav lists the page under Customers.
-    expect(w.findAll(".bc-sidenav h6").map((h) => h.text())).toEqual(["Business", "Billing", "Customers", "System"]);
+    expect(w.findAll(".bc-sidenav h2").map((h) => h.text())).toEqual(["Business", "Billing", "Customers", "System"]);
     expect(w.get(".bc-sidenav a[href='/settings/custom-fields']").text()).toBe("Custom fields");
   });
 

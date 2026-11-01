@@ -167,7 +167,7 @@ test("an account owner adds a bookkeeper who signs in for two customers, sees wh
   await expect(listed.filter({ hasText: dana }).locator(".small")).toHaveText("Dana Whitlock");
   await expect(listed.filter({ hasText: jamie }).locator(".small")).toHaveText("Jamie Cole");
   await expect(addresses.getByRole("link", { name: "People" })).toHaveAttribute("href", "/people");
-  await addresses.getByRole("button", { name: `Stop sending invoices to ${jamie}` }).click();
+  await addresses.getByRole("button", { name: `Remove ${jamie}, and stop sending invoices there` }).click();
   await expect(toast(`Invoices no longer go to ${jamie}.`)).toBeVisible();
   await expect(listed).toHaveCount(1);
 
