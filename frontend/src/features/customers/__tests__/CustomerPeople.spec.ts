@@ -85,7 +85,7 @@ describe("the People tab", () => {
       ["Can", "d-none d-md-table-cell"],
       ["Gets by email", "d-none d-lg-table-cell"],
       ["Last visit", "d-none d-md-table-cell"],
-      ["", ""],
+      ["Edit", ""],
     ]);
     expect(rows(w)).toEqual([
       [

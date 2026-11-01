@@ -172,7 +172,9 @@ defineExpose({ focus });
     <table class="table bc-lines-edit bc-admin-lines mb-0">
       <thead>
         <tr>
-          <th scope="col" style="width: 28px"></th>
+          <th scope="col" style="width: 28px">
+            <span class="visually-hidden">{{ t("invoices.moveHead") }}</span>
+          </th>
           <th scope="col">{{ t("invoices.item") }}</th>
           <th v-if="billed" scope="col">{{ t("invoices.billed") }}</th>
           <th scope="col" class="text-end">{{ t("invoices.qty") }}</th>

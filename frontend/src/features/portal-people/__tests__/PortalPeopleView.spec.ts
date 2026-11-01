@@ -98,7 +98,7 @@ describe("People", () => {
       ["Can", "d-none d-md-table-cell"],
       ["Gets by email", "d-none d-lg-table-cell"],
       ["Last signed in", "d-none d-md-table-cell"],
-      ["", ""],
+      ["Edit", ""],
     ]);
     expect(w.get("table").classes()).toEqual(["table", "table-hover", "align-middle", "mb-0"]);
     expect(rows(w)).toEqual([

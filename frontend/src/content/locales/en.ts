@@ -4772,6 +4772,8 @@ export const en = {
     perMonth: "/mo",
     remove: "Remove the line",
     removeHead: "Remove",
+    // The head of the column of handles, for a screen reader.
+    moveHead: "Move",
     // The handle a line is dragged by, which the arrow keys move as well, and what a screen reader hears once it has.
     move: "Move line {n}: drag it, or press the up or down arrow",
     moved: "Line {n} of {total}.",
