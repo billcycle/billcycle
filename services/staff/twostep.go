@@ -595,25 +595,13 @@ func (s *Service) keepBackupCodes(ctx context.Context, tx *gorm.DB, staffID uint
 // (failed), and answers it: says so, with the lock wrong tries put on an
 // account, or that the account is locked now.
 func (s *Service) wrongCode(ctx context.Context, p *Principal, client Client, says string) error {
-	if answer := s.failed(ctx, p.Staff.ID, p.Staff.Username, client); !isWrongPassword(answer) {
+	s.countFrom(client)
+	if answer := s.failed(ctx, &p.Staff); !isWrongPassword(answer) {
 		return answer
 	}
 	l := s.lock()
 	return apierr.TwoStepCodeWrong("%s", says).
 		WithDetails(map[string]any{"tries": l.Tries, "minutes": int(l.For / time.Minute)})
-}
-
-// refuseLocked answers while wrong tries have locked an account, as SignIn
-// does: by the account's own lock, or by the one kept in memory while the
-// database would not count them.
-func (s *Service) refuseLocked(a *models.Staff, now time.Time) error {
-	if l := lockoutOf(a); l.Locked(now) {
-		return s.accountLocked(l.LockedUntil)
-	}
-	if l := s.unknown.Get(a.Username); l.Locked(now) {
-		return s.accountLocked(l.LockedUntil)
-	}
-	return nil
 }
 
 // sameKey reports whether an account read now has the two-step key it had

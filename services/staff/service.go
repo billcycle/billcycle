@@ -142,6 +142,7 @@ type Service struct {
 	now      func() time.Time
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
+	tries    *password.Tries
 	hasher   *password.Hasher
 	keys     Keys
 	// watch is the directory's health, as last asked (DirectoryHealth).
@@ -179,6 +180,7 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 		more: opts.AlsoSweep, now: now,
 		log:     log.With("component", "staff"),
 		unknown: password.NewUnknownLocks(), hasher: hasher, keys: keys,
+		tries:      password.NewTries(limits, "staff-password", failuresPerAddress, failureWindow),
 		setupUntil: now().Add(SetupWindow),
 	}
 }

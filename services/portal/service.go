@@ -154,6 +154,7 @@ type Service struct {
 	now      func() time.Time
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
+	tries    *password.Tries
 }
 
 // New returns the service.
@@ -177,6 +178,7 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	return &Service{
 		db: gdb, settings: rules, limits: limits, hasher: hasher, mailer: opts.Mailer, linkURL: opts.LinkURL, now: now,
 		log: log.With("component", "portal"), unknown: password.NewUnknownLocks(),
+		tries: password.NewTries(limits, "portal-password", failuresPerNetwork, failureWindow),
 	}
 }
 

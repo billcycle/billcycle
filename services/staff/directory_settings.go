@@ -132,9 +132,11 @@ func (s *Service) TestDirectory(ctx context.Context, v settings.SignIn, username
 	case plain == "":
 		return nil, apierr.Validation("Type your directory password.").WithDetails(map[string]any{"field": "password"})
 	}
-	if err := s.tooManyFrom(client); err != nil {
+	try, err := s.try(ctx, client)
+	if err != nil {
 		return nil, err
 	}
+	defer try.Done()
 	d, err := directory.New(v.DirectorySettings(), s.log)
 	if err != nil {
 		return nil, err
@@ -143,7 +145,7 @@ func (s *Service) TestDirectory(ctx context.Context, v settings.SignIn, username
 	if slices.ContainsFunc(trial, func(step directory.Step) bool {
 		return step.Name == "password" && step.Why == directory.Refused
 	}) {
-		s.countFrom(client)
+		try.Wrong()
 	}
 	out := &DirectoryTest{Trial: trial, Person: person}
 	if person.Username != "" {

@@ -631,7 +631,9 @@ func TestTheDirectoryWaySaysWhatStoppedIt(t *testing.T) {
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
 		{"moving a username aside", newcomer, &testsupport.Fault{Op: testsupport.Update, Table: "staff"},
 			func(sc *scene) func() error { return signIn(sc, benPW) }, ""},
-		{"reading the account in no group", noGroup, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1},
+		{"reading the account in its turn", signedIn, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1},
+			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
+		{"reading the account in no group", noGroup, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 2},
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
 		{"taking the role away", noGroup, &testsupport.Fault{Op: testsupport.Update, Table: "staff"},
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
@@ -804,7 +806,7 @@ func TestTestingTheDirectory(t *testing.T) {
 	if step, stopped := got.Trial.Stopped(); err != nil || !stopped || step.Name != "password" {
 		t.Fatalf("TestDirectory = %+v, %v", got, err)
 	}
-	if !s.limits.Full(addressKey(laptop), 1, failureWindow) {
+	if !s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 		t.Fatal("the wrong password was not counted")
 	}
 

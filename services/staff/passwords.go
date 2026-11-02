@@ -187,6 +187,9 @@ func (s *Service) ChangePassword(ctx context.Context, p *Principal, current, nex
 // confirm a change, counting a wrong one towards the account's lock. It
 // returns the hash it matched, for the change to check is still there.
 //
+// It is checked in the account's turn, as a sign-in's is (SignIn), since
+// they share one lock.
+//
 // A wrong password here is a mistake in a field of a form the session goes
 // on with, so it is a validation error naming the field, never the 401 that
 // would sign the page out.
@@ -195,22 +198,22 @@ func (s *Service) checkOwn(ctx context.Context, p *Principal, plain string, clie
 	if plain == "" || len(plain) > password.MaxLength {
 		return "", wrong
 	}
-	if err := s.tooManyFrom(client); err != nil {
+	try, err := s.try(ctx, client)
+	if err != nil {
 		return "", err
 	}
-	var a models.Staff
-	if err := s.db.WithContext(ctx).First(&a, p.Staff.ID).Error; err != nil {
-		return "", fmt.Errorf("read the account: %w", err)
+	defer try.Done()
+	a, err := s.inTurn(ctx, try, p.Staff.ID)
+	if err != nil {
+		return "", err
 	}
-	if l := lockoutOf(&a); l.Locked(s.now()) {
-		return "", s.accountLocked(l.LockedUntil)
-	}
-	if l := s.unknown.Get(a.Username); l.Locked(s.now()) {
-		return "", s.accountLocked(l.LockedUntil)
+	if err := s.refuseLocked(a, s.now()); err != nil {
+		return "", err
 	}
 	switch err := s.check(ctx, plain, a.PasswordHash); {
 	case errors.Is(err, password.ErrMismatch):
-		if answer := s.failed(ctx, a.ID, a.Username, client); !isWrongPassword(answer) {
+		try.Wrong()
+		if answer := s.failed(ctx, a); !isWrongPassword(answer) {
 			return "", answer
 		}
 		return "", wrong

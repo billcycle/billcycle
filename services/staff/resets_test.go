@@ -555,7 +555,7 @@ func TestCheckingAResetLinkThatCannotBeRead(t *testing.T) {
 			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
 				t.Fatalf("CheckReset = %v, want the failure to %s", err, tt.said)
 			}
-			if s.limits.Full(addressKey(laptop), 1, failureWindow) {
+			if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 				t.Fatal("the network was counted as guessing")
 			}
 			if _, err := s.CheckReset(t.Context(), token, "", laptop); err != nil {

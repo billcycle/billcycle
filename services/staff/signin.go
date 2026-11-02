@@ -46,29 +46,33 @@ type SignedIn struct {
 // that takes as long as a real one. Either way the answer is the same, and
 // says nothing of who has an account. Whether an account is turned off is
 // said only to somebody who typed its password.
+//
+// One password is checked at a time for each account, and for each username
+// nobody has, so that the lock holds however many are sent at once: each is
+// checked, and counted, before the next is looked at.
 func (s *Service) SignIn(ctx context.Context, username, plain string, client Client) (*SignedIn, error) {
 	username = NormalizeUsername(username)
 	if username == "" || len(username) > maxUsername || plain == "" || len(plain) > password.MaxLength {
 		return nil, s.wrongPassword()
 	}
-	if err := s.tooManyFrom(client); err != nil {
+	try, err := s.try(ctx, client)
+	if err != nil {
 		return nil, err
 	}
-	now := s.now()
+	defer try.Done()
 	a, err := s.byUsername(ctx, username)
 	if err != nil {
 		return nil, err
 	}
 	if a == nil || a.Source == models.SourceDirectory {
-		return s.signInWithDirectory(ctx, a, username, plain, client, now)
+		return s.signInWithDirectory(ctx, try, a, username, plain, client)
 	}
-	if l := lockoutOf(a); l.Locked(now) {
-		return nil, s.accountLocked(l.LockedUntil)
+	if a, err = s.inTurn(ctx, try, a.ID); err != nil {
+		return nil, err
 	}
-	// Wrong passwords the database could not count were counted in memory,
-	// as those for a username nobody has are (failed), and lock alike.
-	if l := s.unknown.Get(username); l.Locked(now) {
-		return nil, s.accountLocked(l.LockedUntil)
+	now := s.now()
+	if err := s.refuseLocked(a, now); err != nil {
+		return nil, err
 	}
 
 	// An account has one password that works at a time: setting a temporary
@@ -81,7 +85,8 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	err = s.check(ctx, plain, hash)
 	switch {
 	case errors.Is(err, password.ErrMismatch):
-		return nil, s.failed(ctx, a.ID, username, client)
+		try.Wrong()
+		return nil, s.failed(ctx, a)
 	case errors.Is(err, password.ErrInvalidHash):
 		s.log.Error("a stored password hash cannot be read; set a temporary password for the account", "username", a.Username)
 		return nil, s.wrongPassword()
@@ -179,23 +184,64 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	return out, nil
 }
 
+// try begins checking a password typed from client, or refuses it unchecked
+// when its network has sent too many wrong ones lately. It takes no turn
+// yet: that is for whoever it turns out to have been typed for.
+func (s *Service) try(ctx context.Context, client Client) (*password.Try, error) {
+	try, err := s.tries.Start(ctx, client.IP)
+	if errors.Is(err, password.ErrTooMany) {
+		return nil, tooMany()
+	}
+	return try, err
+}
+
+// inTurn takes the turn of the account with id, and reads it once it has
+// come, its lock and its hash as the try before left them.
+func (s *Service) inTurn(ctx context.Context, try *password.Try, id uint64) (*models.Staff, error) {
+	if err := try.Turn(ctx, fmt.Sprintf("id:%d", id)); err != nil {
+		return nil, err
+	}
+	var a models.Staff
+	if err := s.db.WithContext(ctx).First(&a, id).Error; err != nil {
+		return nil, fmt.Errorf("read the account: %w", err)
+	}
+	return &a, nil
+}
+
+// refuseLocked answers while wrong tries, of a password or a two-step code,
+// have locked an account: by its own lock, or by the one kept in memory
+// while the database would not count them (failed).
+func (s *Service) refuseLocked(a *models.Staff, now time.Time) error {
+	if l := lockoutOf(a); l.Locked(now) {
+		return s.accountLocked(l.LockedUntil)
+	}
+	if l := s.unknown.Get(a.Username); l.Locked(now) {
+		return s.accountLocked(l.LockedUntil)
+	}
+	return nil
+}
+
 // refuseUnknown answers a sign-in for a username nobody has as a wrong
 // password would be answered, after as long as checking one takes, and
-// counts it towards that username's lock.
-func (s *Service) refuseUnknown(ctx context.Context, username, plain string, client Client, now time.Time) error {
+// counts it towards that username's lock, in that username's turn.
+func (s *Service) refuseUnknown(ctx context.Context, try *password.Try, username, plain string) error {
+	if err := try.Turn(ctx, "name:"+username); err != nil {
+		return err
+	}
+	now := s.now()
 	if l := s.unknown.Get(username); l.Locked(now) {
 		return s.accountLocked(l.LockedUntil)
 	}
 	if err := s.check(ctx, plain, ""); !errors.Is(err, password.ErrMismatch) {
 		return fmt.Errorf("check a password: %w", err)
 	}
-	return s.unknownFailed(username, client, now)
+	try.Wrong()
+	return s.unknownFailed(username, now)
 }
 
 // unknownFailed counts a wrong password for a username with no account here
 // towards that username's lock, and returns the answer.
-func (s *Service) unknownFailed(username string, client Client, now time.Time) error {
-	s.countFrom(client)
+func (s *Service) unknownFailed(username string, now time.Time) error {
 	s.log.Warn("admin sign-in refused", "username", username, "known", false)
 	if l, lockedNow := s.unknown.Fail(username, now, s.lock()); lockedNow {
 		return s.accountLocked(l.LockedUntil)
@@ -203,25 +249,34 @@ func (s *Service) unknownFailed(username string, client Client, now time.Time) e
 	return s.wrongPassword()
 }
 
-// failed counts a wrong password against an account and the address it came
-// from, locking the account at as many in a row as Settings › Staff sign-in
-// says, and returns the answer.
+// failed counts a wrong password, or a wrong two-step code, typed for an
+// account, locking it at as many in a row as Settings › Staff sign-in says,
+// and returns the answer. Whoever checked it counts it against the network
+// it came from.
+//
+// One that was being checked as the account was locked, by a code or on
+// another server, is answered as locked and starts no count of its own: the
+// right password is answered the same then.
 //
 // A count the database will not take is no reason to answer otherwise: a
 // 500 here, where a username nobody has is refused as a wrong password,
 // would tell anybody guessing, while writes fail, which usernames are real.
 // The wrong password is counted in memory instead, as one for a username
-// nobody has is, and SignIn heeds that lock as well as the account's.
-func (s *Service) failed(ctx context.Context, id uint64, username string, client Client) error {
-	s.countFrom(client)
+// nobody has is, and refuseLocked heeds that lock as well as the account's.
+func (s *Service) failed(ctx context.Context, whose *models.Staff) error {
 	now, lock := s.now(), s.lock()
 	var answer error
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		a, err := lockStaff(ctx, tx, id)
+		a, err := lockStaff(ctx, tx, whose.ID)
 		if err != nil {
 			return err
 		}
-		l, lockedNow := lockoutOf(a).Fail(now, lock)
+		before := lockoutOf(a)
+		if before.Locked(now) {
+			answer = s.accountLocked(before.LockedUntil)
+			return nil
+		}
+		l, lockedNow := before.Fail(now, lock)
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(lockoutColumns(l)).Error; err != nil {
 			return fmt.Errorf("count a wrong password: %w", err)
 		}
@@ -239,8 +294,8 @@ func (s *Service) failed(ctx context.Context, id uint64, username string, client
 		})
 	})
 	if err != nil {
-		s.log.Error("could not count a wrong password, so it is counted in memory", "username", username, "error", err)
-		if l, lockedNow := s.unknown.Fail(username, now, lock); lockedNow {
+		s.log.Error("could not count a wrong password, so it is counted in memory", "username", whose.Username, "error", err)
+		if l, lockedNow := s.unknown.Fail(whose.Username, now, lock); lockedNow {
 			return s.accountLocked(l.LockedUntil)
 		}
 		return s.wrongPassword()
@@ -248,24 +303,25 @@ func (s *Service) failed(ctx context.Context, id uint64, username string, client
 	return answer
 }
 
-// tooManyFrom refuses, unchecked, a password from an address that has sent
-// too many wrong ones lately.
+// tooManyFrom refuses, unchecked, a two-step code or a reset link's token
+// from an address that has sent too many wrong ones, or wrong passwords,
+// lately. A password holds a place among them instead (try).
 func (s *Service) tooManyFrom(client Client) error {
-	if client.IP != "" && s.limits.Full(addressKey(client), failuresPerAddress, failureWindow) {
-		return apierr.RateLimited("Too many wrong passwords have come from your network. Try again in a few minutes.")
+	if s.tries.Full(client.IP) {
+		return tooMany()
 	}
 	return nil
 }
 
-// countFrom counts a wrong password against the address it came from.
-func (s *Service) countFrom(client Client) {
-	if client.IP != "" {
-		s.limits.Add(addressKey(client), failureWindow)
-	}
-}
+// countFrom counts a wrong code, or a token no reset link has, against the
+// address it came from.
+func (s *Service) countFrom(client Client) { s.tries.Count(client.IP) }
 
-// addressKey is the limiter's key for wrong passwords from an address.
-func addressKey(client Client) string { return "staff-password:addr:" + client.IP }
+// tooMany is the answer to an address that has sent too many wrong
+// passwords.
+func tooMany() error {
+	return apierr.RateLimited("Too many wrong passwords have come from your network. Try again in a few minutes.")
+}
 
 // maxUsername is the longest username an account can have.
 const maxUsername = 64

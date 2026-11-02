@@ -100,31 +100,43 @@ const endWait = 10 * time.Second
 
 // signInWithDirectory signs in somebody with no local account: a directory
 // account (a), or a username nobody here has (a nil). While the directory
-// is off, both are answered as a username nobody has.
-func (s *Service) signInWithDirectory(ctx context.Context, a *models.Staff, username, plain string, client Client,
-	now time.Time,
+// is off, both are answered as a username nobody has. The directory is
+// asked in the account's turn, or the username's, as a password kept here is
+// checked in one (SignIn).
+func (s *Service) signInWithDirectory(ctx context.Context, try *password.Try, a *models.Staff, username, plain string,
+	client Client,
 ) (*SignedIn, error) {
 	d, err := s.openDirectory()
 	if err != nil {
 		return nil, err
 	}
 	if d == nil {
-		return nil, s.refuseUnknown(ctx, username, plain, client, now)
+		return nil, s.refuseUnknown(ctx, try, username, plain)
 	}
 	if a != nil {
-		if l := lockoutOf(a); l.Locked(now) {
-			return nil, s.accountLocked(l.LockedUntil)
-		}
+		a, err = s.inTurn(ctx, try, a.ID)
+	} else {
+		err = try.Turn(ctx, "name:"+username)
 	}
-	if l := s.unknown.Get(username); l.Locked(now) {
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	if a != nil {
+		if err := s.refuseLocked(a, now); err != nil {
+			return nil, err
+		}
+	} else if l := s.unknown.Get(username); l.Locked(now) {
 		return nil, s.accountLocked(l.LockedUntil)
 	}
 	person, err := d.SignIn(ctx, username, plain)
 	switch {
-	case isWrongPassword(err) && a != nil:
-		return nil, s.failed(ctx, a.ID, username, client)
 	case isWrongPassword(err):
-		return nil, s.unknownFailed(username, client, now)
+		try.Wrong()
+		if a != nil {
+			return nil, s.failed(ctx, a)
+		}
+		return nil, s.unknownFailed(username, now)
 	case err != nil:
 		return nil, err
 	case person.Role == "":
@@ -335,16 +347,18 @@ func (s *Service) confirmWithDirectory(ctx context.Context, p *Principal, plain 
 	if plain == "" || len(plain) > password.MaxLength {
 		return nil, wrong
 	}
-	if err := s.tooManyFrom(client); err != nil {
+	try, err := s.try(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	defer try.Done()
+	a, err := s.inTurn(ctx, try, p.Staff.ID)
+	if err != nil {
 		return nil, err
 	}
 	now := s.now()
-	var a models.Staff
-	if err := s.db.WithContext(ctx).First(&a, p.Staff.ID).Error; err != nil {
-		return nil, fmt.Errorf("read the account: %w", err)
-	}
-	if l := lockoutOf(&a); l.Locked(now) {
-		return nil, s.accountLocked(l.LockedUntil)
+	if err := s.refuseLocked(a, now); err != nil {
+		return nil, err
 	}
 	d, err := s.openDirectory()
 	switch {
@@ -356,7 +370,8 @@ func (s *Service) confirmWithDirectory(ctx context.Context, p *Principal, plain 
 	person, err := d.SignIn(ctx, a.Username, plain)
 	switch {
 	case isWrongPassword(err):
-		if answer := s.failed(ctx, a.ID, a.Username, client); !isWrongPassword(answer) {
+		try.Wrong()
+		if answer := s.failed(ctx, a); !isWrongPassword(answer) {
 			return nil, answer
 		}
 		return nil, wrong

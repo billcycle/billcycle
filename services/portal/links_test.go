@@ -192,10 +192,10 @@ func TestALinkThatDoesNotWork(t *testing.T) {
 			t.Fatalf("SignInWithLink(%q) = %v, want it expired, saying nothing more", bad, err)
 		}
 	}
-	if !s.limits.Full(networkKey(phone), 3, failureWindow) {
+	if !s.limits.Full(s.tries.Key(phone.IP), 3, failureWindow) {
 		t.Fatal("the tokens that were never a link's were not counted against the network")
 	}
-	if s.limits.Full(networkKey(laptop), 1, failureWindow) {
+	if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 		t.Fatal("a link that ran out was counted against the network")
 	}
 	unchanged(t, gdb, hp.ID, before)

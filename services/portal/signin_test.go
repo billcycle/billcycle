@@ -342,10 +342,10 @@ func TestAPasswordForNobody(t *testing.T) {
 	if _, err := s.SignInWithPassword(t.Context(), "nobody@harborpine.example", wrong, false, phone); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("while locked = %v", err)
 	}
-	if !s.limits.Full(networkKey(laptop), password.FailuresToLock, failureWindow) {
+	if !s.limits.Full(s.tries.Key(laptop.IP), password.FailuresToLock, failureWindow) {
 		t.Fatal("the wrong passwords were not counted against the network")
 	}
-	if s.limits.Full(networkKey(phone), 1, failureWindow) {
+	if s.limits.Full(s.tries.Key(phone.IP), 1, failureWindow) {
 		t.Fatal("a password refused for the lock alone was counted against the network")
 	}
 	var n int64
@@ -395,7 +395,7 @@ func TestWhatIsNotAPassword(t *testing.T) {
 		})
 	}
 	unchanged(t, gdb, hp.ID, before)
-	if s.limits.Full(networkKey(laptop), 1, failureWindow) {
+	if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 		t.Fatal("counted against the network")
 	}
 }
@@ -525,7 +525,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 			if l := s.unknown.Get(utils.FoldEmail(tt.email)); l.Failures != 0 {
 				t.Fatalf("%d wrong passwords counted against the address", l.Failures)
 			}
-			if s.limits.Full(networkKey(laptop), 1, failureWindow) {
+			if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 				t.Fatal("counted against the network")
 			}
 		})
@@ -535,7 +535,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 // A change made to the person, or to their customer, while the password is
 // checked, before the sign-in reads them again to sign in, is answered as
 // that change says, and starts no session. The people table has been read
-// once by then: the person found by the address.
+// twice by then: the person found by the address, and read in their turn.
 func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 	c := newClock()
 	other, err := password.Hash("another-good-one-99")
@@ -621,9 +621,9 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 		name  string
 		fault testsupport.Fault
 	}{
-		// The person is read by their address, and again, locked, to count
-		// it.
-		{"reading the person to count it", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
+		// The person is found by their address, read in their turn, and
+		// read again, locked, to count it.
+		{"reading the person to count it", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
 		{"counting it", testsupport.Fault{Op: testsupport.Update, Table: "people"}},
 	}
 	for _, tt := range steps {
@@ -689,7 +689,8 @@ func TestASignInThatCannotBeSaved(t *testing.T) {
 		{"finding their customers", "read the person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
 		{"finding their places", "read the person's places",
 			testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}},
-		{"reading them again, locked", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
+		{"reading them in their turn", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
+		{"reading them again, locked", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
 		{"finding their customers again", "read the person's customers",
 			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
 		{"finding their places again", "read the person's places",
