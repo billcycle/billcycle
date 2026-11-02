@@ -84,7 +84,7 @@ $tints: (
     ok-bg: over-surface(dark, ok, 14%),
     warn-bg: over-surface(dark, warn, 14%),
     danger-bg: over-surface(dark, danger, 14%),
-    accent-bg: over-surface(dark, accent, 16%),
+    accent-bg: over-surface(dark, accent, 15%),
   ),
 );
 
@@ -218,10 +218,10 @@ $success-text-emphasis-dark: palette(dark, ok);
 $info-text-emphasis-dark: palette(dark, accent);
 $warning-text-emphasis-dark: palette(dark, warn);
 $danger-text-emphasis-dark: palette(dark, danger);
-$primary-bg-subtle-dark: over-surface(dark, accent, 16%);
+$primary-bg-subtle-dark: over-surface(dark, accent, 15%);
 $secondary-bg-subtle-dark: over-surface(dark, muted, 14%);
 $success-bg-subtle-dark: over-surface(dark, ok, 14%);
-$info-bg-subtle-dark: over-surface(dark, accent, 16%);
+$info-bg-subtle-dark: over-surface(dark, accent, 15%);
 $warning-bg-subtle-dark: over-surface(dark, warn, 14%);
 $danger-bg-subtle-dark: over-surface(dark, danger, 14%);
 $primary-border-subtle-dark: over-surface(dark, accent, 40%);
