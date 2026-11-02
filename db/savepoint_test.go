@@ -15,6 +15,7 @@ package db_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -36,49 +37,32 @@ func names(t *testing.T, gdb *gorm.DB) []string {
 
 // What was written after a savepoint is taken back by rolling back to it,
 // and what was written before it, and after the roll back, is committed.
-// Prepared statements, as the server's handle makes them, take the
-// savepoint statements too, which MySQL would not prepare.
 func TestSavePoints(t *testing.T) {
-	cases := []struct {
-		name     string
-		prepared bool
-	}{
-		{"as statements are sent", false},
-		{"as the server prepares them", true},
+	gdb := setup(t)
+	if err := db.WithTx(t.Context(), gdb, 0, func(tx *gorm.DB) error {
+		if err := tx.Create(&widget{Name: "before"}).Error; err != nil {
+			return err
+		}
+		if err := db.SavePoint(tx, "mark"); err != nil {
+			return err
+		}
+		if err := tx.Create(&widget{Name: "taken back"}).Error; err != nil {
+			return err
+		}
+		// A statement that fails, as PostgreSQL then refuses every other until
+		// the roll back.
+		if err := tx.Create(&widget{Name: "before"}).Error; !db.IsDuplicateKey(err) {
+			t.Errorf("the second widget called before: %v, want a duplicate", err)
+		}
+		if err := db.RollbackTo(tx, "mark"); err != nil {
+			return err
+		}
+		return tx.Create(&widget{Name: "after"}).Error
+	}); err != nil {
+		t.Fatal(err)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			gdb := setup(t)
-			on := gdb
-			if c.prepared {
-				on = gdb.Session(&gorm.Session{PrepareStmt: true})
-			}
-			if err := db.WithTx(t.Context(), on, 0, func(tx *gorm.DB) error {
-				if err := tx.Create(&widget{Name: "before"}).Error; err != nil {
-					return err
-				}
-				if err := db.SavePoint(tx, "mark"); err != nil {
-					return err
-				}
-				if err := tx.Create(&widget{Name: "taken back"}).Error; err != nil {
-					return err
-				}
-				// A statement that fails, as PostgreSQL then refuses every
-				// other until the roll back.
-				if err := tx.Create(&widget{Name: "before"}).Error; !db.IsDuplicateKey(err) {
-					t.Errorf("the second widget called before: %v, want a duplicate", err)
-				}
-				if err := db.RollbackTo(tx, "mark"); err != nil {
-					return err
-				}
-				return tx.Create(&widget{Name: "after"}).Error
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if got := names(t, gdb); !slices.Equal(got, []string{"before", "after"}) {
-				t.Errorf("widgets %v, want before and after", got)
-			}
-		})
+	if got := names(t, gdb); !slices.Equal(got, []string{"before", "after"}) {
+		t.Errorf("widgets %v, want before and after", got)
 	}
 }
 
@@ -105,5 +89,41 @@ func TestSavePointsThatFail(t *testing.T) {
 				t.Errorf("err = %v, want the injected failure", err)
 			}
 		})
+	}
+}
+
+// prepared is how many statements tx's connection has had the server
+// prepare. Only MySQL and MariaDB count them, so it is always none on the
+// others.
+func prepared(t *testing.T, tx *gorm.DB) (n int64) {
+	t.Helper()
+	if tx.Name() != "mysql" {
+		return 0
+	}
+	var name string
+	if err := tx.Raw("SHOW SESSION STATUS LIKE 'Com_stmt_prepare'").Row().Scan(&name, &n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// However many statements a transaction runs, none is left prepared. MySQL
+// and MariaDB hold so many for the whole server, and refuse everyone's once
+// there are more, which a large import in one transaction reached.
+func TestATransactionLeavesNothingPrepared(t *testing.T) {
+	gdb := setup(t)
+	if err := db.WithTx(t.Context(), gdb, 0, func(tx *gorm.DB) error {
+		before := prepared(t, tx)
+		for i := range 20 {
+			if err := tx.Create(&widget{Name: fmt.Sprintf("widget %d", i)}).Error; err != nil {
+				return err
+			}
+		}
+		if n := prepared(t, tx) - before; n != 0 {
+			t.Errorf("20 widgets had %d statements prepared, want none", n)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

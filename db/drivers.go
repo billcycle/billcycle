@@ -57,8 +57,22 @@ func OpenPostgres(dsn string) gorm.Dialector {
 
 // OpenMySQL returns the dialector for a MySQL or MariaDB database, whose
 // errors carry none of a statement's values (mysqlDialector.Translate).
+//
+// Each statement goes to the server whole, its values written into it and
+// escaped by the driver (InterpolateParams). Left to itself, the driver
+// prepares every statement that has values, runs it and closes it: two trips
+// to the server where one does, and for as long as it is open, one of the
+// prepared statements the server keeps a limit on for every program that
+// uses it.
+//
+// A DSN that does not read is left as it is, for opening it to say why.
 func OpenMySQL(dsn string) gorm.Dialector {
-	return mysqlDialector{gormmysql.Open(dsn).(*gormmysql.Dialector)}
+	d := gormmysql.Open(dsn).(*gormmysql.Dialector)
+	if d.DSNConfig != nil {
+		d.DSNConfig.InterpolateParams = true
+		d.DSN = d.DSNConfig.FormatDSN()
+	}
+	return mysqlDialector{d}
 }
 
 // postgresDialector is GORM's PostgreSQL driver, with errors translated
@@ -130,12 +144,14 @@ func (postgresDialector) Translate(err error) error {
 }
 
 // mysqlValueErrors are MySQL's and MariaDB's errors whose message quotes a
-// value the statement gave: one of the wrong type, a date that is none,
+// value the statement gave: a statement neither can read (1064), quoted from
+// where the reading stopped, its values with it, as each goes to the server
+// whole (OpenMySQL); a value of the wrong type, a date that is none,
 // characters its column cannot hold, a sum out of its type's range (1690),
 // which MySQL quotes with the value in it, and a value MariaDB found it
 // could not convert (1918).
 var mysqlValueErrors = map[uint16]bool{
-	1292: true, 1300: true, 1366: true, 1367: true, 1411: true, 1525: true, 1690: true, 1918: true,
+	1064: true, 1292: true, 1300: true, 1366: true, 1367: true, 1411: true, 1525: true, 1690: true, 1918: true,
 }
 
 // Translate turns MySQL's and MariaDB's error into one without the value it
