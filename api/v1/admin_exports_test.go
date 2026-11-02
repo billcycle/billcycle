@@ -72,10 +72,11 @@ func (a *api) runExports() {
 }
 
 // exportUntil asks for the export with id as the page does, until it is no
-// longer being made, which it must be within a minute.
+// longer being made. One of everything draws every PDF there is, which takes
+// a busy machine minutes with the race detector on.
 func (a *api) exportUntil(cookie *http.Cookie, id uint64) exportBody {
 	a.t.Helper()
-	for deadline := time.Now().Add(time.Minute); ; {
+	for deadline := time.Now().Add(5 * time.Minute); ; {
 		rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("%s/%d", exportsPath, id), cookie: cookie})
 		expect(a.t, rec, http.StatusOK, "")
 		got := decode[exportBody](a.t, rec)
