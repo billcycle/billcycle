@@ -70,11 +70,11 @@ func TestVerifyFindsAColumnAddedSince(t *testing.T) {
 	}
 	expected := map[any][]string{&ledger{}: {"ID", "Memo"}, &journal{}: {"Note"}}
 
-	missing := missingColumns(gdb, expected)
-	if len(missing) != 1 || missing[0] != "ledgers.memo_text" {
-		t.Fatalf("missing columns = %q, want ledgers.memo_text alone", missing)
+	tables, columns, err := missing(gdb, expected)
+	if err != nil || !slices.Equal(tables, []string{"journals"}) || !slices.Equal(columns, []string{"ledgers.memo_text"}) {
+		t.Fatalf("missing = %q and %q, %v, want the table journals and ledgers.memo_text alone", tables, columns, err)
 	}
-	err := refusal(nil, missing)
+	err = refusal(nil, columns)
 	if err == nil || !strings.Contains(err.Error(), "1 column(s): ledgers.memo_text.") || strings.Contains(err.Error(), "table(s)") {
 		t.Fatalf("the refusal = %v, want the column named and no table", err)
 	}
@@ -83,8 +83,8 @@ func TestVerifyFindsAColumnAddedSince(t *testing.T) {
 	if err := gdb.Migrator().AddColumn(&ledger{}, "Memo"); err != nil {
 		t.Fatal(err)
 	}
-	if missing := missingColumns(gdb, expected); len(missing) != 0 {
-		t.Fatalf("missing columns with the column added = %q", missing)
+	if _, columns, err := missing(gdb, expected); err != nil || len(columns) != 0 {
+		t.Fatalf("missing columns with the column added = %q, %v", columns, err)
 	}
 	if err := refusal(nil, nil); err != nil {
 		t.Fatalf("the refusal of nothing missing = %v", err)

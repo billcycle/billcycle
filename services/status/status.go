@@ -510,7 +510,12 @@ func (s *Service) Database(ctx context.Context) Database {
 		return d
 	}
 	gdb := s.db.WithContext(ctx)
-	d.Missing = append(migrations.MissingTables(gdb), migrations.MissingColumns(gdb)...)
+	tables, columns, err := migrations.Missing(gdb)
+	if err != nil {
+		d.State, d.Problem = Danger, err.Error()
+		return d
+	}
+	d.Missing = append(tables, columns...)
 	if len(d.Missing) > 0 {
 		d.State = Danger
 	}

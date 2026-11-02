@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
 )
 
 // expectedTables is every table the running code needs.
@@ -61,46 +63,40 @@ func columnsOf(gdb *gorm.DB, models []any) map[any][]string {
 	return columns
 }
 
-// MissingTables returns the names of tables the code expects and the database
-// does not have.
-func MissingTables(gdb *gorm.DB) []string {
-	var missing []string
-	for _, table := range expectedTables() {
-		if !gdb.Migrator().HasTable(table) {
-			missing = append(missing, tableNameOf(gdb, table))
-		}
-	}
-	return missing
+// Missing returns the names of the tables, and the table.column names of the
+// columns, that the code expects and the database does not have.
+//
+// Reported separately because the two read differently: a missing table is a
+// migration that never ran, a missing column is a database made by an earlier
+// baseline, or a migration that ran against a model it no longer matches.
+func Missing(gdb *gorm.DB) (tables, columns []string, err error) {
+	return missing(gdb, expectedColumns(gdb))
 }
 
-// MissingColumns returns table.column names the code expects and the database
-// does not have.
-//
-// Reported separately from tables because the two failures read differently: a
-// missing table is a migration that never ran, a missing column is a database
-// made by an earlier baseline, or a migration that ran against a model it no
-// longer matches.
-func MissingColumns(gdb *gorm.DB) []string { return missingColumns(gdb, expectedColumns(gdb)) }
-
-// missingColumns is MissingColumns of the columns given, by model, each by
-// its field's name or its column's. It takes them so that the check can be
-// tested with tables of the test's own.
-func missingColumns(gdb *gorm.DB, expected map[any][]string) []string {
-	var missing []string
+// missing is Missing of the columns given, by model, each by its field's name
+// or its column's. It takes them so that the check can be tested with tables
+// of the test's own.
+func missing(gdb *gorm.DB, expected map[any][]string) (tables, columns []string, err error) {
+	have, err := db.Columns(gdb)
+	if err != nil {
+		return nil, nil, err
+	}
 	for model, fields := range expected {
-		if !gdb.Migrator().HasTable(model) {
-			// Already reported as a missing table, and every column in it
-			// would otherwise be reported a second time.
+		table := tableNameOf(gdb, model)
+		if have[table] == nil {
+			// Its columns are missing with it, which goes without saying.
+			tables = append(tables, table)
 			continue
 		}
 		for _, field := range fields {
-			if !gdb.Migrator().HasColumn(model, field) {
-				missing = append(missing, tableNameOf(gdb, model)+"."+columnNameOf(gdb, model, field))
+			if column := columnNameOf(gdb, model, field); !have[table][column] {
+				columns = append(columns, table+"."+column)
 			}
 		}
 	}
-	sort.Strings(missing)
-	return missing
+	sort.Strings(tables)
+	sort.Strings(columns)
+	return tables, columns, nil
 }
 
 // Verify fails when the schema is not the one the running code was built for.
@@ -117,7 +113,13 @@ func missingColumns(gdb *gorm.DB, expected map[any][]string) []string {
 // interface fills with errors that describe the symptom on every page and the
 // cause on none of them. One refusal at startup, naming the tables, is a better
 // answer than a working server that cannot serve half its API.
-func Verify(gdb *gorm.DB) error { return refusal(MissingTables(gdb), MissingColumns(gdb)) }
+func Verify(gdb *gorm.DB) error {
+	tables, columns, err := Missing(gdb)
+	if err != nil {
+		return err
+	}
+	return refusal(tables, columns)
+}
 
 // refusal is Verify's answer to the tables and columns missing: nil when
 // nothing is.
@@ -155,9 +157,9 @@ func tableNameOf(gdb *gorm.DB, model any) string {
 
 // columnNameOf returns the column a model's field is stored in.
 //
-// A field may be named by its Go name, which Migrator.HasColumn takes as well
-// as the column's; what somebody reading the error needs is the column name,
-// which the tag may have changed.
+// A field may be named by its Go name as well as by its column's; what the
+// database holds, and what somebody reading the error needs, is the column
+// name, which the tag may have changed.
 func columnNameOf(gdb *gorm.DB, model any, field string) string {
 	stmt := &gorm.Statement{DB: gdb}
 	if err := stmt.Parse(model); err != nil {
