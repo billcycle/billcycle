@@ -55,7 +55,7 @@ type Email struct {
 	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	// Template is which email it is (services/mail), and Language the one it
 	// is written in.
-	Template string `gorm:"column:template;size:64;not null;index:idx_emails_template"`
+	Template string `gorm:"column:template;size:64;not null;index:idx_emails_template,priority:1"`
 	Language string `gorm:"column:language;size:16;not null"`
 	// ToName and ToAddress are who it goes to, at most MaxToName bytes of
 	// the name and an address of at most MaxToAddress.
@@ -77,7 +77,11 @@ type Email struct {
 	// it is not sent after then, as it would be no use.
 	ExpiresAt *time.Time `gorm:"column:expires_at"`
 
-	Status string `gorm:"column:status;size:16;not null;index:idx_emails_status"`
+	// Status is one of the Email states above. Its index goes on to the times
+	// that Emails' tabs are ordered and counted by, so that counting reads
+	// none of the emails themselves, which after a few years are the most
+	// rows there are.
+	Status string `gorm:"column:status;size:16;not null;index:idx_emails_status,priority:1;index:idx_emails_template,priority:2"`
 	// Attempts are the tries made, each recorded as an EmailAttempt.
 	Attempts int `gorm:"column:attempts;not null"`
 	// NextAttemptAt is when it is next tried; nil once it is done with.
@@ -87,9 +91,9 @@ type Email struct {
 	// MessageID is the Message-ID it was sent with, for finding it in the
 	// mail server's logs.
 	MessageID string     `gorm:"column:message_id;size:255;not null"`
-	SentAt    *time.Time `gorm:"column:sent_at"`
+	SentAt    *time.Time `gorm:"column:sent_at;index:idx_emails_sent_at"`
 
-	CreatedAt time.Time `gorm:"column:created_at;not null;index:idx_emails_created_at"`
+	CreatedAt time.Time `gorm:"column:created_at;not null;index:idx_emails_created_at;index:idx_emails_status,priority:2"`
 	UpdatedAt time.Time `gorm:"column:updated_at;not null"`
 
 	// CustomerID is the customer the email is about, and DocumentKind and
@@ -98,8 +102,8 @@ type Email struct {
 	// what Emails names it by, and what Resend sends again. An email to
 	// staff has neither, and so has one sent before they were kept.
 	CustomerID   *uint64 `gorm:"column:customer_id;index:idx_emails_customer_id"`
-	DocumentKind string  `gorm:"column:document_kind;size:16;not null;default:''"`
-	DocumentID   *uint64 `gorm:"column:document_id"`
+	DocumentKind string  `gorm:"column:document_kind;size:16;not null;default:'';index:idx_emails_document,priority:1"`
+	DocumentID   *uint64 `gorm:"column:document_id;index:idx_emails_document,priority:2"`
 	// Kept is what the template was given, but for what opens anything (a
 	// reset link, the link to an invoice: mail's secret params), for showing
 	// the email as it was sent. Nil for an email from before it was kept.
@@ -111,7 +115,7 @@ type Email struct {
 	// HandledAt and HandledBy are when a failed email was dealt with, and by
 	// whom, so that it no longer waits on Failed for somebody to; ResentAs
 	// is the email that sent it again, when that is how it was.
-	HandledAt *time.Time `gorm:"column:handled_at"`
+	HandledAt *time.Time `gorm:"column:handled_at;index:idx_emails_status,priority:3"`
 	HandledBy string     `gorm:"column:handled_by;size:255;not null;default:''"`
 	ResentAs  *uint64    `gorm:"column:resent_as"`
 	// AttachPDF is whether the email carries its document's PDF, drawn when

@@ -63,8 +63,8 @@ type Activity struct {
 	// SubjectKind and SubjectID are what the entry is about ("customer",
 	// 12), for the page to lead to; empty and nil for an entry about nothing
 	// in particular, such as a sign-in.
-	SubjectKind string  `gorm:"column:subject_kind;size:32;not null;default:''"`
-	SubjectID   *uint64 `gorm:"column:subject_id"`
+	SubjectKind string  `gorm:"column:subject_kind;size:32;not null;default:'';index:idx_activity_subject,priority:1"`
+	SubjectID   *uint64 `gorm:"column:subject_id;index:idx_activity_subject,priority:2"`
 }
 
 // TableName is the activity table.

@@ -55,10 +55,13 @@ const (
 //
 // An invoice is in its customer's currency, and is never converted.
 type Invoice struct {
-	ID         uint64 `gorm:"column:id;primaryKey;autoIncrement"`
-	CustomerID uint64 `gorm:"column:customer_id;not null;index:idx_invoices_customer_id"`
+	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	// CustomerID is the customer billed. Its index goes on to the status and
+	// the day due, which are what tell the customers who owe, and who are
+	// overdue, from the rest.
+	CustomerID uint64 `gorm:"column:customer_id;not null;index:idx_invoices_customer_id,priority:1"`
 	// Status is one of the Invoice states above.
-	Status string `gorm:"column:status;size:16;not null;index:idx_invoices_status"`
+	Status string `gorm:"column:status;size:16;not null;index:idx_invoices_status;index:idx_invoices_customer_id,priority:2"`
 	// Number is given when the invoice is sent, and is nil on a draft. Its
 	// unique index keeps two invoices from one number, and lets any number
 	// of drafts have none.
@@ -72,7 +75,7 @@ type Invoice struct {
 	// own, starting from its customer's.
 	IssuedOn  string `gorm:"column:issued_on;size:10;not null"`
 	TermsDays int    `gorm:"column:terms_days;not null"`
-	DueOn     string `gorm:"column:due_on;size:10;not null"`
+	DueOn     string `gorm:"column:due_on;size:10;not null;index:idx_invoices_customer_id,priority:3"`
 	Currency  string `gorm:"column:currency;size:3;not null"`
 	// SendTo is every address the invoice goes to: its customer's to start
 	// with, and any taken off or added for this invoice alone.
