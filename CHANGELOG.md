@@ -343,3 +343,4 @@ release notes from pull request labels, not here.
 * [BUGFIX] Remove, beside each address invoices go to on the portal's Company details, is pressed by saying the word on it, for those who speak to their computer. It answered only to “Stop sending invoices to” the address.
 * [BUGFIX] In the dark, the way back over an invoice, a quote, a subscription and Pay in the portal, and the tasks of a project that are done, can be read. They kept the dark grey they have on a light page.
 * [BUGFIX] Admin's pages no longer slide sideways in a window about 1,000 pixels wide, such as a tablet's held sideways. The search field gives up room there, and then the page's name in the bar is cut short, where the account button was pushed out of sight.
+* [BUGFIX] On a small phone, the portal's pages no longer slide sideways while a quote waits for an answer.

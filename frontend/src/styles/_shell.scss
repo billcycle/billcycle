@@ -585,7 +585,10 @@ main:focus {
   display: grid;
   gap: 2px;
 }
+// Each place holds what its badge counts, for a screen reader, which the row would otherwise let out past its end on a
+// phone, making the whole page as wide as the row.
 .bc-snav a {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
