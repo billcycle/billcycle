@@ -460,6 +460,41 @@ describe("a quote opened from its email", () => {
     expect(box().find("form").exists()).toBe(false);
   });
 
+  it("says so when the quote could not be read again, until it can be", async () => {
+    const changed = () =>
+      json(
+        {
+          error:
+            "QUO-2026-0090 was changed and sent again since this page was opened: read it again before you answer it.",
+          code: "conflict",
+        },
+        409,
+      );
+    await open({ [`GET ${LINK}`]: asking(), [`POST ${LINK}/approve`]: changed });
+    const refused = async () => {
+      await button("Approve").trigger("click");
+      await box().get("form").trigger("submit");
+      await flushPromises();
+    };
+    answer(fetchMock, {
+      [`GET ${LINK}`]: () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
+      [`POST ${LINK}/approve`]: changed,
+    });
+    await refused();
+    // The quote on the page is the one read before, which the refusal alone would pass off as the one changed.
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database did not answer.");
+    expect(box().get(".alert-warning").text()).toContain("was changed and sent again");
+    expect(box().get(".bc-figure").text()).toBe("$9,138.95");
+
+    answer(fetchMock, {
+      [`GET ${LINK}`]: asking({ version: 2, total: 905_000 }),
+      [`POST ${LINK}/approve`]: changed,
+    });
+    await refused();
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(box().get(".bc-figure").text()).toBe("$9,050.00");
+  });
+
   it("declines it in the portal's window, saying why, and then says it was declined, with the reason", async () => {
     const declined = asking({
       status: "declined",
@@ -511,6 +546,20 @@ describe("a quote opened from its email", () => {
         .findAll(".d-grid a")
         .map((a) => a.text()),
     ).toEqual(["Ask for a new quote", "Download PDF"]);
+  });
+
+  it("offers only to ask for a new quote once declined, to a business with no phone", async () => {
+    const q = asking({
+      status: "declined",
+      terms: "",
+      decision: { ...approvedBy().decision!, answer: "declined", typed_name: "", reason: "" },
+    });
+    q.sent_as = { ...q.sent_as, business: { ...q.sent_as.business, phone: "" } };
+    await open({ [`GET ${LINK}`]: q });
+    expect(box().findAll("p").at(-1)!.text()).toBe(
+      "Changed your mind, or need something different? Ask for a new quote.",
+    );
+    expect(box().find("[data-test=reason]").exists()).toBe(false);
   });
 
   it("says a decline refused in its window, and reads the quote again when it was answered meanwhile", async () => {
@@ -652,6 +701,20 @@ describe("a quote opened from its email", () => {
     await flushPromises();
     late(json(opened()));
     await flushPromises();
+    expect(useTitleStore().own).toBe("Quote QUO-2026-0091");
+  });
+
+  it("leaves a late refusal of the link before alone", async () => {
+    let late: (r: Response) => void = () => {};
+    const router = await open({
+      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (late = resolve)) as unknown as Response,
+      "GET /quote-links/other": opened({ number: "QUO-2026-0091" }),
+    });
+    await router.push("/q/other");
+    await flushPromises();
+    late(expired("d•••a@harborpine.example")());
+    await flushPromises();
+    expect(wrapper!.find(".bc-entry-icon").exists()).toBe(false);
     expect(useTitleStore().own).toBe("Quote QUO-2026-0091");
   });
 });

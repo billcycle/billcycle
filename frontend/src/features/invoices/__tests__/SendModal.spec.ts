@@ -169,6 +169,21 @@ describe("the send window", () => {
     expect(w.emitted("update:open")).toEqual([[false]]);
   });
 
+  it("tells of an invoice sent after the window was closed while it was being sent", async () => {
+    let went: (s: Sent) => void = () => {};
+    const done = sentInvoice();
+    const { w } = await open({ send: () => new Promise<Sent>((resolve) => (went = resolve)) });
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("sent")).toBeUndefined();
+    went(done);
+    await flushPromises();
+    expect(w.emitted("sent")).toEqual([[done]]);
+  });
+
   it("says, sending again, that each address gets a link of its own, and sends no number, as it has one", async () => {
     const { sends } = await open({ again: true });
     expect(win().get(".alert-info").text()).toBe(
@@ -573,6 +588,21 @@ describe("sending later", () => {
     release({ ...draft, schedule: schedule() });
     await flushPromises();
     await hidden;
+  });
+
+  it("tells of a draft scheduled after the window was closed while it was being scheduled", async () => {
+    let release: (d: Draft) => void = () => {};
+    const waits = { ...draft, schedule: schedule() };
+    const { w } = await open({ later: { schedule: () => new Promise<Draft>((resolve) => (release = resolve)) } });
+    await item("Tomorrow morning").trigger("click");
+    await flushPromises();
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("scheduled")).toBeUndefined();
+    release(waits);
+    await flushPromises();
+    expect(w.emitted("scheduled")).toEqual([[waits]]);
   });
 
   it("schedules nothing before the email has come", async () => {

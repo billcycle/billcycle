@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
@@ -61,8 +61,9 @@ const setting = (name: string, value: Value | null, more: Partial<Setting> = {})
 // the sandbox, and without saving.
 type State = "none" | "connected" | "unhooked" | "unnamed";
 
-// settings are PayPal's in a state. Connected, its last event came this morning, and 14 payments came through it.
-function settings(state: State): Settings {
+// settings are PayPal's in a state, with some of them changed. Connected, its last event came this morning, and 14
+// payments came through it.
+function settings(state: State, change: Record<string, Partial<Setting>> = {}): Settings {
   const on = state !== "none";
   const by = on ? { changed: alex } : {};
   return {
@@ -83,7 +84,7 @@ function settings(state: State): Settings {
           setting("paypal_account_name", on && state !== "unnamed" ? "Fjord Works LLC" : "", by),
           setting("paypal_account_email", on && state !== "unnamed" ? "billing@fjordworks.example" : "", by),
           setting("paypal_vault", on && state !== "unnamed", by),
-        ],
+        ].map((s) => ({ ...s, ...change[s.name] })),
       },
     ],
     health: {},
@@ -152,6 +153,14 @@ const typeKeys = async (w: VueWrapper, client: string, secret: string): Promise<
   await id!.setValue(client);
   await key!.setValue(secret);
 };
+const checked = async (w: VueWrapper): Promise<void> => {
+  await typeKeys(w, CLIENT, "EKm4ExampleSecret");
+  await button(w, "Check with PayPal").trigger("click");
+  await flushPromises();
+};
+// refused is the server's refusal of a setting.
+const refused = (error: string, setting: string) =>
+  json({ error, code: "validation_failed", details: { setting } }, 422);
 // modal is the window, which is put at the end of the page; once is when it has opened or closed.
 const modal = () => document.querySelector<HTMLElement>(".modal")!;
 const once = (event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> =>
@@ -420,6 +429,84 @@ describe("PayPal's connection", () => {
     expect(w.find(".alert-danger").exists()).toBe(false);
   });
 
+  it("keeps the window open, with what the server refused of a new secret at its save", async () => {
+    const w = await open("connected", {
+      [CHECK]: answered(),
+      [SAVE]: () => refused("The secret is of another PayPal app.", "paypal_secret"),
+    });
+    const shown = once("shown.bs.modal");
+    await w.findAll(".bc-set")[2]!.get("button").trigger("click");
+    await shown;
+    const win = new DOMWrapper(modal());
+    const pressed = async (words: string): Promise<void> => {
+      await win
+        .findAll(".modal-footer button")
+        .find((b) => b.text() === words)!
+        .trigger("click");
+      await flushPromises();
+    };
+    await win.get("input[type=password]").setValue("EKm4Other");
+    await pressed("Check with PayPal");
+    await pressed("Save secret");
+    expect(win.get(".invalid-feedback").text()).toBe("The secret is of another PayPal app.");
+    expect(win.get<HTMLInputElement>("input[type=password]").element.value).toBe("EKm4Other");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("says the mode of an app whose account PayPal doesn't name, and shows a short ID whole", async () => {
+    const w = await open("none", {
+      [CHECK]: answered({ account: { name: "", email: "", live: true, vault: true }, webhook_id: "WH-6RJ0K3" }),
+    });
+    await checked(w);
+    expect(w.get(".alert-success").text()).toBe(
+      "PayPal answered. Live mode. PayPal lets the app save accounts for autopay.",
+    );
+    expect(w.get(".font-monospace.small").text()).toBe("WH-6RJ0K3");
+  });
+
+  it.each([
+    ["the client ID", "paypal_client_id", 0],
+    ["the secret", "paypal_secret", 1],
+  ])("says under %s what the server refused in it at Save, and keeps what was typed", async (_, name, at) => {
+    const w = await open("none", {
+      [CHECK]: answered(),
+      [SAVE]: () => refused("That is not one of the app's keys.", name),
+    });
+    await checked(w);
+    await button(w, "Save").trigger("click");
+    await flushPromises();
+    const keys = w.findAll<HTMLInputElement>("input[placeholder='From your PayPal app']");
+    expect(keys.map((k) => k.classes().includes("is-invalid"))).toEqual([at === 0, at === 1]);
+    expect(keys[at]!.element.parentElement!.querySelector(".invalid-feedback")!.textContent).toBe(
+      "That is not one of the app's keys.",
+    );
+    expect(keys.map((k) => k.element.value)).toEqual([CLIENT, "EKm4ExampleSecret"]);
+    // Said under the key, it is not said over Save as well.
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("says over Save what went wrong with neither key", async () => {
+    const w = await open("none", {
+      [CHECK]: answered(),
+      [SAVE]: () => json({ error: "PayPal could not be reached. Try again in a moment.", code: "unavailable" }, 503),
+    });
+    await checked(w);
+    await button(w, "Save").trigger("click");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe("PayPal could not be reached. Try again in a moment.");
+    expect(w.find(".is-invalid").exists()).toBe(false);
+  });
+
+  it("says nothing of who connected it where the server names nobody", async () => {
+    const w = await open("connected", {
+      "GET /admin/settings": settings("connected", { paypal_secret: { changed: null } }),
+    });
+    expect(w.findAll(".bc-set")[0]!.find(".src").exists()).toBe(false);
+    expect(w.findAll(".bc-set")[2]!.find(".src").exists()).toBe(false);
+  });
+
   it("is only read by those who may not connect providers", async () => {
     const w = await open("connected", {}, billing);
     expect(w.get("fieldset").attributes("disabled")).toBeDefined();
@@ -427,11 +514,49 @@ describe("PayPal's connection", () => {
     expect(asked(fetchMock)).toEqual(["GET /admin/settings"]);
   });
 
-  it("says why the settings could not be read", async () => {
+  it("says why its keys could not be read", async () => {
     const w = await open("none", {
       "GET /admin/settings": () => json({ error: "The database is not answering." }, 503),
     });
+    expect(w.get("[role=alert]").text()).toBe("The database is not answering.");
     expect(w.find("fieldset").exists()).toBe(false);
     expect(w.find(".rows").exists()).toBe(true);
+  });
+
+  // The clipboard the page copies with, whose writing does what the test says; a browser has one only on a page served
+  // over HTTPS or from the computer it is opened on.
+  describe("the payment events' address", () => {
+    const clipboard = (writeText: () => Promise<void>): void => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    };
+    afterEach(() => Reflect.deleteProperty(navigator, "clipboard"));
+
+    it.each(["none", "connected"] as const)("is copied whole, and says so for a moment: %s", async (state) => {
+      vi.useFakeTimers({ now: new Date(2026, 11, 10, 12), toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const writeText = vi.fn(() => Promise.resolve());
+      clipboard(writeText);
+      const w = await open(state, { [CHECK]: answered() });
+      if (state === "none") {
+        await checked(w);
+      }
+      const copy = w.get("button[aria-label='Copy address']");
+      expect(copy.get("i").classes()).toContain("bi-copy");
+      await copy.trigger("click");
+      await flushPromises();
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(HOOK);
+      expect(copy.get("i").classes()).toContain("bi-check-lg");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(copy.get("i").classes()).toContain("bi-copy");
+    });
+
+    it("says nothing when the browser doesn't let the page copy it", async () => {
+      clipboard(() => Promise.reject(new DOMException("Not allowed", "NotAllowedError")));
+      const w = await open("connected");
+      const copy = w.get("button[aria-label='Copy address']");
+      await copy.trigger("click");
+      await flushPromises();
+      expect(copy.get("i").classes()).toContain("bi-copy");
+      expect(w.get(".bc-code span").classes()).toContain("user-select-all");
+    });
   });
 });

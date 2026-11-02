@@ -102,6 +102,20 @@ describe("amounts as bars", () => {
     expect(texts(w, "text.tick[text-anchor=middle]")).toEqual(MONTHS);
   });
 
+  it.each([
+    [400000, ["$0", "$1k", "$2k", "$3k", "$4k"]],
+    [2000000, ["$0", "$5k", "$10k", "$15k", "$20k"]],
+    [3200000, ["$0", "$10k", "$20k", "$30k", "$40k"]],
+  ])("steps its axis by round figures to above %i cents", async (most, steps) => {
+    expect(texts(await draw([most], 640), "text.tick[text-anchor=end]")).toEqual(steps);
+  });
+
+  it("draws no bar for a label a measure has no figure for", async () => {
+    const w = await draw(YEAR, 640, CAME.slice(0, 1));
+    expect(w.findAll("path.s1").map((b) => b.get("title").text())).toEqual(["Jan: Collected $500.00"]);
+    expect(w.findAll("path.s2")).toHaveLength(3);
+  });
+
   it("labels every other bar by its first letter on a phone", async () => {
     const w = await draw(YEAR, 360);
     expect(texts(w, "text.tick[text-anchor=middle]")).toEqual(["J", "M", "M", "J", "S", "N"]);

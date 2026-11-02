@@ -45,12 +45,12 @@ function signedOutWords(ended: Session[]): string {
 }
 
 async function change(): Promise<void> {
+  Object.assign(error, { field: "", message: "" });
+  // Two copies that do not match are not sent, which is said under the second for as long as they do not.
   if (form.next !== form.again) {
-    Object.assign(error, { field: "again", message: t("profile.mismatch") });
     return;
   }
   busy.value = true;
-  Object.assign(error, { field: "", message: "" });
   try {
     const ended = await changePassword(form.current, form.next);
     Object.assign(form, { current: "", next: "", again: "" });
@@ -144,11 +144,11 @@ async function change(): Promise<void> {
           v-model="form.again"
           type="password"
           class="form-control"
-          :class="{ 'is-invalid': mismatch || error.field === 'again' }"
+          :class="{ 'is-invalid': mismatch }"
           autocomplete="new-password"
           required
         />
-        <div v-if="mismatch || error.field === 'again'" class="invalid-feedback">{{ t("profile.mismatch") }}</div>
+        <div v-if="mismatch" class="invalid-feedback">{{ t("profile.mismatch") }}</div>
       </div>
       <div v-if="error.message && !error.field" class="alert alert-danger" role="alert">{{ error.message }}</div>
       <div class="d-flex flex-wrap align-items-center gap-3">

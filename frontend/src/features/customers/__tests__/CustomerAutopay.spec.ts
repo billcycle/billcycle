@@ -777,6 +777,29 @@ describe("turning a customer's autopay on with a support code", () => {
     expect(autopayCard().get(".fw-semibold").text()).toBe("Autopay is on");
   });
 
+  it("says autopay is on after the window was closed while the code was being checked", async () => {
+    let release: (r: Response) => void = () => {};
+    const shown = new Promise<void>((resolve) =>
+      document.body.addEventListener("shown.bs.modal", () => resolve(), { once: true }),
+    );
+    await open(`${METHODS}?code`, turner, {
+      [`GET ${AUTOPAY}`]: waiting,
+      [`PUT ${AUTOPAY}`]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await shown;
+    await dialog().get("input").setValue("481 207");
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    const hidden = once("hidden.bs.modal");
+    await dialog().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    release(json(on));
+    await flushPromises();
+    expect(toasts()).toEqual(["Autopay is on for Harbor & Pine Dental."]);
+    expect(autopayCard().get(".fw-semibold").text()).toBe("Autopay is on");
+  });
+
   it("opens with the code waiting while one works, and says one that no longer does", async () => {
     await open(`${METHODS}?code`, turner, {
       [`GET ${AUTOPAY}`]: waiting,

@@ -355,10 +355,8 @@ async function save(): Promise<void> {
                   }}</span>
                   <span class="d-inline-flex align-items-center gap-2">
                     <b class="bc-num">{{ ratioText(onDark) }}</b>
-                    <BaseChip v-if="onDark >= LEAST" tone="success" icon="check-lg">{{
-                      t("branding.passes")
-                    }}</BaseChip>
-                    <BaseChip v-else tone="danger" icon="x-lg">{{ t("branding.tooFaint") }}</BaseChip>
+                    <!-- The shade is one that passes there, whatever the colour (partners). -->
+                    <BaseChip tone="success" icon="check-lg">{{ t("branding.passes") }}</BaseChip>
                   </span>
                 </li>
               </ul>

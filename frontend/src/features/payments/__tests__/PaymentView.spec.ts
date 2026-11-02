@@ -266,13 +266,22 @@ describe("a payment", () => {
     );
   });
 
-  it("opens an invoice from its whole row of what it paid, a click on its link being the link's own", async () => {
+  it("opens an invoice from its whole row of what it paid", async () => {
     const router = await open();
     const rows = card("What it paid").findAll("tbody tr");
     expect(rows.map((r) => r.classes())).toEqual([["bc-row-open"], ["bc-row-open"]]);
     await rows[1]!.findAll("td")[2]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0402");
+  });
+
+  it("opens an invoice once from its number in the row, a click on the link being the link's own", async () => {
+    const router = await open();
+    const push = vi.spyOn(router, "push");
+    await card("What it paid").findAll("tbody a")[1]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0402");
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("starts its trail with each invoice it paid that a subscription's run sent, as drawn", async () => {
@@ -839,6 +848,14 @@ describe("a payment paid online", () => {
   it("says in its trail what was paid when none of it went to an invoice", async () => {
     await opened(paidOnline({ trail: [paidOnlineEntry([])] }));
     expect(trail()).toEqual(["Dana Whitlock paid $950.00 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
+  });
+
+  it("names in its trail each invoice it paid, as a sentence lists them, with each number kept whole", async () => {
+    await opened(paidOnline({ trail: [paidOnlineEntry([{ number: "INV-2026-0407" }, { number: "INV-2026-0408" }])] }));
+    expect(trail()).toEqual([
+      "Dana Whitlock paid INV-2026-0407 and INV-2026-0408 with Visa ••4242 in the portal | Dec 1, 6:01 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl .text-nowrap").map((n) => n.text())).toEqual(["INV-2026-0407", "INV-2026-0408"]);
   });
 
   it("says in its trail that one paid from an invoice's emailed link was paid from it, as drawn", async () => {
@@ -1439,6 +1456,18 @@ describe("money marked to give back", () => {
     expect(lines()).toEqual(["Toward invoices$1,156.25", "Account credit$75.00", "FeesNone", "Kept$1,231.25"]);
     expect(trail()[0]).toBe("Lee Chen kept $75.00 as account credit | Today, 11:30 AM");
     expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
+  });
+
+  it("keeps it once, however quickly Keep as account credit is pressed", async () => {
+    useAdminSessionStore().me = both;
+    const kept = marked({ give_back: 0, credit: 7500, left_over: "credit" });
+    await open(undefined, { [`GET ${PAYMENT}`]: marked(), [KEEP]: () => json(kept) });
+    const keep = waiting().findAll("button")[1]!;
+    void keep.trigger("click");
+    await keep.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === KEEP)).toHaveLength(1);
+    expect(toasts()).toEqual(["$75.00 is kept as Kestrel Law’s account credit."]);
   });
 
   it("says why it could not be kept as account credit, and leaves the page as it was", async () => {
@@ -2114,6 +2143,7 @@ describe("a bank payment", () => {
       bank_emails: [
         bankEmail("bank_started", at(16, 40, 4)),
         { ...bankEmail("bank_started", at(16, 41, 4)), name: "", to: "ap@ospreycharter.example" },
+        { ...bankEmail("bank_started", at(16, 39, 4)), name: "", to: "books@ospreycharter.example" },
         // One that failed, or waits to go, told nobody.
         { ...bankEmail("bank_started", null), status: "failed", to: "old@ospreycharter.example" },
         bankEmail("bank_started", null),
@@ -2123,7 +2153,7 @@ describe("a bank payment", () => {
       fields: [],
     });
     expect(trail().filter((line) => line.startsWith("Emailed"))).toEqual([
-      "Emailed Rosa Delgado and 1 other: received, pending until the bank clears it | Dec 4, 4:41 PM",
+      "Emailed Rosa Delgado and 2 others: received, pending until the bank clears it | Dec 4, 4:41 PM",
     ]);
   });
 

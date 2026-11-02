@@ -402,12 +402,12 @@ const tickLabel = computed(() =>
     : t("invoices.autopay.tickSent"),
 );
 // Whose agreement the tick needs, by the name a sentence calls the contact by.
-const agreer = computed(() => (chosen.value ? autopayWords.who(chosen.value.contact, chosen.value.name) : ""));
+const agreer = computed(() => autopayWords.who(chosen.value?.contact ?? "", customerName.value));
 // What the card says while autopay charges no method for the customer: off, or paused for want of one, naming a PayPal
 // account among the ways only while the customer can save one.
 const notOn = computed(() => {
   const a = autopay.value;
-  const name = chosen.value?.name ?? "";
+  const name = customerName.value;
   if (!a || charging.value) {
     return "";
   }
@@ -428,6 +428,9 @@ const customers = computed(() => {
   const own = draft.value?.customer;
   return own && !offered.some((c) => c.slug === own.slug) ? [own, ...offered] : offered;
 });
+// The chosen customer's name as the field says it, which the page has before it has read the rest of them, and when it
+// cannot.
+const customerName = computed(() => customers.value.find((c) => c.slug === form.customer)?.name ?? "");
 // The terms offered, with the draft's own among them when the list has not got it.
 const terms = computed(() => {
   const days = [...(choices.data.value?.terms ?? [])];
@@ -563,7 +566,7 @@ const linesSub = computed(() => {
   if (choices.data.value?.tax_by === "one_rate") {
     return t("invoices.linesSubOneRate");
   }
-  return chosen.value ? t("invoices.linesSub", { name: chosen.value.name }) : t("invoices.linesSubNoCustomer");
+  return customerName.value ? t("invoices.linesSub", { name: customerName.value }) : t("invoices.linesSubNoCustomer");
 });
 
 // ---- adding lines
@@ -616,7 +619,7 @@ async function addTime(): Promise<void> {
     return;
   }
   if (timeProjects.value.length === 0) {
-    toasts.error(t("invoices.noTimeToInvoice", { name: chosen.value?.name ?? draft.value?.customer.name ?? "" }));
+    toasts.error(t("invoices.noTimeToInvoice", { name: customerName.value }));
     return;
   }
   timing.value = true;
@@ -1032,6 +1035,11 @@ const sheet = computed<SheetInvoice | null>(() => {
     deposit: deposit.value,
   };
 });
+// Why Preview has no invoice to show though a customer is chosen: they could not be read, or what it comes to could not
+// be worked out. The form says so beside what it is about, which Preview hides.
+const previewError = computed(
+  () => customerError.value || (worked.value ? "" : (standing(workRefusal.value)?.message ?? "")),
+);
 // The fields the preview prints, as the invoice sent now would keep them.
 const sheetFields = computed(() =>
   draftFields(customFields.data.value ?? [], "invoice", values.value, chosen.value?.fields ?? {}),
@@ -1080,6 +1088,10 @@ watch(
       fill(d);
       recent.note(`invoice:${d.id}`);
     } catch (e) {
+      // What became of one whose address has been left is not said of the one here now.
+      if (id.value !== now) {
+        return;
+      }
       if (!isRefusal(e, "not_found")) {
         loadError.value = errorMessage(e);
         return;
@@ -1561,7 +1573,10 @@ watch(
             :fields="sheetFields.own"
             :customer-fields="sheetFields.customer"
           />
-          <p v-else class="text-body-secondary text-center my-5">{{ t("invoices.previewWaits") }}</p>
+          <p v-else-if="!form.customer" class="text-body-secondary text-center my-5">
+            {{ t("invoices.previewWaits") }}
+          </p>
+          <div v-else-if="previewError" class="alert alert-danger mb-0" role="alert">{{ previewError }}</div>
         </div>
       </div>
       <div v-if="editing && (email || emailError)" class="col-xl-4 d-grid gap-4 align-content-start">

@@ -82,7 +82,12 @@ const enter = useAction(async () => {
     }
     throw e;
   }
-  open.value = false;
+  if (open.value) {
+    open.value = false;
+  } else {
+    // Closed while the code was being checked: autopay is on all the same, and the page says so now.
+    closed();
+  }
 });
 
 function closed(): void {

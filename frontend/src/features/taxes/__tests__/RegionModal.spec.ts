@@ -82,6 +82,24 @@ describe("Add a state or region", () => {
     expect(w.emitted("saved")).toEqual([[answered, "Added New York.", "Its customers pay its sales tax from today."]]);
   });
 
+  it("tells of a state added after the window was closed while it was being added", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open(null, {
+      ["POST /admin/taxes/regions"]: () =>
+        new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await field("Rate").setValue("4");
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("saved")).toBeUndefined();
+    release(json(answered, 201));
+    await flushPromises();
+    expect(w.emitted("saved")).toHaveLength(1);
+    expect(w.emitted("saved")![0]![0]).toEqual(answered);
+  });
+
   it("starts afresh each time it opens, and sends once however often it is asked", async () => {
     let answer: (r: Response) => void = () => undefined;
     const w = await open(null, {

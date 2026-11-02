@@ -38,9 +38,9 @@ const given: WithTemporary = {
   signed_out: 0,
 };
 
-function open(): VueWrapper {
+function open(added = true): VueWrapper {
   wrapper = mount(TemporaryPasswordModal, {
-    props: { open: true, given, added: true },
+    props: { open: true, given, added },
     global: { stubs: { teleport: true } },
   });
   return wrapper;
@@ -87,5 +87,19 @@ describe("the temporary password's window", () => {
     await w.get(".bc-code button").trigger("click");
     await flushPromises();
     expect(w.get(".bc-code button").text()).toBe("");
+  });
+
+  it("says somebody on the team already is signed out everywhere, and how they sign in", async () => {
+    const said = (w: VueWrapper) => w.findAll("li").map((li) => li.text().replace(/\s+/g, " "));
+    let w = open(false);
+    expect(said(w).slice(1)).toEqual([
+      "Jordan signs in as jokafor and chooses a new password.",
+      "Jordan is signed out everywhere else now.",
+    ]);
+    await w.get("form").trigger("submit");
+    expect(w.emitted("update:open")).toEqual([[false]]);
+    w.unmount();
+    w = open(true);
+    expect(said(w)).toHaveLength(2);
   });
 });

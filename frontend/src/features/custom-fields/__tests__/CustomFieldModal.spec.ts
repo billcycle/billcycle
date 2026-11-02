@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
@@ -84,6 +84,24 @@ describe("Add a field", () => {
       required_when: "",
     });
     expect(w.emitted("saved")).toEqual([[answered, "Preferred contact added."]]);
+  });
+
+  it("tells of a field added after the window was closed while it was being added", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open(null, answered, {
+      ["POST /admin/custom-fields"]: () =>
+        new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await control("Name").setValue("Preferred contact");
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("saved")).toBeUndefined();
+    release(json({ items: answered }, 201));
+    await flushPromises();
+    expect(w.emitted("saved")).toHaveLength(1);
+    expect(w.emitted("saved")![0]![0]).toEqual(answered);
   });
 
   it("makes a field required while the customer's yes-or-no field is yes, or always", async () => {

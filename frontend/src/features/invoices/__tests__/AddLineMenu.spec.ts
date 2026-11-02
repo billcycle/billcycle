@@ -99,7 +99,10 @@ describe("Add a line", () => {
     );
   });
 
-  it("keeps only the answer to the last search", async () => {
+  it.each<[string, () => Response]>([
+    ["answered", () => json(priceList([workstation]))],
+    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("keeps only the answer to the last search when the one before it is %s late", async (_what, late) => {
     open();
     await show();
     vi.useFakeTimers();
@@ -111,9 +114,10 @@ describe("Add a line", () => {
     await wrapper!.get("input[type=search]").setValue("care");
     await vi.advanceTimersByTimeAsync(200);
     await flushPromises();
-    first(json(priceList([workstation])));
+    first(late());
     await flushPromises();
     expect(items().map((b) => b.text())).toEqual(["Website care$500.00 / month"]);
+    expect(wrapper!.find(".bc-admin-addmenu-list .text-danger").exists()).toBe(false);
   });
 
   it("opens each time as it first did, with nothing searched for and the whole price list, calling off a search still to be made", async () => {

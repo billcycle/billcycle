@@ -218,8 +218,11 @@ describe("the portal's subscriptions", () => {
     expect(card(w.get('[data-test="subscription"]')).next).toEqual(["Next invoice", "None for now"]);
   });
 
-  it("names nobody when the business has no name yet", async () => {
+  it("names nobody when the business has no name yet, or until it is known", async () => {
     const w = await open([care], {}, "");
+    expect(w.get(".bc-head .bc-sub").text()).toBe("What you are billed for every month");
+    useBusinessStore().facts = null;
+    await flushPromises();
     expect(w.get(".bc-head .bc-sub").text()).toBe("What you are billed for every month");
     wrapper!.unmount();
     wrapper = await open([hosting], {}, "");

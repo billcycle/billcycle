@@ -124,10 +124,18 @@ function replace(kind: "secret" | "signing"): void {
   typed.value = "";
   replaceChecked.value = false;
   checkError.value = "";
+  checked.value = null;
   form.discard();
   replacing.value = kind;
 }
 watch(typed, () => (replaceChecked.value = false));
+// What Stripe said of a new key is the window's, and goes with it.
+watch(replacing, (kind) => {
+  if (!kind) {
+    checked.value = null;
+    checkError.value = "";
+  }
+});
 async function checkReplacement(): Promise<void> {
   replaceChecked.value = await check({ stripe_secret_key: typed.value.trim() });
 }
@@ -165,14 +173,13 @@ const unplaced = computed(() =>
 </script>
 
 <template>
-  <fieldset v-if="form.ready.value" :disabled="!canChange">
-    <div v-if="form.loadError.value" class="bc-set-pad pt-3">
-      <div class="alert alert-danger d-flex gap-2 align-items-start mb-0" role="alert">
-        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
-        <div class="flex-grow-1 min-w-0">{{ form.loadError.value }}</div>
-      </div>
+  <div v-if="form.loadError.value" class="bc-set-pad pt-3">
+    <div class="alert alert-danger d-flex gap-2 align-items-start mb-0" role="alert">
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">{{ form.loadError.value }}</div>
     </div>
-
+  </div>
+  <fieldset v-if="form.ready.value" :disabled="!canChange">
     <!-- Not connected: the steps. -->
     <div v-if="!connected" class="bc-set-pad py-4 border-bottom">
       <BaseSteps :steps="steps" :now="step" />
@@ -309,7 +316,7 @@ const unplaced = computed(() =>
 
     <!-- Connected: the account, the keys and the payment events. -->
     <template v-else>
-      <div v-if="checked" class="bc-set-pad pt-3">
+      <div v-if="checked && !replacing" class="bc-set-pad pt-3">
         <div class="alert alert-success d-flex gap-2 align-items-start mb-0" role="status">
           <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
           <div class="flex-grow-1 min-w-0">

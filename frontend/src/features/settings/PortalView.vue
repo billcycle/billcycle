@@ -103,11 +103,12 @@ const customerCount = computed(() => {
   const c = facts.data.value?.customers;
   return c ? c.signed_in + c.invited + c.never : 0;
 });
-const lastRevoked = computed(() => facts.data.value?.last_revoked ?? null);
+// When every link was last revoked: here, since the page was opened, or as the page's facts have it. Until they are
+// read, that it was never done is not known, and not said.
+const revokedHere = ref<Revoked | null>(null);
+const lastRevoked = computed(() => revokedHere.value ?? facts.data.value?.last_revoked ?? null);
 function revoked(r: Revoked): void {
-  if (facts.data.value) {
-    facts.data.value = { ...facts.data.value, last_revoked: r };
-  }
+  revokedHere.value = r;
   toasts.success(t("portalSettings.revoked", { n: r.links + r.sign_in_links }, r.links + r.sign_in_links));
 }
 
@@ -609,7 +610,7 @@ async function submit(): Promise<void> {
               <span v-if="lastRevoked">{{
                 t("portalSettings.lastDone", { day: shortDay(lastRevoked.at), who: lastRevoked.by })
               }}</span>
-              <span v-else>{{ t("portalSettings.lastDoneNever") }}</span>
+              <span v-else-if="facts.data.value">{{ t("portalSettings.lastDoneNever") }}</span>
             </template>
           </SettingRow>
         </SettingsSection>

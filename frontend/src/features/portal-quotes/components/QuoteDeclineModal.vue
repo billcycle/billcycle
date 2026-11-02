@@ -40,7 +40,12 @@ async function submit(): Promise<void> {
   problem.value = "";
   try {
     declined = await props.send(reason.value.trim());
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while it was being declined: it was declined all the same, and the page says so now.
+      closed();
+    }
   } catch (e) {
     problem.value = errorMessage(e);
     if (isRefusal(e, "conflict")) {

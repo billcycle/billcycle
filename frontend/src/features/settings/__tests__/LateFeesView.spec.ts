@@ -592,6 +592,58 @@ describe("Settings › Late fees", () => {
     expect(source(none, "After the due date")).toBe("Not saved yet · was none after");
   });
 
+  it("puts each row back to its default with Reset, as changes to save", async () => {
+    const values = {
+      remind_before: false,
+      remind_before_days: 7,
+      remind_after: "1,2",
+      skip_autopay: false,
+      skip_clearing: false,
+      fee_percent: 2,
+      fee_least: 3000,
+      fee_after: 10,
+      fee_every: 14,
+      fee_most: 6,
+      tell_customer: false,
+      add_fees: true,
+    };
+    const w = await open({
+      "GET /admin/settings": settings(
+        Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { value, changed: alex }])),
+      ),
+      [SAVE]: () => saved({}),
+    });
+    for (const title of [
+      "Before the due date",
+      "After the due date",
+      "No reminders for",
+      "How much",
+      "When",
+      "Tell the customer",
+      "Add late fees",
+    ]) {
+      await row(w, title).get(".src button").trigger("click");
+      expect(source(w, title), title).toMatch(/^Not saved yet · was /);
+    }
+    expect(days(w)).toEqual(["3", "7", "14"]);
+    expect(bar(w)).toBe("7 unsaved changes");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      remind_before: true,
+      remind_before_days: 3,
+      remind_after: "3,7,14",
+      skip_autopay: true,
+      skip_clearing: true,
+      fee_percent: 1.5,
+      fee_least: 2500,
+      fee_after: 14,
+      fee_every: 30,
+      fee_most: 3,
+      tell_customer: true,
+      add_fees: false,
+    });
+  });
+
   it("marks the row a refusal names, and says one it has no row for above the bar", async () => {
     const refusal = (setting: string, error: string) => () =>
       json({ error, code: "validation_failed", details: { setting } }, 422);

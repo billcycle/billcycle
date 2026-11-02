@@ -92,11 +92,15 @@ watch(
   () => a.value.charge_on,
   (now) => (day.value = now),
 );
+// wordsOn are the words to agree to for the method autopay charges to be charged on day d, "" for none. A method autopay
+// may charge no longer, as a bank account or a PayPal account is once an Admin turns that off, has none, and neither day
+// can be chosen for it.
+const wordsOn = (d: ChargeOn): string => (a.value.method && a.value.words[String(a.value.method.id)]?.[d]) || "";
 const choosing = ref(false);
 const problem = ref("");
 async function choose(): Promise<void> {
   const m = a.value.method;
-  const said = m ? a.value.words[String(m.id)]?.[day.value] : undefined;
+  const said = wordsOn(day.value);
   if (!m || !said || props.viewing || day.value === a.value.charge_on) {
     day.value = a.value.charge_on;
     return;
@@ -226,8 +230,9 @@ async function turnOff(): Promise<void> {
                 v-model="day"
                 class="form-check-input"
                 type="radio"
+                :name="ids.when"
                 :value="d"
-                :disabled="viewing || choosing"
+                :disabled="viewing || choosing || !wordsOn(d)"
                 @change="choose"
               />
               <label class="form-check-label" :for="`${ids.when}-${d}`">

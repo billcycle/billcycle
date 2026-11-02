@@ -107,6 +107,10 @@ watch(
         project.value = p;
       }
     } catch (e) {
+      // What became of one whose address has been left is not said of the one here now.
+      if (id.value !== now) {
+        return;
+      }
       if (!isRefusal(e, "not_found")) {
         loadError.value = errorMessage(e);
         return;
@@ -401,11 +405,24 @@ const invoicing = computed({
     void router.replace({ query });
   },
 });
-// The draft made opens in the editor, the window closing as the page is left.
+// The draft made opens in the editor, the window closing as the page is left; not from another project's page, for
+// somebody who has gone there since.
+async function openDraft(project: number, draft: number): Promise<void> {
+  if (id.value === project) {
+    await router.push({ name: "admin-invoice-draft", params: { id: String(draft) } });
+  }
+}
 async function sendTime(project: number, chosen: TimeChosen): Promise<void> {
   const made = await invoiceTime(project, chosen);
   toasts.success(t("projects.page.drafted"));
-  await router.push({ name: "admin-invoice-draft", params: { id: String(made.id) } });
+  await openDraft(project, made.id);
+}
+// refused says why something was, over the project it was asked of: not over another whose address has been gone to
+// since.
+function refused(project: number, e: unknown): void {
+  if (id.value === project) {
+    actError.value = errorMessage(e);
+  }
 }
 // Invoice now and Invoice a milestone draft the milestone's invoice, which the editor then opens.
 const drafting = ref(0);
@@ -419,9 +436,9 @@ async function draftMilestone(m: Milestone): Promise<void> {
   try {
     const made = await invoiceMilestone(p.id, m.id);
     toasts.success(t("projects.page.milestoneDrafted", { name: m.name }));
-    await router.push({ name: "admin-invoice-draft", params: { id: String(made.id) } });
+    await openDraft(p.id, made.id);
   } catch (e) {
-    actError.value = errorMessage(e);
+    refused(p.id, e);
   } finally {
     drafting.value = 0;
   }
@@ -464,6 +481,12 @@ function taskRemoved(task: Task): void {
   toasts.success(t("projects.page.taskRemoved", { name: task.name }));
 }
 
+// A window left open belongs to the project whose address has been left: it would open again by itself over the next.
+watch(id, () => {
+  editing.value = false;
+  taskOpen.value = false;
+});
+
 // Ticking a task off, or not, is kept at once; the mark shows what was kept.
 const ticking = ref(0);
 async function tick(task: Task): Promise<void> {
@@ -477,7 +500,7 @@ async function tick(task: Task): Promise<void> {
     const got = await changeTask(p.id, task.id, { done: !task.done });
     p.tasks = p.tasks.map((x) => (x.id === got.id ? got : x));
   } catch (e) {
-    actError.value = errorMessage(e);
+    refused(p.id, e);
   } finally {
     ticking.value = 0;
   }

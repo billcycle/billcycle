@@ -263,9 +263,17 @@ LTS line, in `frontend/.nvmrc`).
 
 ```bash
 make ui-dev     # Vite on 127.0.0.1:18086 (admin at /admin/), proxying /api and /health to the server on 8080
-make typecheck  # lint, format, licence lines, types, the layout of src/, unit tests
+make typecheck  # lint, format, licence lines, types, the layout of src/, unit tests and their coverage
 make e2e        # build the binary, then test it in Chromium and Firefox
 ```
+
+`npm test`, the last of what `make typecheck` runs, measures how much of
+`src/` the unit tests reach, and fails below the floors in
+`frontend/vitest.config.ts`: raise them as the suite grows, and never lower
+one. To see which lines no test reaches, run
+`npm test -- --coverage.reporter=html` in `frontend/`, and open
+`coverage/index.html`. `npx vitest run` with the path of a spec runs that spec
+alone, and measures nothing.
 
 Where things are, in `frontend/src/`:
 

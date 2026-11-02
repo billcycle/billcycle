@@ -38,7 +38,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, dayYearAndTime, fromToday, longDay, monthName, shortDay } from "@/utils/dates";
-import { bankName, cardName } from "@/utils/methodNames";
+import { savedName } from "@/utils/methodNames";
 
 // A quote sent, at /quotes/{number}, as the drawing's page: the quote as its customer reads it, beside what it comes
 // to, what can be done with it, the customer's link and Where it stands. A draft has no page of its own: its address
@@ -169,7 +169,7 @@ const whenApproved = computed(() => {
         text: m
           ? t("quotes.view.whenAdd", {
               ...said,
-              method: m.method === "card" ? cardName(m.brand, m.last4) : bankName(m.bank, m.last4),
+              method: savedName(m),
             })
           : t("quotes.view.whenAddEmailed", said),
       });

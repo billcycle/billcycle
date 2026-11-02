@@ -82,6 +82,14 @@ describe("an amount over time as a line", () => {
     expect(w.get("text.lbl").attributes("x")).toBe("584");
   });
 
+  it.each([
+    [400000, ["$0", "$1k", "$2k", "$3k", "$4k"]],
+    [600000, ["$0", "$2k", "$4k", "$6k"]],
+    [3200000, ["$0", "$10k", "$20k", "$30k", "$40k"]],
+  ])("steps its axis by round figures to above %i cents", async (most, steps) => {
+    expect(texts(await draw([most], 640), "text.tick[text-anchor=end]")).toEqual(steps);
+  });
+
   it("stops at the last month with a figure, with the months to come still under it", async () => {
     const w = await draw(JUNE, 640);
     expect(texts(w, "text.tick[text-anchor=middle]")).toEqual(MONTHS);

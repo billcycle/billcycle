@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { en } from "@/content/locales/en";
@@ -71,11 +74,13 @@ const everyName: [
 // with nothing but a console warning to say so. This finds such a key before anybody sees it: every key written in the
 // source, and every key a route gives as its title, must name words in English, the language every other falls back
 // to. The words themselves, in content/locales, are what is looked in, not where keys are used.
-const sources = import.meta.glob(["/src/**/*.{ts,vue}", "!/src/**/__tests__/**", "!/src/content/locales/**"], {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
+//
+// The source is read from the disk, not imported as text (?raw). V8 names a file imported so by the file itself, and
+// the measure of what the tests reach would take one that no other test loads for a file with nothing in it to reach.
+const src = join(import.meta.dirname, "../..");
+const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
+  .filter((file) => /\.(ts|vue)$/.test(file) && !/(^|\/)__tests__\/|^content\/locales\//.test(file))
+  .map((file) => ({ file, text: readFileSync(join(src, file), "utf8") }));
 
 function words(key: string): unknown {
   return key.split(".").reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], en);
@@ -86,7 +91,7 @@ function words(key: string): unknown {
 // listed below.
 const written = /\bt\(\s*["']([^"']+)["']|(?<!:)\bkeypath="([^"]+)"/g;
 const titled = /\btitle:\s*["']([^"']+)["']/g;
-const patterns = (file: string): RegExp[] => (file.startsWith("/src/router/") ? [written, titled] : [written]);
+const patterns = (file: string): RegExp[] => (file.startsWith("router/") ? [written, titled] : [written]);
 
 // The words of an entry worked out in code, in a composable or a page's script, hand <I18nT> their keypath as a
 // property: a key alone (keypath: "…"), or a choice between whole keys (keypath: done ? "…" : "…"), which may start on
@@ -98,7 +103,7 @@ const quoted = /["']([A-Za-z]\w*(?:\.\w+)+)["']/g;
 describe("the words", () => {
   const keys = new Map<string, string>();
   const fromCode = new Set<string>();
-  for (const [file, text] of Object.entries(sources)) {
+  for (const { file, text } of sources) {
     for (const pattern of patterns(file)) {
       for (const match of text.matchAll(pattern)) {
         keys.set((match[1] ?? match[2])!, file);

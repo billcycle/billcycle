@@ -144,6 +144,27 @@ describe("Projects", () => {
     expect(router.currentRoute.value.fullPath).toBe("/projects/2");
   });
 
+  it("opens it once from its name, which is the link the keyboard takes", async () => {
+    const router = await open();
+    const push = vi.spyOn(router, "push");
+    await wrapper!.findAll("tbody tr")[1]!.get("a").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/projects/2");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("says under what is to invoice that time of it is on a draft, and nothing where none is billable", async () => {
+    await open("/projects", {
+      "GET /admin/projects": list({
+        items: [
+          { ...move, drafted_minutes: 60 },
+          { ...move, id: 6, to_invoice: 0, unbilled_minutes: 0 },
+        ],
+      }),
+    });
+    expect(wrapper!.findAll("tbody td:nth-child(4)").map(text)).toEqual(["$1,031.25On a draft", "$0.00"]);
+  });
+
   it("narrows the list to a tab, a customer and a lead, in the address, starting at the first page", async () => {
     const router = await open();
     await wrapper!.findAll(".bc-tabs .nav-link")[1]!.trigger("click");
@@ -174,6 +195,10 @@ describe("Projects", () => {
     await lead!.setValue("");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ customer: "kestrel-law" });
+    await customer!.setValue("");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(lists().at(-1)).toBe("GET /admin/projects?limit=50&offset=0");
   });
 
   it("offers a customer or a lead the address names that the filters no longer do", async () => {
@@ -261,6 +286,19 @@ describe("Projects", () => {
     expect(wrapper!.findAll("a.bc-kpi-link").map((a) => a.attributes("href"))).toEqual(["/time"]);
   });
 
+  it.each([
+    [103125, "8.25 h · all of it on a draft"],
+    [50000, "8.25 h · $500.00 of it on a draft"],
+  ])("says how much of the time not invoiced is on a draft, of %d cents' worth", async (drafted, sub) => {
+    const { figures } = list();
+    await open("/projects", {
+      "GET /admin/projects": list({
+        figures: { ...figures, time: { ...figures.time, drafted: [{ currency: "USD", amount: drafted }] } },
+      }),
+    });
+    expect(tiles()[0]).toBe(`Time not invoiced | $1,031.25 | ${sub}`);
+  });
+
   it("says what a project is when there is none yet, with New project for those who manage them", async () => {
     await open("/projects", { "GET /admin/projects": nothing() });
     expect(wrapper!.find(".bc-head .bc-sub").exists()).toBe(false);
@@ -300,6 +338,16 @@ describe("Projects", () => {
     wrapper = null;
     await open("/projects", { "GET /admin/projects": nothing() }, viewer);
     expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+  });
+
+  it("has no Time for a role that manages projects but logs no time, and offers the import alone to one that may", async () => {
+    await open("/projects", {}, { ...manager, permissions: ["customers.read", "projects.manage"] });
+    expect(wrapper!.findAll(".bc-head a").map(text)).toEqual(["New project"]);
+    wrapper!.unmount();
+    wrapper = null;
+    const importer: Staff = { ...viewer, permissions: ["customers.read", "settings.server"] };
+    await open("/projects", { "GET /admin/projects": nothing() }, importer);
+    expect(wrapper!.findAll(".bc-empty a").map(text)).toEqual(["Import from another system"]);
   });
 
   it("has Time for the roles that log time, and opens it from the hours this week; for none other", async () => {
@@ -343,6 +391,28 @@ describe("Projects", () => {
     await hidden;
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/projects?status=active");
+  });
+
+  // Closed by its own button it goes back to the list, unless Back has gone there first.
+  it.each([
+    ["Back", false],
+    ["Cancel and Back at once", true],
+  ])("closes New project at %s, staying on the list", async (_how, cancelled) => {
+    const router = await open("/projects?status=active");
+    const opened = once("shown.bs.modal");
+    await wrapper!.find(".bc-head .btn-primary").trigger("click");
+    await opened;
+    expect(router.currentRoute.value.fullPath).toBe("/projects/new?status=active");
+    const push = vi.spyOn(router, "push");
+    const hidden = once("hidden.bs.modal");
+    if (cancelled) {
+      await win().find(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    }
+    router.back();
+    await hidden;
+    expect(router.currentRoute.value.fullPath).toBe("/projects?status=active");
+    expect(push).not.toHaveBeenCalled();
+    expect(win().classes()).not.toContain("show");
   });
 
   it("opens the project started from the window, saying so", async () => {

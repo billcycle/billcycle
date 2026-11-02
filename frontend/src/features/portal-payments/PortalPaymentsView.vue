@@ -15,7 +15,7 @@ import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 import { longDay } from "@/utils/dates";
-import { bankName, cardName } from "@/utils/methodNames";
+import { savedName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // The customer's payments in the portal, as the drawing's portal-payments has them: under the head, what they paid
@@ -65,15 +65,16 @@ const tile = computed(() => {
   };
 });
 
-// By autopay: how many of this year's payments autopay made, of how many, and under it the card or bank account it
-// charges, or that it is paused or off; null for a customer autopay has had no part in this year, as above.
+// By autopay: how many of this year's payments autopay made, of how many, and under it the card, bank account or
+// PayPal account it charges, or that it is paused or off; null for a customer autopay has had no part in this year, as
+// above.
 const byAutopay = computed(() => {
   const p = paying.value!;
   const a = account.autopay;
   const m = a?.method;
   let sub: string;
   if (a?.status === "on" && m) {
-    sub = m.method === "bank_account" ? bankName(m.bank, m.last4) : cardName(m.brand, m.last4);
+    sub = savedName(m);
   } else if (a?.status === "paused") {
     sub = t("portalPayments.autopayPaused");
   } else if (p.autopay_this_year > 0) {

@@ -552,6 +552,10 @@ describe("Settings › Invoices & quotes", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ quote_deposit: 25 });
     expect(source(w, "Deposit on a new quote")).toBe("Changed by Sam Ortiz, Dec 8 · default none Reset");
+    // What is no number is sent as it was typed, for the server to refuse.
+    await row(w, "Deposit on a new quote").get("input").setValue("a quarter");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ quote_deposit: "a quarter" });
   });
 
   it("shows BillCycle's terms on quotes until others are typed, and keeps BillCycle's when they are typed again", async () => {
@@ -672,11 +676,12 @@ describe("Settings › Invoices & quotes", () => {
 
     // Terms brought in from elsewhere come after those offered.
     w = await open({
-      "GET /admin/settings": settings({}, { terms: { "90": 1, "45": 3, "0": 2, "7": 0 } }),
-      [SAVE]: () => saved({ payment_terms: 30 }, { terms: { "90": 1, "45": 3, "0": 2 } }),
+      "GET /admin/settings": settings({}, { terms: { "120": 4, "90": 1, "45": 3, "0": 2, "7": 0 } }),
+      [SAVE]: () => saved({ payment_terms: 30 }, { terms: { "120": 4, "90": 1, "45": 3, "0": 2 } }),
     });
     expect(help(w, "Payment terms")).toBe(
-      "Where a new customer starts. A customer’s own terms win: 2 are on Due on receipt, 3 on Net 45, and 1 on Net 90.",
+      "Where a new customer starts. A customer’s own terms win: 2 are on Due on receipt, 3 on Net 45, 1 on Net 90, " +
+        "and 4 on Net 120.",
     );
     await row(w, "Payment terms").get("select").setValue("30");
     expect(source(w, "Payment terms")).toBe("Not saved yet · was Net 15");
@@ -717,6 +722,60 @@ describe("Settings › Invoices & quotes", () => {
       "Not saved yet · was Thank you for your business. Questions: billing@harborpine.example",
     );
     expect(row(w, "Paper").find(".src").text()).toContain("Changed by Sam Ortiz");
+  });
+
+  it("puts each row back to its default with Reset, as changes to save", async () => {
+    const values = {
+      restart_each_year: false,
+      payment_terms: 15,
+      quote_days: 45,
+      quote_deposit: 25,
+      quote_terms: "Work starts within ten business days.",
+      paper_size: "a4",
+      attach_pdf: false,
+      pdf_name: "{number}.pdf",
+      stamps: false,
+    };
+    const w = await open({
+      "GET /admin/settings": settings(
+        Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { value, changed: alex }])),
+      ),
+      [SAVE]: () => saved({}),
+    });
+    for (const title of [
+      "Start again each year",
+      "Payment terms",
+      "Quotes are good for",
+      "Deposit on a new quote",
+      "Terms on quotes",
+      "Paper",
+      "Attach the PDF to emails",
+      "File name",
+      "Stamps",
+    ]) {
+      await row(w, title).get(".src button").trigger("click");
+      expect(source(w, title), title).toMatch(/^Not saved yet · was /);
+    }
+    expect(bar(w)).toBe("9 unsaved changes · numbers already sent stay as they are");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      restart_each_year: true,
+      payment_terms: 30,
+      quote_days: 30,
+      quote_deposit: 0,
+      quote_terms: "",
+      paper_size: "letter",
+      attach_pdf: true,
+      pdf_name: "{number} {customer}.pdf",
+      stamps: true,
+    });
+  });
+
+  it("sends nothing while nothing is changed", async () => {
+    const w = await open();
+    await save(w);
+    expect(asked(fetchMock)).not.toContain(SAVE);
+    expect(toasts()).toEqual([]);
   });
 
   it("marks the row a refusal names, and says one it has no row for above the bar", async () => {

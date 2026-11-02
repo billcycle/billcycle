@@ -210,6 +210,26 @@ describe("paying invoices", () => {
     expect(box.classes()).not.toContain("is-invalid");
   });
 
+  it("goes back to all of it from a part typed", async () => {
+    const w = await open();
+    const [all, part] = w.findAll('input[type="radio"]');
+    const box = w.get('input[inputmode="decimal"]');
+    await part!.setValue();
+    await box.setValue("20");
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await all!.setValue();
+    expect(figure(w)).toBe("$4,423.64");
+    // The part typed is kept, for a change of mind, but asks for nothing while it is not what is paid.
+    expect((box.element as HTMLInputElement).value).toBe("20");
+    expect(box.attributes("disabled")).toBeDefined();
+    expect(box.classes()).not.toContain("is-invalid");
+  });
+
+  it("names an invoice with no title by its number and the day it is due", async () => {
+    const w = await open({ ...harbor, invoices: [{ ...harbor.invoices[0]!, title: "" }] });
+    expect(said(w.get(".list-group-item"))).toBe("INV-2026-0406 due Dec 18 $2,337.30");
+  });
+
   it("says a fee with a fixed part, or none, and no part payments when they are off", async () => {
     const w = await open({
       ...harbor,
@@ -610,6 +630,16 @@ describe("paying", () => {
     expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
   });
 
+  it("names nobody in the bank's window while the business is not known", async () => {
+    const w = await open(onStandIn, { [PAY]: approval });
+    useBusinessStore().facts = null;
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    expect(said(bankWindow().get(".modal-body p"))).toBe("You are asked for $4,423.64.");
+  });
+
   it("says a payment the bank's window refused wasn't approved", async () => {
     const w = await open(onStandIn, {
       [PAY]: approval,
@@ -802,6 +832,13 @@ describe("paying with a card or bank account saved", () => {
     expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
   });
 
+  it("pays once, however often Pay is pressed", async () => {
+    const w = await open(saving, { [PAY]: paid });
+    void payButton(w).trigger("click");
+    await payNow(w);
+    expect(asked(fetchMock).filter((a) => a === PAY)).toHaveLength(1);
+  });
+
   it("says a saved card the bank declined, leaving what is typed into the field unmarked", async () => {
     const w = await open(saving, { [PAY]: declinedWith("insufficient_funds") });
     await way(w, "Another").get("input").setValue();
@@ -904,6 +941,10 @@ describe("paying with PayPal", () => {
     await way(w, "Card").get("input").setValue();
     line = w.findAll(".col-lg-7 p.small").at(-1)!;
     expect(said(line)).toBe("Paying doesn't save this card.");
+    expect(line.find("a").exists()).toBe(false);
+    await tab(w, "US bank account").get("input").setValue();
+    line = w.findAll(".col-lg-7 p.small").at(-1)!;
+    expect(said(line)).toBe("Paying doesn't save this bank account.");
     expect(line.find("a").exists()).toBe(false);
   });
 

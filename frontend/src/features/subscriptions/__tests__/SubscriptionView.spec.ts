@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import { harbor } from "@/features/customers/__tests__/customers";
+import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import {
   autopayOff,
   bankKept,
@@ -635,6 +635,76 @@ describe("a subscription", () => {
     expect(asked(fetchMock).slice(-2)).toEqual(["GET /admin/subscriptions/8", HARBOR]);
   });
 
+  // What comes of a subscription whose address has been left is about a page that is not there any more.
+  it.each<[string, () => Response]>([
+    ["found", () => json(subscription())],
+    ["not found", () => json({ error: "There is no subscription 7.", code: "not_found" }, 404)],
+    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
+    let before: (r: Response) => void = () => {};
+    const router = await open("/subscriptions/7", {
+      [ONE]: () => new Promise<Response>((resolve) => (before = resolve)),
+      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
+    });
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    before(late());
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/8");
+    expect(wrapper!.get("h1").text()).toBe("Managed hostingScheduled");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("keeps to the customer of the one its address names when the one before's is read late", async () => {
+    let before: (r: Response) => void = () => {};
+    const router = await open("/subscriptions/7", {
+      [HARBOR]: () => new Promise<Response>((resolve) => (before = resolve)),
+      "GET /admin/subscriptions/8": subscription({
+        id: 8,
+        customer: { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
+      }),
+      "GET /admin/customers/juniper-ridge-veterinary": { ...juniper, send_to: ["office@juniper.example"] },
+    });
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    before(json(harbor));
+    await flushPromises();
+    expect(next().get(".small").text()).toBe(
+      "In 3 weeks · an invoice issued and emailed to office@juniper.example to pay",
+    );
+  });
+
+  // A window belongs to the subscription it was opened on: left open as the address changes, as the browser's Back
+  // does, it would open again by itself over the next, to end that one.
+  it("does not open a window of the one left over the one gone to", async () => {
+    const router = await open("/subscriptions/7", {
+      [ONE]: running(),
+      "GET /admin/subscriptions/8": running({ id: 8, name: "Managed hosting" }),
+    });
+    await opens(action("End"), "End this subscription?");
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
+    expect((await opens(action("Pause"), "Pause this subscription?")).classes()).toContain("show");
+    expect(dialog("End this subscription?").classes()).not.toContain("show");
+  });
+
+  it("keeps to the one its address names when the one before it is resumed late, and says it was", async () => {
+    let resumed: (r: Response) => void = () => {};
+    const router = await open("/subscriptions/7", {
+      [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "Sam Ortiz", skip_to: null }),
+      "POST /admin/subscriptions/7/resume": () => new Promise<Response>((resolve) => (resumed = resolve)),
+      "GET /admin/subscriptions/8": running({ id: 8, name: "Managed hosting" }),
+    });
+    await action("Resume").trigger("click");
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    resumed(json(running()));
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
+    expect(toasts()).toEqual(["It runs again. The next invoice is on Jan 1, 2027."]);
+  });
+
   it("is the not-found page for one nobody has, and says when one could not be read", async () => {
     const router = await open("/subscriptions/99", {
       "GET /admin/subscriptions/99": () => json({ error: "There is no subscription 99.", code: "not_found" }, 404),
@@ -717,6 +787,42 @@ describe("acting on a subscription", () => {
     expect(toasts()).toEqual([]);
   });
 
+  it("makes one invoice, however quickly the window is sent", async () => {
+    let made: (r: Response) => void = () => {};
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/run-now": () => new Promise<Response>((resolve) => (made = resolve)),
+    });
+    const title = "Make the Jan 1, 2027 invoice now?";
+    const asking = await opens(action("Run now"), title);
+    await asking.get("form").trigger("submit");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === "POST /admin/subscriptions/7/run-now")).toHaveLength(1);
+    expect(asking.get("button[type=submit]").attributes("disabled")).toBeDefined();
+    const hidden = once("hidden.bs.modal", title);
+    made(json(running({ invoices: [issued(2, "2027-01-01"), issued(1, "2026-12-01")] })));
+    await hidden;
+    expect(toasts()).toEqual(["The January invoice is made."]);
+  });
+
+  it.each([
+    ["Run now", "Make the Jan 1, 2027 invoice now?"],
+    ["Pause", "Pause this subscription?"],
+    ["Skip it", "Skip the Jan 1, 2027 run?"],
+    ["End", "End this subscription?"],
+  ])("puts the window %s opens away with its Cancel, doing nothing, and opens it again", async (words, title) => {
+    await open("/subscriptions/7", { [ONE]: running() });
+    const button = () => wrapper!.findAll("button").find((b) => b.text() === words)!;
+    const asking = await opens(button(), title);
+    const hidden = once("hidden.bs.modal", title);
+    await asking.get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await hidden;
+    expect(asked(fetchMock).filter((a) => a.startsWith("POST"))).toEqual([]);
+    expect(toasts()).toEqual([]);
+    expect((await opens(button(), title)).classes()).toContain("show");
+  });
+
   it("pauses one until a day, says so over the page, and resumes it", async () => {
     const pausedPage = running({
       status: "paused",
@@ -785,6 +891,36 @@ describe("acting on a subscription", () => {
     expect(asking.find(".invalid-feedback").exists()).toBe(false);
   });
 
+  it("asks for no pause without a day, and says in the window why one cannot be made", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/pause": () =>
+        json({ error: "Only an active subscription can be paused.", code: "conflict" }, 409),
+    });
+    const asking = await opens(action("Pause"), "Pause this subscription?");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).not.toContain("POST /admin/subscriptions/7/pause");
+    await asking.get("input[type=date]").setValue("2027-02-15");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".alert-danger").text()).toBe("Only an active subscription can be paused.");
+    expect(asking.find(".invalid-feedback").exists()).toBe(false);
+  });
+
+  it("resumes it once, however quickly Resume is pressed, and says when it ends rather than runs again", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "Sam Ortiz", skip_to: null }),
+      "POST /admin/subscriptions/7/resume": running({ status: "ended", next_run_on: null, next: [], skip_to: null }),
+    });
+    void action("Resume").trigger("click");
+    await action("Resume").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === "POST /admin/subscriptions/7/resume")).toHaveLength(1);
+    expect(toasts()).toEqual(["It had no run left, and has ended."]);
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Ended");
+  });
+
   it("skips the next run in the drawing's window, telling the contact unless untold, why kept for the history", async () => {
     await open("/subscriptions/7", {
       [ONE]: running(),
@@ -810,6 +946,36 @@ describe("acting on a subscription", () => {
       why: "Closed for renovations.",
     });
     expect(toasts()).toEqual(["The Jan 1, 2027 run is skipped. The next is on Feb 1, 2027."]);
+  });
+
+  it("says why a skip is refused, under why until it is changed, or in the window", async () => {
+    const refused = (message: string, field: string) =>
+      json({ error: message, code: "validation_failed", details: { field } }, 422);
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/skip": () => refused("Use at most 500 characters.", "why"),
+    });
+    const asking = await opens(
+      card("What happens next").get(".card-header .bc-acts button"),
+      "Skip the Jan 1, 2027 run?",
+    );
+    await asking.get("input:not([type])").setValue("Closed, and closed, and closed.");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".invalid-feedback").text()).toBe("Use at most 500 characters.");
+    expect(asking.get("input:not([type])").classes()).toContain("is-invalid");
+    expect(asking.find(".alert-danger").exists()).toBe(false);
+    await asking.get("input:not([type])").setValue("Closed.");
+    expect(asking.find(".invalid-feedback").exists()).toBe(false);
+
+    answer(fetchMock, {
+      "POST /admin/subscriptions/7/skip": () =>
+        json({ error: "The Jan 1 run is its last: end it instead.", code: "conflict" }, 409),
+    });
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".alert-danger").text()).toBe("The Jan 1 run is its last: end it instead.");
+    expect(asking.find(".invalid-feedback").exists()).toBe(false);
   });
 
   it("ends one after its next run, on a day or now, in the drawing's window", async () => {
@@ -847,6 +1013,71 @@ describe("acting on a subscription", () => {
     expect(sent(fetchMock, "POST /admin/subscriptions/7/end")).toEqual({ when: "now", on: "", email: false });
     expect(toasts()).toContain("It has ended.");
     expect(actions()).toEqual([]);
+  });
+
+  it("shows it ended after its window was closed while it was being ended", async () => {
+    let release: (r: Response) => void = () => {};
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/end": () =>
+        new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    const asking = await opens(action("End"), "End this subscription?");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    const hidden = once("hidden.bs.modal", "End this subscription?");
+    await asking.get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    release(json(running({ ends: "on", ends_on: "2027-01-31" })));
+    await flushPromises();
+    expect(toasts()).toEqual(["It ends on January 31, 2027."]);
+    expect(details()[5]).toEqual(["Ends", "Jan 31, 2027"]);
+  });
+
+  it("asks for no end on a day without the day, and says under it why one is refused, until it is changed", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/end": () =>
+        json({ error: "It can end today or later.", code: "validation_failed", details: { field: "on" } }, 422),
+    });
+    const asking = await opens(action("End"), "End this subscription?");
+    await asking.get("input[value=on]").setValue(true);
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).not.toContain("POST /admin/subscriptions/7/end");
+    await asking.get("input[type=date]").setValue("2026-12-07");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".invalid-feedback").text()).toBe("It can end today or later.");
+    expect(asking.get("input[type=date]").classes()).toContain("is-invalid");
+    expect(asking.find(".alert-danger").exists()).toBe(false);
+    await asking.get("input[type=date]").setValue("2026-12-09");
+    expect(asking.find(".invalid-feedback").exists()).toBe(false);
+  });
+
+  it("says in the window why an end is refused, and why when it ends is, until another is chosen", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/end": () =>
+        json({ error: "It has no next run to end after.", code: "conflict" }, 409),
+    });
+    const asking = await opens(action("End"), "End this subscription?");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".alert-danger").text()).toBe("It has no next run to end after.");
+
+    const when = "Say when it ends: now, after its next run, or on a day.";
+    answer(fetchMock, {
+      "POST /admin/subscriptions/7/end": () =>
+        json({ error: when, code: "validation_failed", details: { field: "when" } }, 422),
+    });
+    await asking.get("input[value=now]").setValue(true);
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".alert-danger").text()).toBe(when);
+    await asking.get("input[value=after_next]").setValue(true);
+    expect(asking.find(".alert-danger").exists()).toBe(false);
   });
 
   it("offers an end after the next run only while there is one", async () => {
@@ -1105,6 +1336,30 @@ describe("a subscription its customer cancelled", () => {
     await asking.get("form").trigger("submit");
     await flushPromises();
     expect(asked(fetchMock).filter((a) => a === "POST /admin/subscriptions/7/keep")).toHaveLength(1);
+  });
+
+  it("says in the window why it cannot be kept going, and puts it away with its Cancel", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: cancelled(),
+      "POST /admin/subscriptions/7/keep": () => json({ error: "It is not cancelled.", code: "conflict" }, 409),
+    });
+    const keep = card("Before it ends")
+      .findAll("button")
+      .find((b) => b.text() === "Keep it going")!;
+    const asking = await opens(keep, "Keep it going?");
+    await asking.get("input").setValue("By phone, Dec 12");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".alert-danger").text()).toBe("It is not cancelled.");
+    expect(asking.find(".invalid-feedback").exists()).toBe(false);
+    const hidden = once("hidden.bs.modal", "Keep it going?");
+    await asking.get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    // Opened again, it asks afresh.
+    const again = await opens(keep, "Keep it going?");
+    expect((again.get("input").element as HTMLInputElement).value).toBe("");
+    expect(again.find(".alert-danger").exists()).toBe(false);
   });
 
   it("ends it now, sooner than the day it runs to, in a window that asks only that", async () => {
@@ -1418,6 +1673,25 @@ describe("a subscription autopay paused after its last try", () => {
     expect(asked(fetchMock)).not.toContain(AUTOPAY);
   });
 
+  it("keeps to the ways of the customer it shows when the one before's are read late", async () => {
+    let before: (r: Response) => void = () => {};
+    const other = { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" };
+    const router = await open("/subscriptions/7", {
+      [ONE]: pausedForGood(),
+      "GET /admin/payments/autopay/harbor-pine-dental": () => new Promise<Response>((resolve) => (before = resolve)),
+      "GET /admin/subscriptions/8": pausedForGood({ id: 8, customer: other }),
+      "GET /admin/customers/juniper-ridge-veterinary": juniper,
+      "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff({ status: "paused", kinds: ["card"] }),
+    });
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    before(json(autopayOff({ status: "paused", kinds: ["card", "bank_account", "paypal"] })));
+    await flushPromises();
+    expect(next().text()).toBe(
+      "No run until it resumesIt resumes once Juniper Ridge Veterinary chooses another card or bank account for autopay, or when you resume it.",
+    );
+  });
+
   it("tells in its history the pause autopay made, autopay's tries at its invoices, and a run autopay paid", async () => {
     const autopaid = {
       method: "card",
@@ -1621,6 +1895,87 @@ describe("a subscription autopay is failing for", () => {
     expect(wrapper!.find('[data-test="failing-notice"]').exists()).toBe(false);
     expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).not.toContain("Tries for INV-2026-0412");
     expect(wrapper!.get("h1 .bc-badge").text()).toBe("Active");
+  });
+
+  it("tries again from the tries' own card, and says there why the bank declined it again", async () => {
+    await open("/subscriptions/7", { [ONE]: failing(), [TRIES]: tries }, biller);
+    answer(fetchMock, {
+      [ONE]: failing(),
+      [TRIES]: tries,
+      [FAILING]: { count: 1 },
+      [TRY]: () => json({ error: "Your card was declined.", code: "conflict" }, 409),
+    });
+    await triesCard().findAll("button")[0]!.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(TRY);
+    expect(triesCard().get("[role=alert]").text()).toBe("Your card was declined.");
+    expect(toasts()).toEqual([]);
+  });
+
+  it("keeps to the one its address names when what a try made of the one before is read late", async () => {
+    let tried: (r: Response) => void = () => {};
+    const router = await open("/subscriptions/7", { [ONE]: failing(), [TRIES]: tries }, biller);
+    answer(fetchMock, {
+      [ONE]: () => new Promise<Response>((resolve) => (tried = resolve)),
+      [TRIES]: tries,
+      [TRY]: () => json({ error: "Your card was declined.", code: "conflict" }, 409),
+      [FAILING]: { count: 1 },
+      [HARBOR]: harbor,
+      "GET /admin/subscriptions/8": running({ id: 8, name: "Managed hosting" }),
+    });
+    await notice().get("button").trigger("click");
+    await flushPromises();
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    tried(json(failing()));
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
+    expect(wrapper!.find('[data-test="failing-notice"]').exists()).toBe(false);
+  });
+
+  it("shows no tries of the one before when they are read late", async () => {
+    let before: (r: Response) => void = () => {};
+    const router = await open(
+      "/subscriptions/7",
+      {
+        [ONE]: failing(),
+        [TRIES]: () => new Promise<Response>((resolve) => (before = resolve)),
+        "GET /admin/subscriptions/8": failing({
+          id: 8,
+          retrying: { invoice: "INV-2026-0413", issued_on: "2026-12-02", tries: 1, next: "2026-12-09", then: "" },
+        }),
+        "GET /admin/payments/tries/INV-2026-0413": retryingAutopay({ invoice: "INV-2026-0413" }),
+      },
+      biller,
+    );
+    await router.push("/subscriptions/8");
+    await flushPromises();
+    before(json(tries));
+    await flushPromises();
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toContain("Tries for INV-2026-0413");
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).not.toContain("Tries for INV-2026-0412");
+  });
+
+  it("names the customer where their contact has no name, asked and to be asked", async () => {
+    await open(
+      "/subscriptions/7",
+      {
+        [ONE]: failing({
+          invoices: [issued(412, "2026-12-01", { autopay: "retrying", next_try: "" })],
+        }),
+        [TRIES]: { ...tries, contact: "" },
+        [ASK]: () => new Response(null, { status: 204 }),
+      },
+      biller,
+    );
+    expect(notice().get(".flex-grow-1").text()).toContain(
+      "and Harbor & Pine Dental has been asked to update the card.",
+    );
+    // With no day for its next try, the invoice says only that autopay is retrying it.
+    expect(card("The invoices it issued").get("tbody td:nth-child(4)").text()).toBe("Retrying");
+    await triesCard().findAll("button")[1]!.trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["Harbor & Pine Dental was emailed for a new card."]);
   });
 
   it("asks the customer for a new card from the tries, and says whom it emailed", async () => {

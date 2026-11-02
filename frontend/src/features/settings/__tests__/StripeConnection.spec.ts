@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
@@ -47,9 +47,13 @@ const setting = (name: string, value: string, more: Partial<Setting> = {}): Sett
 const secret = (name: string, set: boolean): Setting =>
   setting(name, "", { value: null, default: null, secret: true, set, recent: true, changed: set ? alex : null });
 
-// settings are Stripe's: none, as first start leaves them, or connected by Alex with test keys, a signing secret or
-// not. Connected and signed, its last event came this morning; without the secret, none has come.
-function settings(state: "none" | "connected" | "unsigned"): Settings {
+// State is Stripe's connection: none, as first start leaves it, or connected by Alex with test keys, a signing secret
+// or not.
+type State = "none" | "connected" | "unsigned";
+
+// settings are Stripe's in a state, with some of them changed. Connected and signed, its last event came this morning;
+// without the secret, none has come.
+function settings(state: State, change: Record<string, Partial<Setting>> = {}): Settings {
   const on = state !== "none";
   return {
     sections: [
@@ -64,7 +68,7 @@ function settings(state: "none" | "connected" | "unsigned"): Settings {
           secret("stripe_webhook_secret", state === "connected"),
           setting("stripe_account", on ? "acct_1P7Qx2AbCd7Qx2" : "", { changed: on ? alex : null }),
           setting("stripe_account_name", on ? "Fjord Works LLC" : "", { changed: on ? alex : null }),
-        ],
+        ].map((s) => ({ ...s, ...change[s.name] })),
       },
     ],
     health: {},
@@ -92,7 +96,7 @@ const answered = (problems: string[] = []): StripeCheck => ({
 const SAVE = "PATCH /admin/settings/stripe";
 const CHECK = "POST /admin/settings/stripe/checks";
 
-async function open(state: "none" | "connected" | "unsigned", more: Answers = {}, me = admin): Promise<VueWrapper> {
+async function open(state: State, more: Answers = {}, me = admin): Promise<VueWrapper> {
   useAdminSessionStore().me = me;
   answer(fetchMock, { "GET /admin/settings": settings(state), ...more });
   const page = { template: "<p>page</p>" };
@@ -121,10 +125,44 @@ const button = (w: VueWrapper, words: string) => {
   return found;
 };
 const now = (w: VueWrapper) => w.get(".bc-steps [aria-current=step]").text();
+// typeKeys types the two keys, and checked has them checked with Stripe, as far as the steps' Save.
+const PUBLISHABLE = "input[placeholder='pk_live_…']";
+const SECRET = "input[placeholder='sk_live_… or rk_live_…']";
+const SIGNING = "input[placeholder='whsec_…']";
+const typeKeys = async (w: VueWrapper, publishable: string, key: string): Promise<void> => {
+  await w.get(PUBLISHABLE).setValue(publishable);
+  await w.get(SECRET).setValue(key);
+};
+const checked = async (w: VueWrapper): Promise<void> => {
+  await typeKeys(w, "pk_test_51Example", "sk_test_51Example");
+  await button(w, "Check with Stripe").trigger("click");
+  await flushPromises();
+};
 // modal is the window, which is put at the end of the page; once is when it has opened or closed.
 const modal = () => document.querySelector<HTMLElement>(".modal")!;
 const once = (event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> =>
   new Promise((resolve) => modal().addEventListener(event, () => resolve(), { once: true }));
+// replacing opens the window of a row's Replace: the third row's for the secret key, the fourth's for the signing
+// secret.
+async function replacing(w: VueWrapper, row: number): Promise<DOMWrapper<HTMLElement>> {
+  const shown = once("shown.bs.modal");
+  await w.findAll(".bc-set")[row]!.get("button").trigger("click");
+  await shown;
+  return new DOMWrapper(modal());
+}
+// closing presses a button of the window that closes it, and waits until it has.
+async function closing(words: string): Promise<void> {
+  const hidden = once("hidden.bs.modal");
+  await inWindow(words).trigger("click");
+  await flushPromises();
+  await hidden;
+  await flushPromises();
+}
+const inWindow = (words: string): DOMWrapper<HTMLButtonElement> =>
+  new DOMWrapper(modal()).findAll<HTMLButtonElement>(".modal-footer button").find((b) => b.text() === words)!;
+// refused is the server's refusal of a setting ("" for one it doesn't name).
+const refused = (error: string, setting = "") =>
+  json({ error, code: "validation_failed", details: setting ? { setting } : {} }, 422);
 
 describe("Stripe's connection", () => {
   it("connects Stripe in the drawing's steps: the keys, Check with Stripe, the payment events, and Save", async () => {
@@ -281,10 +319,225 @@ describe("Stripe's connection", () => {
     expect(w.find(".alert-warning").exists()).toBe(false);
   });
 
+  it("says a restricted key's mode, which is all Stripe tells it of the account", async () => {
+    const w = await open("none", { [CHECK]: { account: { id: "", name: "", live: true }, problems: [] } });
+    await checked(w);
+    expect(w.get(".alert-success").text()).toBe("Stripe answered. A restricted key, in live mode.");
+  });
+
+  it("names a connected account as far as its keys may read it, and says when they are live", async () => {
+    const restricted = settings("connected", {
+      // A key with nothing to leave out of its middle is shown whole.
+      stripe_publishable_key: { value: "pk_live_51Short" },
+      stripe_account: { value: "" },
+      stripe_account_name: { value: "" },
+      stripe_secret_key: { changed: null },
+    });
+    const w = await open("connected", { "GET /admin/settings": restricted });
+    const account = w.findAll(".bc-set")[0]!;
+    expect(account.get(".fw-semibold").text()).toBe("A restricted key can’t read the account’s name");
+    expect(account.get(".badge").text()).toBe("Live");
+    expect(account.find(".font-monospace").exists()).toBe(false);
+    // Nor is it said who connected it, where the server names nobody.
+    expect(account.find(".src").exists()).toBe(false);
+    expect(w.findAll(".bc-set")[1]!.get<HTMLInputElement>("input").element.value).toBe("pk_live_51Short");
+  });
+
+  it.each([
+    ["the publishable key", "stripe_publishable_key", PUBLISHABLE],
+    ["the secret key", "stripe_secret_key", SECRET],
+    ["the signing secret", "stripe_webhook_secret", SIGNING],
+  ])("says under %s what the server refused in it at Save, and keeps what was typed", async (_, name, field) => {
+    const w = await open("none", {
+      [CHECK]: answered(),
+      [SAVE]: () => refused("That is not one of Stripe's keys.", name),
+    });
+    await checked(w);
+    await w.get(SIGNING).setValue("whsec_Example");
+    await button(w, "Save").trigger("click");
+    await flushPromises();
+    const at = w.get<HTMLInputElement>(field);
+    expect(at.classes()).toContain("is-invalid");
+    expect(w.findAll(".is-invalid")).toHaveLength(1);
+    expect(at.element.parentElement!.querySelector(".invalid-feedback")!.textContent!.trim()).toBe(
+      "That is not one of Stripe's keys.",
+    );
+    expect(at.element.value).not.toBe("");
+    // Said under the key, it is not said over Save as well.
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("says over Save what went wrong with none of the keys", async () => {
+    const w = await open("none", {
+      [CHECK]: answered(),
+      [SAVE]: () => json({ error: "Stripe could not be reached. Try again in a moment.", code: "unavailable" }, 503),
+    });
+    await checked(w);
+    await button(w, "Save").trigger("click");
+    await flushPromises();
+    expect(w.get(".alert-danger").text()).toBe("Stripe could not be reached. Try again in a moment.");
+    expect(w.find(".is-invalid").exists()).toBe(false);
+    expect(now(w)).toBe("3Add the payment events");
+  });
+
+  it("says what stands in the way of a connected account's events, and what stopped a check", async () => {
+    let down = false;
+    const problem = `Stripe sends ${HOOK} only some of the events.`;
+    const w = await open("connected", {
+      [CHECK]: () =>
+        down
+          ? json({ error: "Stripe could not be reached. Try again in a moment.", code: "unavailable" }, 503)
+          : json(answered([problem])),
+    });
+    await button(w, "Check connection").trigger("click");
+    await flushPromises();
+    // With something in the way, the events are not said to be on.
+    expect(w.get(".alert-success").text()).toBe("Stripe answered. Fjord Works LLC, test mode.");
+    expect(w.findAll(".alert-warning li").map((li) => li.text())).toEqual([problem]);
+
+    down = true;
+    await button(w, "Check connection").trigger("click");
+    await flushPromises();
+    expect(w.find(".alert-success").exists()).toBe(false);
+    expect(w.get(".alert-danger").text()).toBe("Stripe could not be reached. Try again in a moment.");
+  });
+
+  it("replaces the signing secret, which Stripe can't check", async () => {
+    const w = await open("connected", {
+      [SAVE]: () => json({ changed: ["stripe_webhook_secret"], cleared: [], settings: settings("connected") }),
+    });
+    const win = await replacing(w, 3);
+    expect(win.get(".modal-title").text()).toBe("Replace Stripe’s signing secret");
+    expect(win.get(".modal-body p").text()).toBe(
+      "The new secret is sealed. Events signed with the old one are refused from then on.",
+    );
+    expect(win.get("label").text()).toBe("New signing secret");
+    expect(win.find(".form-text").exists()).toBe(false);
+    expect(win.findAll(".modal-footer button").map((b) => b.text())).toEqual(["Cancel", "Save secret"]);
+    expect(inWindow("Save secret").attributes("disabled")).toBeDefined();
+    await win.get("input[type=password]").setValue(" whsec_New ");
+    await closing("Save secret");
+    expect(sent(fetchMock, SAVE)).toEqual({ stripe_webhook_secret: "whsec_New" });
+    expect(toasts()).toEqual(["The key is saved."]);
+  });
+
+  it("says in the window what Stripe refused of a new key, or the server at its save", async () => {
+    let taken = false;
+    const w = await open("connected", {
+      [CHECK]: () => (taken ? json(answered()) : refused("Stripe refused the secret key.", "stripe_secret_key")),
+      [SAVE]: () => refused("The key is of another Stripe account.", "stripe_secret_key"),
+    });
+    const win = await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51Other");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    expect(win.get(".invalid-feedback").text()).toBe("Stripe refused the secret key.");
+    expect(win.get("input[type=password]").classes()).toContain("is-invalid");
+    expect(inWindow("Save key").attributes("disabled")).toBeDefined();
+
+    taken = true;
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    expect(win.get(".alert-success").text()).toBe("Stripe answered. Fjord Works LLC, test mode.");
+    await inWindow("Save key").trigger("click");
+    await flushPromises();
+    // The window stays, with what the server said and the key as typed; the page under it says nothing of its own.
+    expect(win.get(".invalid-feedback").text()).toBe("The key is of another Stripe account.");
+    expect(win.get<HTMLInputElement>("input[type=password]").element.value).toBe("sk_test_51Other");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("forgets what Stripe said of a new key once the window is put aside", async () => {
+    let taken = false;
+    const w = await open("connected", {
+      [CHECK]: () => (taken ? json(answered()) : refused("Stripe refused the secret key.", "stripe_secret_key")),
+    });
+    const win = await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51Other");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    await closing("Cancel");
+    // The saved key was not refused.
+    expect(w.find(".alert-danger").exists()).toBe(false);
+
+    taken = true;
+    await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51New");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    // What it says of the new key is said in the window alone, and goes with it.
+    expect(w.find(".alert-success").exists()).toBe(false);
+    await closing("Cancel");
+    expect(w.find(".alert-success").exists()).toBe(false);
+  });
+
+  it("says under the signing secret what the server refused in it", async () => {
+    const w = await open("unsigned", {
+      [SAVE]: () => refused("Stripe's signing secrets start with whsec_.", "stripe_webhook_secret"),
+    });
+    await w.get(SIGNING).setValue("sk_test_51Example");
+    await button(w, "Save secret").trigger("click");
+    await flushPromises();
+    expect(w.get(".invalid-feedback").text()).toBe("Stripe's signing secrets start with whsec_.");
+    expect(w.get(SIGNING).classes()).toContain("is-invalid");
+    expect(w.find(".alert-warning").exists()).toBe(true);
+    expect(toasts()).toEqual([]);
+  });
+
   it("is only read by those who may not connect providers", async () => {
     const w = await open("connected", {}, billing);
     expect(w.get("fieldset").attributes("disabled")).toBeDefined();
     expect(button(w, "Check connection").attributes("disabled")).toBeDefined();
     expect(asked(fetchMock)).toEqual(["GET /admin/settings"]);
+  });
+
+  it("says why its keys could not be read", async () => {
+    const w = await open("none", {
+      "GET /admin/settings": () => json({ error: "The database is not answering." }, 503),
+    });
+    expect(w.get("[role=alert]").text()).toBe("The database is not answering.");
+    expect(w.find("fieldset").exists()).toBe(false);
+    // The page's own rows are there all the same, and there is nothing to check.
+    expect(w.find(".rows").exists()).toBe(true);
+    expect(w.findAll("button").filter((b) => b.text() === "Check connection")).toEqual([]);
+  });
+
+  // The clipboard the page copies with, whose writing does what the test says; a browser has one only on a page served
+  // over HTTPS or from the computer it is opened on.
+  describe("the payment events' address", () => {
+    const clipboard = (writeText: () => Promise<void>): void => {
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    };
+    afterEach(() => Reflect.deleteProperty(navigator, "clipboard"));
+
+    it.each(["none", "connected"] as const)("is copied whole, and says so for a moment: %s", async (state) => {
+      vi.useFakeTimers({ now: new Date(2026, 11, 10, 12), toFake: ["Date", "setTimeout", "clearTimeout"] });
+      const writeText = vi.fn(() => Promise.resolve());
+      clipboard(writeText);
+      const w = await open(state, { [CHECK]: answered() });
+      if (state === "none") {
+        await checked(w);
+      }
+      const copy = w.get("button[aria-label='Copy address']");
+      expect(copy.get("i").classes()).toContain("bi-copy");
+      await copy.trigger("click");
+      await flushPromises();
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(HOOK);
+      expect(copy.get("i").classes()).toContain("bi-check-lg");
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(copy.get("i").classes()).toContain("bi-copy");
+    });
+
+    it("says nothing when the browser doesn't let the page copy it", async () => {
+      clipboard(() => Promise.reject(new DOMException("Not allowed", "NotAllowedError")));
+      const w = await open("connected");
+      const copy = w.get("button[aria-label='Copy address']");
+      await copy.trigger("click");
+      await flushPromises();
+      expect(copy.get("i").classes()).toContain("bi-copy");
+      expect(w.get(".bc-code span").classes()).toContain("user-select-all");
+    });
   });
 });

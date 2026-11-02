@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, lee, sam } from "@/__tests__/staff";
 import BaseModal from "@/components/BaseModal.vue";
+import type { Session } from "@/features/profile/api";
 import ProfileView from "@/features/profile/ProfileView.vue";
 import type { SetUp } from "@/features/two-step/api";
 import { FIRST_RULES, useAdminSessionStore, type Staff, type TwoStep } from "@/stores/adminSession";
@@ -25,6 +26,10 @@ afterEach(() => {
 
 const Blank = { template: "<p>page</p>" };
 let router: Router;
+const failing = () => json({ error: "internal error", code: "internal_error" }, 500);
+const refused = (error: string, field: string, code = "validation_failed", status = 422) =>
+  json({ error, code, details: { field } }, status);
+const toasts = () => useToastsStore().items.map((toast) => [toast.kind, toast.message]);
 
 // open shows the profile of me, with nobody signed in anywhere else, at path: the profile's address, or its window's.
 async function open(me: Staff, path = "/profile", more: Answers = {}) {
@@ -47,6 +52,8 @@ async function open(me: Staff, path = "/profile", more: Answers = {}) {
   await flushPromises();
   return w;
 }
+
+type Page = Awaited<ReturnType<typeof open>>;
 
 describe("Your profile", () => {
   it("says what the directory keeps of a directory account, and changes none of it here", async () => {
@@ -92,6 +99,68 @@ describe("Your profile", () => {
     );
   });
 
+  // field is one of the details by its label, and what is said under it.
+  const field = (w: Page, label: string) =>
+    w.get<HTMLInputElement>(
+      `[id="${w
+        .findAll("label")
+        .find((l) => l.text() === label)!
+        .attributes("for")}"]`,
+    );
+  const details = (w: Page) => w.findAll("form.card").find((c) => c.get("h2").text() === "Details")!;
+  const saves = (w: Page) => details(w).get<HTMLButtonElement>('button[type="submit"]').element;
+
+  it("saves a new name and email once one is changed, says so, and goes by them from then on", async () => {
+    const w = await open(sam, "/profile", {
+      "PATCH /admin/profile": { ...sam, name: "Samantha Ortiz", email: "samantha@harborpine.example" },
+    });
+    expect(saves(w).disabled).toBe(true);
+    await field(w, "Name").setValue("Sam Ortiz ");
+    expect(saves(w).disabled).toBe(true);
+    await field(w, "Name").setValue(" Samantha Ortiz ");
+    await field(w, "Email").setValue("samantha@harborpine.example");
+    expect(saves(w).disabled).toBe(false);
+    await details(w).trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/profile")).toEqual({
+      name: "Samantha Ortiz",
+      email: "samantha@harborpine.example",
+    });
+    expect(toasts()).toEqual([["success", "Saved."]]);
+    expect(useAdminSessionStore().me).toMatchObject({ name: "Samantha Ortiz", email: "samantha@harborpine.example" });
+    expect(field(w, "Name").element.value).toBe("Samantha Ortiz");
+    expect(saves(w).disabled).toBe(true);
+  });
+
+  it.each([
+    ["Name", "name", "Type a name."],
+    ["Email", "email", "“samantha@” is not an email address."],
+  ])("says under %s what the server refused of it, and keeps what was typed", async (label, name, error) => {
+    const w = await open(sam, "/profile", { "PATCH /admin/profile": () => refused(error, name) });
+    await field(w, label).setValue("samantha@");
+    await details(w).trigger("submit");
+    await flushPromises();
+    expect(field(w, label).classes()).toContain("is-invalid");
+    expect(
+      details(w)
+        .findAll(".invalid-feedback")
+        .map((f) => f.text()),
+    ).toEqual([error]);
+    expect(details(w).find('[role="alert"]').exists()).toBe(false);
+    expect(field(w, label).element.value).toBe("samantha@");
+    expect([toasts(), useAdminSessionStore().me]).toEqual([[], sam]);
+    expect(saves(w).disabled).toBe(false);
+  });
+
+  it("says under the details what else kept them from being saved", async () => {
+    const w = await open(sam, "/profile", { "PATCH /admin/profile": failing });
+    await field(w, "Name").setValue("Samantha Ortiz");
+    await details(w).trigger("submit");
+    await flushPromises();
+    expect(details(w).get('[role="alert"]').text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(details(w).find(".is-invalid").exists()).toBe(false);
+  });
+
   it("shows Emails to you to the Admins and Billing that are emailed", async () => {
     for (const me of [sam, { ...lee, role: "billing" as const, must_choose_password: false }]) {
       const w = await open(me);
@@ -126,6 +195,109 @@ describe("Your profile", () => {
   });
 });
 
+describe("where you are signed in", () => {
+  const SESSIONS = "GET /admin/profile/sessions";
+  const session = (id: number, more: Partial<Session> = {}): Session => ({
+    id,
+    created_at: new Date(2026, 11, 8, 9, 12).toISOString(),
+    last_seen_at: new Date(2026, 11, 8, 11, 58).toISOString(),
+    ip_address: "203.0.113.7",
+    device: "computer",
+    current: false,
+    ...more,
+  });
+  const phone = session(8, { device: "phone", created_at: new Date(2026, 11, 7, 16, 5).toISOString() });
+  const here = session(9, { current: true });
+  const tablet = session(4, { device: "tablet", created_at: new Date(2026, 10, 2, 9, 12).toISOString() });
+  const list = { [SESSIONS]: { items: [phone, here, tablet] } };
+  const listed = (w: Page) => w.findAll(".list-group-item").map((li) => li.text().replace(/\s+/g, " "));
+  const out = (w: Page, at: number) => w.findAll(".list-group-item")[at]!.get<HTMLButtonElement>("button");
+  const everywhere = (w: Page) => button(w, "Sign out everywhere else").element as HTMLButtonElement;
+  const reads = () => asked(fetchMock).filter((a) => a === SESSIONS);
+
+  it("lists this browser first, as where you are, then the others, each with Sign out", async () => {
+    const w = await open(sam, "/profile", list);
+    expect(listed(w)).toEqual([
+      "This computer You are hereSigned in today, 9:12 AM · 203.0.113.7",
+      "Phone Signed in yesterday, 4:05 PM · 203.0.113.7Sign out",
+      "Tablet Signed in Nov 2, 9:12 AM · 203.0.113.7Sign out",
+    ]);
+    expect(everywhere(w).disabled).toBe(false);
+  });
+
+  it("offers no way out of anywhere else while there is nowhere else", async () => {
+    const w = await open(sam, "/profile", { [SESSIONS]: { items: [here] } });
+    expect(listed(w)).toHaveLength(1);
+    expect(everywhere(w).disabled).toBe(true);
+  });
+
+  it("signs out of one of them, and reads the list again", async () => {
+    const w = await open(sam, "/profile", list);
+    let end: (r: Response) => void = () => {};
+    answer(fetchMock, {
+      "DELETE /admin/profile/sessions/8": () => new Promise<Response>((resolve) => (end = resolve)),
+      [SESSIONS]: { items: [here, tablet] },
+    });
+    await out(w, 1).trigger("click");
+    // One at a time: the others wait until this one has ended.
+    expect([out(w, 2).element.disabled, everywhere(w).disabled]).toEqual([true, true]);
+    end(new Response(null, { status: 204 }));
+    await flushPromises();
+    expect(asked(fetchMock).slice(-2)).toEqual(["DELETE /admin/profile/sessions/8", SESSIONS]);
+    expect(listed(w)).toHaveLength(2);
+    expect([out(w, 1).element.disabled, toasts()]).toEqual([false, []]);
+  });
+
+  it("signs out everywhere else at once", async () => {
+    const w = await open(sam, "/profile", list);
+    answer(fetchMock, { "DELETE /admin/profile/sessions": { signed_out: 2 }, [SESSIONS]: { items: [here] } });
+    await button(w, "Sign out everywhere else").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).slice(-2)).toEqual(["DELETE /admin/profile/sessions", SESSIONS]);
+    expect(listed(w)).toHaveLength(1);
+  });
+
+  it("says why one could not be signed out of, and stops listing one that had ended already", async () => {
+    const w = await open(sam, "/profile", list);
+    answer(fetchMock, {
+      "DELETE /admin/profile/sessions/8": () => json({ error: "You are not signed in there.", code: "not_found" }, 404),
+      [SESSIONS]: { items: [here, tablet] },
+    });
+    await out(w, 1).trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([["danger", "You are not signed in there."]]);
+    expect(listed(w)).toHaveLength(2);
+    expect(out(w, 1).element.disabled).toBe(false);
+  });
+
+  it("says why the list could not be read", async () => {
+    const w = await open(sam, "/profile", { [SESSIONS]: failing });
+    expect(w.get('.col-xl-5 > [role="alert"]').text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
+    expect(w.find(".list-group").exists()).toBe(false);
+  });
+
+  it("is read again once the password is changed, which signs out everywhere else", async () => {
+    const w = await open(sam, "/profile", { ...list, "PUT /admin/profile/password": { signed_out: [phone, tablet] } });
+    expect(reads()).toHaveLength(1);
+    answer(fetchMock, {
+      "PUT /admin/profile/password": { signed_out: [phone, tablet] },
+      [SESSIONS]: { items: [here] },
+    });
+    for (const [at, typed] of ["harbor-lantern-41", "quiet-ledger-maple-77", "quiet-ledger-maple-77"].entries()) {
+      await w.findAll('input[type="password"]')[at]!.setValue(typed);
+    }
+    await w
+      .findAll("form.card")
+      .find((c) => c.get("h2").text() === "Password")!
+      .trigger("submit");
+    await flushPromises();
+    expect(reads()).toHaveLength(2);
+    expect(listed(w)).toHaveLength(1);
+  });
+});
+
 // Two-step sign-in as it stands for Sam: on since Nov 20, when Sam turned it on, set up, with ten backup codes.
 const two = (more: Partial<TwoStep> = {}): TwoStep => ({
   on: true,
@@ -146,7 +318,6 @@ const begun: SetUp = {
   set_up: "sealed-set-up",
 };
 
-type Page = Awaited<ReturnType<typeof open>>;
 const card = (w: Page) => w.get('[data-test="profile-two-step"]');
 const lines = (w: Page) =>
   card(w)
@@ -284,6 +455,56 @@ describe("two-step sign-in on Your profile", () => {
     // The window keeps its words as it closes.
     expect(setUpWindow(w).get(".modal-title").text()).toBe("Set up two-step sign-in");
     expect(card(w).get(".card-header .badge").text()).toBe("On");
+  });
+
+  it("says under the code what the server refused of it, and stays open for another", async () => {
+    const w = await open(withTwoStep(), "/profile/two-step", {
+      "POST /admin/two-step/setups": () => json(begun, 201),
+      "PUT /admin/two-step": () => refused("That is not the code the app shows for this key.", "code"),
+    });
+    await setUpWindow(w).get(".bc-work-code").setValue("123 456");
+    await setUpWindow(w).get("form").trigger("submit");
+    await flushPromises();
+    expect(setUpWindow(w).get(".invalid-feedback").text()).toBe("That is not the code the app shows for this key.");
+    expect(router.currentRoute.value.name).toBe("admin-profile-two-step");
+    expect(toasts()).toEqual([]);
+  });
+
+  it("says why a key could not be made, and makes one when asked again", async () => {
+    const w = await open(withTwoStep(), "/profile/two-step", { "POST /admin/two-step/setups": failing });
+    const alert = () => setUpWindow(w).find('[role="alert"]');
+    const finish = () => setUpWindow(w).get<HTMLButtonElement>(".modal-footer button[type=submit]").element;
+    expect(alert().text()).toMatch(/^Something went wrong on the server\. Try again in a moment\.\s*Start again$/);
+    expect(setUpWindow(w).find(".bc-work-qr").exists()).toBe(false);
+    expect(finish().disabled).toBe(true);
+    let made: (r: Response) => void = () => {};
+    answer(fetchMock, { "POST /admin/two-step/setups": () => new Promise<Response>((resolve) => (made = resolve)) });
+    await alert().get("button").trigger("click");
+    expect(setUpWindow(w).get('[role="status"]').text()).toBe("Making your key");
+    made(json(begun, 201));
+    await flushPromises();
+    expect(alert().exists()).toBe(false);
+    expect(setUpWindow(w).findAll(".bc-work-codes li")).toHaveLength(begun.backup_codes.length);
+    expect(finish().disabled).toBe(false);
+  });
+
+  it("starts again with a new key for a set-up that has ended", async () => {
+    const w = await open(withTwoStep(), "/profile/two-step", {
+      "POST /admin/two-step/setups": () => json(begun, 201),
+      "PUT /admin/two-step": () =>
+        refused("That set-up has ended. Start again for a new key.", "set_up", "conflict", 409),
+    });
+    await setUpWindow(w).get(".bc-work-code").setValue("482913");
+    await setUpWindow(w).get("form").trigger("submit");
+    await flushPromises();
+    expect(setUpWindow(w).get('[role="alert"]').text()).toContain("That set-up has ended.");
+    expect(setUpWindow(w).find(".bc-work-qr").exists()).toBe(false);
+    answer(fetchMock, {
+      "POST /admin/two-step/setups": () => json({ ...begun, key: "ABCD EFGH IJKL MNOP QRST" }, 201),
+    });
+    await setUpWindow(w).get('[role="alert"] button').trigger("click");
+    await flushPromises();
+    expect(setUpWindow(w).get('[data-test="two-step-key"]').text()).toBe("ABCD EFGH IJKL MNOP QRST");
   });
 
   it("goes back to the profile when the window is put aside", async () => {

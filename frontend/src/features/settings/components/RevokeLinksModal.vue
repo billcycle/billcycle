@@ -62,7 +62,12 @@ async function submit(): Promise<void> {
   refusal.value = null;
   try {
     done = await withRecent(() => revokeEveryLink(reason.value));
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the links were being revoked: they were all the same, and the page says so now.
+      closed();
+    }
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e), seen: reason.value };
   } finally {

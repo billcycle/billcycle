@@ -161,15 +161,15 @@ export function receiptLinkPDF(token: string): string {
 
 // QuoteSubscription is the subscription a quote's monthly lines are added to, as its customer reads it
 // (sheet.TheirSubscription): by its name, where it stands, what it bills every month, before tax, and the day it
-// started or starts; whether the quote's approval made it; and the card or bank account autopay pays it with, null
-// unless autopay is on.
+// started or starts; whether the quote's approval made it; and the card, bank account or PayPal account autopay pays it
+// with, null unless autopay is on.
 export interface QuoteSubscription {
   name: string;
   status: string;
   monthly: number;
   starts_on: string;
   made: boolean;
-  method: { method: "card" | "bank"; brand: string; bank: string; last4: string } | null;
+  method: { method: "card" | "bank_account" | "paypal"; brand: string; bank: string; last4: string } | null;
 }
 
 // QuoteAnswer is the customer's answer to a quote (sheet.TheirDecision): approved or declined; who gave it, by the

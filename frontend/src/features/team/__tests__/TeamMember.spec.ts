@@ -1,36 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
-import { json, lee, sam } from "@/__tests__/staff";
+import { asked, sent } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
 import type { Member } from "@/features/team/api";
 import TeamMember from "@/features/team/components/TeamMember.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
+
+import { admin, jordan, member } from "./team";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
-});
-
-// Lee on the team, as Team lists them: turned on, with an address, signed in with a password of their own.
-const member = (more: Partial<Member> = {}): Member => ({
-  id: lee.id,
-  username: lee.username,
-  name: lee.name,
-  email: lee.email,
-  role: "staff",
-  source: "local",
-  directory_group: null,
-  disabled: false,
-  locked_until: null,
-  temporary: null,
-  two_step: false,
-  last_sign_in_at: "2026-12-06T15:00:00Z",
-  created_at: "2026-11-02T14:00:00Z",
-  ...more,
 });
 
 function open(m: Member, me: Staff = sam, twoStep = false) {
@@ -139,5 +125,122 @@ describe("a person on Team", () => {
 
     // Only somebody who may reset passwords resets two-step sign-in.
     expect(actions(open(member({ two_step: true }), teamOnly, true))).not.toContain("Reset two-step");
+  });
+
+  // how is how they stand, after whether their account is local.
+  const how = (m: Member): string => open(m).get(".text-nowrap").text();
+  it("says whether they have a temporary password to use, or need another, or never signed in", () => {
+    const { temporary } = jordan;
+    const later = { ...temporary!, expires_at: "2999-01-01T00:00:00Z" };
+    expect(how(member({ temporary: later }))).toBe("has a temporary password to sign in with");
+    // One set on the server may have no end.
+    expect(how(member({ temporary: { ...later, expires_at: null } }))).toBe("has a temporary password to sign in with");
+    expect(how(member({ temporary: { ...later, used_at: "2026-12-07T15:30:00Z" } }))).toBe(
+      "needs a new temporary password",
+    );
+    expect(how(member({ temporary: { ...later, expires_at: "2026-12-06T15:00:00Z" } }))).toBe(
+      "needs a new temporary password",
+    );
+    expect(how(member({ last_sign_in_at: null }))).toBe("not signed in yet");
+  });
+
+  it("changes a role, and puts it back when the server refuses", async () => {
+    const w = open(member());
+    const role = w.get("select");
+    expect(role.attributes("aria-label")).toBe("Role for Lee Chen");
+    fetchMock.mockResolvedValueOnce(json(member({ role: "billing" })));
+    await role.setValue("billing");
+    // One change at a time: the select waits for the answer.
+    expect(role.element.disabled).toBe(true);
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/team/2")).toEqual({ role: "billing" });
+    expect(w.emitted("changed")).toEqual([[member({ role: "billing" })]]);
+    expect(role.element.disabled).toBe(false);
+
+    await w.setProps({ member: member({ role: "billing" }) });
+    expect(role.element.value).toBe("billing");
+    fetchMock.mockResolvedValueOnce(json({ error: "The last Admin stays an Admin.", code: "conflict" }, 409));
+    await role.setValue("viewer");
+    await flushPromises();
+    expect(role.element.value).toBe("billing");
+    expect(useToastsStore().items.map((toast) => [toast.kind, toast.message])).toEqual([
+      ["danger", "The last Admin stays an Admin."],
+    ]);
+    expect(w.emitted("changed")).toHaveLength(1);
+  });
+
+  it("offers Admin to those who may make one, and keeps an Admin's own role in the list", () => {
+    const offered = (m: Member, me: Staff) =>
+      open(m, me)
+        .findAll<HTMLOptionElement>("option")
+        .filter((o) => !o.element.disabled)
+        .map((o) => o.text());
+    expect(offered(member(), sam)).toEqual(["Admin", "Billing", "Staff", "Viewer"]);
+    expect(offered(member(), teamOnly)).toEqual(["Billing", "Staff", "Viewer"]);
+    expect(offered(member({ role: "admin" }), teamOnly)).toEqual(["Admin", "Billing", "Staff", "Viewer"]);
+  });
+
+  it("turns somebody off, and on again", async () => {
+    const w = open(member());
+    fetchMock.mockResolvedValueOnce(json(member({ disabled: true })));
+    await w.findAll('[role="group"] button').at(-1)!.trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/team/2")).toEqual({ disabled: true });
+    expect(w.emitted("changed")).toEqual([[member({ disabled: true })]]);
+    expect(w.find(".bc-chips").exists()).toBe(false);
+
+    await w.setProps({ member: member({ disabled: true }) });
+    expect(w.get(".bc-chips").text()).toBe("Turned off");
+    expect(actions(w)).toEqual(["Set a temporary password", "Turn on"]);
+    fetchMock.mockResolvedValueOnce(json(member()));
+    await w.findAll('[role="group"] button').at(-1)!.trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/team/2")).toEqual({ disabled: false });
+    expect(w.emitted("changed")!.at(-1)).toEqual([member()]);
+  });
+
+  it("unlocks somebody locked out, until then said with the time", async () => {
+    // Tomorrow, as the page's clock has it: the time alone is said, as a lock is minutes long.
+    const until = new Date(Date.now() + 86_400_000);
+    until.setHours(16, 5, 0, 0);
+    const w = open(member({ locked_until: until.toISOString() }));
+    expect(w.get(".bc-chips").text()).toBe("Locked until 4:05 PM");
+    fetchMock.mockResolvedValueOnce(json(member()));
+    await w
+      .findAll('[role="group"] button')
+      .find((b) => b.text() === "Unlock")!
+      .trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual(["DELETE /admin/team/2/lock"]);
+    expect(w.emitted("changed")).toEqual([[member()]]);
+
+    // A lock that has run out is one no longer, whatever the list still says.
+    await w.setProps({ member: member({ locked_until: "2026-12-06T15:00:00Z" }) });
+    expect(w.find(".bc-chips").exists()).toBe(false);
+    expect(actions(w)).not.toContain("Unlock");
+  });
+
+  it("sets a temporary password, and hands it on to be shown", async () => {
+    const w = open(member());
+    const given = { member: member({ temporary: jordan.temporary }), temporary_password: "amber-field", signed_out: 1 };
+    fetchMock.mockResolvedValueOnce(json(given, 201));
+    await w.findAll('[role="group"] button')[1]!.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual(["POST /admin/team/2/temporary-password"]);
+    expect(w.emitted("given")).toEqual([[given]]);
+  });
+
+  it("offers whoever is signed in their profile, and nothing to change of their own", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/profile", name: "admin-profile", component: { template: "<p>page</p>" } }],
+    });
+    useAdminSessionStore().me = sam;
+    const w = mount(TeamMember, { props: { member: admin, twoStep: false }, global: { plugins: [router] } });
+    expect(w.get(".fw-semibold").text()).toMatch(/^Sam Ortiz\s+\(you\)$/);
+    expect(actions(w as ReturnType<typeof open>)).toEqual([]);
+    const profile = w.get('[role="group"] a');
+    expect([profile.text(), profile.attributes("href")]).toEqual(["Your profile", "/profile"]);
+    expect(w.get("select").element.disabled).toBe(true);
   });
 });

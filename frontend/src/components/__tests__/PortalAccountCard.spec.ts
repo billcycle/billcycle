@@ -180,6 +180,12 @@ describe("autopay on the account card", () => {
     expect(said(await glance(on, { subscriptions: [old], today: "2026-12-13" }))).toEqual(["Autopay on · Visa ••4242"]);
   });
 
+  it("says the first listed of two charged on the same day", async () => {
+    const same = { ...care, id: 9, next: { on: "2027-01-01", due_on: "2027-01-16", total: 30000 } };
+    expect(said(await glance(on, { subscriptions: [care, same], today: "2026-12-13" }))![1]).toContain("$978.50");
+    expect(said(await glance(on, { subscriptions: [same, care], today: "2026-12-13" }))![1]).toContain("$309.00");
+  });
+
   it("names a PayPal account autopay charges as PayPal, with PayPal's fee, as drawn", async () => {
     const pal = { method: "paypal", brand: "", bank: "", last4: "" };
     expect(said(await glance({ ...on, method: pal }))).toEqual([

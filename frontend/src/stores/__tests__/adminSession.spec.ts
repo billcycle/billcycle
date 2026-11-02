@@ -108,6 +108,24 @@ describe("who is signed in to admin", () => {
     await session.signIn("sortiz", "harbor-lantern-26-fig");
     session.changed({ name: "Sam Ortiz-Reyes" });
     expect(session.me?.name).toBe("Sam Ortiz-Reyes");
+    // A change answered once the session has ended makes nobody of it.
+    session.forget(true);
+    session.changed({ name: "Sam Ortiz" });
+    expect(session.me).toBeNull();
+  });
+
+  it("is whoever chose a password in place of a temporary one, as themselves again", async () => {
+    const session = useAdminSessionStore();
+    session.me = lee;
+    fetchMock.mockResolvedValue(json({ staff: { ...lee, must_choose_password: false } }));
+    await session.choosePassword("harbor-lantern-26-fig");
+    const [path, init] = fetchMock.mock.calls[0]!;
+    expect([init!.method, path, JSON.parse(String(init!.body))]).toEqual([
+      "PUT",
+      "/api/v1/admin/first-password",
+      { password: "harbor-lantern-26-fig" },
+    ]);
+    expect(session.me.must_choose_password).toBe(false);
   });
 });
 

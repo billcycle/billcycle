@@ -1,6 +1,7 @@
 # The format scripts name what is formatted (src, e2e, scripts and the configs here), but an editor that formats on
 # save asks about whichever file is open. These are written by tools, and are not ours to reformat.
 node_modules/
+coverage/
 playwright-report/
 test-results/
 # The brand kit's badges, kept as the kit generates them so that a new copy replaces the old one whole.

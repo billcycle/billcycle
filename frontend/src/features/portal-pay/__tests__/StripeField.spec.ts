@@ -53,9 +53,9 @@ afterEach(() => {
 });
 
 type Field = VueWrapper & { vm: { token: () => Promise<string | null>; ready: boolean } };
-async function field(amount = 442364, currency = "USD", method: PayMethod = "card"): Promise<Field> {
+async function field(amount = 442364, currency = "USD", method: PayMethod = "card", saving = false): Promise<Field> {
   wrapper = mount(StripeField, {
-    props: { method, publishableKey: "pk_test_51Pharbor", amount, currency },
+    props: { method, publishableKey: "pk_test_51Pharbor", amount, currency, saving },
     attachTo: document.body,
   });
   await flushPromises();
@@ -270,6 +270,19 @@ describe("Stripe's fields", () => {
     fake.bank.ready();
     expect(await w.vm.token()).toBe("ctok_1HarborBank");
     expect(fake.stripe.createConfirmationToken).toHaveBeenCalledWith({ elements: fake.bank.elements });
+  });
+
+  it.each([
+    ["card" as const, ["card"], undefined],
+    ["bank_account" as const, ["us_bank_account"], { us_bank_account: { verification_method: "instant" } }],
+  ])("opens to save a %s with nothing to pay, and is told of no amount after", async (method, types, options) => {
+    const w = await field(0, "USD", method, true);
+    expect(opened()).toMatchObject({ mode: "setup", currency: "usd", allowedPaymentMethodTypes: types });
+    expect(opened()).not.toHaveProperty("amount");
+    expect(opened().paymentMethodOptions).toEqual(options);
+    await w.setProps({ amount: 5000 });
+    expect(fake.elements.update).not.toHaveBeenCalled();
+    expect(fake.bank.elements.update).not.toHaveBeenCalled();
   });
 
   it("says a bank account's field is opening in its own words", async () => {

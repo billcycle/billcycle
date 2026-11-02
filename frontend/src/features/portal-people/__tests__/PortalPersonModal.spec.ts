@@ -137,12 +137,26 @@ describe("Add someone", () => {
     expect(w.emitted("update:open")).toEqual([[false]]);
   });
 
-  it("says what adding somebody does before the business has a name", async () => {
+  it("says what adding somebody does before the business has a name, or while the server has not said it", async () => {
     await open(null, {}, "");
-    expect(win().get("p.small").text()).toBe(
+    const nameless =
       "They get an email to sign in, with no password to set up. If they already sign in for another customer, as a " +
-        "bookkeeper might, your account is added to that sign-in. Staff are told too.",
-    );
+      "bookkeeper might, your account is added to that sign-in. Staff are told too.";
+    expect(win().get("p.small").text()).toBe(nameless);
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(win().get("p.small").text()).toBe(nameless);
+  });
+
+  it("adds nobody when Cancel closes it, and tells the page that it closed", async () => {
+    const w = await open(null);
+    await control("Email").setValue("jamie.cole@bookkeeping.example");
+    const hidden = once(win().element, "hidden.bs.modal");
+    await button("Cancel").trigger("click");
+    await hidden;
+    expect(w.emitted("update:open")).toEqual([[false]]);
+    expect(w.emitted("saved")).toBeUndefined();
+    expect(asked(fetchMock)).toEqual([]);
   });
 
   it("adds somebody who gets copies alone without an invitation, and opens afresh", async () => {
@@ -189,6 +203,24 @@ describe("Add someone", () => {
     expect(control("Email").classes()).toContain("is-invalid");
     expect(win().get(".invalid-feedback").text()).toBe("Jamie Cole is one of your people already.");
     expect(win().find(".alert").exists()).toBe(false);
+
+    // Their name and what they can do say their own.
+    for (const [refused, why, marked] of [
+      ["name", "That is too long: 255 characters at most.", () => control("Name")],
+      ["role", "Choose what they can do.", () => role("Pays invoices")],
+    ] as const) {
+      answer(fetchMock, {
+        "POST /portal/people": () => json({ error: why, code: "validation_failed", details: { field: refused } }, 422),
+      });
+      await submit(false);
+      expect(
+        win()
+          .findAll(".invalid-feedback")
+          .map((f) => f.text()),
+      ).toEqual([why]);
+      expect(marked().classes()).toContain("is-invalid");
+      expect(win().find(".alert").exists()).toBe(false);
+    }
 
     answer(fetchMock, {
       "POST /portal/people": () =>

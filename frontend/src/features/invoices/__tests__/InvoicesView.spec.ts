@@ -476,6 +476,24 @@ describe("Record payments", () => {
     expect(told()).toEqual([["success", "Passed over: 2 drafts.", undefined]]);
   });
 
+  it("is given up from the window's own Cancel, with what was chosen still chosen", async () => {
+    await open("/invoices", recorder, { "GET /admin/invoices": invoicePage([listedSent, listedOverdue]) });
+    await wrapper!.get('thead input[type="checkbox"]').trigger("change");
+    const el = document.body.querySelector<HTMLElement>(".modal")!;
+    const event = (name: string) => new Promise((resolve) => el.addEventListener(name, resolve, { once: true }));
+    const shown = event("shown.bs.modal");
+    await recordButton().trigger("click");
+    await shown;
+    const before = asked(fetchMock).length;
+    const hidden = event("hidden.bs.modal");
+    el.querySelector<HTMLElement>(".modal-footer [data-bs-dismiss=modal]")!.click();
+    await hidden;
+    await flushPromises();
+    expect(several().props("open")).toBe(false);
+    expect(asked(fetchMock)).toHaveLength(before);
+    expect(boxes().map((b) => b.element.checked)).toEqual([true, true]);
+  });
+
   it("opens the window for several customers', or one's in two currencies, and reads the list again once it has recorded", async () => {
     const router = await open("/invoices", recorder, {
       "GET /admin/invoices": invoicePage([listedSent, listedOverdue, listedDraft]),

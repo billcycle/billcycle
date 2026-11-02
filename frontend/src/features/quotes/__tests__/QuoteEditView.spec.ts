@@ -472,6 +472,65 @@ describe("a new quote", () => {
     expect(works()).toHaveLength(asking);
   });
 
+  // What the lines came to before they changed is nothing to what is typed now.
+  it.each<[string, () => Response]>([
+    ["worked out", () => json(worked([10_000]))],
+    ["refused", () => json({ error: "The tax could not be worked out.", code: "conflict" }, 409)],
+  ])("keeps the totals of the lines as they are when those asked for before are %s late", async (_what, late) => {
+    await open("/quotes/new?customer=harbor-pine-dental");
+    vi.useFakeTimers();
+    const before = pending();
+    answer(fetchMock, answers({ [WORK]: before.answer }));
+    await typeLine(0, "Cabling", "100");
+    await settle(300);
+    answer(fetchMock, answers({ [WORK]: worked([30_000]) }));
+    await typeLine(0, "Cabling", "300");
+    await settle(300);
+    before.release(late());
+    await settle();
+    expect(amounts()).toEqual(["$300.00"]);
+    expect(wrapper!.find(".bc-admin-totals .text-danger").exists()).toBe(false);
+  });
+
+  it("adds a discount under the lines, which comes off what is billed once", async () => {
+    await open("/quotes/new?customer=harbor-pine-dental");
+    vi.useFakeTimers();
+    await typeLine(0, "Cabling", "300");
+    await wrapper!
+      .findAll(".bc-admin-strip button")
+      .find((b) => b.text() === "Add a discount")!
+      .trigger("click");
+    await settle();
+    expect(descriptions()).toEqual(["Cabling", "Discount"]);
+    // So it is not asked how often it is billed.
+    expect(billed()).toEqual(["false", ""]);
+    await tableRows()[1]!.get('[data-part="off"]').setValue("10");
+    await settle(300);
+    expect(sent(fetchMock, WORK)).toMatchObject({
+      lines: [
+        { description: "Cabling", monthly: false },
+        { kind: "discount", discount_percent: 10_000, monthly: false },
+      ],
+    });
+  });
+
+  it("names no last day while the quote has no date to count it from", async () => {
+    const router = await open("/quotes/new?customer=harbor-pine-dental", { [WORK]: worked([30_000]) });
+    vi.useFakeTimers();
+    const asks = works().length;
+    await field("Quote date").setValue("");
+    await settle(300);
+    expect(value("Valid until")).toBe("");
+    expect(answering().findAll("p")[0]!.text()).toBe(
+      "They approve with their name typed and the terms ticked, from the email link or the portal.",
+    );
+    // Nor is there a day to work the tax out on.
+    expect(works()).toHaveLength(asks);
+    await router.push("/quotes/new?customer=harbor-pine-dental&view=preview");
+    await settle();
+    expect(wrapper!.findAll(".col-xl-4 .card")[0]!.text()).not.toContain("Valid until");
+  });
+
   it("fills the empty line in from a product, every month for one that recurs by the month", async () => {
     await open("/quotes/new?customer=harbor-pine-dental");
     const menu = () => wrapper!.get(".bc-admin-strip button[data-bs-toggle]");
@@ -627,6 +686,15 @@ describe("a new quote", () => {
     expect(descriptions()).toEqual([""]);
     const copyAsks = wrapper!.get<HTMLInputElement>('[data-test="signed-copy"] input[role="switch"]');
     expect(copyAsks.element.checked).toBe(false);
+    // It asks for the deposit the quote did, rather than the one Settings gives a new quote.
+    wrapper!.unmount();
+    await open("/quotes/new?from=QUO-2026-0093", {
+      "GET /admin/quotes/choices": { ...choices, deposit: 25 },
+      [`GET ${QUOTE}`]: { ...kept, one_time_as: "deposit", deposit_percent: 40 },
+    });
+    const deposit = wrapper!.get('[data-test="deposit"]');
+    expect(deposit.get<HTMLInputElement>('input[role="switch"]').element.checked).toBe(true);
+    expect(deposit.get<HTMLInputElement>('input[aria-label="Deposit, percent"]').element.value).toBe("40");
   });
 
   it("says when the quote it is a copy of could not be read", async () => {
@@ -652,6 +720,21 @@ describe("a new quote", () => {
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
     expect(wrapper!.get(".bc-preview-pane").text()).toBe("Choose a customer to see the quote as they will.");
     expect(wrapper!.text()).not.toContain("Ready to send");
+  });
+
+  it("says in Preview why it has no quote to show once a customer is chosen, and nothing while they are read", async () => {
+    const pane = () => wrapper!.get(".bc-preview-pane");
+    const failing = () => json({ error: "internal error", code: "internal_error" }, 500);
+    const at = "/quotes/new?customer=harbor-pine-dental&view=preview";
+    await open(at, { "GET /admin/customers/harbor-pine-dental": failing });
+    expect(pane().find(".bc-sheet").exists()).toBe(false);
+    expect(pane().get("[role=alert]").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    wrapper!.unmount();
+    await open(at, { [WORK]: failing });
+    expect(pane().get("[role=alert]").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    wrapper!.unmount();
+    await open(at, { "GET /admin/customers/harbor-pine-dental": pending().answer });
+    expect(pane().text()).toBe("");
   });
 });
 
@@ -892,6 +975,16 @@ describe("a draft quote", () => {
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
   });
 
+  it("previews without a line taken off, before the totals are worked out without it", async () => {
+    const router = await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked });
+    await tableRows()[1]!.get('button[aria-label="Remove the line"]').trigger("click");
+    await router.push("/quotes/QUO-2026-0093/edit?view=preview");
+    await flushPromises();
+    const sheet = wrapper!.get(".bc-sheet");
+    expect(sheet.text()).toContain("Network setup");
+    expect(sheet.text()).not.toContain("Website care");
+  });
+
   it("says in the checks what is billed once alone, by the currency's code when it has no word, to nobody yet", async () => {
     await open(`/quotes/QUO-2026-0093/edit?view=preview`, {
       [`GET ${QUOTE}`]: { ...kept, customer: kestrelRef, send_to: [], currency: "ZZZ" },
@@ -1012,6 +1105,28 @@ describe("a draft quote", () => {
     expect(saveButton().attributes("disabled")).toBeDefined();
   });
 
+  it("says when the custom fields could not be read, and shows no form without them", async () => {
+    await open(`/quotes/QUO-2026-0093/edit`, {
+      "GET /admin/custom-fields": () => json({ error: "Your role cannot see them.", code: "forbidden" }, 403),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Your role cannot see them.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+  });
+
+  it("reads only the quote its address names once what every quote needs has come", async () => {
+    const slow = pending();
+    const router = await open(`/quotes/QUO-2026-0093/edit`, {
+      "GET /admin/quotes/choices": slow.answer,
+      "GET /admin/quotes/QUO-2026-0095": { ...kept, number: "QUO-2026-0095", title: "Phones" },
+    });
+    await router.push("/quotes/QUO-2026-0095/edit");
+    await settle();
+    slow.release(json(choices));
+    await settle();
+    expect(value("Title")).toBe("Phones");
+    expect(asked(fetchMock)).not.toContain(`GET ${QUOTE}`);
+  });
+
   it("reads another quote when the address names it, and starts afresh at a new quote's", async () => {
     const router = await open(`/quotes/QUO-2026-0093/edit`, {
       [WORK]: keptWorked,
@@ -1029,15 +1144,22 @@ describe("a draft quote", () => {
     expect(wrapper!.get("h1").text()).toBe("New quote");
   });
 
-  it("keeps only the quote last asked for, when the address changes as it is read", async () => {
+  // What comes of a quote whose address has been left is about a page that is not there any more.
+  it.each<[string, () => Response]>([
+    ["found", () => json({ ...kept, number: "QUO-2026-0095", title: "Hosting" })],
+    ["not found", () => json({ error: "There is no quote QUO-2026-0095.", code: "not_found" }, 404)],
+    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("keeps to the quote its address names when the one before it is %s late", async (_what, late) => {
     const slow = pending();
     const router = await open("/quotes/new", { "GET /admin/quotes/QUO-2026-0095": slow.answer });
     await router.push("/quotes/QUO-2026-0095/edit");
     await router.push("/quotes/QUO-2026-0093/edit");
     await settle();
-    slow.release(json({ ...kept, number: "QUO-2026-0095", title: "Hosting" }));
+    slow.release(late());
     await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
     expect(value("Title")).toBe("Second office");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 
   it("asks nothing more once it is gone", async () => {
@@ -1311,11 +1433,33 @@ describe("what approving a quote does", () => {
     expect(sent(fetchMock, "POST /admin/quotes")).toMatchObject({ one_time_as: "subscription", monthly_as: "own" });
 
     // With nothing billed every month there is no subscription to bill it with, and it is invoiced at once.
+    await pick("Bill it with");
     vi.useFakeTimers();
     answer(fetchMock, answers({ [WORK]: worked([405_000]) }));
     await typeLine(0, "Cabling", "4050");
     await settle(300);
     expect(groups()[0]).toEqual(["(•) Invoice all $4,050.00 at once", "( ) Nothing yet; I will invoice it"]);
+  });
+
+  it.each([
+    ["Ledyard Bank ••3307", { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" }],
+    ["PayPal", { method: "paypal" as const, brand: "", bank: "", last4: "" }],
+  ])("says a subscription is charged to %s, where autopay charges it", async (name, method) => {
+    await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: worked([], { monthly: 15_000 }),
+      "GET /admin/subscriptions": subscriptionList([
+        listed(4, {
+          name: "Website & online store",
+          status: "active",
+          amount: 32_000,
+          monthly: 32_000,
+          charges: { status: "on", method, charge_on: "issued", fixed: false },
+        }),
+      ]),
+    });
+    expect(groups()[0]![0]).toBe(
+      `(•) Add it to Website & online store, which becomes $470.00 a month | From its first run after approval. Charged to ${name} by autopay, as now.`,
+    );
   });
 
   it("turns the deposit off by choosing another way, and back on with its percent as it was", async () => {
@@ -1416,12 +1560,21 @@ describe("what approving a quote does", () => {
     expect(sent(fetchMock, `PUT ${QUOTE}`)).toMatchObject({ one_time_as: "deposit", deposit_percent: 100 });
     expect(percent().classes()).toContain("is-invalid");
     expect(deposit().get(".invalid-feedback").text()).toBe("A deposit is 1% to 99% of the one-time total.");
+    // Emptied, the deposit is asked for still, of nothing, for the server to refuse as well.
+    await percent().setValue("");
+    expect(deposit().find(".invalid-feedback").exists()).toBe(false);
+    expect(asking().element.checked).toBe(true);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${QUOTE}`)).toMatchObject({ one_time_as: "deposit", deposit_percent: 0 });
+    expect(deposit().get(".invalid-feedback").text()).toBe("A deposit is 1% to 99% of the one-time total.");
     await percent().setValue("10");
     expect(deposit().find(".invalid-feedback").exists()).toBe(false);
 
-    for (const [error, name, part] of [
-      ["Choose what approving does with the one-time part.", "one_time_as", 0],
-      ["Website & online store has ended.", "subscription", 1],
+    for (const [error, name, part, next] of [
+      ["Choose what approving does with the one-time part.", "one_time_as", 0, "Nothing yet"],
+      ["Choose what approving does with the monthly part.", "monthly_as", 1, "Add it to Phones"],
+      ["Phones has ended.", "subscription", 1, "Start a subscription of its own"],
     ] as const) {
       answer(
         fetchMock,
@@ -1436,7 +1589,7 @@ describe("what approving a quote does", () => {
       ).toEqual([error]);
       expect(card().get('[role="alert"]').element.previousElementSibling!.getAttribute("role")).toBe("radiogroup");
       expect(card().findAll('[role="radiogroup"]')[part]!.element.nextElementSibling!.textContent!.trim()).toBe(error);
-      await pick(part === 0 ? "Nothing yet" : "Add it to Phones");
+      await pick(next);
       expect(card().find('[role="alert"]').exists()).toBe(false);
     }
   });
@@ -1585,6 +1738,21 @@ describe("the quote's custom fields", () => {
     await saveButton().trigger("click");
     await settle();
     expect(feedback("Wanted by").exists()).toBe(false);
+  });
+
+  it("saves one that takes several as none of them while none is chosen", async () => {
+    const sites: CustomField = {
+      ...wantedBy,
+      id: 9,
+      kind: "several_of",
+      name: "Sites",
+      var: "sites",
+      choices: ["Main Street", "Harbor Road"],
+    };
+    await open("/quotes/QUO-2026-0093/edit", { "GET /admin/custom-fields": { items: [sites] } });
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${QUOTE}`)).toMatchObject({ fields: { sites: [] } });
   });
 
   it("previews them as the quote sent will print them", async () => {

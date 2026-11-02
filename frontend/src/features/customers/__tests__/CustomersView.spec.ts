@@ -490,6 +490,24 @@ describe("inviting the customers on the list to the portal", () => {
     expect(acts()).toEqual(["Export", "New customer"]);
   });
 
+  it("says they were invited after its window was closed while they were being invited", async () => {
+    await open("/customers?portal=never", editor, never(34));
+    await opens();
+    let release: (r: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    await send().trigger("submit");
+    await flushPromises();
+    const hidden = once("hidden.bs.modal");
+    await footer()[0]!.trigger("click");
+    await hidden;
+    expect(toasts()).toEqual([]);
+    fetchMock.mockResolvedValueOnce(json(never(0)));
+    release(json({ invited: 34 }));
+    await flushPromises();
+    expect(toasts()).toEqual(["34 invitations to the portal are on their way."]);
+    expect(acts()).toEqual(["Export", "New customer"]);
+  });
+
   it("says when the list has changed, invites nobody, and asks again from the list as it then stands", async () => {
     await open("/customers?status=owing&portal=never", editor, never(34));
     await opens();

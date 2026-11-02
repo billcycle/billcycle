@@ -259,6 +259,40 @@ describe("Company details", () => {
     expect(foot(w).text()).toBe("1 change not saved yet");
   });
 
+  it("takes a new city, state and ZIP code, as the address's other lines are taken", async () => {
+    const moved = { ...harbor, address_line1: "12 Elm Street", address_line2: "", city: "Bangor", postcode: "04401" };
+    const w = await open(harbor, { "PUT /portal/account/company": moved });
+    await field(w, "pa-line1").setValue("12 Elm Street");
+    await field(w, "pa-line2").setValue("");
+    await field(w, "pa-city").setValue(" Bangor");
+    await field(w, "pa-state").setValue("Maine");
+    await field(w, "pa-zip").setValue("04401");
+    expect(box(w).slice(2, 5)).toEqual(["12 Elm Street", "Bangor, Maine 04401", "United States"]);
+    expect(foot(w).text()).toBe("5 changes not saved yet");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/account/company")).toMatchObject({
+      address_line1: "12 Elm Street",
+      address_line2: "",
+      city: "Bangor",
+      region: "Maine",
+      postcode: "04401",
+    });
+    // The state is as the server keeps it.
+    expect(field(w, "pa-state").element.value).toBe("ME");
+    expect(box(w)[3]).toBe("Bangor, ME 04401");
+    expect(toasts()).toEqual(["Saved. Invoices from now on show your new address, and Fjord Works has been told."]);
+  });
+
+  it("says staff are told of each change while the server has not said which business this is", async () => {
+    const w = await open();
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(w.get(".col-lg-5 p").text()).toBe(
+      "A change shows on invoices sent after it; invoices already sent keep what they said. Staff are told of each change.",
+    );
+  });
+
   it("says staff have been told when the business has no name yet", async () => {
     const w = await open(harbor, { "PUT /portal/account/company": { ...harbor, phone: "" } }, "");
     expect(w.get(".col-lg-5 p").text()).toBe(

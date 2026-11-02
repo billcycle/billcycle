@@ -51,7 +51,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import type { FieldValues } from "@/utils/customFields";
 import { addDays, longDay } from "@/utils/dates";
-import { bankName, cardName } from "@/utils/methodNames";
+import { savedName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 import { callName } from "@/utils/names";
 
@@ -413,9 +413,7 @@ function takerHelp(s: Taker): string {
   if (!m) {
     return t("quotes.monthlyAddEmailed");
   }
-  return t("quotes.monthlyAddAutopay", {
-    method: m.method === "card" ? cardName(m.brand, m.last4) : bankName(m.bank, m.last4),
-  });
+  return t("quotes.monthlyAddAutopay", { method: savedName(m) });
 }
 // The groups show for the parts the quote bills: the monthly one once it bills something monthly, and the one-time
 // one unless it bills nothing else.
@@ -805,6 +803,11 @@ const sheet = computed<SheetQuote | null>(() => {
     one_time_as: form.oneTimeAs,
   };
 });
+// Why Preview has no quote to show though a customer is chosen: they could not be read, or what it comes to could not be
+// worked out. The form says so beside what it is about, which Preview hides.
+const previewError = computed(
+  () => customerError.value || (worked.value ? "" : (standing(workRefusal.value)?.message ?? "")),
+);
 // The fields the preview prints, as the quote sent now would keep them.
 const sheetFields = computed(() =>
   draftFields(customFields.data.value ?? [], "quote", values.value, chosen.value?.fields ?? {}),
@@ -873,6 +876,10 @@ watch(
       recent.note(`quote:${q.number}`);
       fill(q);
     } catch (e) {
+      // What became of one whose address has been left is not said of the one here now.
+      if (number.value !== now) {
+        return;
+      }
       if (!isRefusal(e, "not_found")) {
         loadError.value = errorMessage(e);
         return;
@@ -1423,7 +1430,10 @@ watch(
             :fields="sheetFields.own"
             :customer-fields="sheetFields.customer"
           />
-          <p v-else class="text-body-secondary text-center my-5">{{ t("quotes.previewWaits") }}</p>
+          <p v-else-if="!form.customer" class="text-body-secondary text-center my-5">
+            {{ t("quotes.previewWaits") }}
+          </p>
+          <div v-else-if="previewError" class="alert alert-danger mb-0" role="alert">{{ previewError }}</div>
         </div>
       </div>
       <div v-if="chosen && checks.length > 0" class="col-xl-4 d-grid gap-4 align-content-start">

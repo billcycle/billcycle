@@ -17,6 +17,8 @@ afterEach(() => {
   wrapper = null;
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 const two = (more: Partial<TwoStep> = {}): TwoStep => ({
@@ -126,6 +128,44 @@ describe("setting two-step sign-in up at sign-in", () => {
     ]);
   });
 
+  it("copies the key without its spaces, and says so for a moment", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    fetchMock.mockResolvedValueOnce(json(begun, 201));
+    const { wrapper } = await open();
+    const copy = wrapper.get('button[aria-label="Copy the key"]');
+    const icon = () => copy.get(".bi").classes()[1];
+    expect(icon()).toBe("bi-copy");
+    await copy.trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("KZXW6YTBOI2DEMRVGA4T");
+    expect(icon()).toBe("bi-check-lg");
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(icon()).toBe("bi-copy");
+
+    // A browser that says no leaves the key to select.
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await copy.trigger("click");
+    await flushPromises();
+    expect(icon()).toBe("bi-copy");
+  });
+
+  it("sends the code once, however often Finish is asked for while it is checked", async () => {
+    fetchMock.mockResolvedValueOnce(json(begun, 201));
+    const { wrapper, router } = await open();
+    let done: (r: Response) => void = () => {};
+    fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (done = resolve)));
+    await wrapper.get(".bc-work-code").setValue("482913");
+    await wrapper.get("form").trigger("submit");
+    await wrapper.get("form").trigger("submit");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    done(json({ staff: { ...sam, two_step: two({ set_up: true, backup_codes_left: 10, needs: "" }) } }));
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-home");
+  });
+
   it("says under the field a code that is not the app's, and stays", async () => {
     fetchMock.mockResolvedValueOnce(json(begun, 201));
     const { wrapper, router } = await open();
@@ -207,10 +247,13 @@ describe("setting two-step sign-in up at sign-in", () => {
     expect(wrapper.findAll(".bc-work-codes li")).toHaveLength(10);
   });
 
-  it("signs out for somebody who is not who the session says", async () => {
+  it.each<[string, () => Response]>([
+    ["", () => new Response(null, { status: 204 })],
+    [", though the server could not be told", () => json({ error: "internal error", code: "internal_error" }, 500)],
+  ])("signs out for somebody who is not who the session says%s", async (_what, answer) => {
     fetchMock.mockResolvedValueOnce(json(begun, 201));
     const { wrapper, router } = await open();
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    fetchMock.mockResolvedValueOnce(answer());
     const out = wrapper.findAll("button").find((b) => b.text() === "Sign out")!;
     await out.trigger("click");
     await flushPromises();

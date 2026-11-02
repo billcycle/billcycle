@@ -452,6 +452,7 @@ async function issue(): Promise<void> {
                 v-model="form.use"
                 class="form-check-input"
                 type="radio"
+                name="use"
                 value="apply"
                 :disabled="!invoice"
               />
@@ -469,7 +470,7 @@ async function issue(): Promise<void> {
               </div>
             </div>
             <div class="form-check">
-              <input :id="ids.keep" v-model="form.use" class="form-check-input" type="radio" value="keep" />
+              <input :id="ids.keep" v-model="form.use" class="form-check-input" type="radio" name="use" value="keep" />
               <label class="form-check-label" :for="ids.keep">{{ t("creditNotes.newView.keep") }}</label>
               <div class="form-text mt-0">{{ t("creditNotes.newView.keepHelp") }}</div>
             </div>
@@ -480,6 +481,7 @@ async function issue(): Promise<void> {
                 class="form-check-input"
                 :class="{ 'is-invalid': fieldError('refund') }"
                 type="radio"
+                name="use"
                 value="refund"
                 :disabled="!back"
               />

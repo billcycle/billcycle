@@ -1049,6 +1049,36 @@ describe("Payments' Failed tab", () => {
   });
 });
 
+describe("Payments' rows", () => {
+  // The number in a row is the link to what the row opens, for the keyboard: a click on it is the link's own, so that
+  // what it leads to is opened once, and in a tab of its own when that is asked.
+  it.each<[string, string, Answers, number, string]>([
+    [
+      "money marked to give back",
+      "refunds",
+      { "GET /admin/payments/refunds": twoRefunds({ to_give_back: [toGiveBack()] }) },
+      0,
+      "/payments/PAY-2026-0415",
+    ],
+    ["a refund", "refunds", { "GET /admin/payments/refunds": twoRefunds() }, 1, "/payments/PAY-2026-0222"],
+    [
+      "a credit note's credit given back",
+      "refunds",
+      { "GET /admin/payments/refunds": twoRefunds({ items: [unoffered[1]!] }) },
+      0,
+      "/credit-notes/CN-2026-0006",
+    ],
+    ["a declined try", "failed", { [`GET ${FAILED}`]: failedPage() }, 0, "/payments/tries/INV-2026-0004/2"],
+  ])("opens %s once from the number in its row", async (_, show, answers, row, to) => {
+    const router = await open(`/payments?show=${show}`, viewer, answers);
+    const push = vi.spyOn(router, "push");
+    await wrapper!.findAll("tbody tr")[row]!.get("a").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe(to);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Payments' export", () => {
   let saved: () => Saved | null;
   beforeEach(() => {

@@ -218,4 +218,19 @@ describe("the resend window", () => {
     await flushPromises();
     await hidden;
   });
+
+  it("tells of an email sent again after the window was closed while it was being sent", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open(bounced, {
+      [RESEND]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("resent")).toBeUndefined();
+    release(json(resent));
+    await flushPromises();
+    expect(w.emitted("resent")).toEqual([[resent, "dana@harborpine.example"]]);
+  });
 });

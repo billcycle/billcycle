@@ -48,7 +48,12 @@ async function submit(): Promise<void> {
   try {
     await askForChange(props.sub.id, { what: form.what, more: form.more.trim(), from: form.from });
     sent = true;
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the request was being sent: it went all the same, and the page says so now.
+      closed();
+    }
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e) };
   } finally {

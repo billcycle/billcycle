@@ -13,7 +13,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"src/**/*.{ts,vue,scss}\" \"e2e/**/*.ts\" \"scripts/*.mjs\" \"*.ts\"",
     "format:check": "prettier --check \"src/**/*.{ts,vue,scss}\" \"e2e/**/*.ts\" \"scripts/*.mjs\" \"*.ts\"",
-    "test": "vitest run",
+    "test": "vitest run --coverage",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "license": "node scripts/check-license.mjs"
@@ -38,6 +38,7 @@
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "@vitest/eslint-plugin": "^1.6.28",
     "@vue/eslint-config-typescript": "^14.9.0",
     "@vue/test-utils": "^2.6.0",

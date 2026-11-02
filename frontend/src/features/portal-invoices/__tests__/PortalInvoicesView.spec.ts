@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { dana, fresh, jamie, late, offered, owing, paid as paidUp } from "@/__tests__/portal";
+import { dana, fresh, jamie, late, nora, offered, owing, paid as paidUp } from "@/__tests__/portal";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import type { PaidInvoice } from "@/features/portal-invoices/api";
@@ -333,6 +333,22 @@ describe("the customer's invoices", () => {
     await open(owing);
     expect(wrapper!.find(".card-header .bc-acts").exists()).toBe(false);
     expect(wrapper!.findAll("tbody .btn")).toHaveLength(0);
+  });
+
+  it("says whom to write to under what is owed while paying is turned off, to a person who pays", async () => {
+    const off = async (overview: PortalOverview) => {
+      await open(overview);
+      useBusinessStore().facts = { ...business, portal: { ...firstStart, pay: false } };
+      await flushPromises();
+      return card(wrapper!, "To pay").find('[data-test="turned-off"]');
+    };
+    const line = await off(owing);
+    expect(line.text()).toBe("To pay, write to billing@fjord.example: Fjord Works takes payment for you.");
+    expect(line.get("a").attributes("href")).toBe("mailto:billing@fjord.example");
+    // Nothing is said of paying to one who owes nothing, or whose role does not pay.
+    expect((await off(paidUp)).exists()).toBe(false);
+    usePortalSessionStore().me = nora;
+    expect((await off(owing)).exists()).toBe(false);
   });
 
   it("says all is paid up when nothing is left to pay, and lists what was paid", async () => {

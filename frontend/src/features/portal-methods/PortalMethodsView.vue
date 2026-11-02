@@ -41,7 +41,8 @@ import { money } from "@/utils/money";
 // is saved, as one is saved at most; the nudge to a bank account, while one can be saved, none is, and card fees or
 // PayPal's were paid this year, for whichever came to more; and Good to know. PayPal is spoken of, from the page's lead
 // on, while a PayPal account can be saved or one is. Over the list, the card autopay charges that runs out before
-// autopay next charges it is said in amber, with the day, the amount and what for, and Replace card.
+// autopay next charges it is said in amber, with the day, the amount and what for, and Replace card, while the window
+// it opens can save a card or a bank account.
 //
 // Add a card and Add a bank account open the window one is saved in, with the ways as Stripe's Payment Element draws
 // them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in,
@@ -542,7 +543,7 @@ onMounted(async () => {
       <b>{{ atStake.title }}</b> {{ atStake.more }}
     </div>
     <div
-      v-if="offered.length > 0 && business.portal.save_methods"
+      v-if="fieldOffered.length > 0 && business.portal.save_methods"
       class="flex-none d-flex flex-wrap gap-2 bc-alert-act"
     >
       <button type="button" class="btn btn-sm btn-primary" :disabled="viewing" @click="add('card', atStake.method.id)">

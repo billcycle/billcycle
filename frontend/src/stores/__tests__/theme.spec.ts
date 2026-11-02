@@ -23,7 +23,10 @@ beforeEach(() => {
   document.head.innerHTML = '<meta name="theme-color" content="" data-light="#f3f4f7" data-dark="#0e1017">';
   document.documentElement.removeAttribute("data-bs-theme");
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const drawn = (): string | null => document.documentElement.getAttribute("data-bs-theme");
 const bar = (): string | null => document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? null;
@@ -40,6 +43,20 @@ describe("the colour mode", () => {
     localStorage.setItem(app.themeKey, "dark");
     const theme = useThemeStore();
     theme.init();
+    expect([theme.mode, drawn()]).toEqual(["dark", "dark"]);
+  });
+
+  it("is System in a browser that keeps nothing, where a choice still applies to the page", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    });
+    const theme = useThemeStore();
+    theme.init();
+    expect([theme.mode, drawn()]).toEqual(["auto", "light"]);
+    theme.setMode("dark");
     expect([theme.mode, drawn()]).toEqual(["dark", "dark"]);
   });
 

@@ -255,31 +255,29 @@ describe("a quote waiting on its customer", () => {
       "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month.",
       "bi-hourglass-split The one-time part, $9,138.95, waits for you to invoice it.",
     ]);
-    // A bank account pays the same way, named by its bank.
+    // A quote that bills nothing monthly says nothing of the subscription.
     wrapper!.unmount();
-    const bank = {
-      ...managed,
-      charges: {
-        ...managed.charges!,
-        method: { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" },
-      },
-    };
     await open("/quotes/QUO-2026-0090", {
-      [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, monthly_as: "add", subscription: bank }),
+      [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, monthly_as: "add", subscription: managed }),
     });
     expect(approves()).toEqual(["bi-receipt An invoice for all $9,138.95 is sent at once."]);
-    wrapper!.unmount();
+  });
+
+  it.each([
+    ["Ledyard Bank ••3307", { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307" }],
+    ["PayPal", { method: "paypal" as const, brand: "", bank: "", last4: "" }],
+  ])("says the subscription is charged to %s, where autopay charges it", async (name, method) => {
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: sentQuote({
         subtotal: 0,
         total: 0,
         one_time_as: "invoice",
         monthly_as: "add",
-        subscription: bank,
+        subscription: { ...managed, charges: { ...managed.charges!, method } },
       }),
     });
     expect(approves()).toEqual([
-      "bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to Ledyard Bank ••3307 by autopay.",
+      `bi-arrow-repeat $390.00 a month is added to Managed IT & website care, which becomes $1,340.00 a month, charged to ${name} by autopay.`,
     ]);
   });
 
@@ -478,6 +476,13 @@ describe("a quote that ran out", () => {
     await open("/quotes/QUO-2026-0086", {}, viewer);
     expect(summary().find(".d-grid").exists()).toBe(false);
     expect(summary().get("p").classes()).toContain("mb-0");
+  });
+
+  it("is extended, and not copied, by a role that sends but does not write", async () => {
+    const sender: Staff = { ...sam, role: "staff", permissions: ["customers.read", "quotes.send"] };
+    await open("/quotes/QUO-2026-0086", {}, sender);
+    expect(summaryButtons()).toEqual(["Extend and resend"]);
+    expect(actions()).toEqual(["PDF"]);
   });
 });
 
@@ -837,6 +842,26 @@ describe("a quote approved for its customer", () => {
     expect(started()[1]!.text).toBe("Network setup, $6,800.00 | On the next invoice, Jan 1, 2027");
   });
 
+  it.each([
+    [false, 39_000, "On the next invoice, Jan 1, 2027, with January's $390.00"],
+    [true, 0, "On the first invoice, Jan 1, 2027"],
+  ])("says what the run that bills it bills besides (its own subscription: %s, %d cents)", async (made, with_, sub) => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        one_time_as: "subscription",
+        started: {
+          made,
+          waiting: { on: "2027-01-01", amount: 680_000, with: with_ },
+          invoices: [],
+          invites: [],
+          billed_from: { monthly: "", once: "" },
+          moves: [],
+        },
+      }),
+    });
+    expect(started()[1]!.text).toBe(`Network setup, $6,800.00 | ${sub}`);
+  });
+
   it("invoices the rest from the summary, less the deposit, and opens the draft, for a role that writes", async () => {
     const deposit: StartedInvoice = {
       id: 12,
@@ -905,7 +930,7 @@ describe("a quote approved for its customer", () => {
       moves: [],
     };
     const later = decided({ one_time_as: "later", deposit_percent: 0, deposit: 0, started: begun });
-    await open("/quotes/QUO-2026-0090", {
+    const router = await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: later,
       [`POST ${QUOTE}/rest`]: () =>
         json(
@@ -920,6 +945,28 @@ describe("a quote approved for its customer", () => {
       "Harbor & Pine Dental is archived: bring them back to invoice the rest.",
     );
 
+    // Tried again, it is drafted, and the draft opens.
+    const drafted: StartedInvoice = {
+      id: 14,
+      number: "",
+      part: "one_time",
+      status: "draft",
+      total: 913_895,
+      balance: 913_895,
+      issued_on: "2026-12-08",
+      due_on: "2027-01-07",
+      scheduled: false,
+    };
+    const withDraft = decided({ ...later, started: { ...begun, invoices: [drafted] } });
+    answer(fetchMock, { [`GET ${QUOTE}`]: withDraft, [`POST ${QUOTE}/rest`]: withDraft });
+    await wrapper!.get('[data-test="invoice-rest"]').trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["The one-time part is drafted. Send it when the work is done."]);
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/14");
+    await router.push("/quotes/QUO-2026-0090");
+    await flushPromises();
+    expect(started().at(-1)!.text).toBe("Invoice | $9,138.95, a draft to send when the work is done | Draft");
+
     // A role that writes no invoices has nothing to invoice it with; nor has a quote that bills it otherwise.
     for (const [quote, me] of [
       [later, viewer],
@@ -931,6 +978,40 @@ describe("a quote approved for its customer", () => {
       await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: quote }, me);
       expect(wrapper!.find('[data-test="invoice-rest"]').exists()).toBe(false);
     }
+  });
+
+  // One whose send was called off is a draft like any other.
+  it("lists a deposit invoice that nothing is about to send as a draft", async () => {
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        started: {
+          made: false,
+          waiting: null,
+          billed_from: { monthly: "", once: "" },
+          moves: [],
+          invoices: [
+            {
+              id: 41,
+              number: "",
+              part: "deposit",
+              status: "draft",
+              total: 228_474,
+              balance: 0,
+              issued_on: "2026-12-08",
+              due_on: "2026-12-08",
+              scheduled: false,
+            },
+          ],
+          invites: [],
+        },
+      }),
+    });
+    expect(started()[1]).toEqual({
+      icon: "bi-receipt",
+      text: "Deposit invoice | $2,284.74, a draft | Draft",
+      href: "/invoices/drafts/41",
+      badge: undefined,
+    });
   });
 
   it("moves its start from More, for a role that approves quotes, while no run has billed it, and says so", async () => {
@@ -1090,6 +1171,16 @@ describe("a quote approved for its customer", () => {
     expect(copy.attributes("href")).toBe("/api/v1/admin/quotes/QUO-2026-0090/pdf");
     expect(copy.find(".bi-file-earmark-pdf").exists()).toBe(true);
     expect(summary().get("p").classes()).toContain("mb-3");
+    expect(summaryButtons()).toEqual(["Invoice the rest", "Signed copy"]);
+    wrapper!.unmount();
+    wrapper = null;
+    // It is there alone for a role that writes no invoices.
+    await open(
+      "/quotes/QUO-2026-0090",
+      { [`GET ${QUOTE}`]: decided({ decision: { ...online, through: "link" } }) },
+      viewer,
+    );
+    expect(summaryButtons()).toEqual(["Signed copy"]);
     wrapper!.unmount();
     wrapper = null;
 

@@ -106,6 +106,10 @@ describe("saving a card or bank account", () => {
     await first.save("card", 0, () => Promise.resolve("ctok_1"));
     expect(first.declined.value).toBe("card_declined");
     expect(hooks.back).toHaveBeenCalledTimes(1);
+    // A decline the server gives no code of is one all the same.
+    answer(fetchMock, { [SAVE]: () => json({ error: "Your card was declined.", code: "payment_failed" }, 402) });
+    await first.save("card", 0, () => Promise.resolve("ctok_1"));
+    expect(first.declined.value).toBe("card_declined");
     const { s } = saving({
       [SAVE]: () => json({ error: "Those details can't be used.", code: "card_details", details: {} }, 422),
     });

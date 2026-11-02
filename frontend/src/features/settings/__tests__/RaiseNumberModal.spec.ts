@@ -2,7 +2,7 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
 import type { Count } from "@/features/settings/api";
 import RaiseNumberModal from "@/features/settings/components/RaiseNumberModal.vue";
@@ -122,6 +122,32 @@ describe("Raising the next invoice number", () => {
     expect(w.emitted("raised")).toBeUndefined();
   });
 
+  it("raises once however often it is asked, and nothing when it is closed by its own button", async () => {
+    let raisedNow: (r: Response) => void = () => undefined;
+    const w = await open({ [RAISE]: () => new Promise<Response>((resolve) => (raisedNow = resolve)) });
+    await field().setValue("500");
+    await win().get("form").trigger("submit");
+    expect(win().get(".modal-footer .btn-primary").attributes("disabled")).toBeDefined();
+    await win().get("form").trigger("submit");
+    expect(asked(fetchMock)).toEqual([RAISE]);
+    const hidden = once(win().element, "hidden.bs.modal");
+    raisedNow(json(raised));
+    await hidden;
+    expect(w.emitted("raised")).toEqual([[raised]]);
+    expect(w.emitted("update:open")).toEqual([[false]]);
+
+    await w.setProps({ open: false });
+    const shown = once(win().element, "shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    const closed = once(win().element, "hidden.bs.modal");
+    await win().get("[data-bs-dismiss=modal]").trigger("click");
+    await closed;
+    expect(w.emitted("update:open")).toEqual([[false], [false]]);
+    expect(w.emitted("raised")).toHaveLength(1);
+    expect(asked(fetchMock)).toEqual([RAISE]);
+  });
+
   it("writes what the form says either side of the place", async () => {
     await open(undefined, "{number}-{year}", 3);
     expect(sides()).toEqual(["-2026"]);
@@ -142,5 +168,21 @@ describe("Raising the next invoice number", () => {
     expect(field().element.value).toBe("");
     expect(refusal().exists()).toBe(false);
     expect(w.emitted("raised")).toBeUndefined();
+  });
+
+  it("tells of a number raised after the window was closed while it was being raised", async () => {
+    let release: (r: Response) => void = () => {};
+    const w = await open({
+      [RAISE]: () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await field().setValue("500");
+    await submit(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get('[data-bs-dismiss="modal"]').trigger("click");
+    await hidden;
+    expect(w.emitted("raised")).toBeUndefined();
+    release(json(raised));
+    await flushPromises();
+    expect(w.emitted("raised")).toEqual([[raised]]);
   });
 });

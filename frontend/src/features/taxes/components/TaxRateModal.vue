@@ -57,7 +57,12 @@ async function send(change: () => Promise<TaxPage>, said: string, detail = ""): 
   Object.assign(error, { field: "", message: "" });
   try {
     answer = { page: await change(), said, detail };
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed before the answer came: the change was made all the same, and the page shows it now.
+      closed();
+    }
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
   } finally {

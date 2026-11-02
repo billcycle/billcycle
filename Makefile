@@ -20,9 +20,10 @@ LDFLAGS       := -s -w -X main.Version=$(VERSION)
 BINARY        := billcycle
 DOCKER_IMAGE  ?= billcycle/billcycle
 
-# The coverage floor. Start where the suite actually is and raise it; a floor
-# nobody can reach gets lowered, and a floor that is lowered once stops meaning
-# anything.
+# The coverage floor of the Go code. Start where the suite actually is and
+# raise it; a floor nobody can reach gets lowered, and a floor that is lowered
+# once stops meaning anything. The interface has floors of its own, in
+# frontend/vitest.config.ts, which make typecheck holds.
 COVERAGE_FLOOR ?= 99.7
 
 # The floor for coverage across every engine (make cover-all), which also counts
@@ -199,7 +200,7 @@ frontend/node_modules: frontend/package-lock.json
 	@touch $@
 
 .PHONY: typecheck
-typecheck: frontend/node_modules ## Check the frontend: lint, format, licence lines, types, the layout of src/, and its tests
+typecheck: frontend/node_modules ## Check the frontend: lint, format, licence lines, types, the layout of src/, its tests and their coverage
 	cd frontend && npm run lint && npm run format:check && npm run license && npm run typecheck && npm run structure && npm test
 
 .PHONY: e2e

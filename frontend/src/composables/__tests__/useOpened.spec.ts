@@ -54,6 +54,7 @@ describe("what was opened lately", () => {
   it("keeps nothing for nobody signed in", () => {
     useOpened().note("customer:harbor-pine-dental");
     expect(localStorage.length).toBe(0);
+    expect(useOpened().read()).toEqual([]);
   });
 
   it.each([

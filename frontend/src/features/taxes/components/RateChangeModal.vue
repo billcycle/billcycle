@@ -87,7 +87,12 @@ async function change(): Promise<void> {
   Object.assign(error, { field: "", message: "" });
   try {
     answer = { page: await changeRate(r.id, { rate: typed(), from: form.from }), said: message, detail };
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while the change was being saved: it was saved all the same, and the page shows it now.
+      closed();
+    }
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
   } finally {

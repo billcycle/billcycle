@@ -16,6 +16,8 @@
 /stage/
 /vendor/
 node_modules/
+# What the interface's tests reach, a page per file where one asked for it.
+/frontend/coverage/
 # What Playwright keeps of a failed end-to-end run.
 /frontend/test-results/
 /frontend/playwright-report/

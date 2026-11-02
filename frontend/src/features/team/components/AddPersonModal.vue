@@ -61,7 +61,13 @@ async function add(): Promise<void> {
     given = await withRecent(() =>
       addMember({ name: form.name.trim(), username: form.username.trim(), email: form.email.trim(), role: form.role }),
     );
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while they were being added: they were all the same, and are told of now, with the temporary password that
+      // is shown only once.
+      closed();
+    }
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
   } finally {

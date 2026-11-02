@@ -355,6 +355,30 @@ describe("Subscriptions", () => {
     expect(tiles()[0]).toEqual(["Monthly recurring", "$400.00", "2 active · 2 cancelled, ending Dec 31", "+ €260.00"]);
   });
 
+  it("keeps the Cancelled tab's notice to that tab, whenever the one cancelled is read", async () => {
+    let one: (r: Response) => void = () => {};
+    const at = new Date(2026, 11, 5, 14, 12).toISOString();
+    const cancelled = { at, by: "Dana Whitlock", reason: "", ends_on: "2026-12-31" };
+    const lone = listed(12, { status: "active", next_run_on: null, cancelled });
+    const figures = { ...five.figures, cancelled: 1, cancelled_ends: "2026-12-31" };
+    const router = await open("/subscriptions?status=cancelled", sender, {
+      "GET /admin/subscriptions": subscriptionList([lone], { figures }),
+      "GET /admin/subscriptions/12": () => new Promise<Response>((resolve) => (one = resolve)),
+    });
+    expect(wrapper!.get(".alert-warning").text()).toContain("Harbor & Pine Dental");
+    await router.push("/subscriptions");
+    await flushPromises();
+    one(json(subscription({ id: 12, cancelled, owed: { number: "INV-1", payable: 100, due_on: "2026-12-16" } })));
+    await flushPromises();
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+    expect(tiles()[0]![0]).toBe("Monthly recurring");
+    // Back on it, what the one leaves owed is read again.
+    await router.push("/subscriptions?status=cancelled");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/subscriptions/12");
+    expect(wrapper!.get(".alert-warning").text()).not.toContain("INV-1");
+  });
+
   it("has no New subscription for a role that may not send invoices", async () => {
     await open("/subscriptions", viewer);
     expect(wrapper!.find(".bc-head .bc-acts a").exists()).toBe(false);
@@ -366,6 +390,15 @@ describe("Subscriptions", () => {
     await wrapper!.findAll("tbody tr")[2]!.findAll("td")[3]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+  });
+
+  it("opens one once from the customer's name in its row, which is a link of its own", async () => {
+    const router = await open();
+    const push = vi.spyOn(router, "push");
+    await wrapper!.findAll("tbody tr")[2]!.get("a").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+    expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("lists a tab's own, keeping the search, and sorts as chosen, the next to run first unless one is", async () => {
@@ -454,6 +487,15 @@ describe("Subscriptions", () => {
       ["Import from another system", "/settings/data/import"],
     ]);
     expect(wrapper!.get("a[href='/settings/data/import']").classes()).toContain("btn-outline-secondary");
+  });
+
+  it("offers the import alone to a role that may import and may not send invoices", async () => {
+    await open(
+      "/subscriptions",
+      { ...viewer, permissions: [...viewer.permissions, "settings.server"] },
+      { "GET /admin/subscriptions": subscriptionList([]) },
+    );
+    expect(wrapper!.findAll(".bc-empty a").map((a) => a.text())).toEqual(["Import from another system"]);
   });
 
   it("says nothing matched a search, and that none is to come while nothing runs next", async () => {
@@ -644,6 +686,25 @@ describe("Subscriptions autopay is failing for", () => {
     );
     expect(notice.text()).toContain("then on Dec 22; Ana Lopez has been asked to update the card.");
     expect(notice.get("a").attributes("href")).toBe("/subscriptions/21");
+  });
+
+  it("names the customer where their contact has no name, and leads to the invoice while its subscription is on another page", async () => {
+    const router = await open("/subscriptions?failing=1", sender, {
+      "GET /admin/subscriptions": subscriptionList([kestrel], {
+        counts: failing.counts,
+        figures: failing.figures,
+        total: 51,
+      }),
+      "GET /admin/payments/tries/INV-2026-0412": { ...tries, contact: "" },
+    });
+    const notice = wrapper!.get('[data-test="failing-notice"]');
+    expect(notice.text()).toContain("then on Dec 22; Atlas Fitness has been asked to update the card.");
+    expect(notice.get("a").attributes("href")).toBe("/invoices/INV-2026-0412");
+    // Another tab has the figures in the notice's place.
+    await router.push("/subscriptions");
+    await flushPromises();
+    expect(wrapper!.find('[data-test="failing-notice"]').exists()).toBe(false);
+    expect(tiles().at(-1)![0]).toBe("Failing");
   });
 
   it("opens Activity on the subscriptions with Run log, for a role that may read it", async () => {

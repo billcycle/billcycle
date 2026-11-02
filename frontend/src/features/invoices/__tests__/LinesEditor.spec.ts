@@ -108,14 +108,28 @@ describe("the lines of a draft being written", () => {
     expect(lines[1]!.get(".bc-money").text()).toBe("—");
   });
 
-  it("changes a line as it is typed, in the table or on a phone", async () => {
+  it.each([
+    ["in the table", () => tableRows()],
+    ["on a phone", () => phone().findAll("li")],
+  ])("changes a line as it is typed %s", async (_where, lines) => {
     const { rows } = open([cabling, loyalty]);
-    await tableRows()[0]!.get('input[aria-label="Quantity"]').setValue("3");
-    await phone().findAll("li")[0]!.get("textarea").setValue("Three floors");
-    await tableRows()[0]!.get('select[aria-label="Tax"]').setValue("false");
-    await phone().findAll("li")[1]!.get('select[aria-label="Taken off as"]').setValue("amount");
-    expect(rows()[0]).toMatchObject({ quantity: "3", details: "Three floors", taxable: false });
-    expect(rows()[1]!.by).toBe("amount");
+    const [line, discount] = lines();
+    await line!.get('[data-part="description"]').setValue("Cabling, upstairs");
+    await line!.get("textarea").setValue("Three floors");
+    await line!.get('input[aria-label="Quantity"]').setValue("3");
+    await line!.get('input[aria-label="Rate"]').setValue("175.00");
+    await line!.get('select[aria-label="Tax"]').setValue("false");
+    await discount!.get('[data-part="description"]').setValue("New customer");
+    await discount!.get('[data-part="off"]').setValue("25");
+    await discount!.get('select[aria-label="Taken off as"]').setValue("amount");
+    expect(rows()[0]).toMatchObject({
+      description: "Cabling, upstairs",
+      details: "Three floors",
+      quantity: "3",
+      price: "175.00",
+      taxable: false,
+    });
+    expect(rows()[1]).toMatchObject({ description: "New customer", off: "25", by: "amount" });
   });
 
   it("says the hours a line bills of the project's time, in the table and on a phone", () => {

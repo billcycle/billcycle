@@ -40,7 +40,12 @@ async function reset(): Promise<void> {
   error.value = "";
   try {
     done = await withRecent(() => resetTwoStep(id));
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed while it was being reset: it was reset all the same, and the page says so now.
+      closed();
+    }
   } catch (e) {
     error.value = errorMessage(e);
   } finally {

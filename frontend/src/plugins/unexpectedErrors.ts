@@ -9,6 +9,10 @@ import { useToastsStore } from "@/stores/toasts";
 // the console, where somebody looking at the page would never see it. A refusal by the server that nothing handled says
 // what the server said; the rest are not the server's to explain, and say that something went wrong.
 //
+// A page whose code could not be fetched does not open, and the router says so in the console alone, as it catches the
+// error itself. Vite says so on the window first, and it is said from there, unless the tab reloads for it or is being
+// left, which reloadForANewBuild (utils/newBuild.ts) has settled by then, as it starts to listen first (main.ts).
+//
 // The same error twice in quick succession is said once, and a fetch stopped because the page moved on is no error.
 const REPEAT = 5000;
 
@@ -37,6 +41,11 @@ export const unexpectedErrors: Plugin = {
 
     app.config.errorHandler = (error, _instance, info) => say(error, info);
     window.addEventListener("unhandledrejection", (event) => say(event.reason, "a promise nobody waited for"));
+    window.addEventListener("vite:preloadError", (event) => {
+      if (!event.defaultPrevented) {
+        say(event.payload, "a page's code");
+      }
+    });
     window.addEventListener("error", (event) => {
       // A browser reports a resize observer that could not finish before the next frame as an error of the page, and
       // it is nobody's.

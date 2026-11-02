@@ -73,6 +73,28 @@ describe("a file dropped or chosen", () => {
     expect(opened).toBe(1);
   });
 
+  it("opens no chooser while it is turned off, whatever its slot's button says", async () => {
+    let opened = 0;
+    const box = mount(FileDrop, {
+      props: { accept: "image/png", disabled: true },
+      slots: {
+        default: `<template #default="{ open }"><button type="button" @click="open">Attach the email</button></template>`,
+      },
+    });
+    box.get('input[type="file"]').element.addEventListener("click", () => (opened += 1));
+    await box.get(".bc-upload button").trigger("click");
+    await box.get(".bc-upload").trigger("drop", { dataTransfer: { files: [logo] } });
+    expect(opened).toBe(0);
+    expect(box.emitted("choose")).toBeUndefined();
+  });
+
+  it("lets a file be held over its button, which the browser otherwise refuses", () => {
+    const button = mount(FileDrop, { props: { accept: "image/png", button: "Replace" } });
+    const held = new Event("dragover", { bubbles: true, cancelable: true });
+    button.get("button").element.dispatchEvent(held);
+    expect(held.defaultPrevented).toBe(true);
+  });
+
   it("takes nothing while it uploads, and says so", async () => {
     const box = mount(FileDrop, { props: { accept: "image/png", busy: true } });
     expect(box.text()).toContain("Uploading…");

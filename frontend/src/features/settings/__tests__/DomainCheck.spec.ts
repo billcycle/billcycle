@@ -253,12 +253,12 @@ describe("Settings › Sending mail › Your domain", () => {
     ],
     [
       "a relay",
-      { server: "localhost", spf: { result: "cannot_tell", state: "", why: "relay", term: "" } },
+      { server: "localhost", spf: { result: "cannot_tell", state: "", why: "relay", term: "", domain: "" } },
       " | SPF cannot be checked: localhost is a relay, whose address on the internet is not known here",
     ],
     [
       "a server with no address",
-      { spf: { result: "cannot_tell", state: "", why: "no_address", term: "" } },
+      { spf: { result: "cannot_tell", state: "", why: "no_address", term: "", domain: "" } },
       " | SPF cannot be checked: mail.example.com has no address in DNS",
     ],
     [

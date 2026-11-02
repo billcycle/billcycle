@@ -262,6 +262,41 @@ describe("paying an invoice from its link", () => {
     expect(w.emitted("paid")).toEqual([[paid]]);
   });
 
+  it("pays once, however often Pay is pressed", async () => {
+    const w = box(offer, { [PAY]: paid });
+    await typeCard(w);
+    void payButton(w).trigger("click");
+    await payNow(w);
+    expect(asked(fetchMock)).toEqual([PAY]);
+    expect(w.emitted("paid")).toEqual([[paid]]);
+  });
+
+  it("sends nothing until the card is typed right", async () => {
+    const w = box(offer, { [PAY]: paid });
+    await flushPromises();
+    await payNow(w);
+    expect(w.findAll(".invalid-feedback")).toHaveLength(4);
+    expect(asked(fetchMock)).toEqual([]);
+    await typeCard(w);
+    await payNow(w);
+    expect(asked(fetchMock)).toEqual([PAY]);
+  });
+
+  it("names nobody in the bank's window while the business is not known", async () => {
+    const w = box(offer, {
+      [PAY]: refusal(402, "payment_requires_action", "Your bank wants you to approve this payment.", {
+        client_secret: "pi_dev_7_secret_q2",
+        reference: "ref-harbor-0406",
+      }),
+    });
+    useBusinessStore().facts = null;
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    expect(said(bankWindow().get(".modal-body p"))).toBe("You are asked for $2,407.42.");
+  });
+
   it("asks after a payment a bank's own page sent whoever pays back with, at once", async () => {
     const w = box(offer, { [RETURNS]: paid }, "ref-harbor-0406");
     await flushPromises();
@@ -346,6 +381,15 @@ describe("paying an invoice from its link with PayPal", () => {
     expect(payButton(w).attributes("disabled")).toBeDefined();
     expect(payButton(w).text()).toBe("Pay $2,407.42");
     expect(w.emitted("paid")).toBeUndefined();
+  });
+
+  it("leaves for PayPal's page once, however often its button is pressed", async () => {
+    const w = box(withPayPal, { [PAY]: opensPayPal });
+    void palButton(w).trigger("click");
+    await palButton(w).trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([PAY]);
+    expect(leaveFor).toHaveBeenCalledTimes(1);
   });
 
   it("pays a part with PayPal as typed, and keeps PayPal's button off while the part is wrong", async () => {

@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Opened } from "@/features/projects/api";
 import ProjectView from "@/features/projects/ProjectView.vue";
@@ -233,6 +233,12 @@ describe("a project", () => {
     expect(tile("Still to invoice")).toBe("Still to invoice | $12,000.00 | 3 milestones");
   });
 
+  it("at a fixed price of nothing, as one with no milestone yet, says none of it is invoiced", async () => {
+    await open({ ...openedPortal, price: 0, to_invoice: 0, milestones: [], milestones_left: 0 });
+    expect(tile("Price")).toBe("Price | $0.00 | $0.00 invoiced (0%)");
+    expect(tile("Still to invoice")).toBe("Still to invoice | $0.00 | 0 milestones");
+  });
+
   it("internal: the business's own, never invoiced, with no due day and nobody leading it", async () => {
     await open(openedBackups);
     expect(text(wrapper!.find(".bc-head .bc-sub"))).toBe("Internal · not billed");
@@ -326,6 +332,41 @@ describe("a project", () => {
     await flushPromises();
     expect(text(wrapper!.find(".alert-danger"))).toBe("There is no task 11 on project 4.");
     expect(tasks()[0]).toBe("✓ Survey new office · 3 h");
+  });
+
+  it("keeps one mark at a time, however quickly the next is pressed", async () => {
+    let kept: (r: Response) => void = () => {};
+    await open(openedMove, {
+      "PUT /admin/projects/4/tasks/12": () => new Promise<Response>((resolve) => (kept = resolve)),
+    });
+    const marks = card("tasks").findAll("li button[aria-pressed]");
+    void marks[1]!.trigger("click");
+    await marks[0]!.trigger("click");
+    expect(asked(fetchMock).filter((a) => a.startsWith("PUT"))).toEqual(["PUT /admin/projects/4/tasks/12"]);
+    expect(marks[1]!.attributes("disabled")).toBeDefined();
+    kept(json({ ...openedMove.tasks[1]!, done: true, done_at: "2026-12-08T12:00:00Z" }));
+    await flushPromises();
+    expect(text(card("tasks").find(".bc-sub"))).toBe("2 of 2 done");
+  });
+
+  it("changes nothing when its window, or a task's, is closed by its own button", async () => {
+    await open(openedMove);
+    const close = async (from: () => DOMWrapper<Element>): Promise<void> => {
+      const opened = next("shown.bs.modal");
+      await from().trigger("click");
+      await opened;
+      const gone = next("hidden.bs.modal");
+      await win().find(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+      await gone;
+      expect(document.body.querySelector(".modal.show")).toBeNull();
+    };
+    const edit = () => wrapper!.find(".bc-head .bc-acts button");
+    await close(edit);
+    await close(() => card("tasks").find(".bc-acts button"));
+    // It opens again after, which it would not were the page to think it open still.
+    await close(edit);
+    expect(asked(fetchMock).filter((a) => !a.startsWith("GET"))).toEqual([]);
+    expect(useToastsStore().items).toEqual([]);
   });
 
   it("adds a task in its window, and renames and removes one in its own", async () => {
@@ -516,6 +557,56 @@ describe("a project", () => {
     expect(card("tasks").find(".bc-acts").exists()).toBe(false);
   });
 
+  // A window is of the project it was opened on, and none names the one it would be of next.
+  it.each<[string, () => DOMWrapper<Element>]>([
+    ["Edit project", () => wrapper!.find(".bc-head .bc-acts button")],
+    ["Add a task", () => card("tasks").find(".bc-acts button")],
+  ])("puts %s away as the address goes to another project", async (_what, from) => {
+    const router = await open(openedMove, { [`GET /admin/projects/${openedBackups.id}`]: openedBackups });
+    const opened = next("shown.bs.modal");
+    await from().trigger("click");
+    await opened;
+    await router.push(`/projects/${openedBackups.id}`);
+    await flushPromises();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(wrapper!.get("h1 > span").text()).toBe(openedBackups.name);
+    expect(document.body.querySelector(".modal.show")).toBeNull();
+    expect(document.body.classList).not.toContain("modal-open");
+  });
+
+  // What was refused of the project left is not said of the one here now.
+  it.each<[string, Opened, string, () => DOMWrapper<Element>]>([
+    [
+      "a task's mark",
+      openedMove,
+      "PUT /admin/projects/4/tasks/12",
+      () => card("tasks").findAll("li button[aria-pressed]")[1]!,
+    ],
+    [
+      "a milestone's invoice",
+      openedPortal,
+      "POST /admin/projects/2/milestones/21/invoices",
+      () => card("milestones").find("tbody button"),
+    ],
+  ])("says nothing of %s refused once the address goes to another project", async (_what, of, key, from) => {
+    let refused: (r: Response) => void = () => {};
+    const router = await open(
+      of,
+      {
+        [`GET /admin/projects/${openedBackups.id}`]: openedBackups,
+        [key]: () => new Promise<Response>((resolve) => (refused = resolve)),
+      },
+      { ...manager, permissions: [...manager.permissions, "time.invoice"] },
+    );
+    await from().trigger("click");
+    await router.push(`/projects/${openedBackups.id}`);
+    await flushPromises();
+    refused(json({ code: "conflict", error: "It is refused." }, 409));
+    await flushPromises();
+    expect(wrapper!.get("h1 > span").text()).toBe(openedBackups.name);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
+
   it("is the not-found page for a project nobody has, and says why one could not be read", async () => {
     const router = await open(openedMove, {
       "GET /admin/projects/4": () => json({ code: "not_found", error: "There is no project 4." }, 404),
@@ -529,6 +620,26 @@ describe("a project", () => {
     });
     expect(wrapper!.find(".alert-danger").exists()).toBe(true);
     expect(wrapper!.find("[data-test=details]").exists()).toBe(false);
+  });
+
+  // What comes of a project whose address has been left is about a page that is not there any more.
+  it.each<[string, () => Response]>([
+    ["found", () => json(openedMove)],
+    ["not found", () => json({ code: "not_found", error: "There is no project 4." }, 404)],
+    ["refused", () => json({ code: "internal_error", error: "internal error" }, 500)],
+  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
+    let before: (r: Response) => void = () => {};
+    const router = await open(openedMove, {
+      "GET /admin/projects/4": () => new Promise<Response>((resolve) => (before = resolve)),
+      [`GET /admin/projects/${openedBackups.id}`]: openedBackups,
+    });
+    await router.push(`/projects/${openedBackups.id}`);
+    await flushPromises();
+    before(late());
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe(`/projects/${openedBackups.id}`);
+    expect(wrapper!.get("h1 > span").text()).toBe(openedBackups.name);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 });
 
@@ -618,6 +729,22 @@ describe("invoicing a project", () => {
     expect(text(win().find(".alert-danger"))).toBe("Some of that time is invoiced already.");
   });
 
+  it("takes Invoice unbilled time's part of the address away as it is closed, and leaves the rest", async () => {
+    const opened = next("shown.bs.modal");
+    const router = await open(
+      openedMove,
+      { "GET /admin/projects/4/unbilled": unbilledMove() },
+      invoicer,
+      "/projects/4?invoice=1&from=time",
+    );
+    await opened;
+    const gone = next("hidden.bs.modal");
+    await win().find(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await gone;
+    expect(router.currentRoute.value.fullPath).toBe("/projects/4?from=time");
+    expect(asked(fetchMock).filter((a) => a.startsWith("POST"))).toEqual([]);
+  });
+
   it("says the time on a draft, opens the draft, and lists the invoices billing it", async () => {
     const drafted: Opened = {
       ...openedMove,
@@ -684,6 +811,58 @@ describe("invoicing a project", () => {
         .findAll("a")
         .map((a) => a.attributes("href")),
     ).toEqual(["/invoices/drafts/77", "/invoices/INV-2026-0350"]);
+  });
+
+  it("says what is billed and what is paid once all of its time is invoiced", async () => {
+    const sentInvoice = {
+      id: 70,
+      number: "INV-2026-0350",
+      status: "due" as const,
+      issued_on: "2026-12-01",
+      due_on: "2026-12-16",
+      total: 53125,
+      billed: 53125,
+      minutes: 255,
+    };
+    await open(
+      {
+        ...openedMove,
+        entries: openedMove.entries.map((e) => ({ ...e, billed: e.id === 104 ? "paid" : e.billable ? "due" : "" })),
+        invoices: [
+          sentInvoice,
+          {
+            ...sentInvoice,
+            id: 69,
+            number: "INV-2026-0349",
+            status: "paid",
+            total: 50000,
+            billed: 50000,
+            minutes: 240,
+          },
+        ],
+        overdue: { amount: 97500, count: 1, number: "INV-2026-0358", days: 1 },
+        time: {
+          free_minutes: 0,
+          free_amount: 0,
+          drafted_minutes: 0,
+          drafted_amount: 0,
+          invoiced_minutes: 495,
+          invoiced_amount: 103125,
+        },
+      },
+      {},
+      invoicer,
+    );
+    expect(tile("Not invoiced yet")).toBe("Not invoiced yet | $0.00 | 0 h at $125.00");
+    expect(tile("Invoiced")).toBe("Invoiced | $1,031.25 | 8.25 h on 2 invoices");
+    // Nothing waits, so nothing is amber and there is nothing to invoice.
+    expect(wrapper!.find(".bc-kpi.warn").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-head .bc-acts button").map(text)).toEqual(["Edit project"]);
+    expect(time().map((r) => r.split(" | ").at(-1))).toEqual(["Billed", "Not billable", "Billed", "Paid"]);
+    expect(card("invoices").findAll(".bc-badge").map(text)).toEqual(["Due", "Paid"]);
+    expect(text(wrapper!.find("[data-test=overdue] .flex-grow-1"))).toBe(
+      "Kestrel Law has $975.00 overdue on INV-2026-0358, 1 day late. Worth settling before more time is invoiced.",
+    );
   });
 
   it("says when all of the time is on several drafts, and what is invoiced or due", async () => {
@@ -793,6 +972,58 @@ describe("invoicing a project", () => {
     ).toBe(true);
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/81");
     expect(useToastsStore().items.at(-1)?.message).toBe("Made a draft for Launch. Nothing is sent until you send it.");
+  });
+
+  it("has Invoice a milestone alone for a role that invoices time but neither logs it nor manages projects", async () => {
+    const biller: Staff = { ...viewer, permissions: ["customers.read", "time.invoice"] };
+    await open(openedPortal, {}, biller);
+    expect(wrapper!.findAll(".bc-head .bc-acts > *").map(text)).toEqual(["Invoice a milestone"]);
+    wrapper!.unmount();
+    wrapper = null;
+    // The business's own is never invoiced.
+    await open(openedBackups, {}, biller);
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+  });
+
+  it("drafts one milestone at a time, however quickly the next is pressed", async () => {
+    let made: (r: Response) => void = () => {};
+    const router = await open(
+      openedPortal,
+      {
+        "POST /admin/projects/2/milestones/21/invoices": () => new Promise<Response>((resolve) => (made = resolve)),
+        "POST /admin/projects/2/milestones/22/invoices": { id: 82 },
+      },
+      invoicer,
+    );
+    const buttons = card("milestones").findAll("tbody button");
+    void buttons[0]!.trigger("click");
+    await buttons[1]!.trigger("click");
+    expect(asked(fetchMock).filter((a) => a.startsWith("POST"))).toEqual([
+      "POST /admin/projects/2/milestones/21/invoices",
+    ]);
+    expect(card("milestones").findAll("tbody button:disabled")).toHaveLength(3);
+    made(json({ id: 81 }));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/81");
+  });
+
+  it("says a draft was made after the address went to another project, and stays there", async () => {
+    let made: (r: Response) => void = () => {};
+    const router = await open(
+      openedPortal,
+      {
+        [`GET /admin/projects/${openedBackups.id}`]: openedBackups,
+        "POST /admin/projects/2/milestones/21/invoices": () => new Promise<Response>((resolve) => (made = resolve)),
+      },
+      invoicer,
+    );
+    await card("milestones").find("tbody button").trigger("click");
+    await router.push(`/projects/${openedBackups.id}`);
+    await flushPromises();
+    made(json({ id: 81 }));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe(`/projects/${openedBackups.id}`);
+    expect(useToastsStore().items.at(-1)?.message).toBe("Made a draft for Design. Nothing is sent until you send it.");
   });
 
   it("says why a milestone's invoice was refused", async () => {

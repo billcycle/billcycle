@@ -110,7 +110,12 @@ async function send(change: () => Promise<CustomField[]>, said: string): Promise
   Object.assign(error, { field: "", message: "" });
   try {
     answer = { fields: await change(), said };
-    open.value = false;
+    if (open.value) {
+      open.value = false;
+    } else {
+      // Closed before the answer came: the change was made all the same, and the page shows it now.
+      closed();
+    }
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: written(e) || errorMessage(e) });
   } finally {

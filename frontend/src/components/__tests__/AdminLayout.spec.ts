@@ -7,6 +7,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { json, sam } from "@/__tests__/staff";
 import AdminLayout from "@/components/AdminLayout.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -143,7 +144,9 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // The notices follow the page, as in App.vue: what Bootstrap puts on the page for an open panel goes after them.
+  const App = { template: `<RouterView /><div class="bc-toasts"></div>` };
+  wrapper = mount(App, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
@@ -426,6 +429,10 @@ describe("admin's bar", () => {
     await press({ key: "/" });
     expect(shown()).toBe(true);
     await close();
+    // With a drawing focused, or nothing, the key is not an element of the page's own.
+    await press({ key: "/" }, window);
+    expect(shown()).toBe(true);
+    await close();
 
     for (const [init, target] of [
       [{ key: "/" }, typing],
@@ -483,6 +490,73 @@ describe("admin's bar", () => {
     expect(portal.attributes()).toMatchObject({ href: "/", target: "_blank", rel: "noopener" });
     expect(portal.find(".bi-box-arrow-up-right").exists()).toBe(true);
     expect(portal.find(".visually-hidden").text()).toBe("(opens in a new tab)");
+  });
+
+  it("opens the rail as a panel from its menu button, which a phone has in the rail's place", async () => {
+    await open("/", editor);
+    const panel = wrapper!.get(".offcanvas");
+    expect(panel.classes("show")).toBe(false);
+    const menu = wrapper!.get(".bc-menu-btn");
+    expect(menu.attributes("aria-label")).toBe("Menu");
+    await menu.trigger("click");
+    expect(panel.classes("show") || panel.classes("showing")).toBe(true);
+    expect(panel.findAll(".bc-rail-link").map((a) => a.text())).toContain("Customers");
+  });
+});
+
+describe("leaving admin", () => {
+  const signOut = () =>
+    wrapper!
+      .findAll(".bc-acct-menu .dropdown-item")
+      .find((i) => i.text() === "Sign out")!
+      .trigger("click");
+
+  it.each([
+    ["once signed out", () => Promise.resolve(new Response(null, { status: 204 }))],
+    ["though the server could not be told", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("goes to the sign-in page %s, to start afresh there", async (_, reply) => {
+    const router = await open("/customers", editor);
+    fetchMock.mockImplementation(reply);
+    await signOut();
+    await flushPromises();
+    const [path, init] = fetchMock.mock.calls.at(-1)!;
+    expect([init!.method, path]).toEqual(["DELETE", "/api/v1/admin/sessions/current"]);
+    expect(router.currentRoute.value.fullPath).toBe("/sign-in");
+    expect(wrapper!.find(".bc-admin").exists()).toBe(false);
+  });
+
+  // On a phone, the page a link in the rail's panel opens is often the one that finds the session ended, with the panel
+  // still closing, on a timer of Bootstrap's own.
+  it.each([
+    ["still closing", async (router: Router) => router.push("/customers")],
+    ["still opening", () => Promise.resolve()],
+    ["open", () => Promise.resolve(void vi.advanceTimersByTime(400))],
+  ])("lets the sign-in page scroll though the rail's panel was %s", async (how, then) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const router = await open("/", editor);
+      await wrapper!.get(".bc-menu-btn").trigger("click");
+      if (how === "still closing") {
+        vi.advanceTimersByTime(400);
+      }
+      await then(router);
+      expect(document.body.style.overflow).toBe("hidden");
+      useAdminSessionStore().forget(true);
+      await flushPromises();
+      expect(router.currentRoute.value.name).toBe("admin-sign-in");
+      expect(() => vi.advanceTimersByTime(400)).not.toThrow();
+      expect(document.body.style.overflow).toBe("");
+      expect(document.querySelectorAll(".offcanvas-backdrop")).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes to the sign-in page when the server ended the session, to come back to this one", async () => {
+    const router = await open("/customers", editor);
+    useAdminSessionStore().forget(true);
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/sign-in?next=/customers");
   });
 });
 
@@ -801,6 +875,32 @@ describe("admin's rail", () => {
     await open("/", staff);
     expect(failedAsked()).toHaveLength(0);
     expect(link("Payment events")).toBeUndefined();
+  });
+
+  it("marks Settings anywhere under it", async () => {
+    const router = await open("/settings", editor);
+    expect(link("Settings")!.attributes("aria-current")).toBe("page");
+    await router.push("/");
+    await flushPromises();
+    expect(link("Settings")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("says at its foot which BillCycle this is, and whose, once the server has said", async () => {
+    const business = useBusinessStore();
+    business.init("/admin/business");
+    await open("/", editor);
+    const foot = () => wrapper!.get(".bc-admin-rail .bc-rail-foot").find("p");
+    // The server named neither, as one just set up may not.
+    expect(foot().text()).toBe("BillCycle");
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(json({ name: "Fjord Works", email: "", phone: "", version: "1.0.0" })),
+    );
+    await business.refresh();
+    await flushPromises();
+    expect(foot().text()).toBe("BillCycle 1.0.0 · Fjord Works");
+    business.facts = null;
+    await flushPromises();
+    expect(foot().exists()).toBe(false);
   });
 
   it("has neither for somebody who may see no customers and no records", async () => {

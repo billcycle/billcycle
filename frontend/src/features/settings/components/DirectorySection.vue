@@ -185,7 +185,7 @@ const savedCertificate = computed(() => {
 });
 const certificateSaid = (v: Value | null | undefined): string =>
   String(v ?? "").trim()
-    ? t("signinSettings.directory.ownCertificate")
+    ? t("signinSettings.directory.ownCertificateWas")
     : t("signinSettings.directory.publicAuthorities");
 
 // The bind password: null while the sealed one is kept, the text typed otherwise.
@@ -301,14 +301,26 @@ const useRow = computed(() =>
 );
 const serversRow = computed(() => rowOf(["directory_servers"], (v) => serversSaid(linesOf(v("directory_servers")))));
 const certificateRow = computed(() => rowOf(["directory_ca"], (v) => certificateSaid(v("directory_ca"))));
+// Bind account's source line says what the account was, or, while its password alone is changed, what the password was.
 const bindRow = computed(() =>
-  rowOf(["bind_dn", "bind_password"], (v) =>
-    props.form.isDirty("bind_password") ? t("signinSettings.directory.sealedPassword") : orNone(v("bind_dn")),
-  ),
+  rowOf(["bind_dn", "bind_password"], (v) => {
+    if (!props.form.isDirty("bind_password") || props.form.isDirty("bind_dn")) {
+      return orNone(v("bind_dn"));
+    }
+    return settings.value.bind_password?.set
+      ? t("signinSettings.directory.sealedPassword")
+      : t("signinSettings.directory.none");
+  }),
 );
 const whereRow = computed(() => rowOf(["base_dn", "user_filter"], (v) => orNone(v("base_dn"))));
 const groupsRow = computed(() => rowOf(["directory_groups"], (v) => groupsSaid(v("directory_groups"))));
 const resetAll = (names: string[]): void => names.forEach((n) => props.form.reset(n));
+// Bind account's Reset takes its password away with it, as leaving the password's field empty does: a sealed one is
+// kept until the change is saved, and Keep the saved one puts it back.
+function resetBind(): void {
+  props.form.reset("bind_dn");
+  values.bind_password = "";
+}
 const cleared = computed(() => props.form.cleared.value.includes("bind_password"));
 </script>
 
@@ -349,6 +361,8 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
         v-bind="serversRow"
         :title="t('signinSettings.directory.servers')"
         :help="t('signinSettings.directory.serversHelp')"
+        resettable
+        @reset="props.form.reset('directory_servers')"
       >
         <div class="d-grid gap-2">
           <input
@@ -418,6 +432,8 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
         v-bind="bindRow"
         :title="t('signinSettings.directory.bind')"
         :help="t('signinSettings.directory.bindHelp')"
+        resettable
+        @reset="resetBind"
       >
         <template #default="c">
           <div class="d-grid gap-2">
@@ -454,6 +470,7 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
         v-bind="whereRow"
         :title="t('signinSettings.directory.where')"
         :help="t('signinSettings.directory.whereHelp')"
+        resettable
         @reset="resetAll(['base_dn', 'user_filter'])"
       >
         <div class="d-grid gap-2">
@@ -486,6 +503,8 @@ const cleared = computed(() => props.form.cleared.value.includes("bind_password"
         :title="t('signinSettings.directory.groups')"
         :help="t('signinSettings.directory.groupsHelp')"
         wide
+        resettable
+        @reset="props.form.reset('directory_groups')"
       >
         <div ref="groupsTable" class="table-responsive">
           <table class="table table-sm align-middle mb-2">

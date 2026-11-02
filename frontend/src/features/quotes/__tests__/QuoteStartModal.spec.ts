@@ -120,6 +120,22 @@ describe("the move the start window", () => {
     expect(w.emitted("moved")).toEqual([[moved]]);
   });
 
+  it("moves nothing when it is closed by its own button, and starts afresh when it is opened again", async () => {
+    const w = await open();
+    await run().setValue("2027-03-01");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await hidden;
+    expect(w.emitted("update:open")).toEqual([[false]]);
+    expect(w.emitted("moved")).toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await w.setProps({ open: false });
+    const shown = once("shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    expect(run().element.value).toBe("2027-02-01");
+  });
+
   it("says it moved when it is closed before the answer comes", async () => {
     let reply: (r: Response) => void = () => {};
     fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (reply = resolve)));

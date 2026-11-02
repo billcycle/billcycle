@@ -79,7 +79,7 @@ function open(inv: OpenInvoice, event: MouseEvent): void {
           </td>
         </tr>
         <tr v-if="invoices.length === 0 && empty">
-          <td :colspan="paying ? 5 : 4" class="text-center text-body-secondary py-4">{{ empty }}</td>
+          <td colspan="4" class="text-center text-body-secondary py-4">{{ empty }}</td>
         </tr>
       </tbody>
     </table>

@@ -2017,6 +2017,23 @@ describe("account credit on an invoice", () => {
     expect(again.currentRoute.value.query).toEqual({ apply: "credit" });
   });
 
+  it("lets go of what it read of one customer's credit once another invoice is opened", async () => {
+    let give: (r: Response) => void = () => {};
+    const late = new Promise<Response>((resolve) => (give = resolve));
+    const router = await open("/invoices/INV-2026-0004", { [CREDIT]: () => late as unknown as Response }, recorder);
+    answer(fetchMock, {
+      "GET /admin/invoices/INV-2026-0005": sentInvoice({ number: "INV-2026-0005", customer: kestrelRef }),
+      "GET /admin/payments/credit/kestrel-law": { amount: 0, currency: "USD", from: [] },
+      "GET /admin/invoices/overdue": { count: 0 },
+    });
+    await router.push("/invoices/INV-2026-0005");
+    await flushPromises();
+    give(json(held));
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toContain("INV-2026-0005");
+    expect(creditCard()).toBeUndefined();
+  });
+
   it("offers no Apply while what is left is a bank payment still clearing", async () => {
     await open(
       "/invoices/INV-2026-0004",
@@ -2206,6 +2223,38 @@ describe("an invoice autopay could not charge", () => {
     expect(notice().get(".flex-grow-1").text()).toContain("BillCycle tries again on December 16, 2026");
   });
 
+  it("names the one address the receipt of a payment by autopay went to", async () => {
+    const one = { ...paidByAutopay, receipt_to: ["office@harborpine.example"] };
+    await open("/invoices/INV-2026-0004", answers({ [`GET ${INVOICE}`]: one }), billing);
+    expect(wrapper!.get(".alert-success").text()).toMatch(/ The receipt went to office@harborpine\.example\.$/);
+  });
+
+  it("lets go of what it read of one invoice's tries once another is opened", async () => {
+    let give: (r: Response) => void = () => {};
+    const late = new Promise<Response>((resolve) => (give = resolve));
+    const router = await open(
+      "/invoices/INV-2026-0004",
+      answers({ [TRIES]: () => late as unknown as Response }),
+      billing,
+    );
+    answer(
+      fetchMock,
+      answers({
+        "GET /admin/invoices/INV-2026-0005": sentInvoice({ number: "INV-2026-0005", autopay: "retrying" }),
+        "GET /admin/payments/tries/INV-2026-0005": retryingAutopay({
+          invoice: "INV-2026-0005",
+          tries: [declinedTry(1, 7)],
+        }),
+      }),
+    );
+    await router.push("/invoices/INV-2026-0005");
+    await flushPromises();
+    give(json(retryingAutopay()));
+    await flushPromises();
+    expect(notice().get("b").text()).toBe("Autopay was declined once:");
+    expect(autopayCard().findAll(".bc-tl li")).toHaveLength(2);
+  });
+
   it("asks the customer for a new card, and says whom it emailed", async () => {
     await open("/invoices/INV-2026-0004", answers({ [ASK]: () => new Response(null, { status: 204 }) }), billing);
     const ask = autopayCard().findAll("button")[1]!;
@@ -2215,6 +2264,33 @@ describe("an invoice autopay could not charge", () => {
     expect(toasts()).toEqual(["Dana Whitlock was emailed for a new card."]);
     // History says so, once the invoice is read again.
     expect(asked(fetchMock).slice(-2)).toEqual([`GET ${INVOICE}`, TRIES]);
+  });
+
+  it("names the customer where they have named nobody to write to", async () => {
+    const unnamed = { contact: "", customer: harborRef };
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({ [TRIES]: retryingAutopay(unnamed), [ASK]: () => new Response(null, { status: 204 }) }),
+      billing,
+    );
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "Autopay was declined twice: Your card has insufficient funds. BillCycle tries again on December 9, 2026, and emailed Harbor & Pine Dental to update the card.",
+    );
+    await autopayCard().findAll("button")[1]!.trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["Harbor & Pine Dental was emailed for a new card."]);
+
+    wrapper!.unmount();
+    const approve = declinedTry(1, 2, { code: "authentication_required" });
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({
+        [`GET ${INVOICE}`]: sentInvoice({ autopay: "kept_due" }),
+        [TRIES]: retryingAutopay({ ...unnamed, state: "kept_due", next: "", tries: [approve], asked: false }),
+      }),
+      billing,
+    );
+    expect(notice().get(".flex-grow-1").text()).toMatch(/ the invoice stays due for Harbor & Pine Dental to pay\.$/);
   });
 
   it("says when BillCycle tries again without saying it emailed anybody, and that no try is left", async () => {
