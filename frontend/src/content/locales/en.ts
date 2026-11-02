@@ -1979,8 +1979,9 @@ export const en = {
     // office manager".
     whose: "{name}, {title}",
     remove: "Remove",
-    // Remove, as a screen reader hears it: "Stop sending invoices to office@harborpine.example".
-    removeAbout: "Stop sending invoices to {email}",
+    // Remove, as a screen reader hears it: "Remove office@harborpine.example, and stop sending invoices there". It
+    // begins with the button's own word, which is what somebody who speaks to their computer says to press it.
+    removeAbout: "Remove {email}, and stop sending invoices there",
     addLabel: "Add an address",
     addPlaceholder: "name{'@'}company.example",
     add: "Add",
@@ -4772,6 +4773,8 @@ export const en = {
     perMonth: "/mo",
     remove: "Remove the line",
     removeHead: "Remove",
+    // The head of the column of handles, for a screen reader.
+    moveHead: "Move",
     // The handle a line is dragged by, which the arrow keys move as well, and what a screen reader hears once it has.
     move: "Move line {n}: drag it, or press the up or down arrow",
     moved: "Line {n} of {total}.",

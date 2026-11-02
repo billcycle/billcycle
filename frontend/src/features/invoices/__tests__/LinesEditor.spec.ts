@@ -61,7 +61,7 @@ describe("the lines of a draft being written", () => {
       table()
         .findAll("th")
         .map((th) => th.text()),
-    ).toEqual(["", "Item", "Qty", "Rate", "Tax", "Amount", "Remove"]);
+    ).toEqual(["Move", "Item", "Qty", "Rate", "Tax", "Amount", "Remove"]);
     const [first, second, third] = tableRows();
     expect((first!.get('[data-part="description"]').element as HTMLInputElement).value).toBe("Cabling");
     expect((first!.get("textarea").element as HTMLTextAreaElement).value).toBe("Two floors");
@@ -307,7 +307,7 @@ describe("the lines of a quote being written", () => {
       table()
         .findAll("th")
         .map((th) => th.text()),
-    ).toEqual(["", "Item", "Billed", "Qty", "Rate", "Tax", "Amount", "Remove"]);
+    ).toEqual(["Move", "Item", "Billed", "Qty", "Rate", "Tax", "Amount", "Remove"]);
     const [first, second, third] = tableRows();
     const billed = (tr: typeof first) => tr!.get('select[aria-label="Billed"]');
     expect(

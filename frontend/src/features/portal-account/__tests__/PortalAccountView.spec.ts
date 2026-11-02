@@ -579,7 +579,7 @@ describe("where invoices go", () => {
     expect(w.get(".list-group-item .small").text()).toBe("Dana Whitlock, office manager");
     const remove = w.get(".list-group-item button");
     expect(remove.text()).toBe("Remove");
-    expect(remove.attributes("aria-label")).toBe("Stop sending invoices to office@harborpine.example");
+    expect(remove.attributes("aria-label")).toBe("Remove office@harborpine.example, and stop sending invoices there");
     expect(remove.attributes("disabled")).toBeDefined();
     const sub = w.findAll(".card")[1]!.get(".bc-sub");
     expect(sub.text()).toBe(

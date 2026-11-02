@@ -82,7 +82,7 @@ defineExpose({ token, refuse });
       <label class="form-label" :for="ids.number">
         <span class="d-flex align-items-center justify-content-between gap-2">
           {{ t("devCard.number") }}
-          <span :id="ids.brands" class="d-inline-flex gap-1" :aria-label="t('devCard.brands')">
+          <span :id="ids.brands" class="d-inline-flex gap-1" role="img" :aria-label="t('devCard.brands')">
             <span v-for="b in BRANDS" :key="b" class="bc-brand" aria-hidden="true">{{ b }}</span>
           </span>
         </span>

@@ -101,10 +101,10 @@ describe("the top of a bare page", () => {
     useBusinessStore().init("/business");
     const wrapper = mount(BarePage, { slots: { default: "<p>card</p>" }, global: { plugins: [router()] } });
     await flushPromises();
-    expect(wrapper.find("header").exists()).toBe(false);
+    expect(wrapper.find("header.bc-ptop").exists()).toBe(false);
     expect(wrapper.find("a.btn").exists()).toBe(false);
-    expect(wrapper.get(".bc-bare > a").attributes("href")).toBe("/");
-    expect(wrapper.get(".bc-bare > a").attributes("aria-label")).toBe("BillCycle");
+    expect(wrapper.get(".bc-bare > header > a").attributes("href")).toBe("/");
+    expect(wrapper.get(".bc-bare > header > a").attributes("aria-label")).toBe("BillCycle");
     expect(wrapper.get(".bc-bare").classes()).not.toContain("under-bar");
   });
 
@@ -124,7 +124,7 @@ describe("the top of a bare page", () => {
     expect(signIn.text()).toBe("Sign in");
     expect(signIn.attributes("href")).toBe("/sign-in");
     // The logo is on the bar alone, and the page sits under it, with its foot as ever.
-    expect(wrapper.find(".bc-bare > a").exists()).toBe(false);
+    expect(wrapper.find(".bc-bare > header > a").exists()).toBe(false);
     expect(wrapper.get(".bc-bare").classes()).toEqual(expect.arrayContaining(["under-bar", "pt-4"]));
     expect(wrapper.get("main").text()).toBe("card");
     expect(line(wrapper)).toBe("Larkspur Studio · accounts@larkspur.example · (802) 555-0188");
@@ -155,7 +155,7 @@ describe("the notice on a bare page", () => {
 
 describe("a bare page of a business with a logo of its own", () => {
   it.each([
-    { where: "over the card", bar: "", logo: ".bc-bare > a" },
+    { where: "over the card", bar: "", logo: ".bc-bare > header > a" },
     { where: "on the bar", bar: "Opened from your email link", logo: "header.bc-ptop a" },
   ])(
     "wears the logo $where, named for the business, and says at the foot it is powered by BillCycle",
@@ -176,7 +176,7 @@ describe("a bare page of a business with a logo of its own", () => {
     useBusinessStore().init("/admin/business");
     const wrapper = mount(BarePage, { global: { plugins: [router()] } });
     await flushPromises();
-    expect(wrapper.get(".bc-bare > a").attributes("aria-label")).toBe("BillCycle");
+    expect(wrapper.get(".bc-bare > header > a").attributes("aria-label")).toBe("BillCycle");
     expect(wrapper.find(".bc-own-logo").exists()).toBe(false);
     expect(wrapper.find("footer .bc-logo").exists()).toBe(false);
   });

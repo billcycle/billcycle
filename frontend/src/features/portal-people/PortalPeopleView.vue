@@ -110,7 +110,9 @@ function edit(p: PortalPerson | null): void {
               <th scope="col" class="d-none d-md-table-cell">{{ t("portalPeople.can") }}</th>
               <th scope="col" class="d-none d-lg-table-cell">{{ t("portalPeople.gets") }}</th>
               <th scope="col" class="d-none d-md-table-cell">{{ t("portalPeople.lastSignedIn") }}</th>
-              <th scope="col"></th>
+              <th scope="col">
+                <span class="visually-hidden">{{ t("portalPeople.edit") }}</span>
+              </th>
             </tr>
           </thead>
           <tbody>

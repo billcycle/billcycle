@@ -72,8 +72,10 @@ const brandName = computed(() => (business.own && business.facts?.name) || app.n
   </header>
   <NoticeBand :text="business.notice" />
   <div class="bc-bare" :class="{ 'under-bar pt-4': bar }">
-    <!-- A flex box, so that the logo's own box is the link's, with no line of text round it to make it taller. -->
-    <RouterLink v-if="!bar" to="/" class="d-inline-flex" :aria-label="brandName"><BrandLogo large /></RouterLink>
+    <!-- Flex boxes, so that the logo's own box is the link's, with no line of text round it to make it taller. -->
+    <header v-if="!bar" class="d-flex">
+      <RouterLink to="/" class="d-inline-flex" :aria-label="brandName"><BrandLogo large /></RouterLink>
+    </header>
     <main id="main" class="bc-bare-main" tabindex="-1"><slot /></main>
     <footer class="bc-bare-foot">
       <span v-if="line">{{ line }}</span>

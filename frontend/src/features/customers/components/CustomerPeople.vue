@@ -99,7 +99,9 @@ async function link(p: Person): Promise<void> {
             <th scope="col" class="d-none d-md-table-cell">{{ t("customers.people.can") }}</th>
             <th scope="col" class="d-none d-lg-table-cell">{{ t("customers.people.gets") }}</th>
             <th scope="col" class="d-none d-md-table-cell">{{ t("customers.people.lastVisit") }}</th>
-            <th scope="col"></th>
+            <th scope="col">
+              <span class="visually-hidden">{{ t("customers.people.edit") }}</span>
+            </th>
           </tr>
         </thead>
         <tbody>

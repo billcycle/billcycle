@@ -85,6 +85,15 @@
   .btn-outline-secondary {
     @include button-outline-variant(palette(dark, muted), $color-hover: $on-colour);
   }
+  // A quiet link, such as the way back over a page, is Bootstrap's own grey, marked important.
+  .link-secondary {
+    color: palette(dark, muted) !important;
+
+    &:hover,
+    &:focus {
+      color: palette(dark, fg) !important;
+    }
+  }
 
   .form-control:focus,
   .form-select:focus,
@@ -140,6 +149,14 @@
 
   .btn-outline-secondary {
     @include button-outline-variant($secondary);
+  }
+  .link-secondary {
+    color: $secondary !important;
+
+    &:hover,
+    &:focus {
+      color: shade-color($secondary, $link-shade-percentage) !important;
+    }
   }
 
   .form-control:focus {

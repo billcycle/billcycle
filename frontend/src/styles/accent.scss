@@ -55,9 +55,9 @@
 }
 [data-bs-theme="dark"] {
   --bs-focus-ring-color: rgba(var(--bc-brand-rgb), 0.45);
-  --bs-primary-bg-subtle: color-mix(in srgb, var(--bc-brand) 16%, var(--bc-surface));
+  --bs-primary-bg-subtle: color-mix(in srgb, var(--bc-brand) 15%, var(--bc-surface));
   --bs-primary-border-subtle: color-mix(in srgb, var(--bc-brand) 40%, var(--bc-surface));
-  --bc-accent-bg: color-mix(in srgb, var(--bc-brand) 16%, var(--bc-surface));
+  --bc-accent-bg: color-mix(in srgb, var(--bc-brand) 15%, var(--bc-surface));
   --bc-accent-track: color-mix(in srgb, var(--bc-brand) 34%, var(--bc-surface));
   --bc-brand-toward: #ffffff;
 }

@@ -495,13 +495,13 @@
   display: grid;
   gap: 1px;
 }
-.bc-sidenav h6 {
+.bc-sidenav .h6 {
   margin: 14px 12px 6px;
   color: var(--bs-secondary-color);
   font-size: 0.75rem;
   font-weight: 600;
 }
-.bc-sidenav h6:first-child {
+.bc-sidenav .h6:first-child {
   margin-top: 0;
 }
 // Each link holds what it says for those who cannot see its dot, which a narrow screen's strip of links would
@@ -560,7 +560,7 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
-  .bc-sidenav h6 {
+  .bc-sidenav .h6 {
     display: none;
   }
   .bc-sidenav a {
