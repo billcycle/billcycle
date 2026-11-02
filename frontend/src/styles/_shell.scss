@@ -261,6 +261,11 @@ main:focus {
   border-bottom: 1px solid var(--bs-border-color);
   background: var(--bc-surface);
 }
+// The breadcrumb is as long as it is, until the search field beside it has given what it can: then the name of the page
+// is cut short, rather than the account pill pushed out of a window that is narrow for a rail and a bar.
+.bc-top > nav {
+  min-width: 0;
+}
 .bc-top .breadcrumb {
   min-width: 0;
   margin: 0;
@@ -269,18 +274,25 @@ main:focus {
   white-space: nowrap;
   overflow: hidden;
 }
+.bc-top .breadcrumb-item.active {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .bc-top .bc-menu-btn,
 .bc-top .bc-top-logo {
   display: none;
 }
 // The search field in the bar. It is a button, since the box it opens has the field that is typed in, set as the
-// drawing's field: it takes what room the breadcrumb leaves, up to 320px, and puts New and the account pill at the right.
-// Below 768px the icon button takes its place.
+// drawing's field: as wide as its words where the breadcrumb leaves that much room and no narrower than 120px, with New
+// and the account pill at the right. Below 768px the icon button takes its place.
 .bc-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 1 320px;
+  flex: 1 1 120px;
+  min-width: 120px;
+  max-width: max-content;
   margin-left: auto;
   padding: 6px 10px;
   border: 1px solid var(--bs-border-color);
