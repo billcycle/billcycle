@@ -76,7 +76,7 @@ type Entry struct {
 // List is the entries the options choose, the newest first, a page of them,
 // and how many there are in all.
 func (s *Service) List(ctx context.Context, o ListOptions) ([]Entry, int64, error) {
-	q := s.joined(ctx)
+	q := s.db.WithContext(ctx).Table("activity")
 	switch o.Who {
 	case "":
 	case WhoBillCycle:
@@ -84,7 +84,8 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Entry, int64, erro
 	case WhoCustomers:
 		q = q.Where("activity.actor_kind = ?", models.ActorCustomer)
 	default:
-		q = q.Where("staff.username = ?", o.Who)
+		q = q.Where("activity.actor_kind = ? AND activity.actor_id = (?)", models.ActorStaff,
+			s.db.Model(&models.Staff{}).Select("id").Where("username = ?", o.Who))
 	}
 	if o.Area != "" {
 		in := actionsIn(o.Area)
@@ -95,7 +96,8 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Entry, int64, erro
 		q = q.Where("activity.action IN ?", in)
 	}
 	if o.Customer != "" {
-		q = q.Where("customers.slug = ?", o.Customer)
+		q = q.Where("activity.customer_id = (?)",
+			s.db.Model(&models.Customer{}).Select("id").Where("slug = ?", o.Customer))
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
 		q = db.Search(q, text, "activity.actor_name", "activity.details")
@@ -104,14 +106,17 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Entry, int64, erro
 		q = q.Where("activity.occurred_at >= ?", o.Since.UTC())
 	}
 	// A session from here, so the count and the page each start from the
-	// conditions rather than one from what the other left.
+	// conditions rather than one from what the other left. The conditions are
+	// all on the trail itself, so that counting joins nothing: not every
+	// engine leaves out a join that changes no count, and with years of
+	// entries that would be most of the page's time.
 	q = q.Session(&gorm.Session{})
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count the activity: %w", err)
 	}
 	var out []Entry
-	if err := q.Select(entryColumns).
+	if err := joined(q).Select(entryColumns).
 		Order("activity.occurred_at DESC").Order("activity.id DESC").
 		Limit(o.Limit).Offset(o.Offset).Scan(&out).Error; err != nil {
 		return nil, 0, fmt.Errorf("list the activity: %w", err)
@@ -122,7 +127,8 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Entry, int64, erro
 // Get is one entry, as the page opens it beside the list.
 func (s *Service) Get(ctx context.Context, id uint64) (Entry, error) {
 	var out []Entry
-	if err := s.joined(ctx).Where("activity.id = ?", id).Select(entryColumns).Limit(1).Scan(&out).Error; err != nil {
+	if err := joined(s.db.WithContext(ctx).Table("activity")).Where("activity.id = ?", id).
+		Select(entryColumns).Limit(1).Scan(&out).Error; err != nil {
 		return Entry{}, fmt.Errorf("read the entry: %w", err)
 	}
 	if len(out) == 0 {
@@ -131,12 +137,12 @@ func (s *Service) Get(ctx context.Context, id uint64) (Entry, error) {
 	return out[0], nil
 }
 
-// joined is the trail with the staff, customers, products, invoices,
-// subscriptions, credit notes, quotes and projects it names joined, for what
-// the page says of them now and for the filters by username and slug. No
-// join can add a row: each meets at most one of each, by their primary keys.
-func (s *Service) joined(ctx context.Context) *gorm.DB {
-	return s.db.WithContext(ctx).Table("activity").
+// joined is q, which reads the trail, with the staff, customers, products,
+// invoices, subscriptions, credit notes, quotes and projects it names joined,
+// for what the page says of them now. No join can add a row: each meets at
+// most one of each, by their primary keys.
+func joined(q *gorm.DB) *gorm.DB {
+	return q.
 		Joins("LEFT JOIN staff ON staff.id = activity.actor_id AND activity.actor_kind = ?", models.ActorStaff).
 		Joins("LEFT JOIN customers ON customers.id = activity.customer_id").
 		Joins("LEFT JOIN products ON products.id = activity.subject_id AND activity.subject_kind = ?",
