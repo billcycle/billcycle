@@ -14,6 +14,7 @@
 package staff
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,7 +57,12 @@ type dirPerson struct {
 var (
 	farah = dirPerson{"farah", "Farah Nasser", "farah@example.net", "5f0c2b1a-6e6b-103f-9d3c-c5b2d4a1e0f7", farahPW}
 	ben   = dirPerson{"ben", "Ben Weiss", "ben@example.net", "0e9d4c1b-7a5c-103f-8e2d-b4a1c3d0f9e6", benPW}
+	sasha = dirPerson{"sasha", "Sasha Lind", "sasha@example.net", "7a0c2b1a-6e6b-103f-9d3c-c5b2d4a1e0f7", "sasha's directory password"}
 )
+
+// sashas are names that the directory finds Sasha by: hers, and spellings
+// of them that it takes for the same.
+var sashas = []string{"sasha", "sasha@example.net", "\u017fasha", "Sa\u017fha@example.net", "\u017fa\u017fha"}
 
 func (p dirPerson) dn() string { return "uid=" + p.uid + "," + dirPeople }
 
@@ -223,9 +229,11 @@ func TestADirectoryAccountFollowsTheDirectory(t *testing.T) {
 	}
 }
 
-// A wrong directory password counts towards BillCycle's own lock: the
-// account's, when the username has one, and the typed name's in memory
-// when it has none. A locked account is refused even the right password.
+// A wrong directory password counts towards BillCycle's own lock: on the
+// account of whoever it was typed for, or in memory while they have none. A
+// name that the directory finds nobody by locks as well, so that the answers
+// never say whom it knows. Whoever is locked is refused even the right
+// password.
 func TestAWrongDirectoryPasswordCountsTowardsTheLock(t *testing.T) {
 	server := company(t, []dirPerson{farah, ben}, []dirPerson{farah, ben}, nil)
 	s, gdb, c, _ := withDirectory(t, server)
@@ -249,13 +257,79 @@ func TestAWrongDirectoryPasswordCountsTowardsTheLock(t *testing.T) {
 	}
 	signIn(t, s, "farah", farahPW, laptop)
 
-	// Ben has no account yet: his wrong passwords lock his name.
-	for range failuresToLock {
-		_, err = s.SignIn(t.Context(), "ben", "wrong", phone)
+	// Ben has no account yet, and nobody is called nobody.
+	for _, name := range []string{"ben", "nobody"} {
+		for range failuresToLock - 1 {
+			_, err = s.SignIn(t.Context(), name, "wrong", phone)
+			wantCode(t, err, apierr.CodeInvalidCredentials)
+		}
+		_, err = s.SignIn(t.Context(), name, "wrong", phone)
+		wantCode(t, err, apierr.CodeAccountLocked)
+		_, err = s.SignIn(t.Context(), name, benPW, phone)
+		wantCode(t, err, apierr.CodeAccountLocked)
 	}
-	wantCode(t, err, apierr.CodeAccountLocked)
-	_, err = s.SignIn(t.Context(), "ben", benPW, phone)
-	wantCode(t, err, apierr.CodeAccountLocked)
+}
+
+// One person of the directory has one lock, whichever of the names that it
+// finds them by was typed: on their account, or in memory while they have
+// none, or while the database will not count. While it holds, the right
+// password is refused under each of them, and the directory is asked about
+// none, so that its own count of wrong ones goes no further.
+func TestOnePersonOfTheDirectoryHasOneLock(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		joined, fails bool
+	}{
+		{"on their account", true, false},
+		{"with no account yet", false, false},
+		{"while the database will not count", true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := company(t, []dirPerson{sasha, farah}, []dirPerson{sasha, farah}, nil)
+			s, gdb, c, _ := withDirectory(t, server)
+			var account uint64
+			if tt.joined {
+				account = signIn(t, s, "sasha", sasha.password, laptop).Staff.ID
+			}
+			before := askedAbout(server, sasha)
+			typeWrong := func() error {
+				for i, name := range sashas {
+					_, err := s.SignIn(t.Context(), name, "wrong", Client{IP: fmt.Sprintf("2001:db8:%d::1", i)})
+					if i == failuresToLock-1 {
+						return err
+					}
+					wantCode(t, err, apierr.CodeInvalidCredentials)
+				}
+				return nil
+			}
+			var err error
+			if tt.fails {
+				err = whileFailing(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "staff"}, typeWrong)
+			} else {
+				err = typeWrong()
+			}
+			wantCode(t, err, apierr.CodeAccountLocked)
+			if tt.joined {
+				if a := reload(t, gdb, account); (a.LockedUntil != nil) == tt.fails {
+					t.Fatalf("the account is locked until %v", a.LockedUntil)
+				}
+			}
+
+			for _, name := range sashas {
+				_, err := s.SignIn(t.Context(), name, sasha.password, phone)
+				wantCode(t, err, apierr.CodeAccountLocked)
+			}
+			if n := askedAbout(server, sasha) - before; n != failuresToLock {
+				t.Fatalf("the directory was asked about %d passwords, want %d", n, failuresToLock)
+			}
+			signIn(t, s, "farah", farahPW, phone) // who is held to a lock of her own
+
+			c.advance(lockFor)
+			if a := signIn(t, s, sashas[2], sasha.password, phone).Staff; a.Username != "sasha" {
+				t.Fatalf("signed in as %+v", a)
+			}
+		})
+	}
 }
 
 // A username with a local account is that account's: the directory is
@@ -615,9 +689,11 @@ func TestTheDirectoryWaySaysWhatStoppedIt(t *testing.T) {
 	}{
 		{"a directory that cannot be opened", broken, nil,
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, apierr.CodeInternal},
-		{"reading the account", nil, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1},
+		{"reading whether they are locked", nil, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1},
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
-		{"reading who has the username", nil, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 2},
+		{"reading the account", nil, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 2},
+			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
+		{"reading who has the username", nil, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 3},
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
 		{"making the account", nil, &testsupport.Fault{Op: testsupport.Create, Table: "staff"},
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
@@ -631,8 +707,6 @@ func TestTheDirectoryWaySaysWhatStoppedIt(t *testing.T) {
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
 		{"moving a username aside", newcomer, &testsupport.Fault{Op: testsupport.Update, Table: "staff"},
 			func(sc *scene) func() error { return signIn(sc, benPW) }, ""},
-		{"reading the account in its turn", signedIn, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1},
-			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
 		{"reading the account in no group", noGroup, &testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 2},
 			func(sc *scene) func() error { return signIn(sc, farahPW) }, ""},
 		{"taking the role away", noGroup, &testsupport.Fault{Op: testsupport.Update, Table: "staff"},
@@ -699,6 +773,9 @@ func TestSigningInAgainIsHeldToTheLock(t *testing.T) {
 	// the locked one.
 	_, err = s.SignIn(t.Context(), "farah@example.net", farahPW, laptop)
 	wantCode(t, err, apierr.CodeAccountLocked)
+	if n := askedAbout(server, farah); n != 1+failuresToLock {
+		t.Fatalf("the directory was asked about %d passwords, want none while she is locked", n)
+	}
 
 	c.advance(lockFor)
 	for range failuresPerAddress {
@@ -708,6 +785,49 @@ func TestSigningInAgainIsHeldToTheLock(t *testing.T) {
 	wantCode(t, err, apierr.CodeRateLimited)
 	if got := reload(t, gdb, in.Staff.ID); got.Role != models.RoleAdmin {
 		t.Fatalf("kept %+v", got)
+	}
+}
+
+// A session's username that the directory has since given to somebody else,
+// or to nobody, takes no password again. Somebody else's is not asked about,
+// and neither they nor the session's own account is locked for what was
+// typed.
+func TestSigningInAgainUnderAUsernameNoLongerTheirs(t *testing.T) {
+	newcomer := dirPerson{"farah", "Farah Okafor", "okafor@example.net", "9a8b7c6d-1e2f-103f-8a9b-0c1d2e3f4a5b", benPW}
+	for _, tt := range []struct {
+		name string
+		now  []dirPerson
+		last apierr.Code // the answer to as many as lock
+	}{
+		{"somebody else's", []dirPerson{newcomer}, apierr.CodeValidation},
+		{"nobody's", nil, apierr.CodeAccountLocked},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, gdb, _, p := withDirectory(t, company(t, []dirPerson{farah}, []dirPerson{farah}, nil))
+			in := signIn(t, s, "farah", farahPW, laptop)
+			server := company(t, tt.now, tt.now, nil)
+			p.set(at(server))
+			for i, plain := range []string{farahPW, benPW, "wrong", farahPW, benPW} {
+				want := apierr.CodeValidation
+				if i == failuresToLock-1 {
+					want = tt.last
+				}
+				_, err := s.ConfirmPassword(t.Context(), &in.Principal, plain, laptop)
+				wantCode(t, err, want)
+				if want == apierr.CodeValidation && detail(err, "field") != "password" {
+					t.Fatalf("answered %v", err)
+				}
+			}
+			if n := askedAbout(server, newcomer); n != 0 {
+				t.Fatalf("the directory was asked about %d passwords of somebody else's", n)
+			}
+			if a := reload(t, gdb, in.Staff.ID); a.FailedSignIns != 0 || a.LockedUntil != nil {
+				t.Fatalf("%d counted against the account, locked until %v", a.FailedSignIns, a.LockedUntil)
+			}
+			if tt.now != nil {
+				signIn(t, s, "farah", benPW, phone)
+			}
+		})
 	}
 }
 

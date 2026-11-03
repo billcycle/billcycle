@@ -49,7 +49,7 @@ func signedIn(t *testing.T, name, password string, mapped []directory.Group, ent
 	s := settings(ldapserver.Start(t, config))
 	s.Groups = mapped
 	d, log := openLogged(t, s)
-	person, err := d.SignIn(t.Context(), name, password)
+	person, err := d.SignIn(t.Context(), name, password, anybody)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestElsewhereAGroupCountsWhereItListsThem(t *testing.T) {
 			s := settings(ldapserver.Start(t, config))
 			s.Filter, s.Groups = "(mail={username})", []directory.Group{{Role: models.RoleViewer, DN: viewers}}
 			d, log := openLogged(t, s)
-			farah, err := d.SignIn(t.Context(), "farah@example.net", farahPW)
+			farah, err := d.SignIn(t.Context(), "farah@example.net", farahPW, anybody)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -227,7 +227,7 @@ func TestADirectoryThatWillNotSayWhoIsInAGroupSignsNobodyIn(t *testing.T) {
 			s := settings(ldapserver.Start(t, config))
 			s.Groups = append(s.Groups, directory.Group{Role: models.RoleViewer, DN: viewers})
 			d, log := openLogged(t, s)
-			_, err := d.SignIn(t.Context(), "farah", farahPW)
+			_, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 			told(t, err, apierr.CodeUnavailable, notAnswering)
 			contains(t, err, tt.says, "not now")
 			if tt.name != "the bind account again" && !strings.Contains(log.String(), "would not say who is in a group") {
@@ -251,7 +251,7 @@ func TestTheBindAccountAsksAboutGroupsWherePeopleMayNot(t *testing.T) {
 			s := settings(server)
 			s.Groups = tt.mapped
 			before := len(server.Asked())
-			if _, err := open(t, s).SignIn(t.Context(), "farah", farahPW); err != nil {
+			if _, err := open(t, s).SignIn(t.Context(), "farah", farahPW, anybody); err != nil {
 				t.Fatal(err)
 			}
 			asked := server.Asked()[before:]

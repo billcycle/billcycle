@@ -47,7 +47,7 @@ func toldBy(t testing.TB, answers ...string) (directory.Person, error) {
 	}
 	s := settings(ldapserver.Start(t, ldapserver.Config{StartTLS: true, Answers: said}))
 	s.Groups = nil
-	return open(t, s).SignIn(t.Context(), "farah", farahPW)
+	return open(t, s).SignIn(t.Context(), "farah", farahPW, anybody)
 }
 
 func TestADirectoryIsUnderstoodToTheByte(t *testing.T) {
@@ -120,7 +120,7 @@ func FuzzWhateverADirectorySays(f *testing.F) {
 		d := open(t, s)
 		d.DialWith(server.Pipe())
 		begun := time.Now()
-		person, err := d.SignIn(t.Context(), "farah", farahPW)
+		person, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 		if err == nil && (step%3 != 2 || person.Subject == "") {
 			t.Errorf("%q at step %d let in %+v", answer, step%3, person)
 		}
@@ -137,7 +137,7 @@ func FuzzANameFindsNobodyButWhoHasIt(f *testing.F) {
 		f.Add(name)
 	}
 	f.Fuzz(func(t *testing.T, name string) {
-		person, err := d.SignIn(t.Context(), name, farahPW)
+		person, err := d.SignIn(t.Context(), name, farahPW, anybody)
 		if has := strings.EqualFold(name, "farah"); has != (err == nil) {
 			t.Errorf("%q signs in %+v: %v", name, person, err)
 		}

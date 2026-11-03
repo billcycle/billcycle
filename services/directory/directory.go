@@ -261,17 +261,39 @@ func (d *Directory) finds(name string) string {
 // Somebody in none of the groups has no Role, and nothing else wrong with
 // them: it is for the caller to keep them out, and to end what they had.
 //
+// Once the directory has said whom it knows by the name, and before it is
+// asked about their password, allow is given who that is, nil for nobody, and
+// may refuse them. What it refuses with is the answer then, and the directory
+// hears nothing of the password, which leaves its own count of wrong ones
+// alone. Their Role is not known yet. allow is asked once before any answer
+// that the two do not match, and its context ends when the directory is
+// waited for no longer.
+//
 // A wrong password, and a name that nobody has, are the one answer that a
 // username and password do not match. Active Directory's reasons for keeping
 // out somebody whose password is right are said to them, since only they
 // can have typed it. A directory that cannot be asked is unavailable, which
 // says nothing about anybody; whoever closed the page meanwhile says nothing
 // about the directory, so that stays what it is, context.Canceled.
-func (d *Directory) SignIn(ctx context.Context, name, password string) (Person, error) {
+func (d *Directory) SignIn(ctx context.Context, name, password string,
+	allow func(ctx context.Context, found *Person) error,
+) (Person, error) {
 	if err := typed(name, password); err != nil {
-		return Person{}, wrongPassword(err)
+		return Person{}, cmp.Or(allow(ctx, nil), wrongPassword(err))
 	}
 	return d.withEntry(ctx, name, func(conn *conversation, entry *ldap.Entry, err error) error {
+		var found *Person
+		if err == nil {
+			who := personOf(entry, name)
+			found = &who
+		}
+		switch refused := allow(conn.ctx, found); {
+		case errors.Is(refused, context.DeadlineExceeded):
+			// The time that the directory is given ran out first.
+			return unavailable(fmt.Errorf("wait to ask %s about them: %w", conn.server.host, refused))
+		case refused != nil:
+			return refused
+		}
 		if err != nil {
 			// The directory is asked to let in nobody at all, because with
 			// a name that somebody has it is asked once more. Without that,

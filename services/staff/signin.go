@@ -47,9 +47,10 @@ type SignedIn struct {
 // says nothing of who has an account. Whether an account is turned off is
 // said only to somebody who typed its password.
 //
-// One password is checked at a time for each account, and for each username
-// nobody has, so that the lock holds however many are sent at once: each is
-// checked, and counted, before the next is looked at.
+// One password is checked at a time for each account, each person of the
+// directory, and each username nobody has, so that the lock holds however
+// many are sent at once: each is checked, and counted, before the next is
+// looked at.
 func (s *Service) SignIn(ctx context.Context, username, plain string, client Client) (*SignedIn, error) {
 	username = NormalizeUsername(username)
 	if username == "" || len(username) > maxUsername || plain == "" || len(plain) > password.MaxLength {
@@ -65,7 +66,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		return nil, err
 	}
 	if a == nil || a.Source == models.SourceDirectory {
-		return s.signInWithDirectory(ctx, try, a, username, plain, client)
+		return s.signInWithDirectory(ctx, try, username, plain, client)
 	}
 	if a, err = s.inTurn(ctx, try, a.ID); err != nil {
 		return nil, err
@@ -215,7 +216,13 @@ func (s *Service) refuseLocked(a *models.Staff, now time.Time) error {
 	if l := lockoutOf(a); l.Locked(now) {
 		return s.accountLocked(l.LockedUntil)
 	}
-	if l := s.unknown.Get(a.Username); l.Locked(now) {
+	return s.refuseLockedName(lockName(a), now)
+}
+
+// refuseLockedName answers while a lock kept in memory holds, under a
+// username or a name of lockName's.
+func (s *Service) refuseLockedName(name string, now time.Time) error {
+	if l := s.unknown.Get(name); l.Locked(now) {
 		return s.accountLocked(l.LockedUntil)
 	}
 	return nil
@@ -229,21 +236,22 @@ func (s *Service) refuseUnknown(ctx context.Context, try *password.Try, username
 		return err
 	}
 	now := s.now()
-	if l := s.unknown.Get(username); l.Locked(now) {
-		return s.accountLocked(l.LockedUntil)
+	if err := s.refuseLockedName(username, now); err != nil {
+		return err
 	}
 	if err := s.check(ctx, plain, ""); !errors.Is(err, password.ErrMismatch) {
 		return fmt.Errorf("check a password: %w", err)
 	}
 	try.Wrong()
-	return s.unknownFailed(username, now)
+	return s.unknownFailed(username, username, now)
 }
 
 // unknownFailed counts a wrong password for a username with no account here
-// towards that username's lock, and returns the answer.
-func (s *Service) unknownFailed(username string, now time.Time) error {
+// towards the lock kept in memory under a name, the username's own or that
+// of the directory's person it finds, and returns the answer.
+func (s *Service) unknownFailed(username, under string, now time.Time) error {
 	s.log.Warn("admin sign-in refused", "username", username, "known", false)
-	if l, lockedNow := s.unknown.Fail(username, now, s.lock()); lockedNow {
+	if l, lockedNow := s.unknown.Fail(under, now, s.lock()); lockedNow {
 		return s.accountLocked(l.LockedUntil)
 	}
 	return s.wrongPassword()
@@ -295,7 +303,7 @@ func (s *Service) failed(ctx context.Context, whose *models.Staff) error {
 	})
 	if err != nil {
 		s.log.Error("could not count a wrong password, so it is counted in memory", "username", whose.Username, "error", err)
-		if l, lockedNow := s.unknown.Fail(whose.Username, now, lock); lockedNow {
+		if l, lockedNow := s.unknown.Fail(lockName(whose), now, lock); lockedNow {
 			return s.accountLocked(l.LockedUntil)
 		}
 		return s.wrongPassword()

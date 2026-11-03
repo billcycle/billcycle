@@ -19,11 +19,13 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
-	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/directory"
 	"github.com/billcycle/billcycle/testsupport/ldapserver"
 )
 
@@ -139,8 +141,8 @@ func askedAbout(server *ldapserver.Server, p dirPerson) int {
 }
 
 // The directory is asked about no more wrong passwords sent at once than
-// lock an account, or a username without one: its own count of them goes no
-// further than BillCycle's.
+// lock one of its people, however many of their names they are sent for: its
+// own count of them goes no further than BillCycle's.
 func TestWrongDirectoryPasswordsSentAtOnce(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -149,17 +151,17 @@ func TestWrongDirectoryPasswordsSentAtOnce(t *testing.T) {
 		joined bool
 	}{{"an account's", true}, {"somebody's with none yet", false}} {
 		t.Run(tt.name, func(t *testing.T) {
-			server := company(t, []dirPerson{farah}, []dirPerson{farah}, nil)
+			server := company(t, []dirPerson{sasha}, []dirPerson{sasha}, nil)
 			s, _, _, _ := withDirectory(t, server)
 			if tt.joined {
-				signIn(t, s, "farah", farahPW, phone)
+				signIn(t, s, "sasha", sasha.password, phone)
 			}
-			before := askedAbout(server, farah)
-			heldToTheLock(t, s, atOnce(30, func(int) error {
-				_, err := s.SignIn(t.Context(), "farah", "wrong", laptop)
+			before := askedAbout(server, sasha)
+			heldToTheLock(t, s, atOnce(30, func(i int) error {
+				_, err := s.SignIn(t.Context(), sashas[i%len(sashas)], "wrong", laptop)
 				return err
 			}))
-			if n := askedAbout(server, farah) - before; n != failuresToLock {
+			if n := askedAbout(server, sasha) - before; n != failuresToLock {
 				t.Fatalf("the directory was asked about %d passwords, want %d", n, failuresToLock)
 			}
 		})
@@ -226,48 +228,39 @@ func TestATryGivenUpWhileItWaits(t *testing.T) {
 	const typed = "wrong-but-long-enough"
 	tests := []struct {
 		name string
-		// directory is whether the directory is on, and held is whose turn
-		// somebody else has, "id" being the account's: "" has them hold
-		// every place of the network's instead.
-		directory bool
-		held      string
+		// held is whose turn somebody else has, "id" being the account's: ""
+		// has them hold every place of the network's instead.
+		held string
 		// reads is how many times the account is looked for before it
 		// waits.
 		reads int
 		call  func(ctx context.Context, s *Service, p *Principal) error
 	}{
-		{"a place", false, "", 0, func(ctx context.Context, s *Service, _ *Principal) error {
+		{"a place", "", 0, func(ctx context.Context, s *Service, _ *Principal) error {
 			_, err := s.SignIn(ctx, "lchen", typed, laptop)
 			return err
 		}},
-		{"a place, to confirm a change", false, "", 0, func(ctx context.Context, s *Service, p *Principal) error {
+		{"a place, to confirm a change", "", 0, func(ctx context.Context, s *Service, p *Principal) error {
 			_, err := s.ConfirmPassword(ctx, p, typed, laptop)
 			return err
 		}},
-		{"an account's turn", false, "id", 1, func(ctx context.Context, s *Service, _ *Principal) error {
+		{"an account's turn", "id", 1, func(ctx context.Context, s *Service, _ *Principal) error {
 			_, err := s.SignIn(ctx, "lchen", typed, laptop)
 			return err
 		}},
-		{"a username's turn", false, "name:nobody", 1, func(ctx context.Context, s *Service, _ *Principal) error {
+		{"a username's turn", "name:nobody", 1, func(ctx context.Context, s *Service, _ *Principal) error {
 			_, err := s.SignIn(ctx, "nobody", typed, laptop)
 			return err
 		}},
-		{"a username's turn, with the directory on", true, "name:nobody", 1, func(ctx context.Context, s *Service, _ *Principal) error {
-			_, err := s.SignIn(ctx, "nobody", typed, laptop)
-			return err
-		}},
-		{"their own turn, to confirm a change", false, "id", 0, func(ctx context.Context, s *Service, p *Principal) error {
+		{"their own turn, to confirm a change", "id", 0, func(ctx context.Context, s *Service, p *Principal) error {
 			_, err := s.ConfirmPassword(ctx, p, typed, laptop)
 			return err
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server := company(t, []dirPerson{farah}, []dirPerson{farah}, nil)
-			s, gdb, c, p := withDirectory(t, server)
-			if !tt.directory {
-				p.set(func(si *settings.SignIn) { si.Directory = false })
-			}
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
 			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
 			in := signIn(t, s, "lchen", leePassword, phone)
 			before := footprint(t, gdb, lee.ID)
@@ -305,6 +298,49 @@ func TestATryGivenUpWhileItWaits(t *testing.T) {
 	}
 }
 
+// With the directory on, a request is given up as well while it waits for
+// the turn of whoever the directory found, or of a name that it finds nobody
+// by: the directory has not heard of the password then.
+func TestADirectoryTryGivenUpWhileItWaits(t *testing.T) {
+	for _, tt := range []struct{ name, typed, held string }{
+		{"somebody's turn", "farah@example.net", personName(directory.Person{Subject: farah.uuid}.Key())},
+		{"a username's turn", "nobody", "nobody"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, leave := context.WithCancel(t.Context())
+			config := companyConfig([]dirPerson{farah}, []dirPerson{farah}, nil)
+			config.Instead = func(request string) (ldapserver.Result, bool) {
+				if strings.HasPrefix(request, "search") {
+					// There is only the turn to wait for once this is answered.
+					time.AfterFunc(20*time.Millisecond, leave)
+				}
+				return ldapserver.Result{}, false
+			}
+			server := ldapserver.Start(t, config)
+			s, _, _, _ := withDirectory(t, server)
+			before, err := s.tries.Start(t.Context(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer before.Done()
+			if err := before.Turn(t.Context(), "name:"+tt.held); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.SignIn(ctx, tt.typed, farahPW, laptop); !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+				t.Fatalf("answered %v, want it given up", err)
+			}
+			for _, request := range server.Asked() {
+				if strings.HasPrefix(request, "bind ") && request != "bind "+dirAccount {
+					t.Fatalf("the directory was asked to %s", request)
+				}
+			}
+			if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) || s.unknown.Get(tt.held).Failures != 0 {
+				t.Fatal("a wrong password was counted")
+			}
+		})
+	}
+}
+
 // A wrong password checked while another server locks the account is
 // answered as locked, as the right one is then, and is not counted past the
 // lock.
@@ -326,5 +362,44 @@ func TestAWrongPasswordWhileTheAccountIsLockedElsewhere(t *testing.T) {
 	}
 	if a := reload(t, gdb, lee.ID); a.FailedSignIns != 0 || len(actions(t, gdb)) != 0 {
 		t.Fatalf("%d counted past the lock, with %d on the trail", a.FailedSignIns, len(actions(t, gdb)))
+	}
+}
+
+// So is one the directory is asked about while another server, or a code
+// typed wrong, locks the account: the right one signs nobody in then, and a
+// wrong one is not counted past the lock.
+func TestADirectoryPasswordWhileTheAccountIsLockedElsewhere(t *testing.T) {
+	for _, tt := range []struct{ name, typed string }{{"the right one", farahPW}, {"a wrong one", "wrong"}} {
+		t.Run(tt.name, func(t *testing.T) {
+			// What happens as the directory is asked about her password.
+			var meanwhile atomic.Pointer[func()]
+			config := companyConfig([]dirPerson{farah}, []dirPerson{farah}, nil)
+			config.Instead = func(request string) (ldapserver.Result, bool) {
+				if lock := meanwhile.Load(); lock != nil && request == "bind "+farah.dn() {
+					(*lock)()
+				}
+				return ldapserver.Result{}, false
+			}
+			s, gdb, c, _ := withDirectory(t, ldapserver.Start(t, config))
+			account := signIn(t, s, "farah", farahPW, laptop).Staff.ID
+			until := c.now().Add(lockFor)
+			lock := func() {
+				if err := gdb.Model(&models.Staff{}).Where("id = ?", account).Update("locked_until", until).Error; err != nil {
+					t.Errorf("the lock meanwhile: %v", err)
+				}
+			}
+			meanwhile.Store(&lock)
+
+			_, err := s.SignIn(t.Context(), "farah", tt.typed, phone)
+			if codeOf(err) != apierr.CodeAccountLocked || !sameTime(detail(err, "until"), until) {
+				t.Fatalf("SignIn = %v, want locked until %s", err, until)
+			}
+			if a := reload(t, gdb, account); a.FailedSignIns != 0 {
+				t.Fatalf("%d counted past the lock", a.FailedSignIns)
+			}
+			if n := len(sessionsOf(t, gdb, account)); n != 1 {
+				t.Fatalf("%d sessions, want only the one from before", n)
+			}
+		})
 	}
 }

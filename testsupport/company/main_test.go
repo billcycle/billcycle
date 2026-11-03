@@ -15,6 +15,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -48,6 +49,7 @@ func TestTheCompanysDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	anybody := func(context.Context, *directory.Person) error { return nil }
 	for _, tt := range []struct {
 		username, role string
 	}{
@@ -56,7 +58,7 @@ func TestTheCompanysDirectory(t *testing.T) {
 		{"gustav", ""},
 	} {
 		t.Run(tt.username, func(t *testing.T) {
-			p, err := d.SignIn(t.Context(), tt.username, said["password"])
+			p, err := d.SignIn(t.Context(), tt.username, said["password"], anybody)
 			if err != nil || p.Role != tt.role || p.Email != tt.username+"@example.net" {
 				t.Fatalf("SignIn = %+v, %v", p, err)
 			}

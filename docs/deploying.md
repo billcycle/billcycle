@@ -1323,12 +1323,14 @@ directory's name, email and role for them, which are read again at each
 sign-in, and kept under the directory's lasting ID for them, so that a
 renamed person stays who they are. A username that a local account has
 is that account's, and never reaches the directory; the Test says so. A
-wrong directory password counts towards BillCycle's lock on the account,
-as a local one does, and Settings › Team's **Unlock** lifts it; the
-directory's own lock is the directory's. Active Directory's reasons for
-keeping somebody out, such as a password that has expired, are said only
-to whoever typed the right password. Directory passwords are changed in
-the directory, as **Forgot your password?** says.
+wrong directory password counts towards BillCycle's lock on whoever it
+was typed for, whichever of their names was typed, and Settings › Team's
+**Unlock** lifts it. While the lock lasts the directory is not asked about
+their password, so that its own lock, which is the directory's to lift,
+hears of no more wrong ones than BillCycle does. Active Directory's
+reasons for keeping somebody out, such as a password that has expired,
+are said only to whoever typed the right password. Directory passwords
+are changed in the directory, as **Forgot your password?** says.
 
 While the directory is on, Settings › Server has a **Directory** row and
 Staff sign-in a dot beside it in the side nav. BillCycle asks the
