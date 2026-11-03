@@ -426,6 +426,53 @@ func TestPasswordsFromABusyNetwork(t *testing.T) {
 	}
 }
 
+// The addresses of one IPv6 line are one network, for the wrong passwords
+// it sends and the sign-in links it asks for alike, and the next line is
+// another.
+func TestALineIsOneNetwork(t *testing.T) {
+	line := func(i int) Client { return Client{IP: fmt.Sprintf("2001:db8:77:1:%x::1", i)} }
+	next := Client{IP: "2001:db8:77:2::1"}
+	for _, tt := range []struct {
+		name string
+		most int
+		// send sends one more, as somebody nobody is, which is answered as
+		// its code says; and right is one that would do.
+		send     func(s *Service, from Client, i int) error
+		answered apierr.Code
+		right    func(s *Service, from Client) error
+	}{
+		{"wrong passwords", failuresPerNetwork, func(s *Service, from Client, i int) error {
+			_, err := s.SignInWithPassword(t.Context(), fmt.Sprintf("nobody%d@harborpine.example", i), wrong, false, from)
+			return err
+		}, apierr.CodeInvalidCredentials, func(s *Service, from Client) error {
+			_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, from)
+			return err
+		}},
+		{"sign-in links", linksPerNetwork, func(s *Service, from Client, i int) error {
+			return s.AskLink(t.Context(), fmt.Sprintf("nobody%d@harborpine.example", i), false, from)
+		}, "", func(s *Service, from Client) error {
+			return s.AskLink(t.Context(), "office@harborpine.example", false, from)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c, &postbox{})
+			choosePassword(t, gdb, c, harbor(t, gdb, c), danaPassword)
+			for i := range tt.most {
+				if err := tt.send(s, line(i), i); codeOf(err) != tt.answered {
+					t.Fatalf("number %d = %v", i+1, err)
+				}
+			}
+			if err := tt.right(s, line(tt.most)); codeOf(err) != apierr.CodeRateLimited {
+				t.Fatalf("from another of its addresses = %v, want the network told to wait", err)
+			}
+			if err := tt.right(s, next); err != nil {
+				t.Fatalf("from the next line = %v", err)
+			}
+		})
+	}
+}
+
 // A stored hash that cannot be read refuses the password without counting
 // it, as no password could match it; a link still signs the contact in.
 func TestAHashThatCannotBeRead(t *testing.T) {

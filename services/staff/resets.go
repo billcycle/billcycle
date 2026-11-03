@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -38,7 +39,7 @@ const (
 	// password?" from being a way to fill somebody's inbox, or to try many
 	// usernames from one network.
 	resetsPerUsername = 3
-	resetsPerAddress  = 10
+	resetsPerNetwork  = 10
 	resetWindow       = 15 * time.Minute
 	// maxToken is longer than any token BillCycle makes, which is 43
 	// characters: anything longer is not one, and is not worth a hash.
@@ -65,7 +66,7 @@ func (s *Service) RequestReset(ctx context.Context, username string, client Clie
 	if username == "" {
 		return apierr.Validation("Type your username.").WithDetails(map[string]any{"field": "username"})
 	}
-	if client.IP != "" && !s.limits.Take("staff-reset:addr:"+client.IP, resetsPerAddress, resetWindow) {
+	if client.IP != "" && !s.limits.Take("staff-reset:addr:"+ratelimit.Network(client.IP), resetsPerNetwork, resetWindow) {
 		return apierr.RateLimited("Too many reset links have been asked for from your network. Try again in a few minutes.")
 	}
 	if len(username) > maxUsername {
@@ -274,7 +275,7 @@ func (s *Service) Reset(ctx context.Context, token, plain string, client Client)
 // resetFor is the reset a token is for and its account, read through q, and
 // locked when lock is set, or the answer for a link that no longer works.
 //
-// A token BillCycle never made counts against the address it came from as a
+// A token BillCycle never made counts against the network it came from as a
 // wrong password does: no guesser finds a link, but one trying is slowed as
 // one trying passwords is.
 func (s *Service) resetFor(ctx context.Context, q *gorm.DB, token string, client Client, lock bool,

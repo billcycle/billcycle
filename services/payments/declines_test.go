@@ -117,6 +117,29 @@ func TestCardsDeclinedFromOneNetwork(t *testing.T) {
 	}
 }
 
+// The addresses of one IPv6 line are one network, whose declined cards are
+// counted together, and the next line is another.
+func TestCardsDeclinedFromOneLine(t *testing.T) {
+	w := newWorld(t)
+	harbor, _, _ := harborOwes(t, w)
+	svc := paying(t, w, stand())
+	pay := func(number, address string) error {
+		_, err := svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, from(number, address))
+		return err
+	}
+	for i := range 5 {
+		w.declinedWith(t, pay(cardDeclined, fmt.Sprintf("2001:db8:77:1:%x::1", i)),
+			http.StatusPaymentRequired, apierr.CodePaymentFailed)
+	}
+	if says, _ := refusedFor(t, pay(cardPays, "2001:db8:77:1:ffff::9")); says !=
+		"Too many cards have been declined from your network. Try again in an hour." {
+		t.Errorf("refused saying %q", says)
+	}
+	if err := pay(cardPays, "2001:db8:77:2::1"); err != nil {
+		t.Errorf("a card from the next line: %v", err)
+	}
+}
+
 // Cards declined for one customer are counted against them from wherever
 // they come, and without an address: past ten within a day, the next is
 // refused, from any network, while another customer pays as before. Cards

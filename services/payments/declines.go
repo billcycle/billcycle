@@ -133,7 +133,7 @@ func (s *Service) countDeclined(c models.Customer) {
 func (s *Service) warnOfDeclines(from string, c models.Customer) {
 	if from != "" && s.limits.Full(networkKey(from), declinesPerNetwork, networkWindow) {
 		s.log.Warn("too many cards declined from one network: refusing more for a while",
-			"network", from, "declined", declinesPerNetwork, "within", networkWindow)
+			"network", ratelimit.Network(from), "declined", declinesPerNetwork, "within", networkWindow)
 	}
 	if s.limits.Full(customerKey(c), declinesPerCustomer, customerWindow) {
 		s.log.Warn("too many cards declined for one customer: refusing more for a while",
@@ -141,9 +141,9 @@ func (s *Service) warnOfDeclines(from string, c models.Customer) {
 	}
 }
 
-// networkKey is the limiter's key for the cards declined from the network at
-// from.
-func networkKey(from string) string { return "pay-declined:addr:" + from }
+// networkKey is the limiter's key for the cards declined from the network that
+// from is on.
+func networkKey(from string) string { return "pay-declined:addr:" + ratelimit.Network(from) }
 
 // customerKey is the limiter's key for the cards declined to pay customer c.
 func customerKey(c models.Customer) string {

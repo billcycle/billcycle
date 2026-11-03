@@ -55,10 +55,10 @@ const (
 	// TemporaryLifetime is how long a temporary password works, once.
 	TemporaryLifetime = 24 * time.Hour
 
-	// failuresPerAddress wrong passwords from one address in failureWindow
+	// failuresPerNetwork wrong passwords from one network in failureWindow
 	// refuse the next unchecked, whatever username it is for: the lock
-	// guards one account, and this one address trying many.
-	failuresPerAddress = 30
+	// guards one account, and this one network trying many.
+	failuresPerNetwork = 30
 	failureWindow      = 15 * time.Minute
 
 	// touchEvery bounds how often a busy session's last-seen time is written:
@@ -180,7 +180,7 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 		more: opts.AlsoSweep, now: now,
 		log:     log.With("component", "staff"),
 		unknown: password.NewUnknownLocks(), hasher: hasher, keys: keys,
-		tries:      password.NewTries(limits, "staff-password", failuresPerAddress, failureWindow),
+		tries:      password.NewTries(limits, "staff-password", failuresPerNetwork, failureWindow),
 		setupUntil: now().Add(SetupWindow),
 	}
 }

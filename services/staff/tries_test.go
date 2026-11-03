@@ -174,7 +174,7 @@ func TestManyUsernamesFromOneNetworkAtOnce(t *testing.T) {
 	s := newService(openDB(t), newClock())
 	const more = 10
 	wrong, refused := 0, 0
-	for _, err := range atOnce(failuresPerAddress+more, func(i int) error {
+	for _, err := range atOnce(failuresPerNetwork+more, func(i int) error {
 		_, err := s.SignIn(t.Context(), fmt.Sprintf("guess%d", i), "wrong-but-long-enough", laptop)
 		return err
 	}) {
@@ -187,8 +187,8 @@ func TestManyUsernamesFromOneNetworkAtOnce(t *testing.T) {
 			t.Fatalf("answered %v", err)
 		}
 	}
-	if wrong != failuresPerAddress || refused != more {
-		t.Fatalf("%d checked and %d refused, want %d and %d", wrong, refused, failuresPerAddress, more)
+	if wrong != failuresPerNetwork || refused != more {
+		t.Fatalf("%d checked and %d refused, want %d and %d", wrong, refused, failuresPerNetwork, more)
 	}
 }
 
@@ -266,7 +266,7 @@ func TestATryGivenUpWhileItWaits(t *testing.T) {
 			before := footprint(t, gdb, lee.ID)
 
 			if tt.held == "" {
-				for range failuresPerAddress {
+				for range failuresPerNetwork {
 					try, err := s.tries.Start(t.Context(), laptop.IP)
 					if err != nil {
 						t.Fatal(err)

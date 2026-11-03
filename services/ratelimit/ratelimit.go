@@ -22,11 +22,12 @@
 // The windows are kept in memory, by each instance. A limit is there to slow
 // abuse down, and kept per instance it is only as many times looser as there
 // are instances, which for BillCycle is one or a few. Keys are never secrets:
-// callers pass an address or a username.
+// callers pass the network an address is on (Network), or a username.
 package ratelimit
 
 import (
 	"context"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -35,6 +36,27 @@ import (
 // maxPerKey bounds what one key holds, whatever the limits asked for, so a
 // caller adding without checking cannot grow a key without end.
 const maxPerKey = 1000
+
+// lineBits is how much of an IPv6 address is the line's it comes from: a home
+// or an office is given a /64 at least, and its computers choose the rest of
+// their addresses themselves, a new one as often as they like.
+const lineBits = 64
+
+// Network is the network an address is on, for the key of whatever is counted
+// by where it came from: an IPv4 address whole, and the /64 of an IPv6 one,
+// so that a line is one network whichever of its addresses it uses. An IPv4
+// address written as an IPv6 one is the IPv4 one it is, and what is no address
+// stands for itself.
+func Network(address string) string {
+	at, err := netip.ParseAddr(address)
+	if err != nil {
+		return address
+	}
+	if at = at.Unmap(); at.Is4() {
+		return at.String()
+	}
+	return netip.PrefixFrom(at, lineBits).Masked().String()
+}
 
 // Memory counts events per key in a sliding window, in this process.
 type Memory struct {

@@ -182,10 +182,12 @@ DB_NAME=/var/lib/billcycle/billcycle.db
   BillCycle believe its `X-Forwarded-For`, reading it from the right to
   the first address that is not a trusted proxy's. Left empty behind a
   proxy, every request seems to come from the proxy, and that matters:
-  BillCycle counts wrong passwords and declined cards by the address they
-  came from, so a few customers' mistakes would hold everybody back for a
-  while. The address is also logged with each request, and kept with each
-  sign-in, a quote's answer and an autopay agreement.
+  BillCycle counts wrong passwords, the sign-in and reset links asked for,
+  and declined cards by the network they came from, which is an IPv4
+  address or the /64 of an IPv6 one, so a few customers' mistakes would
+  hold everybody back for a while. The address is also logged with each
+  request, and kept with each sign-in, a quote's answer and an autopay
+  agreement.
 - **`HSTS_ENABLED=true`** has browsers refuse plain http to the host for a
   year (`max-age=31536000; includeSubDomains`). Turn it on once https is
   there to stay: a browser that has seen it cannot be told otherwise.

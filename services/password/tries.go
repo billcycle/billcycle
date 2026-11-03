@@ -51,9 +51,9 @@ func NewTries(limits *ratelimit.Memory, kind string, most int, window time.Durat
 	return &Tries{limits: limits, kind: kind, most: most, window: window}
 }
 
-// Key is the limiter's key for the wrong passwords from the network at
-// address.
-func (t *Tries) Key(address string) string { return t.kind + ":addr:" + address }
+// Key is the limiter's key for the wrong passwords from the network that
+// address is on.
+func (t *Tries) Key(address string) string { return t.kind + ":addr:" + ratelimit.Network(address) }
 
 // Full reports whether the network at address has sent as many wrong
 // passwords as it may, for what is refused and counted alongside them

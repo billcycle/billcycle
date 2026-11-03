@@ -52,6 +52,30 @@ func TestTakeSlidesItsWindow(t *testing.T) {
 	}
 }
 
+// An address counts for the network it is on: its line's /64 where it is an
+// IPv6 one, however it is written, and itself where it is an IPv4 one,
+// written as either.
+func TestNetwork(t *testing.T) {
+	for _, tt := range []struct{ name, address, want string }{
+		{"IPv4", "203.0.113.7", "203.0.113.7"},
+		{"the next IPv4 one", "203.0.113.8", "203.0.113.8"},
+		{"IPv4 written as IPv6", "::ffff:203.0.113.7", "203.0.113.7"},
+		{"IPv6", "2001:db8:77:1::1", "2001:db8:77:1::/64"},
+		{"another on its line", "2001:db8:77:1:a11:ce:f00d:9", "2001:db8:77:1::/64"},
+		{"written whole", "2001:0DB8:0077:0001:0000:0000:0000:0001", "2001:db8:77:1::/64"},
+		{"the next line", "2001:db8:77:2::1", "2001:db8:77:2::/64"},
+		{"with a zone", "fe80::1%en0", "fe80::/64"},
+		{"no address", "unix socket", "unix socket"},
+		{"nothing", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Network(tt.address); got != tt.want {
+				t.Fatalf("Network(%q) = %q, want %q", tt.address, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRefusedEventsAreNotCounted(t *testing.T) {
 	c := newClock()
 	m := NewMemory(c.now)

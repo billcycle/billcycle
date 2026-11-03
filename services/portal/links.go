@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/people"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -52,7 +53,7 @@ func (s *Service) AskLink(ctx context.Context, email string, remember bool, clie
 		return apierr.Validation("That is not an email address. Check it and try again.").
 			WithDetails(map[string]any{"field": "email"})
 	}
-	if client.IP != "" && !s.limits.Take("portal-link:addr:"+client.IP, linksPerNetwork, linkWindow) {
+	if client.IP != "" && !s.limits.Take("portal-link:addr:"+ratelimit.Network(client.IP), linksPerNetwork, linkWindow) {
 		return apierr.RateLimited("Too many sign-in links have been asked for from your network. Try again in a few minutes.")
 	}
 	key := utils.FoldEmail(email)

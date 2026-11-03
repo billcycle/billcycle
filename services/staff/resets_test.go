@@ -172,7 +172,7 @@ func TestAskingForResetLinksIsBounded(t *testing.T) {
 	}
 
 	// Past the network's, it is refused, whoever is asked for.
-	for i := range resetsPerAddress {
+	for i := range resetsPerNetwork {
 		if err := s.RequestReset(t.Context(), "someone", laptop); err != nil {
 			t.Fatalf("ask %d: %v", i+1, err)
 		}
@@ -355,7 +355,7 @@ func TestMadeUpResetLinksAreCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
-	for range failuresPerAddress {
+	for range failuresPerNetwork {
 		if _, err := s.CheckReset(t.Context(), utils.NewToken(), "", laptop); codeOf(err) != apierr.CodeResetLinkExpired {
 			t.Fatal(err)
 		}

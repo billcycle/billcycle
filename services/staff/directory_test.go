@@ -778,7 +778,7 @@ func TestSigningInAgainIsHeldToTheLock(t *testing.T) {
 	}
 
 	c.advance(lockFor)
-	for range failuresPerAddress {
+	for range failuresPerNetwork {
 		s.countFrom(laptop)
 	}
 	_, err = s.ConfirmPassword(t.Context(), &in.Principal, farahPW, laptop)
@@ -944,7 +944,7 @@ func TestTestingTheDirectory(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for range failuresPerAddress {
+	for range failuresPerNetwork {
 		s.countFrom(phone)
 	}
 	_, err = s.TestDirectory(t.Context(), v, "farah", farahPW, phone)

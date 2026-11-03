@@ -250,7 +250,7 @@ func TestACodeIsHeldToEveryLock(t *testing.T) {
 func TestCodesFromANetworkThatSentTooMany(t *testing.T) {
 	s, _, c, _, _, _, key, _ := withTwoStep(t)
 	in := signIn(t, s, "lchen", leePassword, laptop)
-	for range failuresPerAddress {
+	for range failuresPerNetwork {
 		s.countFrom(laptop)
 	}
 	if _, err := s.TypeCode(t.Context(), &in.Principal, twostep.Code(key, c.now()), laptop); codeOf(err) != apierr.CodeRateLimited {

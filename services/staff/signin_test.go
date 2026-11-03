@@ -196,25 +196,72 @@ func TestAUsernameNobodyHasLocksTheSame(t *testing.T) {
 	}
 }
 
-// Wrong passwords from one address stop being checked past a limit,
-// whichever usernames they are for; other addresses carry on.
-func TestOneAddressTryingMany(t *testing.T) {
+// Wrong passwords from one network stop being checked past a limit,
+// whichever usernames they are for; other networks carry on.
+func TestOneNetworkTryingMany(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c)
 	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
 
-	for i := range failuresPerAddress {
+	for i := range failuresPerNetwork {
 		_, err := s.SignIn(t.Context(), fmt.Sprintf("guess%d", i), "wrong-but-long-enough", laptop)
 		if codeOf(err) != apierr.CodeInvalidCredentials {
 			t.Fatalf("try %d = %v", i+1, err)
 		}
 	}
 	if _, err := s.SignIn(t.Context(), "lchen", leePassword, laptop); codeOf(err) != apierr.CodeRateLimited {
-		t.Fatalf("from the same address = %v, want refused", err)
+		t.Fatalf("from the same network = %v, want refused", err)
 	}
 	signIn(t, s, "lchen", leePassword, phone)
 	c.advance(failureWindow)
 	signIn(t, s, "lchen", leePassword, laptop)
+}
+
+// The addresses of one IPv6 line are one network, for the wrong passwords
+// it sends and the reset links it asks for alike, and the next line is
+// another.
+func TestALineIsOneNetwork(t *testing.T) {
+	line := func(i int) Client { return Client{IP: fmt.Sprintf("2001:db8:77:1:%x::1", i)} }
+	next := Client{IP: "2001:db8:77:2::1"}
+	for _, tt := range []struct {
+		name string
+		most int
+		// send sends one more, as somebody nobody is, which is answered as
+		// its code says; and right is one that would do.
+		send     func(s *Service, from Client, i int) error
+		answered apierr.Code
+		right    func(s *Service, from Client) error
+	}{
+		{"wrong passwords", failuresPerNetwork, func(s *Service, from Client, i int) error {
+			_, err := s.SignIn(t.Context(), fmt.Sprintf("guess%d", i), "wrong-but-long-enough", from)
+			return err
+		}, apierr.CodeInvalidCredentials, func(s *Service, from Client) error {
+			_, err := s.SignIn(t.Context(), "lchen", leePassword, from)
+			return err
+		}},
+		{"reset links", resetsPerNetwork, func(s *Service, from Client, i int) error {
+			return s.RequestReset(t.Context(), fmt.Sprintf("guess%d", i), from)
+		}, "", func(s *Service, from Client) error {
+			return s.RequestReset(t.Context(), "lchen", from)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newResetService(gdb, c, &postbox{})
+			addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			for i := range tt.most {
+				if err := tt.send(s, line(i), i); codeOf(err) != tt.answered {
+					t.Fatalf("number %d = %v", i+1, err)
+				}
+			}
+			if err := tt.right(s, line(tt.most)); codeOf(err) != apierr.CodeRateLimited {
+				t.Fatalf("from another of its addresses = %v, want the network told to wait", err)
+			}
+			if err := tt.right(s, next); err != nil {
+				t.Fatalf("from the next line = %v", err)
+			}
+		})
+	}
 }
 
 // Only somebody who typed an account's password learns it is turned off.

@@ -312,7 +312,7 @@ func (s *Service) failed(ctx context.Context, whose *models.Staff) error {
 }
 
 // tooManyFrom refuses, unchecked, a two-step code or a reset link's token
-// from an address that has sent too many wrong ones, or wrong passwords,
+// from a network that has sent too many wrong ones, or wrong passwords,
 // lately. A password holds a place among them instead (try).
 func (s *Service) tooManyFrom(client Client) error {
 	if s.tries.Full(client.IP) {
@@ -322,10 +322,10 @@ func (s *Service) tooManyFrom(client Client) error {
 }
 
 // countFrom counts a wrong code, or a token no reset link has, against the
-// address it came from.
+// network it came from.
 func (s *Service) countFrom(client Client) { s.tries.Count(client.IP) }
 
-// tooMany is the answer to an address that has sent too many wrong
+// tooMany is the answer to a network that has sent too many wrong
 // passwords.
 func tooMany() error {
 	return apierr.RateLimited("Too many wrong passwords have come from your network. Try again in a few minutes.")
