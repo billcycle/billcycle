@@ -92,7 +92,7 @@ type Options struct {
 	// online.
 	Site string
 	// Limits counts the cards declined, by network and by customer
-	// (tooManyDeclined), in the limiter sign-in counts wrong passwords in.
+	// (tryCard), in the limiter sign-in counts wrong passwords in.
 	// Nil makes one for the service alone.
 	Limits *ratelimit.Memory
 	// Runs records how the payment events worker fared at each look, for

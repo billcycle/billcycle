@@ -14,8 +14,12 @@
 package payments_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
 // Two networks cards come from.
@@ -169,5 +174,203 @@ func TestCardsDeclinedForOneCustomer(t *testing.T) {
 	if out, err := svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, from(cardPays, elsewhere)); err != nil ||
 		out.Payment == nil {
 		t.Errorf("a day on, the customer's card: %+v, %v", out, err)
+	}
+}
+
+// slowly is a provider that takes a while over each card, as one over the
+// network does, so that cards sent at once are with it together. It counts
+// those it is asked about, and does over as it looks at each.
+type slowly struct {
+	online
+	cards atomic.Int64
+	over  func()
+}
+
+func (p *slowly) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
+	p.cards.Add(1)
+	p.over()
+	return p.online.Pay(ctx, req)
+}
+
+func (p *slowly) SaveMethod(ctx context.Context, req provider.SetupRequest) (provider.Setup, error) {
+	p.cards.Add(1)
+	p.over()
+	return p.online.SaveMethod(ctx, req)
+}
+
+// However many cards are sent at once, the provider is asked about no more
+// than may be declined: five from one network, ten for one customer, whether
+// they are to pay or to be saved. The rest are refused as one sent after
+// them is, and nothing of theirs is written down.
+func TestCardsSentAtOnce(t *testing.T) {
+	const cards = 100
+	ways := []struct {
+		name string
+		send func(t *testing.T, svc *payments.Service, c models.Customer, number, address string) error
+	}{
+		{"paying", func(t *testing.T, svc *payments.Service, c models.Customer, number, address string) error {
+			_, err := svc.PayOnline(t.Context(), audit.Contact(c), c, from(number, address))
+			return err
+		}},
+		{"saving", func(t *testing.T, svc *payments.Service, c models.Customer, number, address string) error {
+			_, err := svc.SaveMethod(t.Context(), audit.Contact(c), c,
+				payments.MethodChoice{Method: models.MethodCard, Token: card(number), From: address})
+			return err
+		}},
+	}
+	sources := []struct {
+		name    string
+		address func(i int) string
+		most    int
+		says    string
+		until   time.Duration
+	}{
+		{"from one network", func(int) string { return somewhere }, 5,
+			"Too many cards have been declined from your network. Try again in an hour.", time.Hour},
+		{"for one customer", func(i int) string { return fmt.Sprintf("192.0.2.%d", i+1) }, 10,
+			"Too many cards have been declined lately. Try again in 24 hours.", 24 * time.Hour},
+		{"from no address known", func(int) string { return "" }, 10,
+			"Too many cards have been declined lately. Try again in 24 hours.", 24 * time.Hour},
+	}
+	for _, way := range ways {
+		for _, source := range sources {
+			t.Run(way.name+" "+source.name, func(t *testing.T) {
+				w := newWorld(t)
+				harbor, _, _ := harborOwes(t, w)
+				prov := &slowly{online: stand(), over: func() { time.Sleep(20 * time.Millisecond) }}
+				svc := paying(t, w, prov)
+				answers := make([]error, cards)
+				var all sync.WaitGroup
+				for i := range cards {
+					all.Go(func() { answers[i] = way.send(t, svc, harbor, cardDeclined, source.address(i)) })
+				}
+				all.Wait()
+
+				declined := 0
+				for _, err := range append(answers, way.send(t, svc, harbor, cardPays, source.address(0))) {
+					if e, ok := apierr.As(err); ok && e.Code == apierr.CodePaymentFailed {
+						declined++
+						continue
+					}
+					if says, until := refusedFor(t, err); says != source.says || !until.Equal(w.clock.Add(source.until)) {
+						t.Errorf("refused saying %q, until %v", says, until)
+					}
+				}
+				if asked := int(prov.cards.Load()); asked != source.most || declined != source.most {
+					t.Errorf("the provider was asked about %d cards and declined %d, want %d", asked, declined, source.most)
+				}
+				if way.name == "paying" && w.tries(t) != int64(source.most) {
+					t.Errorf("%d tries written down, want %d", w.tries(t), source.most)
+				}
+			})
+		}
+	}
+}
+
+// Only a card that was declined, or could not be used, counts. One that
+// pays or is saved leaves both limits as they were, and so does one whose
+// bank wants it approved, one the provider could not be asked about, and
+// one whose page was closed while it waited for the cards before it.
+func TestWhatCountsAsNoDecline(t *testing.T) {
+	const times = 11 // more than either limit lets be declined
+	pays := func(number string) func(context.Context, *payments.Service, models.Customer) error {
+		return func(ctx context.Context, svc *payments.Service, c models.Customer) error {
+			in := from(number, somewhere)
+			in.Amount = 5000
+			_, err := svc.PayOnline(ctx, audit.Contact(c), c, in)
+			return err
+		}
+	}
+	tests := []struct {
+		name string
+		send func(context.Context, *payments.Service, models.Customer) error
+		out  error // what asking the provider fails with
+		want apierr.Code
+	}{
+		{"one that pays", pays(cardPays), nil, ""},
+		{"one that is saved", func(ctx context.Context, svc *payments.Service, c models.Customer) error {
+			_, err := svc.SaveMethod(ctx, audit.Contact(c), c,
+				payments.MethodChoice{Method: models.MethodCard, Token: card(cardPays), From: somewhere})
+			return err
+		}, nil, ""},
+		{"one to approve", pays(cardApproves), nil, apierr.CodePaymentRequiresAction},
+		{"one nobody answered for", pays(cardPays), provider.ErrUnavailable, apierr.CodeUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, _, _ := harborOwes(t, w)
+			prov := &slowly{online: stand(), over: func() {}}
+			svc := paying(t, w, prov)
+			prov.payErr = tt.out
+			for i := range times {
+				err := tt.send(t.Context(), svc, harbor)
+				if e, _ := apierr.As(err); (err != nil) != (tt.want != "") || err != nil && (e == nil || e.Code != tt.want) {
+					t.Fatalf("card %d = %v, want %q", i+1, err, tt.want)
+				}
+			}
+			prov.payErr = nil
+			for range 5 {
+				w.declinedWith(t, pays(cardDeclined)(t.Context(), svc, harbor), http.StatusPaymentRequired, apierr.CodePaymentFailed)
+			}
+			refusedFor(t, pays(cardPays)(t.Context(), svc, harbor))
+		})
+	}
+}
+
+// A card whose page is closed while it waits for those before it is tried
+// no more, and counts for nothing: the ones before it are answered as they
+// would have been, and so is the next.
+func TestACardGivenUpWhileItWaits(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// ahead is the address of each card on its way, and address the
+		// waiting one's.
+		ahead   func(i int) string
+		most    int
+		address string
+	}{
+		{"for its network's", func(int) string { return somewhere }, 5, somewhere},
+		{"for its customer's", func(i int) string { return fmt.Sprintf("192.0.2.%d", i+1) }, 10, somewhere},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, _, _ := harborOwes(t, w)
+			with, let := make(chan struct{}), make(chan struct{})
+			prov := &slowly{online: stand(), over: func() {
+				with <- struct{}{}
+				<-let
+			}}
+			svc := paying(t, w, prov)
+			pay := func(ctx context.Context, number, address string) error {
+				_, err := svc.PayOnline(ctx, audit.Contact(harbor), harbor, from(number, address))
+				return err
+			}
+			answers := make([]error, tt.most)
+			var all sync.WaitGroup
+			for i := range tt.most {
+				all.Go(func() { answers[i] = pay(t.Context(), cardDeclined, tt.ahead(i)) })
+			}
+			for range tt.most {
+				<-with
+			}
+			gone, leave := context.WithCancel(t.Context())
+			leave()
+			err := pay(gone, cardPays, tt.address)
+			if _, ok := apierr.As(err); ok || !errors.Is(err, context.Canceled) {
+				t.Errorf("got %v, want it given up", err)
+			}
+			close(let)
+			all.Wait()
+			for i, err := range answers {
+				if e, ok := apierr.As(err); !ok || e.Code != apierr.CodePaymentFailed {
+					t.Errorf("card %d = %v, want it declined", i+1, err)
+				}
+			}
+			if asked := int(prov.cards.Load()); asked != tt.most {
+				t.Errorf("the provider was asked about %d cards, want %d", asked, tt.most)
+			}
+			refusedFor(t, pay(t.Context(), cardPays, tt.address))
+		})
 	}
 }

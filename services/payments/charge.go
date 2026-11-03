@@ -117,7 +117,7 @@ type ChargeChoice struct {
 // (provider.CodeAuthenticationRequired): they pay the invoice themselves.
 // Nothing is charged either way, and the try keeps why.
 // Declines are not counted against the customer, as a customer's own are
-// (tooManyDeclined): staff try one card, once, not card numbers.
+// (tryCard): staff try one card, once, not card numbers.
 func (s *Service) Charge(ctx context.Context, by audit.Actor, number string, in ChargeChoice) (*Outcome, error) {
 	if !in.Agreed {
 		return nil, invalid("agreed", "Tick that the customer agreed to this charge.")
