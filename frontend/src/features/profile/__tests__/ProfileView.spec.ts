@@ -132,6 +132,55 @@ describe("Your profile", () => {
     expect(saves(w).disabled).toBe(true);
   });
 
+  // needsPassword refuses a change of the details until the password has been typed again, and then saves what is sent.
+  const needsPassword = (typed: { again: boolean }): Answers => ({
+    "PATCH /admin/profile": () =>
+      typed.again
+        ? json({ ...sam, ...(sent(fetchMock, "PATCH /admin/profile") as object) })
+        : json({ error: "For this, type your password again.", code: "recent_sign_in_required" }, 403),
+    // The session answers with whoever is signed in, whom the page then has anew.
+    "POST /admin/sessions/current/confirmations": () => {
+      typed.again = true;
+      return json({ staff: { ...sam, recent_until: "2026-12-08T17:15:00Z" } }, 201);
+    },
+  });
+  const patches = () => asked(fetchMock).filter((a) => a === "PATCH /admin/profile");
+
+  it("asks for the password again before another email, and saves what was typed once it is", async () => {
+    const w = await open(sam, "/profile", needsPassword({ again: false }));
+    await field(w, "Name").setValue("Samantha Ortiz");
+    await field(w, "Email").setValue("samantha@harborpine.example");
+    await details(w).trigger("submit");
+    await flushPromises();
+    const session = useAdminSessionStore();
+    expect([session.confirming, saves(w).disabled, toasts()]).toEqual([true, true, []]);
+
+    await session.confirm("harbor-lantern-41");
+    session.answered(true);
+    await flushPromises();
+    expect(patches()).toHaveLength(2);
+    expect(sent(fetchMock, "PATCH /admin/profile")).toEqual({
+      name: "Samantha Ortiz",
+      email: "samantha@harborpine.example",
+    });
+    expect(toasts()).toEqual([["success", "Saved."]]);
+    expect(session.me).toMatchObject({ name: "Samantha Ortiz", email: "samantha@harborpine.example" });
+    expect(details(w).find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it("saves nothing once the password is put aside, says so, and keeps what was typed", async () => {
+    const w = await open(sam, "/profile", needsPassword({ again: false }));
+    await field(w, "Email").setValue("samantha@harborpine.example");
+    await details(w).trigger("submit");
+    await flushPromises();
+    useAdminSessionStore().answered(false);
+    await flushPromises();
+    expect(patches()).toHaveLength(1);
+    expect(details(w).get('[role="alert"]').text()).toBe("For this, type your password again.");
+    expect(field(w, "Email").element.value).toBe("samantha@harborpine.example");
+    expect([toasts(), useAdminSessionStore().me?.email, saves(w).disabled]).toEqual([[], sam.email, false]);
+  });
+
   it.each([
     ["Name", "name", "Type a name."],
     ["Email", "email", "“samantha@” is not an email address."],

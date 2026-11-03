@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
@@ -78,6 +79,58 @@ func TestTheProfile(t *testing.T) {
 		t.Fatalf("signed out of %+v", ended)
 	}
 	a.signIn("lchen", "copper-harbor-62-elm", phoneUA)
+}
+
+// A session left open changes nothing about where password resets go: another
+// email address needs the password typed in the last fifteen minutes, as the
+// team, the keys and the rest behind it do, and until then a reset is sent
+// where it was. A new name alone is saved without it.
+func TestAnotherEmailAddressAsksForThePasswordAgain(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	admin := a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	if err := a.db.Model(&models.StaffSession{}).Where("1 = 1").
+		Update("recent_auth_at", time.Now().Add(-16*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	entries := a.rows(&models.Activity{})
+	kept := func() models.Staff {
+		t.Helper()
+		var m models.Staff
+		if err := a.db.First(&m, admin.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	change := request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: sam,
+		body: map[string]string{"name": "Samantha Ortiz", "email": "samantha@harborpine.example"}}
+
+	expect(t, a.do(change), http.StatusForbidden, "recent_sign_in_required")
+	if m := kept(); m.Name != "Sam Ortiz" || m.Email != admin.Email || a.rows(&models.Activity{}) != entries {
+		t.Fatalf("refused, and yet %s <%s>, with %d entries on the trail", m.Name, m.Email, a.rows(&models.Activity{}))
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets",
+		body: map[string]string{"username": "sortiz"}}), http.StatusOK, "")
+	if _, e := a.resetLink(admin.ID); e.ToAddress != admin.Email {
+		t.Fatalf("the reset went to %s, want %s", e.ToAddress, admin.Email)
+	}
+	emails := a.rows(&models.Email{})
+
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: sam,
+		body: map[string]string{"name": "Sam Ortiz-Bell", "email": admin.Email}}), http.StatusOK, "")
+	if m := kept(); m.Name != "Sam Ortiz-Bell" {
+		t.Fatalf("named %q", m.Name)
+	}
+
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/sessions/current/confirmations", cookie: sam,
+		body: map[string]string{"password": samPassword}}), http.StatusCreated, "")
+	expect(t, a.do(change), http.StatusOK, "")
+	if m := kept(); m.Name != "Samantha Ortiz" || m.Email != "samantha@harborpine.example" {
+		t.Fatalf("kept %s <%s>", m.Name, m.Email)
+	}
+	if n := a.rows(&models.Email{}); n != emails {
+		t.Fatalf("%d emails, want the %d there were: nobody is written to about it", n, emails)
+	}
 }
 
 // The emails to staff somebody gets are each on until they turn them off,

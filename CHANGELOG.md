@@ -18,7 +18,7 @@ release notes from pull request labels, not here.
 * [FEATURE] `billcycle admins` adds an Admin, or gives somebody a temporary password, on the server.
 * [FEATURE] Staff sign in to admin with a username and password. Five wrong passwords in a row lock the account for 15 minutes, and a session ends after an hour unused or 12 hours at most.
 * [FEATURE] Somebody given a temporary password chooses their own at their first sign-in, against rules checked as they type.
-* [FEATURE] Your profile: your name and email, your password, and where you are signed in, with a way to sign out anywhere else.
+* [FEATURE] Your profile: your name and email, your password, and where you are signed in, with a way to sign out anywhere else. Password resets go to your email, so another one asks for your password again unless you typed it in the last 15 minutes.
 * [FEATURE] Settings › Team adds people with a role and a temporary password, changes roles, unlocks and turns accounts off; Settings › Roles shows what each role can do.
 * [FEATURE] Settings › General keeps the business's name, address and tax number, how customers reach it, its time zone and how dates are written, and whether customers are billed in one currency or choose from those offered. Each setting says who last changed it, and a new time zone says what moves with it before it is saved.
 * [FEATURE] Settings › Sending mail sets who email is from, the server it goes through and how long an email is tried again. Send a test tries what is typed before it is saved, and the server's password is kept sealed and never shown again.

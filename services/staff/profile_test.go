@@ -54,6 +54,60 @@ func TestUpdateProfile(t *testing.T) {
 	}
 }
 
+// Where password resets go is changed by somebody who typed the password
+// lately, and by nobody else at a session left open: until it is typed again
+// neither the address nor the name sent with it changes. A name on its own
+// asks for nothing.
+func TestAnotherEmailAddressNeedsThePasswordTypedLately(t *testing.T) {
+	const old, another = "lchen@harborpine.example", "lee@harborpine.example"
+	tests := []struct {
+		name string
+		// since is how long ago the password was typed.
+		since time.Duration
+		in    Profile
+		want  apierr.Code
+	}{
+		{"another address, the password typed just now", 0, Profile{Name: "Lee Chen", Email: another}, ""},
+		{"another address, in its last second", RecentWindow - time.Second, Profile{Name: "Lee Chen", Email: another}, ""},
+		{"another address, sixteen minutes on", 16 * time.Minute, Profile{Name: "Lee Chen", Email: another}, apierr.CodeRecentSignInRequired},
+		{"both, sixteen minutes on", 16 * time.Minute, Profile{Name: "Lee Chen-Park", Email: another}, apierr.CodeRecentSignInRequired},
+		{"the name alone, sixteen minutes on", 16 * time.Minute, Profile{Name: "Lee Chen-Park", Email: old}, ""},
+		{"nothing, sixteen minutes on", 16 * time.Minute, Profile{Name: "Lee Chen", Email: old}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			if lee.Email != old {
+				t.Fatalf("the address before is %s, want %s", lee.Email, old)
+			}
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			c.advance(tt.since)
+			before := footprint(t, gdb, lee.ID)
+
+			got, err := s.UpdateProfile(t.Context(), &in.Principal, tt.in)
+			if tt.want == "" {
+				if err != nil || got.Name != tt.in.Name || got.Email != tt.in.Email {
+					t.Fatalf("UpdateProfile = %+v, %v; want %+v", got, err, tt.in)
+				}
+				return
+			}
+			wantCode(t, err, tt.want)
+			unchanged(t, gdb, lee.ID, before)
+
+			// Typed again, the same change is made.
+			confirmed, err := s.ConfirmPassword(t.Context(), &in.Principal, leePassword, laptop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := s.UpdateProfile(t.Context(), confirmed, tt.in); err != nil || got.Email != another {
+				t.Fatalf("UpdateProfile once the password is typed = %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestProfilesThatAreRefused(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c)
