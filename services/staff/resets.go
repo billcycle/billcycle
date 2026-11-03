@@ -58,9 +58,10 @@ type Mailer interface {
 // nothing of who has an account; what was done goes to the log.
 //
 // The bounds are counted before the account is looked for, so they too
-// answer alike for a username nobody has. Within them, the answer takes a
-// moment longer when a link is queued; with so few tries allowed from one
-// network, that is no way to tell who has an account.
+// answer alike for a username nobody has. Making a link and queuing its email
+// takes a moment that finding nobody does not, so the answer is given as
+// long after it was asked for either way (utils.Evenly): the time it takes
+// says no more than its words do.
 func (s *Service) RequestReset(ctx context.Context, username string, client Client) error {
 	username = NormalizeUsername(username)
 	if username == "" {
@@ -69,6 +70,12 @@ func (s *Service) RequestReset(ctx context.Context, username string, client Clie
 	if client.IP != "" && !s.limits.Take("staff-reset:addr:"+ratelimit.Network(client.IP), resetsPerNetwork, resetWindow) {
 		return apierr.RateLimited("Too many reset links have been asked for from your network. Try again in a few minutes.")
 	}
+	return utils.Evenly(ctx, s.wait, func() error { return s.requestReset(ctx, username) })
+}
+
+// requestReset sends the reset link asked for to the account with username,
+// where there is one to send it to (RequestReset).
+func (s *Service) requestReset(ctx context.Context, username string) error {
 	if len(username) > maxUsername {
 		return nil // nobody has one so long
 	}

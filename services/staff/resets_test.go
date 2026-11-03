@@ -72,7 +72,7 @@ func (p *postbox) last(t *testing.T) (billmail.Message, string) {
 const resetPage = "https://billing.fjord.example/admin/reset"
 
 func newResetService(gdb *gorm.DB, c *clock, box *postbox) *Service {
-	return New(gdb, Options{Now: c.now, Mailer: box, ResetURL: resetPage}, testsupport.Logger())
+	return New(gdb, Options{Now: c.now, Mailer: box, ResetURL: resetPage, Wait: noWait}, testsupport.Logger())
 }
 
 func TestAResetLinkIsSent(t *testing.T) {
@@ -152,6 +152,48 @@ func TestAResetLinkIsNotSentToEveryone(t *testing.T) {
 	s := newResetService(openDB(t), newClock(), &postbox{})
 	if err := s.RequestReset(t.Context(), "  ", laptop); codeOf(err) != apierr.CodeValidation || detail(err, "field") != "username" {
 		t.Fatalf("no username: %v", err)
+	}
+}
+
+// Asking for a reset link is answered as long after it was asked for whoever
+// has the username, and whatever was done: the time an answer takes says no
+// more than its words. A request given up is waited for no longer.
+func TestAskingForAResetTakesAsLongForEverybody(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newResetService(gdb, c, box)
+	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	off := addStaff(t, gdb, c, "sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	if err := gdb.Model(off).Update("disabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, username string
+		sent           int
+	}{
+		{"somebody", "lchen", 1},
+		{"somebody turned off", "sam", 0},
+		{"nobody", "guess", 0},
+		{"a name nobody can have", strings.Repeat("a", maxUsername+1), 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			held, before := &waits{}, len(box.all())
+			s.wait = held.wait
+			came := time.Now()
+			if err := s.RequestReset(t.Context(), tt.username, phone); err != nil {
+				t.Fatal(err)
+			}
+			took := time.Since(came)
+			if len(held.asked) != 1 || held.asked[0] > utils.AnswerAfter || held.asked[0]+took < utils.AnswerAfter {
+				t.Fatalf("answered after %s and a wait of %s, want %s in all", took, held.asked, utils.AnswerAfter)
+			}
+			if sent := len(box.all()) - before; sent != tt.sent {
+				t.Fatalf("%d sent, want %d", sent, tt.sent)
+			}
+			held.gone = context.Canceled
+			if err := s.RequestReset(t.Context(), tt.username, phone); !errors.Is(err, context.Canceled) {
+				t.Fatalf("given up = %v", err)
+			}
+		})
 	}
 }
 

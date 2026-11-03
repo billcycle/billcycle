@@ -270,8 +270,11 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		t.Fatal(err)
 	}
 	outbox := mail.NewOutbox(keys, renderer, nil)
-	svc := staff.New(gdb, staff.Options{Settings: store, Mailer: outbox, ResetURL: cfg.App.PublicURL + "/admin/reset"},
-		log)
+	// Nobody's answer is waited for here, as both would have it (utils.Evenly).
+	noWait := func(context.Context, time.Duration) error { return nil }
+	svc := staff.New(gdb, staff.Options{
+		Settings: store, Mailer: outbox, ResetURL: cfg.App.PublicURL + "/admin/reset", Wait: noWait,
+	}, log)
 	worker := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
 	configure := func(v settings.Values) {
 		worker.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))
@@ -305,7 +308,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// The portal as main builds it, with its links opening the site's
 	// sign-in page, and inviting the contacts of the customers added.
 	customerSignIn := portal.New(gdb, portal.Options{
-		Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store,
+		Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link", Settings: store, Wait: noWait,
 	}, log)
 	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn, Files: kept}, log)
 

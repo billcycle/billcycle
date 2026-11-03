@@ -41,9 +41,10 @@ import (
 // of who is a customer; what was done goes to the log.
 //
 // The bounds are counted before the person is looked for, so they too
-// answer alike for an address nobody has. Within them, the answer takes a
-// moment longer when a link is queued; with so few allowed from one network,
-// that is no way to tell who is a customer.
+// answer alike for an address nobody has. Making a link and queuing its email
+// takes a moment that finding nobody does not, so the answer is given as
+// long after it was asked for either way (utils.Evenly): the time it takes
+// says no more than its words do.
 func (s *Service) AskLink(ctx context.Context, email string, remember bool, client Client) error {
 	email = strings.TrimSpace(email)
 	switch {
@@ -56,6 +57,12 @@ func (s *Service) AskLink(ctx context.Context, email string, remember bool, clie
 	if client.IP != "" && !s.limits.Take("portal-link:addr:"+ratelimit.Network(client.IP), linksPerNetwork, linkWindow) {
 		return apierr.RateLimited("Too many sign-in links have been asked for from your network. Try again in a few minutes.")
 	}
+	return utils.Evenly(ctx, s.wait, func() error { return s.askLink(ctx, email, remember) })
+}
+
+// askLink sends the link asked for to email, where there is somebody to
+// send one to (AskLink).
+func (s *Service) askLink(ctx context.Context, email string, remember bool) error {
 	key := utils.FoldEmail(email)
 	if !s.limits.Take("portal-link:email:"+key, linksPerAddress, linkWindow) {
 		s.log.Warn("sign-in link not sent: asked for too often", "email", email)

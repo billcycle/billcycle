@@ -14,7 +14,9 @@
 package portal
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +88,51 @@ func TestALinkNeedsAnAddress(t *testing.T) {
 		if codeOf(err) != apierr.CodeValidation || detail(err, "field") != "email" {
 			t.Fatalf("AskLink(%q) = %v, want the email refused", email, err)
 		}
+	}
+}
+
+// Asking for a sign-in link is answered as long after it was asked for
+// whoever has the address, and whatever was done: the time an answer takes
+// says no more than its words. A request given up is waited for no longer.
+func TestAskingForALinkTakesAsLongForEverybody(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	harbor(t, gdb, c)
+	for i, tt := range []struct {
+		name, email string
+		// before is how many times it was asked for already.
+		before, sent int
+	}{
+		{"somebody", "office@harborpine.example", 0, 1},
+		{"nobody", "nobody@harborpine.example", 0, 0},
+		{"somebody asked for too often", "office@harborpine.example", linksPerAddress, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			from := Client{IP: fmt.Sprintf("192.0.2.%d", i+1)}
+			held := &waits{}
+			s.wait = held.wait
+			for range tt.before {
+				if err := s.AskLink(t.Context(), tt.email, false, from); err != nil {
+					t.Fatal(err)
+				}
+			}
+			held.asked = nil
+			before, came := len(box.all()), time.Now()
+			if err := s.AskLink(t.Context(), tt.email, false, from); err != nil {
+				t.Fatal(err)
+			}
+			took := time.Since(came)
+			if len(held.asked) != 1 || held.asked[0] > utils.AnswerAfter || held.asked[0]+took < utils.AnswerAfter {
+				t.Fatalf("answered after %s and a wait of %s, want %s in all", took, held.asked, utils.AnswerAfter)
+			}
+			if sent := len(box.all()) - before; sent != tt.sent {
+				t.Fatalf("%d sent, want %d", sent, tt.sent)
+			}
+			held.gone = context.Canceled
+			if err := s.AskLink(t.Context(), tt.email, false, from); !errors.Is(err, context.Canceled) {
+				t.Fatalf("given up = %v", err)
+			}
+		})
 	}
 }
 

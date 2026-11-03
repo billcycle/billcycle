@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The limits on sessions and sign-ins that no setting changes.
@@ -120,6 +121,9 @@ type Options struct {
 	// end with it: enough for a test, and for the command line, which
 	// seals nothing.
 	Keys Keys
+	// Wait is how asking for a reset link waits until it is answered
+	// (RequestReset); nil goes by the clock.
+	Wait utils.Waiter
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
@@ -139,6 +143,7 @@ type Service struct {
 	resetURL string
 	runs     Runs
 	more     func(context.Context) error
+	wait     utils.Waiter
 	now      func() time.Time
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
@@ -175,9 +180,13 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if keys == nil {
 		keys = ownKeys()
 	}
+	wait := opts.Wait
+	if wait == nil {
+		wait = utils.Wait
+	}
 	return &Service{
 		db: gdb, settings: rules, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs,
-		more: opts.AlsoSweep, now: now,
+		more: opts.AlsoSweep, wait: wait, now: now,
 		log:     log.With("component", "staff"),
 		unknown: password.NewUnknownLocks(), hasher: hasher, keys: keys,
 		tries:      password.NewTries(limits, "staff-password", failuresPerNetwork, failureWindow),
