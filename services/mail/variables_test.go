@@ -22,6 +22,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
+
+	"github.com/billcycle/billcycle/models"
 )
 
 // Every email the outbox writes is a kind the registry declares, once; and
@@ -189,6 +192,9 @@ func TestBillCyclesTemplatesPassTheChecks(t *testing.T) {
 			}
 			if err := Check(subjects[k.Name], string(src), k.Vocabulary(), k.RequiredAll()); err != nil {
 				t.Error(err)
+			}
+			if n := utf8.RuneCountInString(subjects[k.Name]); n > models.MaxTemplateSubject {
+				t.Errorf("its subject is %d characters, and a save takes %d", n, models.MaxTemplateSubject)
 			}
 		})
 	}

@@ -19,8 +19,10 @@ import "time"
 // tags say.
 const (
 	// MaxTemplateSubject is the longest a template's subject may be, as
-	// typed: an email's subject is kept to the same length once written.
-	MaxTemplateSubject = 255
+	// typed. It is longer than an email's own, as it holds the words for
+	// every case the email is sent in, of which one is written: BillCycle's
+	// longest come to some 350.
+	MaxTemplateSubject = 1000
 	// MaxTemplateEditor is the most of an editor's name the row keeps.
 	MaxTemplateEditor = 255
 )
@@ -43,7 +45,7 @@ type EmailTemplate struct {
 	Language string `gorm:"column:language;size:16;not null;uniqueIndex:idx_email_templates_kind_language,priority:2"`
 	// Subject is its subject, at most MaxTemplateSubject bytes, and HTML the
 	// whole email, at most services/mail's MaxTemplate.
-	Subject string `gorm:"column:subject;size:255;not null"`
+	Subject string `gorm:"column:subject;size:1000;not null"`
 	HTML    string `gorm:"column:html;type:text;not null"`
 	// UpdatedByID and UpdatedBy are who saved it last, UpdatedBy as they
 	// were named then; UpdatedByID is 0 for nobody on the team.

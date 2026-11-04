@@ -345,3 +345,4 @@ release notes from pull request labels, not here.
 * [BUGFIX] Admin's pages no longer slide sideways in a window about 1,000 pixels wide, such as a tablet's held sideways. The search field gives up room there, and then the page's name in the bar is cut short, where the account button was pushed out of sight.
 * [BUGFIX] On a small phone, the portal's pages no longer slide sideways while a quote waits for an answer.
 * [BUGFIX] A large import no longer stops on MySQL and MariaDB with "Can't create more than max_prepared_stmt_count statements", nor takes gigabytes of memory with SQLite.
+* [BUGFIX] The templates of two autopay emails can be saved: BillCycle's own subjects for them were longer than a save took.
