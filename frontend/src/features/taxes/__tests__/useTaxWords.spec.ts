@@ -5,6 +5,7 @@ import { createApp, defineComponent, h } from "vue";
 import type { Applied, Tax } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { i18n } from "@/i18n";
+import { setBusinessZone } from "@/utils/dates";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -97,7 +98,7 @@ describe("sales tax in words", () => {
     expect(w.words(tax({}), nh)).toBe("");
   });
 
-  it("says what is on file of a certificate, against the business's day or the browser's", () => {
+  it("says what is on file of a certificate, against the business's day", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
     const w = words();
     expect(w.certificate("", "", "2026-12-08")).toBe("No certificate on file");
@@ -105,8 +106,20 @@ describe("sales tax in words", () => {
     expect(w.certificate("E-1", "", "2026-12-08")).toBe("Certificate E-1");
     expect(w.certificate("E-1", "2026-12-08", "2026-12-08")).toBe("Certificate E-1, until Dec 8");
     expect(w.certificate("E-1", "2026-12-07", "2026-12-08")).toBe("Certificate E-1, expired Dec 7");
-    expect(w.certificate("E-1", "2027-06-30", "2027-07-01")).toBe("Certificate E-1, expired Jun 30, 2027");
+    expect(w.certificate("E-1", "2027-06-30", "2027-07-01")).toBe("Certificate E-1, expired Jun 30");
     expect(w.certificate("E-1", "2027-06-30")).toBe("Certificate E-1, until Jun 30, 2027");
     expect(w.certificate("E-1", "2026-12-07")).toBe("Certificate E-1, expired Dec 7");
+  });
+
+  it("holds a certificate through its last day where the business is", () => {
+    // Half past ten at night on the 7th in New York, and nine in the morning of the 8th in Kolkata.
+    vi.useFakeTimers({ now: new Date("2026-12-08T03:30:00Z"), toFake: ["Date"] });
+    const w = words();
+    setBusinessZone("America/New_York");
+    expect(w.certificate("E-1", "2026-12-07")).toBe("Certificate E-1, until Dec 7");
+    expect(w.certificate("E-1", "2026-12-06")).toBe("Certificate E-1, expired Dec 6");
+    setBusinessZone("Asia/Kolkata");
+    expect(w.certificate("E-1", "2026-12-07")).toBe("Certificate E-1, expired Dec 7");
+    expect(w.certificate("E-1", "2026-12-08")).toBe("Certificate E-1, until Dec 8");
   });
 });

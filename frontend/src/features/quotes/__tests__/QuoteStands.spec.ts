@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HistoryEntry } from "@/features/invoices/api";
 import type { Standing } from "@/features/quotes/api";
 import QuoteStands from "@/features/quotes/components/QuoteStands.vue";
+import { setBusinessZone } from "@/utils/dates";
 
 beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
 afterEach(() => vi.useRealTimers());
@@ -98,5 +99,19 @@ describe("where a quote stands", () => {
       "Reminder sent: ",
       "Sent to  by Alex Rivera; not viewed yet",
     ]);
+  });
+
+  it("counts what a reminder had left from the day it went where the business is, wherever the browser is", () => {
+    vi.setSystemTime(new Date("2026-12-12T12:00:00Z"));
+    const reminded = [
+      entry("quotes.reminded", { valid_until: "2026-12-16" }, undefined, {
+        ...system,
+        occurred_at: "2026-12-08T20:00:00Z",
+      }),
+    ];
+    setBusinessZone("Pacific/Auckland");
+    expect(said(reminded)).toEqual([["Reminder sent: a week left", "Dec 9, 9:00 AM", ""]]);
+    setBusinessZone("America/New_York");
+    expect(said(reminded)).toEqual([["Reminder sent: 8 days left", "Dec 8, 3:00 PM", ""]]);
   });
 });

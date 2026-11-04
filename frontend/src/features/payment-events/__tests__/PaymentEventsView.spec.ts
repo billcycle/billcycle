@@ -10,6 +10,7 @@ import PaymentEventsView from "@/features/payment-events/PaymentEventsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useFailedEventsStore } from "@/stores/failedEvents";
 import { useToastsStore } from "@/stores/toasts";
+import { setBusinessZone } from "@/utils/dates";
 
 import {
   at,
@@ -660,6 +661,22 @@ describe("A payment event's panel", () => {
     expect(panel().querySelector(".alert-danger")!.textContent).toBe("There is no payment event evt_none.");
   });
 
+  it("times the last try by the day where the business is, wherever the browser is", async () => {
+    // Half past ten at night on the 7th in New York, and nine in the morning of the 8th in Kolkata.
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    const received_at = "2026-12-07T14:11:00Z";
+    const tried = detail({ ...succeeded, received_at });
+    serve(page([tried]), { [tried.event]: tried });
+    setBusinessZone("America/New_York");
+    const w = await open(`/payment-events/${tried.event}`);
+    expect(facts().find(([what]) => what === "Tries")).toEqual(["Tries", "1, at 9:11 AM"]);
+    expect(rows(w)[0]![0]).toBe("Today, 9:11 AM");
+    setBusinessZone("Asia/Kolkata");
+    await flushPromises();
+    expect(facts().find(([what]) => what === "Tries")).toEqual(["Tries", "1, on Dec 7 at 7:41 PM"]);
+    expect(rows(w)[0]![0]).toBe("Yesterday, 7:41 PM");
+  });
+
   it("replays an event once what made it fail is put right, and says the dispute is now on its payment", async () => {
     serve(everything, records, oneFailed, (method, path) =>
       method === "POST" && path === "/api/v1/admin/payment-events/evt_1QdXr2Ke8bT4Lw2e/replays"
@@ -872,6 +889,17 @@ describe("The log", () => {
       '"2026-12-03","13:02","Stripe","evt_1QdXr2Ke8bT4Lw2e","charge.dispute.created","A customer disputed a payment","Driftwood Marine Supply · $220.00","Failed"',
     );
     expect(got.at(-1)).toBe("");
+  });
+
+  it("gives each event's day and time where the business is, in a file named by the day it is there", async () => {
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    setBusinessZone("America/New_York");
+    serve(page([event("evt_1", { received_at: "2026-12-08T02:05:00Z" })]));
+    const w = await open();
+    await w.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(saved!.name).toBe("payment-events-2026-12-07.csv");
+    expect((await lines())[1]).toMatch(/^"2026-12-07","21:05","Stripe","evt_1",/);
   });
 
   it("says when the events could not be read for it", async () => {

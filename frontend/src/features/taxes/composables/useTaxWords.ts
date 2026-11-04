@@ -3,7 +3,7 @@ import { useI18n } from "vue-i18n";
 
 import { usStates } from "@/content/places";
 import type { Applied, Tax } from "@/features/taxes/api";
-import { calendarDay, localDay } from "@/utils/dates";
+import { businessToday, calendarDay } from "@/utils/dates";
 
 // useTaxWords says sales tax as the pages write it: a state by its name, a rate as a percentage in the interface's
 // language ("6.5%"), each rate a customer pays by its name and rate ("Vermont sales tax 6%", "Burlington local tax 1%"),
@@ -79,15 +79,16 @@ export function useTaxWords() {
   }
 
   // certificate is what is on file of an exemption certificate: its number and the last day it holds, that it has
-  // expired, or that there is none. today is the business's day, when the page has it, and the browser's otherwise.
-  function certificate(number: string, expires: string, today = localDay(new Date().toISOString())): string {
+  // expired, or that there is none. It holds through that day where the business is: today is the business's, as the
+  // server said it where the page has that, or as its time zone makes it.
+  function certificate(number: string, expires: string, today = businessToday()): string {
     if (!number) {
       return t("taxes.noCertificate");
     }
     if (!expires) {
       return t("taxes.certificate", { number });
     }
-    const date = calendarDay(expires);
+    const date = calendarDay(expires, today);
     return expires < today
       ? t("taxes.certificateExpired", { number, date })
       : t("taxes.certificateUntil", { number, date });

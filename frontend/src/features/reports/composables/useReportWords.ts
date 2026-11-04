@@ -86,7 +86,7 @@ export function useReportWords() {
 
   // day is a day as the pages write it, with its year when it is not the year of the report's today: "Jan 15", "Jan 1,
   // 2027".
-  const day = (d: string, today: string): string => calendarDay(d, new Date(Number(today.slice(0, 4)), 6, 1));
+  const day = (d: string, today: string): string => calendarDay(d, today);
 
   // happened is what happened to a subscription's monthly recurring, on the day it did, as What changed says it:
   // "Started Jan 15", "Paused Mar 3, until Jan 1, 2027", "Cancelled Dec 4, ends Dec 31".

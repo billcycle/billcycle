@@ -8,13 +8,13 @@ import BasePager from "@/components/BasePager.vue";
 import ActivityView from "@/features/activity/ActivityView.vue";
 import type { Choices, Entry, EntryPage } from "@/features/activity/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { setBusinessZone } from "@/utils/dates";
 
 import { at, byJuniper, bySystem, entry, harbor } from "./entries";
 
 // The tests run at 5 PM on Dec 7 wherever they run, so that the days and times read the same in every time zone: today
 // and yesterday, and Dec 2 before them. Bootstrap's panel opens and closes on the same clock, a few moments at a time.
 const NOW = new Date(2026, 11, 7, 17, 0);
-const DAY = 86_400_000;
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -107,8 +107,9 @@ const lists = () =>
     .map(([input]) => new URL(String(input), "http://billcycle.test"))
     .filter((url) => url.pathname === "/api/v1/admin/activity")
     .map((url) => Object.fromEntries(url.searchParams));
-// ago is the time days before from, as the When filter asks for it.
-const ago = (days: number, from = NOW) => new Date(from.getTime() - days * DAY).toISOString();
+// start is when the day began that was days before today, as the When filter asks for it: the last 30 days are today and
+// the 29 before it.
+const start = (days: number) => new Date(2026, 11, 7 - days).toISOString();
 
 const reader: Staff = { ...sam, permissions: ["records.read", "customers.read", "settings.read"] };
 const Blank = { template: "<p>page</p>" };
@@ -184,7 +185,7 @@ describe("Activity", () => {
   it("lists the trail by day, newest first: who did what, and the area it is in", async () => {
     serve(page(trail));
     const w = await open();
-    expect(lists()).toEqual([{ since: ago(30), limit: "50", offset: "0" }]);
+    expect(lists()).toEqual([{ since: start(29), limit: "50", offset: "0" }]);
     expect(w.get("h1").text()).toBe("Activity");
     expect(w.get(".bc-head .bc-sub").text()).toBe("Who did what, staff and BillCycle itself, newest first");
     expect(w.get(".bc-head .bc-acts button").text()).toBe("Export CSV");
@@ -245,14 +246,14 @@ describe("Activity", () => {
     await w.get('select[aria-label="Who"]').setValue("sortiz");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/activity?who=sortiz");
-    expect(lists().at(-1)).toEqual({ who: "sortiz", since: ago(30), limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ who: "sortiz", since: start(29), limit: "50", offset: "0" });
     expect(matched(w).text()).toBe("2 entries by Sam Ortiz in the last 30 days");
     expect(entries(w).map((e) => e[2])).toEqual(["Sam Ortiz signed in", "Sam Ortiz added Harbor & Pine Dental"]);
 
     await clear(w)!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/activity");
-    expect(lists().at(-1)).toEqual({ since: ago(30), limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ since: start(29), limit: "50", offset: "0" });
     expect(matched(w).exists()).toBe(false);
     expect(chosen(w, "Who")).toBe("");
   });
@@ -270,8 +271,7 @@ describe("Activity", () => {
     vi.advanceTimersByTime(1);
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/activity?q=harbor");
-    // The clock has moved on while the words were typed.
-    expect(lists().at(-1)).toEqual({ q: "harbor", since: ago(30, new Date()), limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ q: "harbor", since: start(29), limit: "50", offset: "0" });
     expect(matched(w).text()).toBe("1 entry with “harbor” in the last 30 days");
     expect(search().element.value).toBe("  harbor ");
 
@@ -293,12 +293,12 @@ describe("Activity", () => {
     await w.get('select[aria-label="What"]').setValue("settings");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/activity?what=settings");
-    expect(lists().at(-1)).toEqual({ area: "settings", since: ago(30), limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ area: "settings", since: start(29), limit: "50", offset: "0" });
 
     await w.get('select[aria-label="When"]').setValue("last7");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ what: "settings", when: "last7" });
-    expect(lists().at(-1)).toEqual({ area: "settings", since: ago(7), limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ area: "settings", since: start(6), limit: "50", offset: "0" });
     await w.get('select[aria-label="When"]').setValue("thisYear");
     await flushPromises();
     expect(lists().at(-1)!.since).toBe(new Date(2026, 0, 1).toISOString());
@@ -309,6 +309,43 @@ describe("Activity", () => {
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/activity?what=settings");
     expect(lists()).toHaveLength(6);
+  });
+
+  it("asks for whole days where the business is, and heads and times the list by them, once it knows its zone", async () => {
+    // Half past four in the afternoon of the 8th in Auckland.
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    const said = (id: number, occurred_at: string) => entry(id, "staff.signed_in", { occurred_at });
+    serve(page([said(3, "2026-12-07T11:00:00Z"), said(2, "2026-12-07T10:59:00Z"), said(1, "2025-12-31T10:00:00Z")]));
+    const w = await open();
+    setBusinessZone("Pacific/Auckland");
+    await flushPromises();
+    expect(lists().at(-1)).toEqual({ since: "2026-11-08T11:00:00.000Z", limit: "50", offset: "0" });
+    expect(days(w)).toEqual(["Today", "Yesterday", "Wednesday, Dec 31, 2025"]);
+    expect(entries(w).map((e) => e[0])).toEqual(["12:00 AM", "11:59 PM", "11:00 PM"]);
+    await w.get('select[aria-label="When"]').setValue("last7");
+    await flushPromises();
+    expect(lists().at(-1)!.since).toBe("2026-12-01T11:00:00.000Z");
+    await w.get('select[aria-label="When"]').setValue("thisYear");
+    await flushPromises();
+    expect(lists().at(-1)!.since).toBe("2025-12-31T11:00:00.000Z");
+
+    // Another zone whose days begin at another moment has the list read again; the same one told again does not.
+    const read = lists().length;
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    expect(lists().slice(read)).toEqual([{ since: "2026-01-01T05:00:00.000Z", limit: "50", offset: "0" }]);
+    expect(days(w)).toEqual(["Today", "Wednesday, Dec 31, 2025"]);
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    expect(lists()).toHaveLength(read + 1);
+  });
+
+  it("reads the list once where the business's days are the browser's", async () => {
+    serve(page(trail));
+    await open();
+    setBusinessZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    await flushPromises();
+    expect(lists()).toHaveLength(1);
   });
 
   it.each([
@@ -330,7 +367,7 @@ describe("Activity", () => {
     serve(page([]));
     let w = await open("/activity?customer=gone-co&when=last7");
     expect(matched(w).text()).toBe("0 entries about gone-co in the last 7 days");
-    expect(lists().at(-1)).toEqual({ customer: "gone-co", since: ago(7), limit: "50", offset: "0" });
+    expect(lists().at(-1)).toEqual({ customer: "gone-co", since: start(6), limit: "50", offset: "0" });
     wrapper!.unmount();
 
     w = await open("/activity?who=kpark&what=billing");
@@ -612,6 +649,17 @@ describe("Activity's CSV", () => {
     );
     expect(got.at(-1)).toBe("");
     expect(w.find(".alert").exists()).toBe(false);
+  });
+
+  it("gives each entry's day and time where the business is, in a file named by the day it is there", async () => {
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    setBusinessZone("Asia/Kolkata");
+    serve(page([entry(1, "staff.signed_in", { occurred_at: "2026-12-07T20:05:00Z" })]));
+    const w = await open();
+    await w.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(saved!.name).toBe("activity-2026-12-08.csv");
+    expect((await lines())[1]).toBe('"2026-12-08","01:35","Sam Ortiz","Signed in","","Sign-ins","198.51.100.17"');
   });
 
   it("gives just the heading for a trail the filters find nothing in", async () => {

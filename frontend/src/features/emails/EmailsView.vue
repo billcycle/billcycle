@@ -28,7 +28,7 @@ import ResendModal from "@/features/emails/components/ResendModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useToastsStore } from "@/stores/toasts";
-import { shortDay } from "@/utils/dates";
+import { periodStart, shortDay } from "@/utils/dates";
 
 // Emails: everything BillCycle sends, and what became of it, so that staff can answer "did they get it?" and fix the
 // ones that failed. Sent is every email; Outbox is what waits for the mail server, normally nothing; Failed is what the
@@ -110,26 +110,12 @@ watch(words, (typed) => {
 });
 onBeforeUnmount(() => clearTimeout(typing));
 
-function since(w: When, now = new Date()): string | undefined {
-  const day = 86_400_000;
-  switch (w) {
-    case "last30":
-      return new Date(now.getTime() - 30 * day).toISOString();
-    case "last7":
-      return new Date(now.getTime() - 7 * day).toISOString();
-    case "thisYear":
-      return new Date(now.getFullYear(), 0, 1).toISOString();
-    default:
-      return undefined;
-  }
-}
-
 // Sent's count is of the period When chooses, on every tab, as the list under it is: the period is sent for the count
 // whichever tab is read, and bounds the list on Sent alone.
 const offset = ref(0);
 function filter(): Filter {
   const sent = status.value === undefined;
-  const period = since(when.value);
+  const period = periodStart(when.value);
   return {
     status: status.value,
     q: sent ? searched.value : undefined,
@@ -151,8 +137,9 @@ watch(page, (p) => {
   }
 });
 onMounted(() => void list.load());
-// A new tab or filter starts at the first page, which is read once, whether or not the page changed.
-watch([status, searched, kind, when], () => {
+// A new tab or filter starts at the first page, which is read once, whether or not the page changed; and so does a
+// period that begins at another moment, as it does once the page is told the time zone its days are in.
+watch([status, searched, kind, when, () => periodStart(when.value)], () => {
   if (offset.value === 0) {
     void list.load();
   } else {

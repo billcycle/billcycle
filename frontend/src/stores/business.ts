@@ -10,19 +10,23 @@
 // The facts say how the business looks too, which the site's pages show (branded): its logo in the bar and over a bare
 // page's card, and Powered by BillCycle at the foot. Admin keeps BillCycle's look.
 //
+// They say the time zone the business keeps, which the pages write every time in (utils/dates.ts): the store tells them
+// as it hears it, and again when Settings › General has saved another.
+//
 // They say what Settings › Customer portal lets customers do, and how long their sign-in and links last, which the
 // portal's pages follow (portal): until the server has said, as first start leaves them, everything on, which is what
 // the server refuses anything switched off by anyway. And they say the portal's notice while it is in force, which the
 // site's pages show under their bar (notice); admin's never do.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import { call } from "@/api/http";
 import type { Accent } from "@/utils/contrast";
+import { setBusinessZone } from "@/utils/dates";
 
-// Business is what the server says of the business (api/v1/business, businessResponse). Each part but the version and
-// the site is "" until setup has asked for it. site is the address customers sign in at, as they type it
+// Business is what the server says of the business (api/v1/business, businessResponse). Its name and how to reach it are
+// "" until setup has asked for them. site is the address customers sign in at, as they type it
 // ("billing.fjord.example"), which a quote waiting on them says they can answer it at.
 export interface Business {
   name: string;
@@ -30,6 +34,8 @@ export interface Business {
   phone: string;
   version: string;
   site: string;
+  // The business's time zone, by its IANA name: UTC until it has chosen one.
+  time_zone: string;
   // How the business looks; null when the server could not say, and the page is BillCycle's.
   brand: Brand | null;
   // What customers can do in the portal, and how long their sign-in and links last.
@@ -114,6 +120,8 @@ export const useBusinessStore = defineStore("business", () => {
   let asked: Promise<void> | null = null;
   // asking numbers the questions, so that an answer to an older one, arriving late, does not undo a newer one's.
   let asking = 0;
+  // Told at once, before anything that hears the same answer writes a time.
+  watch(() => facts.value?.time_zone ?? "", setBusinessZone, { immediate: true, flush: "sync" });
 
   // init names the path this page's facts are asked at, which is in the page's own API, and whether the page wears the
   // business's look (the site's) or BillCycle's (admin's).
@@ -158,7 +166,8 @@ export const useBusinessStore = defineStore("business", () => {
     return asked;
   }
 
-  // refresh asks again, once the business's name or how to reach it has been changed (Settings › General, and setup).
+  // refresh asks again, once the business's name, how to reach it or its time zone has been changed (Settings › General,
+  // and setup).
   function refresh(): Promise<void> {
     asked = null;
     return load();

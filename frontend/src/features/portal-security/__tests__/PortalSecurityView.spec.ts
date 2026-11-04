@@ -10,6 +10,7 @@ import PortalSecurityView from "@/features/portal-security/PortalSecurityView.vu
 import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
+import { setBusinessZone } from "@/utils/dates";
 
 // The server is asked of a password once typing pauses, and the page says when as a person does, both on a clock the
 // tests keep: today is the drawing's, December 9, 2026, at 10:20 AM.
@@ -117,6 +118,7 @@ describe("Signing in", () => {
       phone: "",
       version: "1.0.0",
       site: "billing.fjord.example",
+      time_zone: "",
       brand: null,
       portal: { ...firstStart, link_for: "1h", stay_for: "2160h" },
       notice: "",
@@ -145,6 +147,7 @@ describe("Signing in", () => {
         phone: "",
         version: "1.0.0",
         site: "billing.fjord.example",
+        time_zone: "",
         brand: null,
         portal: { ...firstStart, passwords: false },
         notice: "",
@@ -374,6 +377,30 @@ describe("Signing in", () => {
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(w.findAll(".card")).toHaveLength(2);
+  });
+
+  it("says when by the business's clock, wherever whoever reads it is", async () => {
+    // Twenty past ten in the morning of the 9th in New York, and twenty past four of the 10th in Auckland.
+    vi.setSystemTime(new Date("2026-12-09T15:20:00Z"));
+    const w = await open({
+      ...linkOnly,
+      sessions: [
+        { ...mac, created_at: "2026-12-09T10:30:00Z" },
+        { ...iphone, last_seen_at: "2026-12-05T00:12:00Z" },
+      ],
+    });
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    expect(devices(w).map(([, when]) => when)).toEqual([
+      "203.0.113.24 · signed in today at 5:30 AM",
+      "198.51.100.40 · last used Dec 4, 7:12 PM",
+    ]);
+    setBusinessZone("Pacific/Auckland");
+    await flushPromises();
+    expect(devices(w).map(([, when]) => when)).toEqual([
+      "203.0.113.24 · signed in yesterday at 11:30 PM",
+      "198.51.100.40 · last used Dec 5, 1:12 PM",
+    ]);
   });
 
   it("names each device by what its browser says, and draws it as what it is", async () => {

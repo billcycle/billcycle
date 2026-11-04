@@ -192,6 +192,7 @@ describe("a quote waiting on its customer", () => {
       phone: "",
       version: "",
       site: "",
+      time_zone: "",
       brand: null,
       portal: { ...firstStart, approve_from_link: false },
       notice: "",

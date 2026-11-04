@@ -14,6 +14,7 @@ import { useSettingsForm } from "@/features/settings/composables/useSettingsForm
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { writeDate } from "@/utils/dateFormats";
+import { businessToday } from "@/utils/dates";
 import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 
 // Settings › General: the business's own details, how customers reach it, its time zone and how it writes dates, and
@@ -31,7 +32,8 @@ const { values, settings, refused } = form;
 onMounted(() => void form.load());
 
 const canChange = computed(() => session.can("settings.billing"));
-const today = new Date();
+// The day the date formats' examples are written for: today, where the business is.
+const today = computed(() => businessToday());
 
 // text is a setting's value in the form as text, for a control that takes text.
 const text = (name: string): string => {
@@ -57,7 +59,7 @@ function said(name: string, value: Value | null | undefined): string {
     case "time_zone":
       return zoneName(value);
     case "date_format":
-      return t(`general.datesAs.${value}`, { example: writeDate(value, today) });
+      return t(`general.datesAs.${value}`, { example: writeDate(value, today.value) });
     case "week_start":
       return t(`weekdays.${value}`);
     case "language":

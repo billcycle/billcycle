@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { watch } from "vue";
 
 import { billCycle, northeast } from "@/__tests__/brand";
 import { json } from "@/__tests__/staff";
 import { type Business, firstStart, useBusinessStore } from "@/stores/business";
+import { timeOfDay } from "@/utils/dates";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -18,6 +20,7 @@ const larkspur: Business = {
   phone: "(802) 555-0188",
   version: "1.0.0",
   site: "billing.fjord.example",
+  time_zone: "",
   brand: null,
   portal: firstStart,
   notice: "",
@@ -73,6 +76,28 @@ describe("the business's facts", () => {
     expect(business.facts?.name).toBe("");
     await business.refresh();
     expect(business.facts?.name).toBe("Larkspur Studio");
+  });
+
+  it("say the time zone every time is written in, from the moment they come and again once it is changed", async () => {
+    const moment = "2026-12-08T03:30:00Z";
+    const browsers = timeOfDay(moment);
+    fetchMock
+      .mockResolvedValueOnce(json({ ...larkspur, time_zone: "America/New_York" }))
+      .mockResolvedValueOnce(json({ ...larkspur, time_zone: "Asia/Kolkata" }));
+    const business = useBusinessStore();
+    business.init("/business");
+    expect(timeOfDay(moment)).toBe(browsers);
+    // What waits on the same answer writes its times in the business's zone, though nothing has been drawn since.
+    const heard: string[] = [];
+    watch(
+      () => business.facts?.name,
+      () => heard.push(timeOfDay(moment)),
+      { flush: "sync" },
+    );
+    await business.load();
+    expect(heard).toEqual(["10:30 PM"]);
+    await business.refresh();
+    expect(timeOfDay(moment)).toBe("9:00 AM");
   });
 
   it("keep the newer answer when an older one arrives after it", async () => {

@@ -11,12 +11,12 @@ import EmailsView from "@/features/emails/EmailsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useToastsStore } from "@/stores/toasts";
+import { setBusinessZone } from "@/utils/dates";
 
 // The tests run at 5 PM on Dec 7 wherever they run, so that the times read the same in every time zone: today and
 // yesterday, and Dec 2 before them. Bootstrap's panel opens and closes on the same clock, a few moments at a time.
 const NOW = new Date(2026, 11, 7, 17, 0);
 const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
-const DAY = 86_400_000;
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -178,8 +178,9 @@ const kindsAsked = () =>
 const latests = () =>
   fetchMock.mock.calls.filter(([input]) => isLatest(new URL(String(input), "http://billcycle.test").searchParams))
     .length;
-// ago is the time days before from, as the When filter asks for it.
-const ago = (days: number, from = NOW) => new Date(from.getTime() - days * DAY).toISOString();
+// start is when the day began that was days before today, as the When filter asks for it: the last 30 days are today and
+// the 29 before it.
+const start = (days: number) => new Date(2026, 11, 7 - days).toISOString();
 
 const admin: Staff = { ...sam, permissions: [...sam.permissions, "records.read"] };
 const Blank = { template: "<p>page</p>" };
@@ -276,7 +277,7 @@ describe("Emails", () => {
     serve(everything);
     const w = await open();
     // Sent's count is of the period its list shows.
-    expect(lists()).toEqual([{ since: ago(30), sent_since: ago(30), limit: "50", offset: "0" }]);
+    expect(lists()).toEqual([{ since: start(29), sent_since: start(29), limit: "50", offset: "0" }]);
     expect(w.get("h1").text()).toBe("Emails");
     expect(settingsLinks(w)).toEqual(["Sending mail"]);
     // Email templates leads to every email's template, beside Sending mail, as drawn.
@@ -344,7 +345,7 @@ describe("Emails", () => {
     serve(page([waiting]));
     const w = await open("/emails?status=queued");
     // Sent's count is of its period on every tab, though Sent's filters do not bound the Outbox.
-    expect(lists()).toEqual([{ status: "queued", sent_since: ago(30), limit: "50", offset: "0" }]);
+    expect(lists()).toEqual([{ status: "queued", sent_since: start(29), limit: "50", offset: "0" }]);
     expect(tabs(w).map((tab) => tab.current)).toEqual([false, true, false]);
     expect(w.find(".bc-filters").exists()).toBe(false);
     expect(w.get(".card-header h2").text()).toBe("Waiting to send");
@@ -547,7 +548,7 @@ describe("Emails", () => {
     const refused = email(5, { status: "failed", last_error: "550 5.1.1 No such user", sent_at: null });
     serve(page([given, refused], { counts: { all: 3, queued: 0, failed: 2 } }));
     const w = await open("/emails?status=failed");
-    expect(lists()).toEqual([{ status: "failed", sent_since: ago(30), limit: "50", offset: "0" }]);
+    expect(lists()).toEqual([{ status: "failed", sent_since: start(29), limit: "50", offset: "0" }]);
     expect(w.get(".alert-danger").text()).toBe(
       "2 emails could not be delivered. Whoever it went to does not know it failed, so fix the address or resend it.",
     );
@@ -604,11 +605,9 @@ describe("Emails", () => {
     expect(lists()).toHaveLength(1);
     vi.advanceTimersByTime(1);
     await flushPromises();
-    // The clock has moved on while the words were typed.
-    const typed = new Date();
     expect(lists()).toEqual([
-      { since: ago(30), sent_since: ago(30), limit: "50", offset: "0" },
-      { q: "lee", since: ago(30, typed), sent_since: ago(30, typed), limit: "50", offset: "0" },
+      { since: start(29), sent_since: start(29), limit: "50", offset: "0" },
+      { q: "lee", since: start(29), sent_since: start(29), limit: "50", offset: "0" },
     ]);
 
     await w.get('select[aria-label="Kind"]').setValue("support_codes");
@@ -616,8 +615,8 @@ describe("Emails", () => {
     expect(lists().at(-1)).toEqual({
       q: "lee",
       template: "support_code",
-      since: ago(30, typed),
-      sent_since: ago(30, typed),
+      since: start(29),
+      sent_since: start(29),
       limit: "50",
       offset: "0",
     });
@@ -626,8 +625,8 @@ describe("Emails", () => {
     expect(lists().at(-1)).toEqual({
       q: "lee",
       template: "support_code",
-      since: ago(7, typed),
-      sent_since: ago(7, typed),
+      since: start(6),
+      sent_since: start(6),
       limit: "50",
       offset: "0",
     });
@@ -639,6 +638,25 @@ describe("Emails", () => {
     await flushPromises();
     expect(lists().at(-1)).toEqual({ q: "lee", template: "support_code", limit: "50", offset: "0" });
     expect(lists()).toHaveLength(6);
+  });
+
+  it("asks for whole days where the business is, and dates the list by them, once it knows its zone", async () => {
+    // One in the morning of the 8th in Kolkata.
+    vi.setSystemTime(new Date("2026-12-07T19:30:00Z"));
+    const went = (id: number, sent_at: string) => email(id, { sent_at, created_at: sent_at });
+    serve(page([went(2, "2026-12-07T18:30:00Z"), went(1, "2026-12-07T18:29:00Z")]));
+    const w = await open();
+    setBusinessZone("Asia/Kolkata");
+    await flushPromises();
+    const since = "2026-11-08T18:30:00.000Z";
+    expect(lists().at(-1)).toEqual({ since, sent_since: since, limit: "50", offset: "0" });
+    expect(rows(w).map((r) => r[0])).toEqual(["Today, 12:00 AM", "Yesterday, 11:59 PM"]);
+    await w.get('select[aria-label="When"]').setValue("last7");
+    await flushPromises();
+    expect(lists().at(-1)!.since).toBe("2026-12-01T18:30:00.000Z");
+    await w.get('select[aria-label="When"]').setValue("thisYear");
+    await flushPromises();
+    expect(lists().at(-1)!.since).toBe("2025-12-31T18:30:00.000Z");
   });
 
   it("says when there is no email yet, or none that matches the filters", async () => {

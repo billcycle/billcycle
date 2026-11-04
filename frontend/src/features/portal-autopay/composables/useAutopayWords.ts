@@ -83,7 +83,7 @@ export function useAutopayWords() {
           ? t("portalAutopay.due", { days: t("portalAutopay.days", { n: days }, days) })
           : t("portalAutopay.dueSame");
     }
-    const on = calendarDay(day === "due" ? next.due_on : next.on, new Date(Number(today.slice(0, 4)), 0, 1));
+    const on = calendarDay(day === "due" ? next.due_on : next.on, today);
     return { label, when: first ? t("portalAutopay.first", { day: on }) : t("portalAutopay.next", { day: on }) };
   }
 
@@ -100,7 +100,7 @@ export function useAutopayWords() {
     return {
       amount: money(p.amount + fee, sub.currency, locale.value),
       method: method(a.method),
-      day: calendarDay(p.on, new Date(Number(today.slice(0, 4)), 0, 1)),
+      day: calendarDay(p.on, today),
       number: p.invoice,
       fee: terms,
       paypal,

@@ -34,6 +34,8 @@ const step = ref<Step>("account");
 // The database is said as setup found it on opening: once the account is made, how setup stands names none.
 const database = session.setup?.database ?? null;
 const closed = computed(() => step.value === "account" && !!session.setup?.required && session.setup.closed);
+// openUntil is when the thirty minutes are up, by the browser's clock, and not in the zone utils/dates.ts writes times
+// in: the business has chosen none yet, and the server says UTC until it has.
 const openUntil = computed(() => {
   const until = session.setup?.open_until;
   return until

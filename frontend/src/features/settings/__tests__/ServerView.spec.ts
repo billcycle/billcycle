@@ -16,6 +16,7 @@ import type {
 } from "@/features/settings/api";
 import ServerView from "@/features/settings/ServerView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { setBusinessZone } from "@/utils/dates";
 
 // The tests run at 5 PM on Dec 7 wherever they run, so that the times read the same in every time zone. The page's
 // look every minute runs on the same clock.
@@ -883,6 +884,42 @@ describe("Settings › Server", () => {
       log_level: "info",
       debug_for: "1h",
     });
+  });
+
+  it("tells today from yesterday and tomorrow by the day where the business is, wherever the browser is", async () => {
+    // Half past ten at night on the 7th in New York, and nine in the morning of the 8th in Kolkata.
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    const stamp = { at: "2026-12-07T14:40:00Z", by: "Sam Ortiz" };
+    const late = worker("cleanup", {
+      state: "danger",
+      last_run_at: "2026-12-08T03:00:00Z",
+      failing_since: "2026-12-07T14:40:00Z",
+      problem: "delete ended sessions: database is locked",
+    });
+    const w = await open(
+      admin,
+      report({ workers: [late], health: { mail: "ok", server: "danger" } }),
+      view(
+        { log_level: { value: "debug", changed: stamp }, debug_for: { value: "24h", changed: stamp } },
+        "2026-12-08T14:40:00Z",
+      ),
+    );
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    const said = () => [
+      items(w, "Workers")[0]!.split(" | ").slice(2, 4).join(" | "),
+      row(w, "Log level").get(".form-text").text(),
+    ];
+    expect(said()).toEqual([
+      "Last run today, 10:00 PM | Failing since 9:40 AM",
+      "Goes back to info on Dec 8 at 9:40 AM.",
+    ]);
+    setBusinessZone("Asia/Kolkata");
+    await flushPromises();
+    expect(said()).toEqual([
+      "Last run today, 8:30 AM | Failing since yesterday, 8:10 PM",
+      "Goes back to info at 8:10 PM.",
+    ]);
   });
 
   it("says debug that lasts a day ends tomorrow, and how long it lasted once changed", async () => {

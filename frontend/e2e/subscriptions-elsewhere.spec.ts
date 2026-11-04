@@ -109,13 +109,14 @@ const longDay = (day: string) =>
     timeZone: "UTC",
   });
 
-// shortDay is a day as lists write it, as Dec 31, with the year when it is not this year's: Jan 1, 2027.
+// shortDay is a day as lists write it, as Dec 31, with the year when it is not this year's where the business is, which
+// is in UTC: Jan 1, 2027.
 function shortDay(day: string): string {
   const at = new Date(`${day}T12:00:00Z`);
   return at.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
-    year: at.getUTCFullYear() === new Date().getFullYear() ? undefined : "numeric",
+    year: at.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : "numeric",
     timeZone: "UTC",
   });
 }

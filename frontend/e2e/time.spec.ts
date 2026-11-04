@@ -124,11 +124,12 @@ function addDays(day: string, n: number): string {
   return new Date(Date.UTC(year!, month! - 1, date! + n)).toISOString().slice(0, 10);
 }
 
-// written is a day as the pages write it, with the options given, and its year when it is not this one's.
+// written is a day as the pages write it, with the options given, and its year when it is not this one's where the
+// business is, which is in UTC.
 function written(day: string, options: Intl.DateTimeFormatOptions): string {
   return new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
     ...options,
-    year: Number(day.slice(0, 4)) === new Date().getFullYear() ? undefined : "numeric",
+    year: Number(day.slice(0, 4)) === new Date().getUTCFullYear() ? undefined : "numeric",
     timeZone: "UTC",
   });
 }

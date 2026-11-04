@@ -59,7 +59,7 @@ import { expired, kindsOf, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/dates";
+import { calendarDay, daysApart, fromToday, longDay, shortDay } from "@/utils/dates";
 
 // An invoice sent, at /invoices/{number}, as the drawing's: on the left the sheet the customer sees, stamped with where
 // it stands and printed as it was sent; on the right staff's side of it: what is owed and when, the link that opens it
@@ -181,7 +181,7 @@ const dueLine = computed(() => {
   }
   if (x.status === "void") {
     return t("invoices.view.voidedLine", {
-      date: x.voided_at ? calendarDay(localDay(x.voided_at)) : "",
+      date: x.voided_at ? shortDay(x.voided_at) : "",
       who: x.voided_by,
     });
   }

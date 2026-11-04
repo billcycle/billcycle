@@ -12,6 +12,7 @@ import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type Billing, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
+import { setBusinessZone } from "@/utils/dates";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -116,6 +117,7 @@ async function open(account: Account = harbor, answers: Answers = {}, name = "Fj
     phone: "",
     version: "1.0.0",
     site: "billing.fjord.example",
+    time_zone: "",
     brand: null,
     portal: firstStart,
     notice: "",
@@ -257,6 +259,19 @@ describe("Company details", () => {
     expect(usePortalSessionStore().me?.customer.name).toBe("Harbor & Pine Family Dental");
     await field(w, "pa-phone").setValue("(207) 555-0100");
     expect(foot(w).text()).toBe("1 change not saved yet");
+  });
+
+  it("says when they were saved by the business's clock, and again by its new one once it keeps another", async () => {
+    const saved = { ...harbor, name: "Harbor & Pine Family Dental", updated_at: "2026-12-09T15:32:00Z" };
+    const w = await open(harbor, { "PUT /portal/account/company": saved });
+    setBusinessZone("America/New_York");
+    await field(w, "pa-name").setValue("Harbor & Pine Family Dental");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(foot(w).text()).toBe("Saved today at 10:32 AM");
+    setBusinessZone("Asia/Kolkata");
+    await flushPromises();
+    expect(foot(w).text()).toBe("Saved today at 9:02 PM");
   });
 
   it("takes a new city, state and ZIP code, as the address's other lines are taken", async () => {
@@ -422,6 +437,7 @@ describe("Company details", () => {
       phone: "",
       version: "1.0.0",
       site: "billing.fjord.example",
+      time_zone: "",
       brand: null,
       portal: firstStart,
       notice: "",

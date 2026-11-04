@@ -194,6 +194,7 @@ function savedNotice(parts: Set<string>, typed: CompanyCard): string {
 const busy = ref(false);
 const saveError = ref("");
 const refused = ref<{ field: string; message: string } | null>(null);
+// When the card was last saved, as the server said, "" before it is.
 const savedAt = ref("");
 const refusal = (f: Field): string => (refused.value?.field === f ? refused.value.message : "");
 // A refusal the inputs say under a field of the business's, which the server names fields.<var>.
@@ -219,7 +220,7 @@ async function save(): Promise<void> {
     );
     const a = await saveCompany(typed, own);
     keep(a);
-    savedAt.value = timeOfDay(a.updated_at);
+    savedAt.value = a.updated_at;
     toasts.success(savedNotice(parts, typed));
   } catch (e) {
     const field = refusedField(e);
@@ -497,7 +498,7 @@ const currencyHelp = computed(() => {
           </span>
           <span v-else-if="savedAt" class="small text-body-secondary me-auto" role="status">
             <i class="bi bi-check2 text-success me-1" aria-hidden="true"></i
-            >{{ t("portalAccount.savedAt", { time: savedAt }) }}
+            >{{ t("portalAccount.savedAt", { time: timeOfDay(savedAt) }) }}
           </span>
           <span v-else class="small text-body-secondary me-auto" role="status">{{ t("portalAccount.noChanges") }}</span>
           <div class="d-flex gap-2 ms-auto">

@@ -7,6 +7,7 @@ import { errorMessage } from "@/api/http";
 import { testMail, type MailTest } from "@/features/settings/api";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { timeOfDay } from "@/utils/dates";
 
 // Setup's fourth step: the mail server, saved to Settings › Sending mail as its Save would save it. Send test tries what
 // is typed before anything is saved, to the Admin's own address unless another is typed, and says what came of it.
@@ -19,7 +20,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // own.
 const emit = defineEmits<{ back: []; done: [] }>();
 const session = useAdminSessionStore();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const form = useSettingsForm("mail");
 const { values } = form;
 const ids = {
@@ -108,13 +109,9 @@ function fromSendAs(): boolean {
 // ---- the test
 const testTo = ref("");
 const testing = ref(false);
-const tried = ref<{ result: MailTest; at: Date; to: string } | null>(null);
+const tried = ref<{ result: MailTest; at: string; to: string } | null>(null);
 const testError = ref("");
-const at = computed(() =>
-  tried.value
-    ? new Intl.DateTimeFormat(locale.value, { hour: "numeric", minute: "2-digit" }).format(tried.value.at)
-    : "",
-);
+const at = computed(() => (tried.value ? timeOfDay(tried.value.at) : ""));
 
 async function sendTest(): Promise<void> {
   if (!fromSendAs()) {
@@ -125,7 +122,7 @@ async function sendTest(): Promise<void> {
   testError.value = "";
   const to = testTo.value.trim();
   try {
-    tried.value = { result: await testMail(to, form.changes.value), at: new Date(), to };
+    tried.value = { result: await testMail(to, form.changes.value), at: new Date().toISOString(), to };
   } catch (e) {
     testError.value = errorMessage(e);
   } finally {

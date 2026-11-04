@@ -23,7 +23,7 @@ import { serverHost } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, dayAndTime, shortDay, timeOfDay } from "@/utils/dates";
+import { calendarDay, dayAndTime, daysAgo, shortDay, timeOfDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // Settings › Server: whether BillCycle is well, the jobs that run on their own, the log level, and what the server's
@@ -105,7 +105,7 @@ const health = computed(() => data.value?.health ?? form.health.value);
 // ---- Times and words
 // moment is when something began: the time alone today, and the day too before then.
 function moment(iso: string): string {
-  return new Date(iso).toDateString() === new Date().toDateString() ? timeOfDay(iso) : dayAndTime(iso);
+  return daysAgo(iso) === 0 ? timeOfDay(iso) : dayAndTime(iso);
 }
 const list = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 const engineName = (engine: string): string => (ENGINES.includes(engine) ? t(`server.engines.${engine}`) : engine);
@@ -360,7 +360,7 @@ const ends = computed(() => {
   if (!at || loggingRow.value.dirty) {
     return "";
   }
-  return new Date(at).toDateString() === new Date().toDateString()
+  return daysAgo(at) === 0
     ? t("server.endsToday", { time: timeOfDay(at) })
     : t("server.endsLater", { day: shortDay(at), time: timeOfDay(at) });
 });

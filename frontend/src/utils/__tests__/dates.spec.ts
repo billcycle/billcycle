@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, expect, it } from "vitest";
+import { mount } from "@vue/test-utils";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, nextTick } from "vue";
 
 import {
   addDays,
+  businessDay,
+  businessToday,
   calendarDay,
   dayAndTime,
   dayAndYear,
   dayHeading,
   dayInFull,
+  daysAgo,
   daysApart,
   dayYearAndTime,
   fromToday,
@@ -20,7 +25,9 @@ import {
   monthAndYear,
   monthDay,
   monthName,
+  periodStart,
   relativeDay,
+  setBusinessZone,
   shortDay,
   shortWeekday,
   timeOfDay,
@@ -36,6 +43,7 @@ import { safeNext } from "@/utils/links";
 const at = (y: number, m: number, d: number, h: number, min: number): string =>
   new Date(y, m - 1, d, h, min).toISOString();
 const now = new Date(2026, 11, 7, 15, 0);
+const today = "2026-12-07";
 
 describe("times as the pages write them", () => {
   it("say the time of day", () => {
@@ -54,9 +62,9 @@ describe("times as the pages write them", () => {
   });
 
   it("say a day the server sends as a date alone as it is written, with the year when it is not this year's", () => {
-    expect(calendarDay("2026-12-20", now)).toBe("Dec 20");
-    expect(calendarDay("2027-01-01", now)).toBe("Jan 1, 2027");
-    expect(calendarDay("2025-12-31", now)).toBe("Dec 31, 2025");
+    expect(calendarDay("2026-12-20", today)).toBe("Dec 20");
+    expect(calendarDay("2027-01-01", today)).toBe("Jan 1, 2027");
+    expect(calendarDay("2025-12-31", today)).toBe("Dec 31, 2025");
   });
 
   it("name the month a day the server sends as a date alone falls in, in full or short", () => {
@@ -66,14 +74,13 @@ describe("times as the pages write them", () => {
   });
 
   it("say the day something should happen by its weekday, with its year when it is not this year's", () => {
-    const now = new Date(2026, 11, 6, 10, 21);
-    expect(weekdayAndDay("2026-12-10", now)).toBe("Thursday, December 10");
-    expect(weekdayAndDay("2027-01-04", now)).toBe("Monday, January 4, 2027");
+    expect(weekdayAndDay("2026-12-10", today)).toBe("Thursday, December 10");
+    expect(weekdayAndDay("2027-01-04", today)).toBe("Monday, January 4, 2027");
   });
 
   it("say a day of time logged by its short weekday, with its year when it is not this year's", () => {
-    expect(shortWeekday("2026-12-03", now)).toBe("Thu, Dec 3");
-    expect(shortWeekday("2027-01-04", now)).toBe("Mon, Jan 4, 2027");
+    expect(shortWeekday("2026-12-03", today)).toBe("Thu, Dec 3");
+    expect(shortWeekday("2027-01-04", today)).toBe("Mon, Jan 4, 2027");
   });
 
   it("head a week's column with its weekday and the day of the month", () => {
@@ -104,7 +111,7 @@ describe("times as the pages write them", () => {
     expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
   });
 
-  it("write a moment out as a receipt says when something was paid, in the browser's zone", () => {
+  it("write a moment out as a receipt says when something was paid", () => {
     expect(longDayAndTime(at(2026, 12, 6, 10, 21))).toBe("December 6, 2026, 10:21 AM");
     expect(longDayAndTime(at(2027, 1, 2, 16, 5))).toBe("January 2, 2027, 4:05 PM");
   });
@@ -194,11 +201,188 @@ describe("days as a list grouped by day heads them", () => {
     expect(mailDate(at(2027, 1, 4, 17, 5))).toBe("Mon, Jan 4, 2027, 5:05 PM");
   });
 
-  it("give the day and the time in the browser's zone as a spreadsheet reads them", () => {
+  it("give the day and the time as a spreadsheet reads them", () => {
     expect(localDay(at(2026, 1, 5, 9, 7))).toBe("2026-01-05");
     expect(localDay(at(2026, 12, 31, 23, 59))).toBe("2026-12-31");
     expect(localTime(at(2026, 1, 5, 9, 7))).toBe("09:07");
     expect(localTime(at(2026, 1, 5, 23, 59))).toBe("23:59");
+  });
+});
+
+// The business's zone is told as its store tells it; the tests run in whichever zone the machine is in, which none of
+// what follows may show.
+describe("times in the business's time zone, wherever the browser is", () => {
+  const NEW_YORK = "America/New_York";
+  const KOLKATA = "Asia/Kolkata";
+  const AUCKLAND = "Pacific/Auckland";
+  const instant = (iso: string): Date => new Date(iso);
+  afterEach(() => void vi.useRealTimers());
+
+  // One moment, five past one in the afternoon in UTC: the morning in New York, the evening, and half an hour off the
+  // hour, in Kolkata, and past midnight, on the day after, in Auckland.
+  const MOMENT = "2026-12-09T13:05:00Z";
+  it.each([
+    [
+      NEW_YORK,
+      {
+        time: "8:05 AM",
+        short: "Dec 9",
+        full: "Wednesday, December 9, 2026",
+        mail: "Wed, Dec 9, 2026, 8:05 AM",
+        year: "Dec 9, 2026, 8:05 AM",
+        long: "December 9, 2026, 8:05 AM",
+        day: "2026-12-09",
+        clock: "08:05",
+      },
+    ],
+    [
+      KOLKATA,
+      {
+        time: "6:35 PM",
+        short: "Dec 9",
+        full: "Wednesday, December 9, 2026",
+        mail: "Wed, Dec 9, 2026, 6:35 PM",
+        year: "Dec 9, 2026, 6:35 PM",
+        long: "December 9, 2026, 6:35 PM",
+        day: "2026-12-09",
+        clock: "18:35",
+      },
+    ],
+    [
+      AUCKLAND,
+      {
+        time: "2:05 AM",
+        short: "Dec 10",
+        full: "Thursday, December 10, 2026",
+        mail: "Thu, Dec 10, 2026, 2:05 AM",
+        year: "Dec 10, 2026, 2:05 AM",
+        long: "December 10, 2026, 2:05 AM",
+        day: "2026-12-10",
+        clock: "02:05",
+      },
+    ],
+  ])("write a moment as it was in %s", (zone, want) => {
+    setBusinessZone(zone);
+    expect({
+      time: timeOfDay(MOMENT),
+      short: shortDay(MOMENT, instant("2026-12-20T12:00:00Z")),
+      full: fullDay(MOMENT),
+      mail: mailDate(MOMENT),
+      year: dayYearAndTime(MOMENT),
+      long: longDayAndTime(MOMENT),
+      day: localDay(MOMENT),
+      clock: localTime(MOMENT),
+    }).toEqual(want);
+  });
+
+  it.each([
+    [NEW_YORK, "today, 5:00 AM", "Today", 0],
+    [KOLKATA, "yesterday, 3:30 PM", "Yesterday", 1],
+    [AUCKLAND, "yesterday, 11:00 PM", "Yesterday", 1],
+  ])("say today and yesterday by the days of %s", (zone, said, heading, ago) => {
+    setBusinessZone(zone);
+    // It is still December 8 in New York, and the 9th in the other two.
+    const now = instant("2026-12-09T04:30:00Z");
+    const then = "2026-12-08T10:00:00Z";
+    expect(dayAndTime(then, now)).toBe(said);
+    expect(relativeDay(then, now)).toBe(said.split(",")[0]);
+    expect(dayHeading(then, now)).toBe(heading);
+    expect(daysAgo(then, now)).toBe(ago);
+  });
+
+  it("count days by the calendar where a day has an hour less or more, not by the hours since", () => {
+    setBusinessZone(NEW_YORK);
+    // March 8 has 23 hours there: half past midnight and half past eleven at night are the same day, and an hour
+    // before the first the day before.
+    const spring = instant("2026-03-09T03:30:00Z");
+    expect(dayAndTime("2026-03-08T05:30:00Z", spring)).toBe("today, 12:30 AM");
+    expect(dayAndTime("2026-03-08T04:30:00Z", spring)).toBe("yesterday, 11:30 PM");
+    expect(dayAndTime("2026-03-08T06:59:00Z", spring)).toBe("today, 1:59 AM");
+    expect(dayAndTime("2026-03-08T07:00:00Z", spring)).toBe("today, 3:00 AM");
+    // November 1 has 25, and half past one comes twice.
+    const autumn = instant("2026-11-02T04:30:00Z");
+    expect(dayAndTime("2026-11-01T04:30:00Z", autumn)).toBe("today, 12:30 AM");
+    expect(dayAndTime("2026-11-01T05:30:00Z", autumn)).toBe("today, 1:30 AM");
+    expect(dayAndTime("2026-11-01T06:30:00Z", autumn)).toBe("today, 1:30 AM");
+    expect(daysAgo("2026-11-01T03:30:00Z", autumn)).toBe(1);
+    expect(daysAgo("2026-11-02T05:00:00Z", autumn)).toBe(-1);
+  });
+
+  it("leave out the year by the year it is there", () => {
+    // Ten at night on New Year's Eve in New York, and the afternoon of New Year's Day in Auckland.
+    const now = instant("2027-01-01T03:00:00Z");
+    setBusinessZone(NEW_YORK);
+    expect(shortDay("2026-11-02T15:00:00Z", now)).toBe("Nov 2");
+    expect(shortDay("2027-01-01T06:00:00Z", now)).toBe("Jan 1, 2027");
+    expect(dayHeading("2026-11-02T15:00:00Z", now)).toBe("Monday, Nov 2");
+    expect(wallTime("2027-01-01T08:00", now)).toBe("Fri, Jan 1, 2027, 8:00 AM");
+    setBusinessZone(AUCKLAND);
+    expect(shortDay("2026-11-02T15:00:00Z", now)).toBe("Nov 3, 2026");
+    expect(shortDay("2026-12-31T12:00:00Z", now)).toBe("Jan 1");
+    expect(dayHeading("2026-11-02T15:00:00Z", now)).toBe("Tuesday, Nov 3, 2026");
+    expect(wallTime("2027-01-01T08:00", now)).toBe("Fri, Jan 1, 8:00 AM");
+  });
+
+  it("know the business's own today, and the day a moment falls on where it is", () => {
+    const now = instant("2027-01-01T03:00:00Z");
+    vi.useFakeTimers({ now });
+    setBusinessZone(NEW_YORK);
+    expect(businessToday()).toBe("2026-12-31");
+    expect(businessDay("2026-12-09T04:30:00Z")).toBe("2026-12-08");
+    // A day alone is read as it is written, and has the year when it is not this year's there.
+    expect(calendarDay("2026-12-20")).toBe("Dec 20");
+    expect(calendarDay("2027-01-01")).toBe("Jan 1, 2027");
+    expect(shortWeekday("2027-01-01")).toBe("Fri, Jan 1, 2027");
+    expect(weekdayAndDay("2026-12-20")).toBe("Sunday, December 20");
+    setBusinessZone(AUCKLAND);
+    expect(businessToday(now)).toBe("2027-01-01");
+    expect(businessDay("2026-12-09T04:30:00Z")).toBe("2026-12-09");
+    expect(calendarDay("2026-12-20")).toBe("Dec 20, 2026");
+    expect(calendarDay("2027-01-01")).toBe("Jan 1");
+    expect(shortWeekday("2027-01-01")).toBe("Fri, Jan 1");
+    expect(weekdayAndDay("2026-12-20")).toBe("Sunday, December 20, 2026");
+  });
+
+  it.each([
+    [NEW_YORK, "2026-12-09T13:00:00Z", "2026-12-03T05:00Z", "2026-11-10T05:00Z", "2026-01-01T05:00Z"],
+    // Just after each change of the clocks, whose week, month and year began on the other side of it.
+    [NEW_YORK, "2026-03-10T15:00:00Z", "2026-03-04T05:00Z", "2026-02-09T05:00Z", "2026-01-01T05:00Z"],
+    [NEW_YORK, "2026-11-05T15:00:00Z", "2026-10-30T04:00Z", "2026-10-07T04:00Z", "2026-01-01T05:00Z"],
+    // Half past one in the morning of the 10th there.
+    [KOLKATA, "2026-12-09T20:00:00Z", "2026-12-03T18:30Z", "2026-11-10T18:30Z", "2025-12-31T18:30Z"],
+    // One in the morning of the new year there, eleven hours before it is UTC's.
+    [AUCKLAND, "2026-12-31T12:00:00Z", "2026-12-25T11:00Z", "2026-12-02T11:00Z", "2026-12-31T11:00Z"],
+    [AUCKLAND, "2026-04-07T00:00:00Z", "2026-03-31T11:00Z", "2026-03-08T11:00Z", "2025-12-31T11:00Z"],
+    [AUCKLAND, "2026-09-29T00:00:00Z", "2026-09-22T12:00Z", "2026-08-30T12:00Z", "2025-12-31T11:00Z"],
+  ])("start a list's periods as days start in %s at %s", (zone, at, last7, last30, thisYear) => {
+    setBusinessZone(zone);
+    const now = instant(at);
+    const starts = (period: string): string | undefined => periodStart(period, now)?.replace(":00.000Z", "Z");
+    expect([starts("last7"), starts("last30"), starts("thisYear")]).toEqual([last7, last30, thisYear]);
+    expect(periodStart("any", now)).toBeUndefined();
+  });
+
+  it("write what is on the page again when they are told another", async () => {
+    vi.useFakeTimers({ now: instant("2026-12-09T14:00:00Z") });
+    setBusinessZone(NEW_YORK);
+    const page = mount({ render: () => h("p", [dayAndTime(MOMENT), " · ", calendarDay("2026-12-09")]) });
+    expect(page.text()).toBe("today, 8:05 AM · Dec 9");
+    setBusinessZone(AUCKLAND);
+    await nextTick();
+    expect(page.text()).toBe("today, 2:05 AM · Dec 9");
+    setBusinessZone(KOLKATA);
+    await nextTick();
+    expect(page.text()).toBe("today, 6:35 PM · Dec 9");
+  });
+
+  it("stay in the browser's own while they are told none, or one the browser does not know", () => {
+    const seven = at(2026, 12, 7, 7, 30);
+    expect(dayAndTime(seven, now)).toBe("today, 7:30 AM");
+    setBusinessZone("Mars/Olympus_Mons");
+    expect(dayAndTime(seven, now)).toBe("today, 7:30 AM");
+    expect(localTime(seven)).toBe("07:30");
+    expect(businessToday(now)).toBe("2026-12-07");
+    expect(periodStart("last7", now)).toBe(at(2026, 12, 1, 0, 0));
   });
 });
 

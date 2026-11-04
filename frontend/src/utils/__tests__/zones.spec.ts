@@ -119,7 +119,7 @@ describe("the ways English writes a date", () => {
     ["numeric", "12/07/2026"],
     ["iso", "2026-12-07"],
   ])("write %s as %s", (format, want) => {
-    expect(writeDate(format, new Date(2026, 11, 7))).toBe(want);
+    expect(writeDate(format, "2026-12-07")).toBe(want);
   });
 
   it("are the four the server takes", () => {
@@ -127,6 +127,6 @@ describe("the ways English writes a date", () => {
   });
 
   it("shorten September as America does", () => {
-    expect(writeDate("day_month_year", new Date(2026, 8, 3))).toBe("3 Sep 2026");
+    expect(writeDate("day_month_year", "2026-09-03")).toBe("3 Sep 2026");
   });
 });

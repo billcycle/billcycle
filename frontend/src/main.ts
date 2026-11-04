@@ -19,7 +19,8 @@ import { reloadForANewBuild } from "@/utils/newBuild";
 const app = createApp(App).use(createPinia());
 
 useThemeStore().init();
-// The business's facts for the feet of pages are asked of this page's own API; admin's page asks admin's (admin.ts).
+// The business's facts, for the feet of pages and the time zone every time is written in, are asked of this page's own
+// API; admin's page asks admin's (admin.ts).
 // This page wears the business's look: the server writes its accent and icon into the page as it sends it, which
 // Vite's dev server does not, so they are written again once the facts come.
 const business = useBusinessStore();

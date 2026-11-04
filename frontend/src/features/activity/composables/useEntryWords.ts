@@ -15,7 +15,7 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { SIGNAL_BLUE } from "@/utils/contrast";
 import { writeDate } from "@/utils/dateFormats";
-import { calendarDay, dayAndYear, monthName, timeOfDay, wallTime } from "@/utils/dates";
+import { businessToday, calendarDay, dayAndYear, monthName, timeOfDay, wallTime } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
 import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
@@ -1153,7 +1153,7 @@ export function useEntryWords() {
   const hoursAtMost = useLengthWords("hours");
   const said: Record<string, (code: string) => string> = {
     time_zone: (zone) => (namedZone(zone) ? known(`zones.${namedZone(zone)}`, zone) : zone),
-    date_format: (format) => writeDate(format, new Date()),
+    date_format: (format) => writeDate(format, businessToday()),
     week_start: (day) => known(`weekdays.${day}`, day),
     language: (language) => known(`languages.${language}`, language),
     currency,

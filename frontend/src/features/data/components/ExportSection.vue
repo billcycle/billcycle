@@ -183,13 +183,15 @@ function named(e: Export): string {
     : t("exports.named.everything");
 }
 
-// periodName is a period as the list names it: a whole month by its name, with its year when it is not this year
-// ("November", "November 2025"); a whole year by its number; any other by its first and last days ("Jan 1 to Dec 23").
+// periodName is a period as the list names it: a whole month by its name, with its year when it is not this year where
+// the business is ("November", "November 2025"); a whole year by its number; any other by its first and last days ("Jan 1
+// to Dec 23").
 function periodName(from: string, until: string): string {
   const [year, month] = from.split("-").map(Number);
   const last = new Date(year!, month!, 0).getDate();
   if (from.endsWith("-01") && until === `${from.slice(0, 8)}${String(last).padStart(2, "0")}`) {
-    return year === new Date(now.value).getFullYear() ? monthName(from) : monthAndYear(from, "long");
+    const thisYear = exports.data.value?.today.startsWith(from.slice(0, 4));
+    return thisYear ? monthName(from) : monthAndYear(from, "long");
   }
   if (from.endsWith("-01-01") && until === `${year}-12-31`) {
     return String(year);

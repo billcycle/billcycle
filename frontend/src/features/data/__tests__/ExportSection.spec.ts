@@ -7,6 +7,7 @@ import { json, sam } from "@/__tests__/staff";
 import type { Export, Exports } from "@/features/data/api";
 import ExportSection from "@/features/data/components/ExportSection.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { setBusinessZone } from "@/utils/dates";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -433,6 +434,25 @@ describe("Settings › Import & export › Export", () => {
     expect(fetchMock.mock.calls.length).toBe(reads + 1);
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     expect(fetchMock.mock.calls.length).toBe(reads + 1);
+  });
+
+  it("dates them by the business's time zone, and names a period by the year it is there", async () => {
+    // The new year is hours old by UTC, and still to come in New York.
+    vi.setSystemTime(new Date("2027-01-01T03:00:00Z"));
+    setBusinessZone("America/New_York");
+    const w = await open({
+      "GET /admin/exports": {
+        items: [
+          anExport({ made_at: "2027-01-01T02:50:00Z", expires_at: "2027-01-02T02:50:00Z" }),
+          anExport({ id: 2, kind: "accountant", from_on: "2026-11-01", until_on: "2026-11-30", status: "expired" }),
+        ].map((e) => ({ ...e, created_at: "2027-01-01T02:48:00Z" })),
+        today: "2026-12-31",
+      },
+    });
+    expect(items(w).map((i) => i.lines)).toEqual([
+      ["Everything", "Dec 31, 2026 · Alex Rivera · until tomorrow, 9:50 PM"],
+      ["For your accountant, November", "Dec 31, 2026 · Alex Rivera · expired"],
+    ]);
   });
 
   it("says a read that fails though the list is there, and no more once one goes well", async () => {

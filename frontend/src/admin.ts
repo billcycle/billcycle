@@ -18,7 +18,11 @@ import { reloadForANewBuild } from "@/utils/newBuild";
 const app = createApp(App).use(createPinia());
 
 useThemeStore().init();
-useBusinessStore().init("/admin/business");
+// The business's facts are asked of admin's own API, and asked for at once: every time on a page is written in the
+// business's time zone, which they say.
+const business = useBusinessStore();
+business.init("/admin/business");
+void business.load();
 reloadForANewBuild();
 
 app.use(i18n).use(router).use(unexpectedErrors);

@@ -8,7 +8,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
+import { calendarDay, daysApart, fromToday, shortDay } from "@/utils/dates";
 
 // A list of quotes, as the drawing's: each one's number, with what it is for under it; who it is for; the days it was
 // sent and is valid until; what it comes to once, with tax, and what it bills every month, before tax; and where it
@@ -53,8 +53,8 @@ function open(q: Listed, event: MouseEvent): void {
 const left = (q: Listed): number | null =>
   q.status === "pending" && props.today ? daysApart(props.today, q.valid_until) : null;
 const soon = (n: number): string => new Intl.RelativeTimeFormat(locale.value, { numeric: "auto" }).format(n, "day");
-// The day the customer viewed one, where the browser is: "Dec 1".
-const viewedOn = (q: Listed): string => (q.viewed_at ? calendarDay(localDay(q.viewed_at)) : "");
+// The day the customer viewed one: "Dec 1".
+const viewedOn = (q: Listed): string => (q.viewed_at ? shortDay(q.viewed_at) : "");
 </script>
 
 <template>

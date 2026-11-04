@@ -91,7 +91,7 @@ const glance = computed<Glance | null>(() => {
       const fee = cardFee(terms.percent, terms.fixed, next.total);
       const said = {
         amount: money(next.total + fee, next.currency, locale.value),
-        day: calendarDay(next.day, new Date(Number(b.today.slice(0, 4)), 0, 1)),
+        day: calendarDay(next.day, b.today),
         fee: feeTerms(terms.percent, terms.fixed, next.currency, locale.value),
       };
       if (fee <= 0) {
@@ -105,7 +105,7 @@ const glance = computed<Glance | null>(() => {
         .map((x) => x.cancelled!.ends_on)
         .sort();
       if (ending.length > 0) {
-        const day = calendarDay(ending.at(-1)!, new Date(Number(b.today.slice(0, 4)), 0, 1));
+        const day = calendarDay(ending.at(-1)!, b.today);
         line = t("portal.noMoreCharges", { day }, ending.length);
       }
     }
