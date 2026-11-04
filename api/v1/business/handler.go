@@ -14,10 +14,11 @@
 // Package business is what the foot of every page says of the business and of
 // BillCycle: the business's name and how to reach it, the version running, and
 // the address customers sign in at, which a quote tells them they can answer
-// it at; how the business looks, its logo and accent, which the site's pages
-// show; what Settings › Customer portal lets customers do there, and how
-// long their sign-in and links last, which the portal's pages follow; and
-// whether customers can pay online, which the portal's sign-in says.
+// it at; the time zone it keeps, which every page writes its times in; how
+// the business looks, its logo and accent, which the site's pages show; what
+// Settings › Customer portal lets customers do there, and how long their
+// sign-in and links last, which the portal's pages follow; and whether
+// customers can pay online, which the portal's sign-in says.
 //
 // It is public, because the pages it is for are the ones open to anybody: the
 // sign-in pages, setup, the pages a link in an email opens, and the system's
@@ -51,13 +52,19 @@ func NewHandler(s *settings.Service, b *brand.Service, p *payments.Service, vers
 }
 
 // businessResponse is the foot of a page. Before setup has named the business
-// each of its own facts is empty, and the page shows only what there is.
+// its name and how to reach it are empty, and the page shows only what there
+// is.
 type businessResponse struct {
 	Name    string `json:"name"`
 	Email   string `json:"email"`
 	Phone   string `json:"phone"`
 	Version string `json:"version"`
 	Site    string `json:"site"`
+	// TimeZone is Settings › General's time zone, by its IANA name, which
+	// every page writes its times in, wherever the browser reading it is, as
+	// the emails and the PDFs do. It is always a zone: UTC until the business
+	// has chosen one.
+	TimeZone string `json:"time_zone"`
 	// Brand is how the business looks; null when it could not be read, and
 	// the page is BillCycle's.
 	Brand *brandResponse `json:"brand"`
