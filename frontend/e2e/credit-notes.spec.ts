@@ -4,6 +4,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { typeCard } from "./card";
 import { inbox, newEmail } from "./mail";
 import { ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Credit notes through the real server: one issued on New credit note against an invoice and applied to it there and
@@ -67,7 +68,7 @@ async function payByCard(page: Page, email: string): Promise<string> {
   const mail = links().at(-1)!;
   const link = new RegExp(`${server!.address.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(mail.text);
   expect(link, "a sign-in link in the email").not.toBeNull();
-  await page.goto(link![0]);
+  await openSignInLink(page, link![0]);
   await expect(page).toHaveURL(at("/"));
   await page.goto(at("/pay"));
   await typeCard(page, "4242 4242 4242 4242");

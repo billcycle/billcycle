@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { answer, asked, sent } from "@/__tests__/answer";
 import { dana, jamie } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
+import { wasAsked } from "@/features/portal-signin/asked";
 import PortalSignInView from "@/features/portal-signin/PortalSignInView.vue";
 import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
@@ -19,6 +20,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  localStorage.clear();
 });
 
 const Blank = { template: "<p>page</p>" };
@@ -110,11 +112,15 @@ describe("the customers' sign-in", () => {
     );
     expect(wrapper.text()).toContain("Nothing after a few minutes? Look in your spam folder, or send it again.");
 
-    // Send it again asks again for the same address, and says it went.
+    // The browser is marked as where it was asked for, for the link's page to sign in at once.
+    expect(wasAsked("office@harborpine.example")).toBe(true);
+
+    // Send it again asks again for the same address, marks it again, and says it went.
     await wrapper.get(".card button.btn-outline-secondary").trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toEqual(["POST /portal/sign-in-links", "POST /portal/sign-in-links"]);
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Another link is on its way."]);
+    expect(wasAsked("office@harborpine.example")).toBe(true);
 
     // Use a different email starts afresh.
     await wrapper.get(".card button.btn-link").trigger("click");
@@ -158,6 +164,7 @@ describe("the customers' sign-in", () => {
     await wrapper.get('input[type="email"]').setValue("harborpine");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
+    expect(wasAsked("harborpine")).toBe(false);
     const input = wrapper.get('input[type="email"]');
     expect(input.classes()).toContain("is-invalid");
     expect(wrapper.get(`#${input.attributes("aria-describedby")}`).text()).toBe(

@@ -3,6 +3,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 
 import { newEmail } from "./mail";
 import { ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Pages in a window with little room, which slide sideways as a whole when anything on them is wider than it: admin's
@@ -124,7 +125,7 @@ test("on a small phone, the portal is no wider than the phone while a quote wait
   const portal = await request.newContext({ baseURL: server!.address });
   expect((await portal.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
   const { text } = await newEmail(email, 1, server!.log);
-  await page.goto(/http:\/\/\S+\/sign-in\/link#[A-Za-z0-9_-]+/.exec(text)![0]);
+  await openSignInLink(page, /http:\/\/\S+\/sign-in\/link#[A-Za-z0-9_-]+/.exec(text)![0]);
   await expect(page).toHaveURL(at("/"));
   const quotes = page.getByRole("navigation", { name: "Your account" }).getByRole("link", { name: /^Quotes/ });
   await expect(quotes.locator(".badge")).toContainText("1");

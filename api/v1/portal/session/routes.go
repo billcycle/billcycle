@@ -16,12 +16,13 @@ package session
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the portal's sign-in. visitor reads a portal session if
-// there is one, and is where links are asked for and sessions started;
-// customer needs one, whatever the person's role, to say who they are and
-// list the customers they may switch between; and acting, which staff
-// viewing the portal are not, switches between them.
+// there is one, and is where links are asked for, whom one is for is said,
+// and sessions are started; customer needs one, whatever the person's role,
+// to say who they are and list the customers they may switch between; and
+// acting, which staff viewing the portal are not, switches between them.
 func RegisterRoutes(visitor, customer, acting *gin.RouterGroup, h *Handler) {
 	visitor.POST("/sign-in-links", h.postSignInLinks)
+	visitor.POST("/sign-in-links/checks", h.postSignInLinkChecks)
 	visitor.POST("/sessions", h.postSessions)
 	visitor.DELETE("/sessions/current", h.deleteSessionCurrent)
 	customer.GET("/session", h.getSession)

@@ -360,6 +360,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/portal/quotes/:number/decline",
 		"POST /api/v1/portal/sessions",
 		"POST /api/v1/portal/sign-in-links",
+		"POST /api/v1/portal/sign-in-links/checks",
 		"POST /api/v1/portal/signing-in/password/checks",
 		"POST /api/v1/portal/subscriptions/:id/cancel",
 		"POST /api/v1/portal/subscriptions/:id/change",

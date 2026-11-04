@@ -401,12 +401,12 @@ func lockPerson(ctx context.Context, tx *gorm.DB, id uint64) (*models.Person, er
 	return &p, nil
 }
 
-// lockCustomer reads a customer locked for the rest of tx, so that a sign-in
-// and a change to them, such as their contact's address, wait for each
-// other; nil when there is none.
-func lockCustomer(ctx context.Context, tx *gorm.DB, id uint64) (*models.Customer, error) {
+// customerWith is the customer with id, read through q, or nil when there is
+// none. Signing in reads them locked, so that a sign-in and a change to
+// them, such as their contact's address, wait for each other.
+func customerWith(q *gorm.DB, id uint64) (*models.Customer, error) {
 	var c models.Customer
-	err := db.LockForUpdate(tx.WithContext(ctx)).Where("id = ?", id).First(&c).Error
+	err := q.Where("id = ?", id).First(&c).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, nil

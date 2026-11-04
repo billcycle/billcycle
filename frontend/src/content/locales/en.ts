@@ -546,8 +546,21 @@ export const en = {
       "Five wrong passwords were typed in a row. It unlocks by itself at {time}, and an emailed link works now.",
     closedLead: "This account is closed.",
     closedRest: "It can no longer be signed in to. Get in touch if that is a mistake.",
-    // The page a sign-in link opens, while it signs in, and when the link cannot be used for another reason.
+    // The page a sign-in link opens, while it asks whom the link is for, and while it signs in.
+    openingLink: "Opening your link…",
     signingIn: "Signing you in…",
+    // Whom the link is for, over Sign in, unless this browser is theirs or asked for the link: the address it was sent
+    // to and the customer it opens in bold; and who is signed in here meanwhile, or whom staff view the portal as, by
+    // name and address, with the way to stay as they are.
+    signInAs: "Sign in as {name}",
+    linkOpens: "This link was sent to {email} and opens {customer}.",
+    linkChooses: "This link was sent to {email}. You choose which customer to open next.",
+    linkNotYou: "Not you? Close this page: nobody is signed in until you press Sign in.",
+    signedInNow: "You are signed in as {who}.",
+    viewingNow: "You are viewing the portal as {who}.",
+    linkEndsThat: "Signing in with this link ends that on this device.",
+    stayAs: "Stay as {name}",
+    // When the link cannot be used for another reason.
     linkProblem: "This sign-in link could not be used",
     back: "Back to sign-in",
     // Choose an account, for somebody who signs in for several customers, as a bookkeeper does: who is signed in, the

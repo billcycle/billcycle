@@ -93,7 +93,7 @@ func TestInvitingAContact(t *testing.T) {
 	}
 	_, late := box.last(t)
 	c.advance(7*24*time.Hour + time.Second)
-	_, err := s.SignInWithLink(t.Context(), late, laptop)
+	err := refusedLink(t, s, late, laptop)
 	if codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "invited") != true ||
 		detail(err, "email") != "office@harborpine.example" {
 		t.Fatalf("an invitation run out: %v", err)

@@ -90,7 +90,7 @@ func TestRevokingEveryLink(t *testing.T) {
 
 	// The links stopped; the session did not.
 	for name, token := range map[string]string{"asked": asked, "invitation": invited} {
-		_, err := s.SignInWithLink(t.Context(), token, laptop)
+		err := refusedLink(t, s, token, laptop)
 		if codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != "office@harborpine.example" {
 			t.Errorf("the %s link after: %v, want it run out, offering a fresh one", name, err)
 		}

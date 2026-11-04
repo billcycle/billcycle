@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -207,15 +208,27 @@ func TestSigningInWithALink(t *testing.T) {
 	}
 
 	// Once used, it says so, with the address to send a new one to.
-	_, err = s.SignInWithLink(t.Context(), token, phone)
+	err = refusedLink(t, s, token, phone)
 	if codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != "office@harborpine.example" {
 		t.Fatalf("used again = %v, want it expired, with the address", err)
 	}
 }
 
+// refusedLink is why the link token came in signs nobody in, and the page it
+// opens is told the same as it asks whom the link is for.
+func refusedLink(t *testing.T, s *Service, token string, client Client) error {
+	t.Helper()
+	checked, said := s.CheckLink(t.Context(), token, nil, client)
+	in, err := s.SignInWithLink(t.Context(), token, client)
+	if checked != nil || in != nil || err == nil || !reflect.DeepEqual(said, err) {
+		t.Fatalf("checking it = %+v, %v; signing in with it = %+v, %v; want both refused alike", checked, said, in, err)
+	}
+	return err
+}
+
 // A link that ran out, or was never one, signs nobody in; one that ran out
 // says where it went, one that never was says nothing, and counts against
-// the network.
+// the network, checked or signed in with.
 func TestALinkThatDoesNotWork(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
@@ -226,21 +239,23 @@ func TestALinkThatDoesNotWork(t *testing.T) {
 	_, token := box.last(t)
 	c.advance(fifteenMinutes)
 	before := footprint(t, gdb, hp.ID)
-	_, err := s.SignInWithLink(t.Context(), token, laptop)
+	err := refusedLink(t, s, token, laptop)
 	if codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != "office@harborpine.example" ||
 		!strings.Contains(err.Error(), "within 15 minutes") {
 		t.Fatalf("ran out = %v, want it expired, with the address", err)
 	}
 	unchanged(t, gdb, hp.ID, before)
 
-	for _, bad := range []string{"", "never-a-token", strings.Repeat("x", maxToken+1)} {
-		_, err := s.SignInWithLink(t.Context(), bad, phone)
-		if codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != nil {
-			t.Fatalf("SignInWithLink(%q) = %v, want it expired, saying nothing more", bad, err)
+	bad := []string{"", "never-a-token", strings.Repeat("x", maxToken+1)}
+	for i, token := range bad {
+		if err := refusedLink(t, s, token, phone); codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != nil {
+			t.Fatalf("%q = %v, want it expired, saying nothing more", token, err)
 		}
-	}
-	if !s.limits.Full(s.tries.Key(phone.IP), 3, failureWindow) {
-		t.Fatal("the tokens that were never a link's were not counted against the network")
+		// Checked, and signed in with: one each.
+		key, n := s.tries.Key(phone.IP), 2*(i+1)
+		if !s.limits.Full(key, n, failureWindow) || s.limits.Full(key, n+1, failureWindow) {
+			t.Fatalf("%q was not counted against the network each time", token)
+		}
 	}
 	if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 		t.Fatal("a link that ran out was counted against the network")
@@ -295,9 +310,8 @@ func TestALinkWhoseCustomerChanged(t *testing.T) {
 			}
 			_, token := box.last(t)
 			tt.change(t, s, hp)
-			_, err := s.SignInWithLink(t.Context(), token, laptop)
-			if codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != nil {
-				t.Fatalf("SignInWithLink = %v, want it expired, saying nothing more", err)
+			if err := refusedLink(t, s, token, laptop); codeOf(err) != apierr.CodeSignInLinkExpired || detail(err, "email") != nil {
+				t.Fatalf("refused as %v, want it expired, saying nothing more", err)
 			}
 			if sessions := sessionsOf(t, gdb, hp.ID); len(sessions) != 0 {
 				t.Fatalf("sessions %+v", sessions)
@@ -337,8 +351,8 @@ func TestALinkFromABusyNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
-	if _, err := s.SignInWithLink(t.Context(), token, laptop); codeOf(err) != apierr.CodeRateLimited {
-		t.Fatalf("SignInWithLink = %v, want the network told to wait", err)
+	if err := refusedLink(t, s, token, laptop); codeOf(err) != apierr.CodeRateLimited {
+		t.Fatalf("refused as %v, want the network told to wait", err)
 	}
 	if _, err := s.SignInWithLink(t.Context(), token, phone); err != nil {
 		t.Fatalf("from another network = %v", err)
@@ -373,34 +387,138 @@ func TestALinkThatCannotBeSent(t *testing.T) {
 	}
 }
 
-// Asking for a link, or signing in with one, when the database fails is a
-// fault, never an answer, and leaves the customer as it was.
+// A link says whom it is for before it signs anybody in: the person, the
+// address it was sent to, and the customer it opens or that they choose one;
+// whether it was asked for on the sign-in page; and whether the browser is
+// signed in as them already, which staff viewing the portal as them are not.
+// Saying so changes nothing, and the link still signs in after.
+func TestALinkSaysWhomItIsFor(t *testing.T) {
+	asks := func(email string) func(*testing.T, *Service, *models.Customer) {
+		return func(t *testing.T, s *Service, _ *models.Customer) {
+			t.Helper()
+			if err := s.AskLink(t.Context(), email, false, laptop); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	tests := []struct {
+		name string
+		send func(t *testing.T, s *Service, hp *models.Customer)
+		// as is who is signed in where the link is opened, by their address,
+		// or nobody; and viewed whether it is staff, seeing what they see.
+		as     string
+		viewed bool
+		// person is whom the link is for, and opens the customer it opens.
+		person, opens       string
+		choose, asked, same bool
+	}{
+		{name: "asked for, with nobody signed in", send: asks("Office@HarborPine.example"),
+			person: "Dana Whitlock", opens: "Harbor & Pine Dental", asked: true},
+		{name: "asked for, by whoever is signed in", send: asks("office@harborpine.example"), as: "office@harborpine.example",
+			person: "Dana Whitlock", opens: "Harbor & Pine Dental", asked: true, same: true},
+		{name: "asked for, with somebody else signed in", send: asks("office@harborpine.example"), as: "lee@alderdental.example",
+			person: "Dana Whitlock", opens: "Harbor & Pine Dental", asked: true},
+		{name: "asked for, with staff seeing what they see", send: asks("office@harborpine.example"),
+			as: "office@harborpine.example", viewed: true,
+			person: "Dana Whitlock", opens: "Harbor & Pine Dental", asked: true},
+		{name: "asked for, by somebody with two customers", send: asks("jamie.cole@bookkeeping.example"),
+			person: "Jamie Cole", opens: "Alder Dental", choose: true, asked: true},
+		{name: "sent by staff", send: func(t *testing.T, s *Service, hp *models.Customer) {
+			t.Helper()
+			if _, err := s.SendLink(t.Context(), sam, hp.Slug, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, person: "Dana Whitlock", opens: "Harbor & Pine Dental"},
+		{name: "an invitation, to somebody with two customers", send: func(t *testing.T, s *Service, hp *models.Customer) {
+			t.Helper()
+			jamie := personAt(t, s.db, "jamie.cole@bookkeeping.example")
+			place, err := people.At(t.Context(), s.db, hp.ID, jamie.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.InvitePerson(t.Context(), s.db, sam, hp, place, s.now()); err != nil {
+				t.Fatal(err)
+			}
+		}, as: "jamie.cole@bookkeeping.example", person: "Jamie Cole", opens: "Harbor & Pine Dental", same: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c, box := openDB(t), newClock(), &postbox{}
+			s := newService(gdb, c, box)
+			hp := harbor(t, gdb, c)
+			alder := addCustomer(t, gdb, c, "Alder Dental", "Lee Park", "lee@alderdental.example")
+			bookkeeper(t, gdb, c, map[*models.Customer]string{hp: models.MemberPays, alder: models.MemberPays})
+			_, by := addViewer(t, gdb, c)
+			var as *Principal
+			if tt.as != "" {
+				in := askAndSignIn(t, s, box, tt.as, laptop)
+				if tt.viewed {
+					v, err := s.View(t.Context(), by, hp.Slug, in.Person.ID, staffBrowser)
+					if err != nil {
+						t.Fatal(err)
+					}
+					in = v
+				}
+				as = &in.Principal
+			}
+			tt.send(t, s, hp)
+			m, token := box.last(t)
+
+			before := footprint(t, gdb, hp.ID) + footprint(t, gdb, alder.ID)
+			got, err := s.CheckLink(t.Context(), token, as, phone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Person.Name != tt.person || got.Email != m.To.Address || got.Customer.Name != tt.opens ||
+				got.Choose != tt.choose || got.Asked != tt.asked || got.Same != tt.same {
+				t.Fatalf("CheckLink = %+v", got)
+			}
+			if after := footprint(t, gdb, hp.ID) + footprint(t, gdb, alder.ID); after != before {
+				t.Fatalf("checking it changed something:\nbefore\n%s\nafter\n%s", before, after)
+			}
+			if s.limits.Full(s.tries.Key(phone.IP), 1, failureWindow) {
+				t.Fatal("a link that works was counted against the network")
+			}
+
+			in, err := s.SignInWithLink(t.Context(), token, phone)
+			if err != nil || in.Person.ID != got.Person.ID || in.Customer.ID != got.Customer.ID || in.Choose != got.Choose {
+				t.Fatalf("it then signs in %+v, %v; want who it said", in, err)
+			}
+		})
+	}
+}
+
+// Asking for a link, asking whom one is for, or signing in with one, when
+// the database fails is a fault, never an answer, and leaves the customer
+// as it was.
 func TestLinksWhenTheDatabaseFails(t *testing.T) {
+	const asking, signing, either = 0, 1, 2
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
 		said  string
-		// sign is whether it is signing in that fails, rather than asking.
-		sign bool
+		// does is what fails: asking for one, signing in with one, or either
+		// that or asking whom it is for, which read the link alike.
+		does int
 	}{
-		{"finding the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", false},
+		{"finding the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", asking},
 		{"finding their customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
-			"read the person's customers", false},
+			"read the person's customers", asking},
 		{"finding their places", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
-			"read the person's places", false},
-		{"making the link", testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"}, "make a sign-in link", false},
-		{"reading the link", testsupport.Fault{Op: testsupport.Query, Table: "sign_in_links"}, "read the sign-in link", true},
-		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "read the customer", true},
+			"read the person's places", asking},
+		{"making the link", testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"}, "make a sign-in link", asking},
+		{"reading the link", testsupport.Fault{Op: testsupport.Query, Table: "sign_in_links"}, "read the sign-in link", either},
+		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "read the customer", either},
 		{"reading the person's place", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
-			"read the person's place at the customer", true},
-		{"reading the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", true},
-		{"spending the link", testsupport.Fault{Op: testsupport.Update, Table: "sign_in_links"}, "spend the sign-in link", true},
-		{"starting the session", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}, "start the session", true},
-		{"noting when they signed in", testsupport.Fault{Op: testsupport.Update, Table: "people"},
-			"note when they signed in", true},
-		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, "note the visit", true},
+			"read the person's place at the customer", either},
+		{"reading the person", testsupport.Fault{Op: testsupport.Query, Table: "people"}, "read the person", either},
 		{"finding their customers to choose from", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
-			"read the person's customers", true},
+			"read the person's customers", either},
+		{"spending the link", testsupport.Fault{Op: testsupport.Update, Table: "sign_in_links"}, "spend the sign-in link", signing},
+		{"starting the session", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"}, "start the session", signing},
+		{"noting when they signed in", testsupport.Fault{Op: testsupport.Update, Table: "people"},
+			"note when they signed in", signing},
+		{"noting the visit", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"}, "note the visit", signing},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -408,20 +526,25 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 			s := newService(gdb, c, box)
 			hp := harbor(t, gdb, c)
 			ask := func() error { return s.AskLink(t.Context(), "office@harborpine.example", false, laptop) }
-			call := ask
-			if tt.sign {
+			calls := []func() error{ask}
+			if tt.does != asking {
 				if err := ask(); err != nil {
 					t.Fatal(err)
 				}
 				_, token := box.last(t)
-				call = func() error { _, err := s.SignInWithLink(t.Context(), token, laptop); return err }
+				calls = []func() error{func() error { _, err := s.SignInWithLink(t.Context(), token, laptop); return err }}
+				if tt.does == either {
+					calls = append(calls, func() error { _, err := s.CheckLink(t.Context(), token, nil, laptop); return err })
+				}
 			}
 			before := footprint(t, gdb, hp.ID)
-			err := whileFailing(t, gdb, tt.fault, call)
-			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
-				t.Fatalf("= %v, want a fault saying %q", err, tt.said)
+			for _, call := range calls {
+				err := whileFailing(t, gdb, tt.fault, call)
+				if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+					t.Fatalf("= %v, want a fault saying %q", err, tt.said)
+				}
+				unchanged(t, gdb, hp.ID, before)
 			}
-			unchanged(t, gdb, hp.ID, before)
 		})
 	}
 }

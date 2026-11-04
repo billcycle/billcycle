@@ -4,6 +4,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { inbox, type Email } from "./mail";
 import { pdfText } from "./pdf";
 import { ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Paying with PayPal through the real server, with the development stand-in for PayPal and the page it draws in place
@@ -128,7 +129,7 @@ async function signIn(page: Page): Promise<void> {
   const mail = await email("Sign-in link", seen);
   const link = new RegExp(`${server!.address.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(mail.text);
   expect(link, "a sign-in link in the email").not.toBeNull();
-  await page.goto(link![0]);
+  await openSignInLink(page, link![0]);
   await expect(page).toHaveURL(at("/"));
 }
 

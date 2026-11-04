@@ -4,6 +4,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { typeCard } from "./card";
 import { emailTitled, inbox } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
+import { openSignInLink } from "./signin";
 
 // Paying online through the real server, with the development stand-in's test cards and bank accounts, numbered as
 // Stripe's are. A customer signed in to the portal pays an invoice on Pay, with the card fee on top: a card the bank
@@ -134,7 +135,7 @@ async function signIn(page: Page, email: string): Promise<void> {
     .toBeGreaterThan(seen);
   const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(links().at(-1)!.text);
   expect(link, "a sign-in link in the email").not.toBeNull();
-  await page.goto(link![0]);
+  await openSignInLink(page, link![0]);
   await expect(page).toHaveURL("/");
 }
 

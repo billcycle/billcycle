@@ -4,6 +4,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { typeCard } from "./card";
 import { emailTitled, inbox } from "./mail";
 import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Payments recorded by hand, as staff record them: a check shared between a customer's open invoices on Record a
@@ -549,7 +550,7 @@ test.describe("on a server of its own", () => {
       .toBeGreaterThan(seen);
     const link = new RegExp(`${literally(own!.address)}/sign-in/link#[A-Za-z0-9_-]+`).exec(links().at(-1)!.text);
     expect(link, "a sign-in link in the email").not.toBeNull();
-    await page.goto(link![0]);
+    await openSignInLink(page, link![0]);
     await expect(page).toHaveURL(at("/"));
   }
 

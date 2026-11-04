@@ -4,6 +4,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { inbox } from "./mail";
 import { pdfText } from "./pdf";
 import { ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Custom fields through the real server: the drawing's four added on Settings › Custom fields, from its empty state, in
@@ -207,7 +208,7 @@ test("a customer fills in a field of theirs on Company details, which staff then
     links()[0]!.text,
   )?.[0];
   expect(link, links()[0]!.text).toBeTruthy();
-  await page.goto(link!);
+  await openSignInLink(page, link!);
   await expect(page).toHaveURL(at("/"));
 
   // Company details asks for it, unset, and shows it in the box as invoices will print it once chosen.

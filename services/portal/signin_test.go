@@ -304,7 +304,7 @@ func TestEmailOnlyCannotSignIn(t *testing.T) {
 	if _, err := s.Authenticate(t.Context(), byLink.Token); codeOf(err) != apierr.CodeUnauthorized {
 		t.Fatalf("her session = %v, want it ended", err)
 	}
-	if _, err := s.SignInWithLink(t.Context(), unused, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
+	if err := refusedLink(t, s, unused, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
 		t.Fatalf("the link sent before = %v, want it expired", err)
 	}
 	if _, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
