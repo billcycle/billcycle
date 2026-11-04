@@ -119,6 +119,14 @@ type Staff struct {
 	TwoStepSecret   *string    `gorm:"column:two_step_secret;type:text"`
 	TwoStepSetAt    *time.Time `gorm:"column:two_step_set_at"`
 	TwoStepLastStep int64      `gorm:"column:two_step_last_step;not null;default:0"`
+
+	// TimeZone is the zone admin shows them its times in, by its IANA name,
+	// as somebody who works in another than the business does chooses on
+	// their profile. "" is the business's own, as it is until they choose,
+	// rather than a copy of it, so that they follow the business to another.
+	// It is about what they see and nothing else: a day is still a day where
+	// the business is, and what goes out keeps the business's zone.
+	TimeZone string `gorm:"column:time_zone;size:64;not null;default:''"`
 }
 
 // TableName is the staff table.

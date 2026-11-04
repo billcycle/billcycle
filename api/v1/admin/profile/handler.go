@@ -12,8 +12,8 @@
 // limitations under the License.
 
 // Package profile is what somebody signed in to admin changes about
-// themselves: their name and email, their password, and where they are
-// signed in.
+// themselves: their name and email, the time zone they see times in, their
+// password, and where they are signed in.
 package profile
 
 import (
@@ -37,6 +37,9 @@ func NewHandler(s *staff.Service) *Handler { return &Handler{staff: s} }
 type profileRequest struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
+	// TimeZone is the zone to show them times in, by its IANA name, or ""
+	// for the business's. Left out, theirs stays as it is.
+	TimeZone *string `json:"time_zone"`
 }
 
 type passwordRequest struct {
@@ -51,10 +54,13 @@ type profileResponse struct {
 	Name     string `json:"name"`
 	Email    string `json:"email"`
 	Role     string `json:"role"`
+	TimeZone string `json:"time_zone"`
 }
 
 func newProfileResponse(a *models.Staff) profileResponse {
-	return profileResponse{ID: a.ID, Username: a.Username, Name: a.Name, Email: a.Email, Role: a.Role}
+	return profileResponse{
+		ID: a.ID, Username: a.Username, Name: a.Name, Email: a.Email, Role: a.Role, TimeZone: a.TimeZone,
+	}
 }
 
 // noticesRequest and noticesResponse are the emails to staff somebody gets,

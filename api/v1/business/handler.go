@@ -62,8 +62,9 @@ type businessResponse struct {
 	Site    string `json:"site"`
 	// TimeZone is Settings › General's time zone, by its IANA name, which
 	// every page writes its times in, wherever the browser reading it is, as
-	// the emails and the PDFs do. It is always a zone: UTC until the business
-	// has chosen one.
+	// the emails and the PDFs do: every page but admin's, for staff who chose
+	// another (session.StaffResponse). It is always a zone: UTC until the
+	// business has chosen one.
 	TimeZone string `json:"time_zone"`
 	// Brand is how the business looks; null when it could not be read, and
 	// the page is BillCycle's.

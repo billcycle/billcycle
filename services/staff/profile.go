@@ -26,26 +26,41 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // Profile is what somebody changes about themselves on their profile.
 type Profile struct {
 	Name  string
 	Email string
+	// TimeZone is the zone admin shows them its times in, by its IANA name,
+	// or "" for the business's. Nil leaves it as it is.
+	TimeZone *string
 }
 
-// UpdateProfile changes p's name and email. The username is not theirs to
-// change: it is what they sign in with, and what others know them by.
+// UpdateProfile changes p's name and email, and the time zone admin shows
+// them its times in. The username is not theirs to change: it is what they
+// sign in with, and what others know them by. Nor are the name and email of
+// a directory account, whose zone is all it changes here.
 //
 // Another email address needs the password typed lately, as what is sent
 // there can choose a new one: a session left open does not say where that
-// goes. A new name alone is theirs to change as they are.
+// goes. A new name, or another zone, alone is theirs to change as they are.
 func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (*models.Staff, error) {
-	name, err := cleanName(in.Name)
-	if err != nil {
-		return nil, err
+	name, email := strings.TrimSpace(in.Name), strings.TrimSpace(in.Email)
+	// What the directory says of somebody is not held to what may be typed
+	// here: it may have no email for them, which is no reason to keep them
+	// from choosing their zone.
+	if p.Staff.Source != models.SourceDirectory {
+		var err error
+		if name, err = cleanName(name); err != nil {
+			return nil, err
+		}
+		if email, err = cleanEmail(email); err != nil {
+			return nil, err
+		}
 	}
-	email, err := cleanEmail(in.Email)
+	zone, err := cleanZone(in.TimeZone)
 	if err != nil {
 		return nil, err
 	}
@@ -56,31 +71,39 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (
 		if err != nil {
 			return err
 		}
-		if a.Source == models.SourceDirectory && (a.Name != name || a.Email != email) {
+		next := *a
+		switch {
+		case a.Source != models.SourceDirectory:
+			next.Name, next.Email = name, email
+		case strings.TrimSpace(a.Name) != name || strings.TrimSpace(a.Email) != email:
 			return apierr.Conflict("Your name and email are the directory's, and are changed there.")
 		}
-		if a.Email != email {
+		if next.Email != a.Email {
 			if err := s.RequireRecent(p); err != nil {
 				return err
 			}
 		}
+		if zone != nil {
+			next.TimeZone = *zone
+		}
 		var changes []map[string]any
-		if a.Name != name {
-			changes = append(changes, map[string]any{"field": "name", "before": a.Name, "after": name})
+		for _, c := range []struct{ field, before, after string }{
+			{"name", a.Name, next.Name}, {"email", a.Email, next.Email}, {"time_zone", a.TimeZone, next.TimeZone},
+		} {
+			if c.before != c.after {
+				changes = append(changes, map[string]any{"field": c.field, "before": c.before, "after": c.after})
+			}
 		}
-		if a.Email != email {
-			changes = append(changes, map[string]any{"field": "email", "before": a.Email, "after": email})
-		}
-		out = a
+		out = &next
 		if len(changes) == 0 {
 			return nil
 		}
+		next.UpdatedAt = now
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(map[string]any{
-			"name": name, "email": email, "updated_at": now,
+			"name": next.Name, "email": next.Email, "time_zone": next.TimeZone, "updated_at": now,
 		}).Error; err != nil {
 			return fmt.Errorf("save the profile: %w", err)
 		}
-		a.Name, a.Email, a.UpdatedAt = name, email, now
 		// Recorded under the name they had when they made the change, so
 		// the entry reads right beside the ones before it.
 		return audit.Record(ctx, tx, now, audit.Event{
@@ -164,4 +187,19 @@ func cleanEmail(email string) (string, error) {
 		return "", bad
 	}
 	return email, nil
+}
+
+// cleanZone is the time zone somebody chose to see times in, as it is kept:
+// one the server knows by its name, as the business's own must be, or "" for
+// the business's. Nil, for none chosen, stays nil.
+func cleanZone(zone *string) (*string, error) {
+	if zone == nil {
+		return nil, nil
+	}
+	name := strings.TrimSpace(*zone)
+	if name != "" && !settings.IsZone(name) {
+		return nil, apierr.Validation("The time zone must be one by its name, such as America/New_York.").
+			WithDetails(map[string]any{"field": "time_zone"})
+	}
+	return &name, nil
 }

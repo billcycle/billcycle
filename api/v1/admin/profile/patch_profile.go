@@ -21,16 +21,18 @@ import (
 	"github.com/billcycle/billcycle/services/staff"
 )
 
-// patchProfile changes the name and email of whoever is signed in. Another
-// email address needs the password typed lately, which the service asks for:
-// it depends on what is sent, so the route cannot.
+// patchProfile changes the name and email of whoever is signed in, and the
+// time zone they see times in. Another email address needs the password typed
+// lately, which the service asks for: it depends on what is sent, so the
+// route cannot.
 func (h *Handler) patchProfile(c *gin.Context) {
 	var req profileRequest
 	if !response.Bind(c, &req) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	a, err := h.staff.UpdateProfile(c.Request.Context(), p, staff.Profile{Name: req.Name, Email: req.Email})
+	a, err := h.staff.UpdateProfile(c.Request.Context(), p,
+		staff.Profile{Name: req.Name, Email: req.Email, TimeZone: req.TimeZone})
 	if err != nil {
 		response.Fail(c, err)
 		return

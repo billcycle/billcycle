@@ -15,6 +15,7 @@ package staff
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -533,6 +534,53 @@ func TestADirectoryAccountIsChangedInTheDirectory(t *testing.T) {
 	}
 	if got := reload(t, gdb, b.Staff.ID); got.Role != models.RoleBilling || got.Disabled {
 		t.Fatalf("changed to %+v", got)
+	}
+}
+
+// A directory account chooses the zone it sees times in like anybody, which
+// is BillCycle's to keep and not the directory's: signing in again, which
+// takes its name, email and role from there afresh, leaves it. That the
+// directory has no email for somebody is no reason to refuse them.
+func TestADirectoryAccountChoosesItsTimeZone(t *testing.T) {
+	jo := dirPerson{"jo", "Jo Ferris", "", "9d1b7c2e-8a4f-103f-8b6c-a3f2e4d5c6b7", "jo's directory password"}
+	server := company(t, []dirPerson{farah, jo}, []dirPerson{farah}, []dirPerson{jo})
+	s, gdb, _, _ := withDirectory(t, server)
+
+	for _, who := range []dirPerson{farah, jo} {
+		t.Run(who.uid, func(t *testing.T) {
+			in := signIn(t, s, who.uid, who.password, laptop)
+			got, err := s.UpdateProfile(t.Context(), &in.Principal,
+				Profile{Name: who.name, Email: who.email, TimeZone: ptr("America/Denver")})
+			if err != nil || got.TimeZone != "America/Denver" || got.Name != who.name || got.Email != who.email {
+				t.Fatalf("UpdateProfile = %+v, %v", got, err)
+			}
+			trail := actions(t, gdb)
+			last := trail[len(trail)-1]
+			want := []any{map[string]any{"field": "time_zone", "before": "", "after": "America/Denver"}}
+			if last.Action != ActionProfileChanged || last.ActorName != who.name ||
+				!reflect.DeepEqual(details(t, last)["changes"], want) {
+				t.Fatalf("the trail ends %+v", last)
+			}
+
+			// Its name and email are still not changed here, and the zone sent
+			// with them is not kept either.
+			before := footprint(t, gdb, in.Staff.ID)
+			_, err = s.UpdateProfile(t.Context(), &in.Principal,
+				Profile{Name: who.name, Email: "new@example.net", TimeZone: ptr("UTC")})
+			wantCode(t, err, apierr.CodeConflict)
+			_, err = s.UpdateProfile(t.Context(), &in.Principal, Profile{Name: "", Email: who.email, TimeZone: ptr("UTC")})
+			wantCode(t, err, apierr.CodeConflict)
+			_, err = s.UpdateProfile(t.Context(), &in.Principal,
+				Profile{Name: who.name, Email: who.email, TimeZone: ptr("Mountain")})
+			if codeOf(err) != apierr.CodeValidation || detail(err, "field") != "time_zone" {
+				t.Fatalf("UpdateProfile = %v, want a problem with time_zone", err)
+			}
+			unchanged(t, gdb, in.Staff.ID, before)
+
+			if again := signIn(t, s, who.uid, who.password, laptop); again.Staff.TimeZone != "America/Denver" {
+				t.Fatalf("signed in again, sees times in %q", again.Staff.TimeZone)
+			}
+		})
 	}
 }
 
