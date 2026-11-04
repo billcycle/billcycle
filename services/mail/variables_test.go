@@ -15,6 +15,7 @@ package mail
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"maps"
 	"regexp"
@@ -122,28 +123,49 @@ func TestEachFillWritesItsVariables(t *testing.T) {
 	}
 }
 
-// What opens anything is what the kind requires: each param that is not
-// kept (secretParams) is written into a variable its template must write,
-// and a kind with no such param requires nothing of its own.
-func TestALinkIsRequired(t *testing.T) {
+// What opens anything is held by the variables that say so (Shape.Opens) and
+// by no other: each param that is not kept (secretParams) is written into
+// them alone. The kind requires them, but for the one that asks for a new
+// card, which carries a link only when there is an invoice to pay instead.
+func TestWhatOpensAnythingSaysSo(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	for _, k := range Kinds {
 		t.Run(k.Name, func(t *testing.T) {
-			secret := secretParams[k.Name]
-			if len(secret) != len(k.Required) {
-				t.Fatalf("requires %v, with %v that opens anything", k.Required, secret)
-			}
 			params := maps.Clone(samples[k.Name])
-			for _, p := range secret {
+			for _, p := range secretParams[k.Name] {
 				params[p] = "https://billing.fjord.example/opens#it"
 			}
 			f := r.fill(Shared{Business: r.business(), Language: "en"}, k.Name, params)
-			for _, v := range k.Required {
-				if got, _ := f.v[v].(string); !strings.Contains(got, "opens#it") {
-					t.Errorf("%s holds %q, not what opens it", v, got)
+			var holds, says []string
+			for _, v := range k.All() {
+				if strings.Contains(fmt.Sprint(f.v[v.Name]), "opens#it") {
+					holds = append(holds, v.Name)
+				}
+				if v.Shape.Opens {
+					says = append(says, v.Name)
 				}
 			}
+			if !slices.Equal(holds, says) {
+				t.Errorf("%v hold what opens it, and %v say so", holds, says)
+			}
+			if !slices.Equal(k.Required, says) && (k.Name != TemplateAutopayNewCard || len(k.Required) != 0) {
+				t.Errorf("requires %v, with %v that open something", k.Required, says)
+			}
 		})
+	}
+}
+
+// The password reset's is the one email that lets whoever has it in to a
+// staff account, which takes more to change the template of.
+func TestOneEmailLetsStaffIn(t *testing.T) {
+	var let []string
+	for _, k := range Kinds {
+		if k.LetsStaffIn() {
+			let = append(let, k.Name)
+		}
+	}
+	if !slices.Equal(let, []string{TemplatePasswordReset}) {
+		t.Errorf("%v let staff in, want the password reset's alone", let)
 	}
 }
 

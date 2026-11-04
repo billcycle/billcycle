@@ -127,11 +127,12 @@ type Draft struct {
 }
 
 // Load compiles every template staff saved for the renderer to write emails
-// from. One that no longer compiles, as when an upgrade took away a variable
-// it writes, is passed over with a warning: BillCycle's own is sent in its
-// place until it is fixed, and the list says so. So is one of a kind or a
-// language BillCycle no longer writes, which nothing would send. Only
-// failing to read them stops the server.
+// from, each held to what a save is. One that no longer compiles, as when an
+// upgrade took away a variable it writes, or that a save would now refuse, is
+// passed over with a warning: BillCycle's own is sent in its place until it
+// is fixed, and the list says so. So is one of a kind or a language
+// BillCycle no longer writes, which nothing would send. Only failing to read
+// them stops the server.
 func (s *Templates) Load(ctx context.Context) error {
 	var rows []models.EmailTemplate
 	if err := s.db.WithContext(ctx).Order("id").Find(&rows).Error; err != nil {
@@ -150,7 +151,7 @@ func (s *Templates) Load(ctx context.Context) error {
 				"kind", row.Kind, "language", row.Language)
 			continue
 		}
-		t, err := s.renderer.compile(k.Name, row.Subject, row.HTML, customNames(k, fields))
+		t, err := s.held(k, Draft{Subject: row.Subject, HTML: row.HTML}, customNames(k, fields))
 		if err != nil {
 			s.markBroken(row.Language, k.Name, err.Error())
 			s.log.Warn("an email template no longer works: BillCycle's own is sent until it is fixed",
@@ -336,18 +337,27 @@ func (s *Templates) Reset(ctx context.Context, by audit.Actor, kind, lang string
 	return s.opened(k, lang, nil, fields), nil
 }
 
-// check compiles d for kind k, with the custom fields named in custom among
+// check is held, with a refusal as the editor is told of it.
+func (s *Templates) check(k Kind, d Draft, custom []string) (compiled, error) {
+	t, err := s.held(k, d, custom)
+	if err != nil {
+		return compiled{}, editorRefusal(err)
+	}
+	return t, nil
+}
+
+// held compiles d for kind k, with the custom fields named in custom among
 // its variables, and holds it to what a template staff save must be
 // (Check). Compiled first, what the email could not be written from is
 // refused before what it may not hold, as the editor reads a template from
 // its first line.
-func (s *Templates) check(k Kind, d Draft, custom []string) (compiled, error) {
+func (s *Templates) held(k Kind, d Draft, custom []string) (compiled, error) {
 	t, err := s.renderer.compile(k.Name, d.Subject, d.HTML, custom)
 	if err != nil {
-		return compiled{}, editorRefusal(err)
+		return compiled{}, err
 	}
 	if err := Check(d.Subject, d.HTML, s.renderer.vocabulary(k.Name, custom), k.RequiredAll()); err != nil {
-		return compiled{}, editorRefusal(err)
+		return compiled{}, err
 	}
 	return t, nil
 }

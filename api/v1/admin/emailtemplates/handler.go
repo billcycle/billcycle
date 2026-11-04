@@ -19,16 +19,51 @@ package emailtemplates
 import (
 	"time"
 
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/staff"
 )
 
 // Handler serves the email templates.
 type Handler struct {
 	templates *mail.Templates
+	staff     *staff.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(t *mail.Templates) *Handler { return &Handler{templates: t} }
+func NewHandler(t *mail.Templates, s *staff.Service) *Handler {
+	return &Handler{templates: t, staff: s}
+}
+
+// changes is the permission that saving, resetting and testing the template
+// of k takes: Billing's, or, for the email that lets whoever has it in to a
+// staff account, that of resetting a password.
+func changes(k mail.Kind) staff.Permission {
+	if k.LetsStaffIn() {
+		return staff.ResetPasswords
+	}
+	return staff.BillingSettings
+}
+
+// mayChange refuses a change to the template the request names unless whoever
+// is signed in has the permission it takes (changes). The routes ask for
+// Billing's, which is all but one take; the one that takes more is as good
+// as resetting a password, and so, as that does, it needs the password typed
+// lately as well.
+func (h *Handler) mayChange(c *gin.Context) error {
+	k, _ := mail.KindNamed(c.Param("kind"))
+	takes := changes(k)
+	if takes == staff.BillingSettings {
+		return nil
+	}
+	p, _ := middlewares.Staff(c)
+	if err := p.Require(takes); err != nil {
+		return err
+	}
+	return h.staff.RequireRecent(p)
+}
 
 // listResponse is every kind of email, in the order the page lists them,
 // and the languages BillCycle writes them in, which the page names.
@@ -61,19 +96,21 @@ func newEditedResponse(e mail.Edited) editedResponse {
 }
 
 // templateResponse is a kind's template in one language as the editor opens
-// it: the one staff saved (edited), or BillCycle's own (edited null); what
-// it must write, as Save refuses it without them; and every variable it can
-// write, the custom fields with In emails ticked among them, each with what
-// it holds and whether it is a list, which a section repeats.
+// it: the permission it takes to change it; the one staff saved (edited), or
+// BillCycle's own (edited null); what it must write, as Save refuses it
+// without them; and every variable it can write, the custom fields with In
+// emails ticked among them, each with what it holds and whether it is a
+// list, which a section repeats.
 type templateResponse struct {
-	Kind      string             `json:"kind"`
-	Customer  bool               `json:"customer"`
-	Language  string             `json:"language"`
-	Subject   string             `json:"subject"`
-	HTML      string             `json:"html"`
-	Edited    *editedResponse    `json:"edited"`
-	Required  []string           `json:"required"`
-	Variables []variableResponse `json:"variables"`
+	Kind       string             `json:"kind"`
+	Customer   bool               `json:"customer"`
+	Permission string             `json:"permission"`
+	Language   string             `json:"language"`
+	Subject    string             `json:"subject"`
+	HTML       string             `json:"html"`
+	Edited     *editedResponse    `json:"edited"`
+	Required   []string           `json:"required"`
+	Variables  []variableResponse `json:"variables"`
 }
 
 // variableResponse is a variable a template can write.
@@ -85,8 +122,9 @@ type variableResponse struct {
 
 func newTemplateResponse(o mail.Opened) templateResponse {
 	out := templateResponse{
-		Kind: o.Kind.Name, Customer: o.Kind.Customer, Language: o.Language, Subject: o.Subject, HTML: o.HTML,
-		Required: o.Kind.RequiredAll(), Variables: make([]variableResponse, 0, len(o.Variables)),
+		Kind: o.Kind.Name, Customer: o.Kind.Customer, Permission: string(changes(o.Kind)), Language: o.Language,
+		Subject: o.Subject, HTML: o.HTML, Required: o.Kind.RequiredAll(),
+		Variables: make([]variableResponse, 0, len(o.Variables)),
 	}
 	if o.Edited != nil {
 		e := newEditedResponse(*o.Edited)

@@ -152,9 +152,8 @@ func RequirePermission(perm staff.Permission) gin.HandlerFunc {
 			response.Fail(c, apierr.Unauthorized("Sign in to go on."))
 			return
 		}
-		if !p.Can(perm) {
-			response.Fail(c, apierr.Forbidden("Your role does not allow this. An Admin can change it in Settings › Team.").
-				WithDetails(map[string]any{"permission": string(perm)}))
+		if err := p.Require(perm); err != nil {
+			response.Fail(c, err)
 			return
 		}
 		c.Next()

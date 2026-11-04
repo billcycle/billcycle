@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -195,7 +196,7 @@ func (s *Service) written(ctx context.Context, l Listed) (Shown, error) {
 		from := fromFor(s.worker.From(), l.Template)
 		l.FromName, l.FromAddress = from.Name, from.Address
 	}
-	return Shown{Listed: l, HTML: doc, Hidden: len(secretParams[l.Template]) > 0}, nil
+	return Shown{Listed: l, HTML: doc, Hidden: hides(l.Template, l.Kept)}, nil
 }
 
 // Coming is an email not queued yet, written as it will be sent: who it will
@@ -225,7 +226,14 @@ func (s *Service) Preview(ctx context.Context, m Message, attached *Attachment) 
 	if attached != nil {
 		shared.Attached = attachedLine(s.renderer.catalog(language(m.Language)), b.Accent, attached.Name, attached.Pages)
 	}
-	written, err := s.renderer.write(shared, m.Template, standingIn(m.Template, m.Params))
+	// It is given no link yet, but will have one when it goes, which an
+	// email queued with none (kept) never had: so each stands in here,
+	// whatever m says of it.
+	params := maps.Clone(m.Params)
+	for _, name := range secretParams[m.Template] {
+		delete(params, name)
+	}
+	written, err := s.renderer.write(shared, m.Template, standingIn(m.Template, params))
 	if err != nil {
 		return Coming{}, fmt.Errorf("write the email as it will be sent: %w", err)
 	}

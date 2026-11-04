@@ -16,6 +16,7 @@ package staff
 import (
 	"slices"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 )
 
@@ -81,7 +82,8 @@ const (
 	// TeamSettings is the team, the roles, staff sign-in and two-step.
 	TeamSettings Permission = "settings.team"
 	// ResetPasswords is resetting a local password, setting a temporary
-	// one, or resetting somebody's two-step sign-in.
+	// one, or resetting somebody's two-step sign-in; and changing the email
+	// a reset link goes in.
 	ResetPasswords Permission = "staff.reset_passwords" //nolint:gosec // a permission's name, not a credential
 	// MakeAdmins is making somebody an Admin.
 	MakeAdmins Permission = "staff.make_admins"
@@ -150,6 +152,16 @@ func RolePermissions(role string) []Permission { return slices.Clone(grants[role
 // Can reports whether the signed-in member of staff may do what perm allows.
 func (p *Principal) Can(perm Permission) bool {
 	return !p.Staff.Disabled && slices.Contains(grants[p.Staff.Role], perm)
+}
+
+// Require refuses unless the signed-in member of staff may do what perm
+// allows.
+func (p *Principal) Require(perm Permission) error {
+	if p.Can(perm) {
+		return nil
+	}
+	return apierr.Forbidden("Your role does not allow this. An Admin can change it in Settings › Team.").
+		WithDetails(map[string]any{"permission": string(perm)})
 }
 
 // Permissions is everything the signed-in member of staff may do.

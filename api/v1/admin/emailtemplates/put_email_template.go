@@ -26,6 +26,10 @@ import (
 // opens it again. A template that is refused is answered with 422, naming
 // the part and the line.
 func (h *Handler) putEmailTemplate(c *gin.Context) {
+	if err := h.mayChange(c); err != nil {
+		response.Fail(c, err)
+		return
+	}
 	var req saveRequest
 	if !response.Bind(c, &req) {
 		return

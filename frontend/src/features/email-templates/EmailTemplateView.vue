@@ -10,6 +10,7 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { useDayList } from "@/composables/useDayList";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { useRecent } from "@/composables/useRecent";
 import {
   getEmailTemplate,
   getSamples,
@@ -44,11 +45,14 @@ import { dayAndTime, shortDay } from "@/utils/dates";
 // so that BillCycle's own goes out again; while BillCycle's own is what goes, there is nothing to reset.
 //
 // The language group lists the languages a customer can be offered, which today are English alone. Admins and Billing
-// change templates (settings.billing); the other roles that may see settings read them and preview them.
+// change templates; the other roles that may see settings read them and preview them. The password reset's takes more,
+// as its link lets whoever has it in to a staff account: an Admin alone changes it or tests it, and types their password
+// again first unless they lately have.
 const { t } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
+const withRecent = useRecent();
 const words = useTemplateWords();
 const dayList = useDayList();
 
@@ -57,11 +61,11 @@ const name = words.name(kind);
 usePageTitle(name);
 usePageCrumb(() => t("settings.templates"));
 
-const canChange = computed(() => session.can("settings.billing"));
 const email = computed(() => session.me?.email ?? "");
 
 const language = ref("en");
 const template = ref<Template | null>(null);
+const canChange = computed(() => template.value !== null && session.can(template.value.permission));
 const loadError = ref("");
 const subject = ref("");
 const html = ref("");
@@ -313,7 +317,7 @@ async function submit(): Promise<void> {
   busy.value = true;
   failure.value = "";
   try {
-    show(await saveTemplate(kind, language.value, draft()));
+    show(await withRecent(() => saveTemplate(kind, language.value, draft())));
     toasts.success(t("settings.save.saved"));
     void refresh();
   } catch (e) {
@@ -337,7 +341,7 @@ async function reset(): Promise<void> {
   resetting.value = true;
   failure.value = "";
   try {
-    show(await resetTemplate(kind, language.value));
+    show(await withRecent(() => resetTemplate(kind, language.value)));
     toasts.success(t("emailTemplates.resetDone"));
     void refresh();
   } catch (e) {
@@ -351,7 +355,7 @@ const testing = ref(false);
 async function test(): Promise<void> {
   testing.value = true;
   try {
-    const tried = await testTemplate(kind, language.value, draft(), sample.value);
+    const tried = await withRecent(() => testTemplate(kind, language.value, draft(), sample.value));
     if (tried.sent) {
       const said = { email: tried.to, from: from.value, language: words.language(language.value) };
       toasts.success(t("emailTemplates.tested", said), undefined, "send-check");

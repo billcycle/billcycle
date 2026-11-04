@@ -25,6 +25,10 @@ import (
 // again. Where BillCycle's own is sent already, there is nothing to reset:
 // 404.
 func (h *Handler) deleteEmailTemplate(c *gin.Context) {
+	if err := h.mayChange(c); err != nil {
+		response.Fail(c, err)
+		return
+	}
 	p, _ := middlewares.Staff(c)
 	got, err := h.templates.Reset(c.Request.Context(), p.Actor(), c.Param("kind"), c.Param("language"))
 	if err != nil {

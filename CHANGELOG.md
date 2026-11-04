@@ -259,7 +259,7 @@ release notes from pull request labels, not here.
 * [FEATURE] The portal's People page: account owners add and remove people, and choose what each gets by email.
 * [FEATURE] Settings › Customer portal: what customers can do for themselves, how long sign-in and links last, Revoke every link, and a notice under the portal's bar.
 * [CHANGE] An email is written when it is queued and kept as written, so See the message shows exactly what was sent, and later changes never alter it.
-* [FEATURE] Settings › Email templates: the whole HTML of every email, with variables, a live preview, a test send and Reset.
+* [FEATURE] Settings › Email templates: the whole HTML of every email, with variables, a live preview, a test send and Reset. A link that opens something, and a support code, can stand only where whoever gets the email reads it or follows it, and never in the subject. The password reset's template is an Admin's to change, who types their password again first.
 * [FEATURE] Projects: by the hour, at a fixed price in milestones, or internal, with tasks.
 * [FEATURE] Time: log hours by the week or the day, or with a timer.
 * [FEATURE] Invoice a project's unbilled time or its milestones as a draft; dated milestones make their draft on the day.

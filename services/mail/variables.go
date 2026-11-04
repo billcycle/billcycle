@@ -92,6 +92,14 @@ func (k Kind) All() []Variable {
 	return out
 }
 
+// LetsStaffIn reports whether the kind's email lets whoever has it in to the
+// account of the member of staff it is to: the password reset's, whose link
+// chooses a new password. Whoever writes its template decides what they are
+// asked to press.
+func (k Kind) LetsStaffIn() bool {
+	return !k.Customer && slices.ContainsFunc(k.Variables, func(v Variable) bool { return v.Shape.Opens })
+}
+
 // KindNamed is the kind of email named name, and whether there is one.
 func KindNamed(name string) (Kind, bool) {
 	i := slices.IndexFunc(Kinds, func(k Kind) bool { return k.Name == name })
@@ -158,6 +166,12 @@ var attachingKinds = []string{TemplateInvoice, TemplateOverdue, TemplateLateFee,
 // v is a variable holding words, or yes or no for a section.
 func v(name, about string) Variable { return Variable{Name: name, About: about} }
 
+// opens is a variable that opens something for whoever has it: what
+// secretParams says is not kept with the email.
+func opens(name, about string) Variable {
+	return Variable{Name: name, About: about, Shape: Shape{Opens: true}}
+}
+
 // list is a variable holding a list, whose items have fields.
 func list(name, about string, fields ...string) Variable {
 	shape := Shape{Fields: map[string]Shape{}}
@@ -175,7 +189,7 @@ var (
 	invoiceDueLong = v("invoice.due_long", "The day it is due, as a letter writes it: Wednesday, December 23.")
 	invoiceDueFull = v("invoice.due_full", "The day it was due, with its year: November 24, 2026.")
 	invoiceBalance = v("invoice.balance", "What is still owed on it: $1,038.69.")
-	invoicePayURL  = v("invoice.pay_url", "The link that opens the invoice, to see and pay it.")
+	invoicePayURL  = opens("invoice.pay_url", "The link that opens the invoice, to see and pay it.")
 	invoicePaying  = v("invoice.paying", "How it can be paid online, or nothing when it cannot: “Pay by card (a $31.16 "+
 		"fee is added) or from a bank account (no fee).”")
 	// A reminder says it of a customer on autopay as the drawing's does.
@@ -231,7 +245,7 @@ var (
 	quoteValid    = v("quote.valid", "The last day it can be approved: Dec 31, 2026.")
 	quoteDeposits = v("quote.sends_deposit", "Yes when approving it sends the deposit invoice.")
 	quoteInvoices = v("quote.sends_invoice", "Yes when approving it sends one invoice for all it bills once.")
-	quoteReview   = v("quote.review_url", "The link that opens the quote, to approve or decline it.")
+	quoteReview   = opens("quote.review_url", "The link that opens the quote, to approve or decline it.")
 )
 
 // Kinds are every kind of email BillCycle sends to a customer or to staff
@@ -303,7 +317,7 @@ var Kinds = []Kind{
 			v("payment.autopay", "Yes for a payment autopay made."),
 			v("payment.autopay_next", "The day autopay next charges an invoice the same way, or nothing: "+
 				"January 1, 2027."),
-			v("payment.receipt_url", "The link that opens the receipt."),
+			opens("payment.receipt_url", "The link that opens the receipt."),
 		},
 		Required: []string{"payment.receipt_url"},
 	},
@@ -320,7 +334,7 @@ var Kinds = []Kind{
 		Variables: []Variable{
 			paymentNumber, paymentAmount, paymentMethod, paymentInvoice, paymentNumbers, paymentSeveral, paymentStarted,
 			v("payment.reason", "Why the bank returned it, in its words, or nothing."),
-			v("invoice.pay_url", "The link that opens the invoice it was for, or nothing when it was for several."),
+			opens("invoice.pay_url", "The link that opens the invoice it was for, or nothing when it was for several."),
 			v("invoice.payable", "Yes when that invoice can be paid online."),
 		},
 		Required: []string{"invoice.pay_url"},
@@ -335,7 +349,7 @@ var Kinds = []Kind{
 			v("invoice.title", "What the subscription's invoice yet to be made bills: Website care."),
 			v("invoice.month", "The month it bills for: December."),
 			invoiceAmount,
-			v("invoice.pay_url", "The link that opens the invoice, or nothing for one yet to be made."),
+			opens("invoice.pay_url", "The link that opens the invoice, or nothing for one yet to be made."),
 			methodsURL,
 		},
 		Required: []string{"invoice.pay_url"},
@@ -367,7 +381,7 @@ var Kinds = []Kind{
 			v("autopay.approve", "Yes when the bank, or PayPal, wanted the customer to approve the payment: the "+
 				"card is fine, autopay tries the invoice no more, and they are asked to pay it themselves."),
 			invoiceNumber, v("invoice.amount", "What autopay was to charge: $1,250.00."),
-			v("invoice.pay_url", "The link that opens the invoice, to pay it, when they are asked to; or nothing."),
+			opens("invoice.pay_url", "The link that opens the invoice, to pay it, when they are asked to; or nothing."),
 			methodsURL, staffName,
 		},
 	},
@@ -397,7 +411,7 @@ var Kinds = []Kind{
 	{
 		Name: TemplateSupportCode, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
-			v("support.code", "The code: 481 207."),
+			opens("support.code", "The code: 481 207."),
 			v("support.minutes", "How many minutes it works for: 10."),
 			v("support.until", "When it stops working, where the business is: 11:08 AM."),
 			v("support.until_day", "When it stops working, with the day: 11:08 AM, Dec 5."),
@@ -409,7 +423,7 @@ var Kinds = []Kind{
 		Name: TemplateAutopayLink, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			staffName, subscriptionName,
-			v("autopay.url", "The link that signs them in and opens the subscription, to turn autopay on."),
+			opens("autopay.url", "The link that signs them in and opens the subscription, to turn autopay on."),
 			v("autopay.minutes", "How many minutes the link works for: 60."),
 		},
 		Required: []string{"autopay.url"},
@@ -520,7 +534,7 @@ var Kinds = []Kind{
 	{
 		Name: TemplatePortalInvite, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
-			v("portal.signin_url", "The link that signs them in."),
+			opens("portal.signin_url", "The link that signs them in."),
 			v("portal.days", "How many days it works for: 7."),
 			v("portal.added", "Yes when somebody at the customer added them."),
 			v("portal.by", "Who added them, or the member of staff who invited them, or nothing."),
@@ -531,7 +545,7 @@ var Kinds = []Kind{
 	{
 		Name: TemplateSignInLink, Customer: true, Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
-			v("portal.signin_url", "The link that signs them in."),
+			opens("portal.signin_url", "The link that signs them in."),
 			v("portal.minutes", "How many minutes it works for: 15."),
 			v("staff.name", "The member of staff who sent it, or nothing when they asked for it."),
 		},
@@ -618,7 +632,7 @@ var Kinds = []Kind{
 			v("reset.by", "The Admin who sent it, or nothing when they asked for it."),
 			v("reset.length", "How long the link works for, in words: an hour."),
 			v("reset.minutes", "How many minutes the link works for: 60."),
-			v("reset.url", "The link to choose a new password with."),
+			opens("reset.url", "The link to choose a new password with."),
 		},
 		Required: []string{"reset.url"},
 	},
