@@ -63,7 +63,7 @@ type Opened struct {
 // link and make no entry. A token that names no link is not found; a link
 // that has run out is refused as expired, saying which invoice it opened,
 // when it stopped, and the address a fresh link would go to, masked, which
-// is "" for staff's own link.
+// is "" for staff's own link and for one closed (links.SentTo).
 func (s *Service) Open(ctx context.Context, token string) (*Opened, error) {
 	var out *Opened
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -112,8 +112,9 @@ func (s *Service) Open(ctx context.Context, token string) (*Opened, error) {
 
 // Renew emails a fresh link to the address the link token names was sent
 // to, in place of one that has run out, and says that address, masked. A link
-// that still opens its invoice, and staff's own, which was sent to nobody,
-// are refused. Asked again within renewWait, it sends nothing more.
+// that still opens its invoice, staff's own, which was sent to nobody, and one
+// closed, as its address no longer reaches the customer, are refused. Asked
+// again within renewWait, it sends nothing more.
 func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 	var masked string
 	sent := false
@@ -127,6 +128,9 @@ func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 		}
 		if l.IsStaffs() {
 			return apierr.Conflict("This link was copied from the invoice's page, so it was sent to nobody: ask for a fresh one.")
+		}
+		if l.ClosedAt != nil {
+			return apierr.Conflict("This link has been closed, so no fresh one is emailed in its place: ask for one.")
 		}
 		masked = links.Mask(l.Email)
 		all, err := s.sending.Links.Of(ctx, tx, models.LinkInvoice, inv.ID)
@@ -202,7 +206,7 @@ func noLink() error {
 // stopped.
 func (s *Service) expired(l models.DocumentLink, inv models.Invoice) error {
 	return apierr.LinkExpired("This link to invoice %s has run out.", *inv.Number).WithDetails(map[string]any{
-		"number": *inv.Number, "stopped_at": s.sending.Links.Stops(l), "sent_to": links.Mask(l.Email),
+		"number": *inv.Number, "stopped_at": s.sending.Links.Stops(l), "sent_to": links.SentTo(l),
 	})
 }
 

@@ -57,6 +57,11 @@ type DocumentLink struct {
 	// given since the backup was made, to links to other documents. A row
 	// with none is signed by its kind and its ID alone.
 	Salt string `gorm:"column:salt;size:64;not null;default:''"`
+	// ClosedAt is when the link was closed, the address it was sent to no
+	// longer reaching the customer (links.Close): nil for one that was not.
+	// It opens nothing from then on, and unlike one that ran out or was
+	// revoked, no fresh one is sent in its place.
+	ClosedAt *time.Time `gorm:"column:closed_at"`
 }
 
 // TableName is the document_links table.

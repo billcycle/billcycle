@@ -143,7 +143,9 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 // the portal. A field required of them that holds nothing refuses the form
 // until it is filled in, as the form marks it. A contact renamed is renamed
 // among their people too, and a new address moves the contact to the person
-// who has it (people.SetContact).
+// who has it (people.SetContact). An address that reaches them no longer,
+// neither their people's nor one their invoices go to, is off the links it
+// was sent (people.LetGo).
 func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -202,6 +204,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 				return err
 			}
 		}
+		if err := letGo(ctx, tx, c, before.SendTo, now); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
 			About: audit.Customer(c.ID),
@@ -217,9 +222,10 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 // id's invoices go to, through tx, the transaction of what found from wrong:
 // a failed invoice email sent again to another address, with "Make it the
 // billing email" ticked. The trail says the invoice recipients changed, as
-// the form's save would. An address their invoices do not go to is refused,
-// as there is nothing to put in its place; one they go to already is not
-// added twice; and from itself, in any case, changes nothing.
+// the form's save would, and from is let go as it would let it go. An address
+// their invoices do not go to is refused, as there is nothing to put in its
+// place; one they go to already is not added twice; and from itself, in any
+// case, changes nothing.
 func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint64, from, to string) error {
 	if strings.EqualFold(from, to) {
 		return nil
@@ -248,6 +254,9 @@ func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id
 	c.UpdatedAt = now
 	if err := tx.WithContext(ctx).Model(&c).Select("send_to", "updated_at").Updates(&c).Error; err != nil {
 		return fmt.Errorf("change where the customer's invoices go: %w", err)
+	}
+	if err := people.LetGo(ctx, tx, &c, from, now); err != nil {
+		return err
 	}
 	return audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": []string{"send_to"}},

@@ -47,8 +47,8 @@ import { calendarDay, fromToday, localDay, longDay, timeOfDay } from "@/utils/da
 //
 // A link that has run out (links last 90 days) is the expired page instead, as an invoice's is: which quote it opened
 // and when it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a
-// link staff copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead. A link
-// that opens nothing is the not-found page, at the address asked for.
+// link staff copied, or one sent to somebody since taken off the customer, says to ask for one. Either way a customer can
+// sign in instead. A link that opens nothing is the not-found page, at the address asked for.
 //
 // While Settings › Customer portal keeps links from answering, as the drawing's note says it can, Approve and Decline
 // are Sign in to approve, which opens the quote in the portal once signed in, while the portal takes answers; and while

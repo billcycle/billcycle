@@ -431,9 +431,10 @@ func (s *Service) renamed(ctx context.Context, tx *gorm.DB, m *models.Member, v 
 // customer whose address name is slug, as staff, by, remove them in Edit:
 // they are signed out of it, and its invoices stop going to their address,
 // though the last address left goes back to the contact's, as invoices go
-// somewhere. The person stays, with their sign-in, for any other customer
-// they belong to. The contact is not removed: changing the address on the
-// customer's form moves it.
+// somewhere. The links to its documents emailed to them stop opening them,
+// and no fresh ones are sent (people.LetGo). The person stays, with their
+// sign-in, for any other customer they belong to. The contact is not
+// removed: changing the address on the customer's form moves it.
 func (s *Service) RemovePerson(ctx context.Context, by audit.Actor, slug string, personID uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		c, err := s.openFor(ctx, tx, slug)
@@ -454,7 +455,7 @@ func (s *Service) RemovePerson(ctx context.Context, by audit.Actor, slug string,
 
 // takeOff takes m off customer c's people through tx, as by takes them off,
 // as RemovePerson says: signed out of it, its invoices no longer going to
-// their address, and recorded.
+// their address, the links they were sent closed, and recorded.
 func (s *Service) takeOff(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
 ) error {
 	if err := people.Leave(ctx, tx, c.ID, m.Person.ID); err != nil {
@@ -469,6 +470,9 @@ func (s *Service) takeOff(ctx context.Context, tx *gorm.DB, by audit.Actor, c *m
 		if err := saveSendTo(ctx, tx, c, now); err != nil {
 			return err
 		}
+	}
+	if err := people.LetGo(ctx, tx, c, m.Person.Email, now); err != nil {
+		return err
 	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: ActionPersonRemoved, About: audit.Customer(c.ID),
@@ -533,6 +537,18 @@ func saveSendTo(ctx context.Context, tx *gorm.DB, c *models.Customer, now time.T
 	c.UpdatedAt = now
 	if err := tx.WithContext(ctx).Model(c).Select("send_to", "updated_at").Updates(c).Error; err != nil {
 		return fmt.Errorf("change where the invoices go: %w", err)
+	}
+	return nil
+}
+
+// letGo closes the links sent to each address in before, where customer c's
+// invoices went until the change just saved through tx, at now, that no
+// longer reaches c (people.LetGo): one of c's people keeps theirs.
+func letGo(ctx context.Context, tx *gorm.DB, c *models.Customer, before []string, now time.Time) error {
+	for _, address := range before {
+		if err := people.LetGo(ctx, tx, c, address, now); err != nil {
+			return err
+		}
 	}
 	return nil
 }

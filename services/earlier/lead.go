@@ -66,6 +66,9 @@ func New(gdb *gorm.DB, l Links) *Service {
 // Revoke every link stops the earlier links with the rest, even those
 // whose links had run out already (links.RevokeAll), and the page the
 // revoked link opens says it has expired and offers a fresh one by email.
+// Nothing else stops one: an earlier link belongs to its document, so it
+// goes on opening it once whoever it was sent to is taken off the customer's
+// people too (links.Close).
 // A path BillCycle answers itself leads nowhere, as no import keeps one.
 // Neither the path nor its hash is ever in an error.
 func (s *Service) Lead(ctx context.Context, target string) (string, bool, error) {

@@ -331,6 +331,139 @@ func TestRevokeAll(t *testing.T) {
 	}
 }
 
+// documentsOf adds an invoice, a payment and a quote of the customer with
+// customerID, and answers with their IDs by the kind of link that opens each.
+func documentsOf(t *testing.T, gdb *gorm.DB, customerID uint64, now time.Time) map[string]uint64 {
+	t.Helper()
+	name := strconv.FormatUint(customerID, 10)
+	inv := models.Invoice{CustomerID: customerID, SendTo: []string{}, CreatedAt: now, UpdatedAt: now}
+	pay := models.Payment{CustomerID: customerID, Number: "PAY-" + name, CreatedAt: now, UpdatedAt: now}
+	quote := models.Quote{CustomerID: customerID, Number: "QUO-" + name, SendTo: []string{}, CreatedAt: now, UpdatedAt: now}
+	for _, row := range []any{&inv, &pay, &quote} {
+		if err := gdb.Create(row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return map[string]uint64{models.LinkInvoice: inv.ID, models.LinkReceipt: pay.ID, models.LinkQuote: quote.ID}
+}
+
+// Closing the links an address was sent closes each to a document of that
+// customer's, whatever its kind and however the address was typed: at once
+// and for good, one that had run out or been revoked with the rest, and with
+// no fresh one to be sent in its place. Nobody else's link to the same
+// documents is closed, nor staff's own, nor one to another customer's
+// document, nor the one an earlier link leads to, which Revoke every link
+// still ends; and one closed before stays closed when it was.
+func TestClosingTheLinksOfAnAddress(t *testing.T) {
+	svc, gdb, clock := newLinks(t, 1)
+	ctx := t.Context()
+	theirs, others := documentsOf(t, gdb, 1, clock.now), documentsOf(t, gdb, 2, clock.now)
+	link := func(doc map[string]uint64, kind, email string) models.DocumentLink {
+		t.Helper()
+		l, err := svc.Make(ctx, gdb, kind, doc[kind], email, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	read := func(l models.DocumentLink) models.DocumentLink {
+		t.Helper()
+		var got models.DocumentLink
+		if err := gdb.Take(&got, l.ID).Error; err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	const owen, maya = "owen@marsh-books.example", "maya@kestrel.example"
+
+	ranOut, revoked := link(theirs, models.LinkInvoice, owen), link(theirs, models.LinkQuote, owen)
+	closed, led := link(theirs, models.LinkInvoice, owen), link(theirs, models.LinkInvoice, owen)
+	earlier := clock.now.Add(time.Hour)
+	if err := gdb.Model(&revoked).Update("revoked_at", earlier).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Model(&closed).Update("closed_at", earlier).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Create(&models.EarlierLink{
+		ImportID: 1, PathHash: strings.Repeat("a", 64), LinkID: led.ID, CreatedAt: clock.now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	clock.now = clock.now.Add(100 * 24 * time.Hour)
+	open := []models.DocumentLink{
+		link(theirs, models.LinkInvoice, owen), link(theirs, models.LinkReceipt, "Owen@Marsh-Books.example"),
+		link(theirs, models.LinkQuote, owen),
+	}
+	kept := []models.DocumentLink{
+		link(theirs, models.LinkInvoice, maya), link(theirs, models.LinkReceipt, maya), link(theirs, models.LinkQuote, maya),
+		link(theirs, models.LinkInvoice, ""), link(theirs, models.LinkQuote, ""),
+		link(others, models.LinkInvoice, owen), link(others, models.LinkReceipt, owen), link(others, models.LinkQuote, owen),
+	}
+	clock.now = clock.now.Add(time.Hour)
+
+	if err := links.Close(ctx, gdb, 1, "OWEN@marsh-books.example", clock.now); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range open {
+		if got := read(l); got.ClosedAt == nil || !got.ClosedAt.Equal(clock.now) || svc.Opens(got) ||
+			!svc.Stops(got).Equal(clock.now) || links.SentTo(got) != "" {
+			t.Errorf("the link to the %s is closed at %v, stops %v and says %q, want closed now, with no address to send "+
+				"a fresh one to", l.Kind, got.ClosedAt, svc.Stops(got), links.SentTo(got))
+		}
+	}
+	if got := read(ranOut); got.ClosedAt == nil || !svc.Stops(got).Equal(got.ExpiresAt) || links.SentTo(got) != "" {
+		t.Errorf("the link that ran out is closed at %v and stops %v, want closed, having stopped at its end, %v",
+			got.ClosedAt, svc.Stops(got), got.ExpiresAt)
+	}
+	if got := read(revoked); got.ClosedAt == nil || !svc.Stops(got).Equal(earlier) || links.SentTo(got) != "" {
+		t.Errorf("the link revoked is closed at %v and stops %v, want closed, having stopped when it was revoked, %v",
+			got.ClosedAt, svc.Stops(got), earlier)
+	}
+	if got := read(closed); got.ClosedAt == nil || !got.ClosedAt.Equal(earlier) {
+		t.Errorf("the link closed before is closed at %v, want %v", got.ClosedAt, earlier)
+	}
+	for _, l := range kept {
+		if got := read(l); got.ClosedAt != nil || !svc.Opens(got) || links.SentTo(got) != links.Mask(l.Email) {
+			t.Errorf("the link to %s %d sent to %q is closed at %v and says %q, want it open", l.Kind, l.DocumentID, l.Email,
+				got.ClosedAt, links.SentTo(got))
+		}
+	}
+	if got := read(led); got.ClosedAt != nil || links.SentTo(got) != "o•••n@marsh-books.example" {
+		t.Errorf("the link an earlier link leads to is closed at %v", got.ClosedAt)
+	}
+
+	// Revoke every link revokes what still opens, and the one an earlier
+	// link leads to; the closed ones open nothing already.
+	if n, err := links.RevokeAll(ctx, gdb, clock.now); err != nil || n != int64(len(kept))+1 {
+		t.Errorf("RevokeAll = %d, %v, want %d", n, err, len(kept)+1)
+	}
+	if got := read(open[0]); got.RevokedAt != nil {
+		t.Errorf("a closed link was revoked at %v", got.RevokedAt)
+	}
+}
+
+// However many links an address was sent, all of them are closed.
+func TestClosingManyLinks(t *testing.T) {
+	_, gdb, clock := newLinks(t, 1)
+	doc := documentsOf(t, gdb, 1, clock.now)[models.LinkInvoice]
+	sent := make([]models.DocumentLink, 501)
+	for i := range sent {
+		sent[i] = models.DocumentLink{Kind: models.LinkInvoice, DocumentID: doc, Email: "owen@marsh-books.example",
+			CreatedAt: clock.now, ExpiresAt: clock.now.Add(time.Hour)}
+	}
+	if err := gdb.CreateInBatches(sent, 100).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := links.Close(t.Context(), gdb, 1, "owen@marsh-books.example", clock.now); err != nil {
+		t.Fatal(err)
+	}
+	var left int64
+	if err := gdb.Model(&models.DocumentLink{}).Where("closed_at IS NULL").Count(&left).Error; err != nil || left != 0 {
+		t.Fatalf("%d of %d links are open still, %v", left, len(sent), err)
+	}
+}
+
 // What fails in the database is an error naming what was being done.
 func TestLinksWhenTheDatabaseFails(t *testing.T) {
 	svc, gdb, _ := newLinks(t, 1)
@@ -340,6 +473,11 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := svc.Token(l)
+	invoice := documentsOf(t, gdb, 1, time.Now().UTC())[models.LinkInvoice]
+	if _, err := svc.Make(ctx, gdb, models.LinkInvoice, invoice, "owen@marsh-books.example", ""); err != nil {
+		t.Fatal(err)
+	}
+	closing := func() error { return links.Close(ctx, gdb, 1, "owen@marsh-books.example", time.Now()) }
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -349,6 +487,10 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		{"making", testsupport.Fault{Op: testsupport.Create, Table: "document_links"},
 			func() error { _, err := svc.Make(ctx, gdb, models.LinkInvoice, 3, "x@y.example", ""); return err },
 			"make a link to invoice 3"},
+		{"finding what to close", testsupport.Fault{Op: testsupport.Query, Table: "document_links"}, closing,
+			"find the links sent to the address"},
+		{"closing", testsupport.Fault{Op: testsupport.Update, Table: "document_links"}, closing,
+			"close the links sent to the address"},
 		{"finding", testsupport.Fault{Op: testsupport.Query, Table: "document_links"},
 			func() error { _, err := svc.Find(ctx, gdb, models.LinkInvoice, token); return err }, "find a link"},
 		{"seeing", testsupport.Fault{Op: testsupport.Update, Table: "document_links"},

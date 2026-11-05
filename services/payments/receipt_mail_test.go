@@ -285,6 +285,16 @@ func TestReceiptLinks(t *testing.T) {
 		}
 	})
 
+	// One closed, as the address it was sent to reaches the customer no
+	// longer, names no address.
+	closed, err := w.links.Make(t.Context(), w.db, models.LinkReceipt, f.Payment.ID, "owen@marsh-books.example", "Owen Marsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&closed).Update("closed_at", revokedAt).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	t.Run("expired", func(t *testing.T) {
 		w.clock = ls[0].ExpiresAt.UTC()
 		tests := []struct {
@@ -295,6 +305,7 @@ func TestReceiptLinks(t *testing.T) {
 		}{
 			{"run out", ls[0], ls[0].ExpiresAt, "c•••s@example.com"},
 			{"revoked", ls[1], revokedAt, "a•••s@copperline.example"},
+			{"closed", closed, revokedAt, ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

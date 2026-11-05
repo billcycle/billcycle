@@ -49,7 +49,7 @@ export interface Opened {
 
 // Stopped is what a link that has run out says of itself, in its refusal's details (link_expired): which invoice it
 // opened, when it stopped, and the address a fresh link would go to, masked, which is "" for a link staff copied and
-// sent to nobody.
+// sent to nobody, and for one sent to somebody since taken off the customer.
 export interface Stopped {
   number: string;
   stopped_at: string;

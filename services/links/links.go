@@ -20,6 +20,10 @@
 // is read when the link is used, so that shortening it stops at once the
 // links it no longer covers; lengthening it applies to the links made after,
 // each having been made with the end it was given then.
+//
+// A link sent to somebody opens it only while their address reaches the
+// customer: once it no longer does, the links to the customer's documents
+// that were sent to it are closed, for good (Close).
 package links
 
 import (
@@ -28,6 +32,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -194,15 +199,17 @@ func (s *Service) Of(ctx context.Context, tx *gorm.DB, kind string, doc uint64) 
 
 // Stops is when l stops opening its document: at the end it was made with,
 // or sooner when the settings now give links less time from when it was
-// made, or when it was revoked, whichever comes first. A page an old link
-// opens says when.
+// made, or when it was revoked or closed, whichever comes first. A page an
+// old link opens says when.
 func (s *Service) Stops(l models.DocumentLink) time.Time {
 	stops := l.ExpiresAt
 	if by := l.CreatedAt.Add(s.Lasts()); by.Before(stops) {
 		stops = by
 	}
-	if l.RevokedAt != nil && l.RevokedAt.Before(stops) {
-		stops = *l.RevokedAt
+	for _, ended := range []*time.Time{l.RevokedAt, l.ClosedAt} {
+		if ended != nil && ended.Before(stops) {
+			stops = *ended
+		}
 	}
 	return stops
 }
@@ -215,10 +222,10 @@ func (s *Service) Opens(l models.DocumentLink) bool { return s.now().Before(s.St
 // the settings now give links, so that lengthening them later opens none of
 // them again, and each an earlier link leads to, even past its own end, as
 // the earlier link would otherwise lead to a fresh one (services/earlier).
-// Any other link already past its own end opens nothing for good, and is
-// left as it is; one an earlier link leads to still says when it ran out, as
-// a link stops at the first of its end and its revoking (Stops). It answers
-// how many it revoked.
+// Any other link already past its own end, or closed, opens nothing for
+// good, and is left as it is; one an earlier link leads to still says when it
+// ran out, as a link stops at the first of its end and its revoking (Stops).
+// It answers how many it revoked.
 //
 // Staff's own links go with the rest: the document's page offers a fresh one
 // to copy. Whoever opens a revoked link to an invoice or a quote is offered a
@@ -228,12 +235,69 @@ func RevokeAll(ctx context.Context, tx *gorm.DB, at time.Time) (int64, error) {
 	at = at.UTC()
 	led := tx.Model(&models.EarlierLink{}).Select("link_id")
 	res := tx.WithContext(ctx).Model(&models.DocumentLink{}).
-		Where("revoked_at IS NULL AND (expires_at > ? OR id IN (?))", at, led).
+		Where("revoked_at IS NULL AND closed_at IS NULL AND (expires_at > ? OR id IN (?))", at, led).
 		Update("revoked_at", at)
 	if res.Error != nil {
 		return 0, fmt.Errorf("revoke the links: %w", res.Error)
 	}
 	return res.RowsAffected, nil
+}
+
+// Close closes, through tx, at at, every link to a document of the customer
+// with customerID, an invoice, a payment's receipt or a quote, that was sent
+// to address, however either is written (utils.FoldEmail): address no longer
+// reaches the customer, so what it was sent opens nothing more of theirs. A
+// link that ran out or was revoked is closed with the rest, as a fresh one
+// would be sent in its place otherwise.
+//
+// One an earlier link leads to is left as it is: an earlier link belongs to
+// its document, whoever it was sent to, and works until every link is revoked
+// (RevokeAll). Staff's own links were sent to nobody, and are left too.
+func Close(ctx context.Context, tx *gorm.DB, customerID uint64, address string, at time.Time) error {
+	of := func(document any) *gorm.DB {
+		return tx.Model(document).Select("id").Where("customer_id = ?", customerID)
+	}
+	theirs := tx.Where("kind = ? AND document_id IN (?)", models.LinkInvoice, of(&models.Invoice{})).
+		Or("kind = ? AND document_id IN (?)", models.LinkReceipt, of(&models.Payment{})).
+		Or("kind = ? AND document_id IN (?)", models.LinkQuote, of(&models.Quote{}))
+	led := tx.Model(&models.EarlierLink{}).Select("link_id")
+	var sent []models.DocumentLink
+	if err := tx.WithContext(ctx).Select("id", "email").
+		Where("closed_at IS NULL AND email <> ? AND id NOT IN (?)", "", led).Where(theirs).
+		Find(&sent).Error; err != nil {
+		return fmt.Errorf("find the links sent to the address: %w", err)
+	}
+	// The addresses are compared here rather than by the database, as each
+	// engine folds them its own way.
+	key := utils.FoldEmail(address)
+	var ids []uint64
+	for _, l := range sent {
+		if utils.FoldEmail(l.Email) == key {
+			ids = append(ids, l.ID)
+		}
+	}
+	for some := range slices.Chunk(ids, closedAtOnce) {
+		if err := tx.WithContext(ctx).Model(&models.DocumentLink{}).Where("id IN ?", some).
+			Update("closed_at", at.UTC()).Error; err != nil {
+			return fmt.Errorf("close the links sent to the address: %w", err)
+		}
+	}
+	return nil
+}
+
+// closedAtOnce is how many links Close names in one statement: well within
+// what every engine takes in one.
+const closedAtOnce = 500
+
+// SentTo is where a fresh link would be sent in place of l, as the page l
+// opens once it has run out says it: the address l was sent to, masked
+// (Mask). It is "" when none is: staff's own link was sent to nobody, and a
+// closed one to an address that no longer reaches the customer.
+func SentTo(l models.DocumentLink) string {
+	if l.ClosedAt != nil {
+		return ""
+	}
+	return Mask(l.Email)
 }
 
 // Mask writes an address as a page shows it to whoever holds an old link:

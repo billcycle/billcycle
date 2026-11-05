@@ -94,3 +94,79 @@ func TestALinkOpensNothingElseAfterARestore(t *testing.T) {
 		t.Errorf("Harbor & Pine's own: %d %s", code, body)
 	}
 }
+
+// Somebody taken off a customer's people by its account owner is off its
+// links at once: what they were emailed opens neither the invoice nor the
+// quote, nor their PDFs, answers nothing, and has no fresh one sent in its
+// place, not after every link is revoked either. The links others were sent
+// to the same documents still open them, and are renewed.
+func TestSomebodyTakenOffIsOffTheirLinks(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	const mayas, owens = "billing@kestrel.example", "owen@marsh-books.example"
+	owen := a.joins(kestrel, "Owen Marsh", owens, models.MemberQuotes)
+	d := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d/send", d.ID),
+		cookie: sam, body: sendBody(mayas, owens)}), http.StatusOK, "")
+	quote := a.draftQuote(sam, a.quoteToday(sam))
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes/" + quote + "/send", cookie: sam,
+		body: map[string]any{"to": []string{mayas, owens}, "subject": "Q", "message": "Hi."}}), http.StatusOK, "")
+	invoices, quotes := a.emailed(), a.quoteLinks()
+	paths := func(i int) []string {
+		return []string{"/api/v1/links/" + tokenOf(t, invoices[i]), "/api/v1/quote-links/" + quoteToken(t, quotes[i])}
+	}
+	opens := func(when string, paths []string) {
+		t.Helper()
+		for _, path := range paths {
+			expect(t, a.do(request{method: http.MethodGet, path: path}), http.StatusOK, "")
+			expect(t, a.do(request{method: http.MethodGet, path: path + "/pdf"}), http.StatusOK, "")
+		}
+		if t.Failed() {
+			t.Fatal(when)
+		}
+	}
+	opens("before anybody is taken off", append(paths(0), paths(1)...))
+	terms := decode[answeredBody](t, a.do(request{method: http.MethodGet, path: paths(1)[1]})).Terms
+
+	expect(t, a.do(request{method: http.MethodDelete, path: fmt.Sprintf("/api/v1/portal/people/%d", owen.ID),
+		cookie: a.kestrelSignedIn()}), http.StatusNoContent, "")
+	stopped := func() {
+		t.Helper()
+		emails := a.rows(&models.Email{})
+		for _, path := range paths(1) {
+			rec := a.do(request{method: http.MethodGet, path: path})
+			expect(t, rec, http.StatusGone, "link_expired")
+			if e := decode[errorBody](t, rec); e.Details["sent_to"] != "" || strings.Contains(rec.Body.String(), "marsh-books") {
+				t.Errorf("%s offers a fresh link: %s", path, rec.Body)
+			}
+			expect(t, a.do(request{method: http.MethodGet, path: path + "/pdf"}), http.StatusGone, "link_expired")
+			expect(t, a.do(request{method: http.MethodPost, path: path + "/renewals"}), http.StatusConflict, "conflict")
+		}
+		expect(t, a.do(request{method: http.MethodPost, path: paths(1)[1] + "/approve",
+			body: map[string]any{"version": 1, "name": "Owen Marsh", "agreed": true, "terms": terms}}), http.StatusGone, "link_expired")
+		if n := a.rows(&models.Email{}); n != emails {
+			t.Errorf("%d emails, want the %d there were", n, emails)
+		}
+	}
+	stopped()
+	opens("once Owen is taken off", paths(0))
+	if n := a.rows(&models.Quote{}, "number = ? AND status = ?", quote, models.QuotePending); n != 1 {
+		t.Error("the quote is answered")
+	}
+
+	expect(t, a.do(request{method: http.MethodPost, path: revocationsPath, cookie: sam,
+		body: map[string]any{"reason": "A bookkeeper left"}}), http.StatusCreated, "")
+	stopped()
+	for _, path := range paths(0) {
+		rec := a.do(request{method: http.MethodPost, path: path + "/renewals"})
+		expect(t, rec, http.StatusOK, "")
+		if !strings.Contains(rec.Body.String(), "b•••g@kestrel.example") {
+			t.Errorf("%s renewed: %s", path, rec.Body)
+		}
+	}
+}

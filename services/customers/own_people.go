@@ -137,9 +137,9 @@ func (s *Service) ChangeOwnPerson(ctx context.Context, by audit.Actor, slug stri
 // RemoveOwnPerson takes the person with personID off the people of the
 // customer whose address name is slug, as their account owner, by, signed
 // in as the person with self, removes them in the portal's Edit: as
-// RemovePerson does, which signs them out of it, and stops its invoices
-// going to their address. Their sign-in stays theirs, for any other
-// customer they belong to.
+// RemovePerson does, which signs them out of it, stops its invoices going to
+// their address, and closes the links they were sent. Their sign-in stays
+// theirs, for any other customer they belong to.
 func (s *Service) RemoveOwnPerson(ctx context.Context, by audit.Actor, slug string, self, personID uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		c, err := s.ownFor(ctx, tx, slug)
