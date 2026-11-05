@@ -26,10 +26,10 @@ const (
 // DocumentLink is a link that opens one document without signing in: one
 // for each address a document is sent to, and one for staff to copy.
 //
-// The row holds no part of the link that opens it. The link is the row's ID
-// signed with a key derived from SECRET_KEY, so that a copy of the database
-// opens nothing, while the server can write the same link again to show
-// staff. Revoking a link is marking its row.
+// The row does not hold the link that opens it. The link is the row's ID and
+// Salt signed with a key derived from SECRET_KEY, so that a copy of the
+// database opens nothing, while the server can write the same link again to
+// show staff. Revoking a link is marking its row.
 type DocumentLink struct {
 	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	// Kind is one of the Link kinds above, and DocumentID the document's.
@@ -51,6 +51,12 @@ type DocumentLink struct {
 	FirstViewedAt *time.Time `gorm:"column:first_viewed_at"`
 	LastViewedAt  *time.Time `gorm:"column:last_viewed_at"`
 	Views         int64      `gorm:"column:views;not null"`
+	// Salt is random, made with the row and signed with its kind and its
+	// ID, so that a link opens the row it was made for and no other: IDs are
+	// given in turn, and a database put back from a backup gives again those
+	// given since the backup was made, to links to other documents. A row
+	// with none is signed by its kind and its ID alone.
+	Salt string `gorm:"column:salt;size:64;not null;default:''"`
 }
 
 // TableName is the document_links table.

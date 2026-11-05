@@ -39,6 +39,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Settings is where the service reads how long a link opens its document
@@ -59,7 +60,8 @@ var paths = map[string]string{
 }
 
 // ErrNoLink is a token that names no link: one mistyped, changed, signed
-// under another SECRET_KEY, or whose row is gone.
+// under another SECRET_KEY, or whose row is gone, even where another row has
+// its ID now.
 var ErrNoLink = errors.New("no link has this token")
 
 // Service makes and reads links.
@@ -95,29 +97,37 @@ func (firstStart) Current() settings.Values { return settings.FromConfig(config.
 func (s *Service) Lasts() time.Duration { return s.settings.Current().Portal.LinksFor }
 
 // Token is what a link carries: its row's ID in base 36, then the first
-// bytes of the ID's signature, kind and all, so that a token for an invoice
-// opens no other kind of document with the same ID.
+// bytes of the row's signature. The same row makes the same token each time,
+// so the link staff copy reads the same however often it is shown.
 func (s *Service) Token(l models.DocumentLink) string {
-	id := strconv.FormatUint(l.ID, 36)
-	return id + "-" + base64.RawURLEncoding.EncodeToString(s.signature(l.Kind, id))
+	return strconv.FormatUint(l.ID, 36) + "-" + base64.RawURLEncoding.EncodeToString(s.signature(l))
 }
 
-func (s *Service) signature(kind, id string) []byte {
-	return s.secrets.SignLink(kind + ":" + id)[:signed]
+// signature is l's, over its kind, its ID and its salt: so a token for an
+// invoice opens no other kind of document with the same ID, and one whose
+// row is gone opens no row given that ID since, as after a backup is
+// restored. A row with no salt is signed by the first two alone, and goes on
+// opening by the link it was sent with.
+func (s *Service) signature(l models.DocumentLink) []byte {
+	what := l.Kind + ":" + strconv.FormatUint(l.ID, 36)
+	if l.Salt != "" {
+		what += ":" + l.Salt
+	}
+	return s.secrets.SignLink(what)[:signed]
 }
 
 // URL is the whole address a link opens its document at.
 func (s *Service) URL(l models.DocumentLink) string { return s.site + paths[l.Kind] + s.Token(l) }
 
 // Make adds a link to the document of kind with ID doc, through tx, the
-// transaction sending it. email and name are who it is sent to, and empty
-// for staff's own link. It opens the document for as long as the settings
-// now say links last (Lasts), from now.
+// transaction sending it, with a salt of its own. email and name are who it
+// is sent to, and empty for staff's own link. It opens the document for as
+// long as the settings now say links last (Lasts), from now.
 func (s *Service) Make(ctx context.Context, tx *gorm.DB, kind string, doc uint64, email, name string) (models.DocumentLink, error) {
 	now := s.now().UTC()
 	l := models.DocumentLink{
 		Kind: kind, DocumentID: doc, Email: email, Name: name,
-		CreatedAt: now, ExpiresAt: now.Add(s.Lasts()),
+		CreatedAt: now, ExpiresAt: now.Add(s.Lasts()), Salt: utils.NewToken(),
 	}
 	if err := tx.WithContext(ctx).Create(&l).Error; err != nil {
 		return models.DocumentLink{}, fmt.Errorf("make a link to %s %d: %w", kind, doc, err)
@@ -126,8 +136,9 @@ func (s *Service) Make(ctx context.Context, tx *gorm.DB, kind string, doc uint64
 }
 
 // Find is the link of kind that token names, whether or not it still opens
-// its document: the page says which has happened. A token that names none
-// is ErrNoLink.
+// its document: the page says which has happened. The row is read first, as
+// its salt is part of what is signed, and then the signature is compared,
+// in constant time. A token that names none is ErrNoLink.
 func (s *Service) Find(ctx context.Context, tx *gorm.DB, kind, token string) (models.DocumentLink, error) {
 	id, mac, ok := strings.Cut(token, "-")
 	if !ok || id == "" || id != strings.ToLower(id) {
@@ -138,7 +149,7 @@ func (s *Service) Find(ctx context.Context, tx *gorm.DB, kind, token string) (mo
 		return models.DocumentLink{}, ErrNoLink
 	}
 	got, err := base64.RawURLEncoding.DecodeString(mac)
-	if err != nil || subtle.ConstantTimeCompare(got, s.signature(kind, id)) != 1 {
+	if err != nil {
 		return models.DocumentLink{}, ErrNoLink
 	}
 	var l models.DocumentLink
@@ -148,6 +159,9 @@ func (s *Service) Find(ctx context.Context, tx *gorm.DB, kind, token string) (mo
 	}
 	if err != nil {
 		return models.DocumentLink{}, fmt.Errorf("find a link: %w", err)
+	}
+	if subtle.ConstantTimeCompare(got, s.signature(l)) != 1 {
+		return models.DocumentLink{}, ErrNoLink
 	}
 	return l, nil
 }

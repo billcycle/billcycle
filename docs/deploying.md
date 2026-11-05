@@ -1553,7 +1553,9 @@ pay online until Stripe or PayPal is. Never change it on its own.
 
 **How often:** at least once a day, and before every upgrade and every
 import; keep a month of them, and a copy away from the server. A restore
-loses what was done since the backup it restores.
+loses what was done since the backup it restores. The links in the emails
+sent since then open nothing, whether or not the backup has the invoice,
+the receipt or the quote they were to: send it again.
 
 **A restore on another server** needs the backup, the copy of the
 settings, and the version of BillCycle that made the backup; and what the

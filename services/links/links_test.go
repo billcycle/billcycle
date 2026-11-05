@@ -15,7 +15,9 @@ package links_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +151,78 @@ func TestATokenThatNamesNoLink(t *testing.T) {
 	capital := strings.ToUpper(small[:1]) + small[1:]
 	if _, err := svc.Find(ctx, gdb, models.LinkInvoice, capital); !errors.Is(err, links.ErrNoLink) {
 		t.Fatalf("Find(%q) = %v, want ErrNoLink for an ID in capitals", capital, err)
+	}
+}
+
+// Each link is signed with a salt of its own, made with it, and reads the
+// same each time it is written. A row with none is signed by its kind and
+// its ID alone, and a row with one opens by nothing but its own signature.
+func TestALinkIsSignedWithItsSalt(t *testing.T) {
+	svc, gdb, clock := newLinks(t, 1)
+	ctx := t.Context()
+	made := func() models.DocumentLink {
+		t.Helper()
+		l, err := svc.Make(ctx, gdb, models.LinkInvoice, 7, "office@juniper.example", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	l, other := made(), made()
+	if len(l.Salt) < 32 || len(l.Salt) > 64 || l.Salt == other.Salt {
+		t.Fatalf("made with the salts %q and %q, want one of its own each, of 32 to 64 characters", l.Salt, other.Salt)
+	}
+	kept, err := svc.Find(ctx, gdb, models.LinkInvoice, svc.Token(l))
+	if err != nil || kept.Salt != l.Salt || svc.URL(kept) != svc.URL(l) {
+		t.Fatalf("read back: %+v, %v; want the link written the same again", kept, err)
+	}
+
+	// unsalted is the signature of a row by its kind and its ID alone.
+	unsalted := func(l models.DocumentLink) string {
+		id := strconv.FormatUint(l.ID, 36)
+		return id + "-" + base64.RawURLEncoding.EncodeToString(mustSecrets(t, 1).SignLink(l.Kind + ":" + id)[:16])
+	}
+	if _, err := svc.Find(ctx, gdb, models.LinkInvoice, unsalted(l)); !errors.Is(err, links.ErrNoLink) {
+		t.Errorf("found by its ID's signature alone: %v, want ErrNoLink", err)
+	}
+	bare := models.DocumentLink{Kind: models.LinkInvoice, DocumentID: 7, CreatedAt: clock.now, ExpiresAt: clock.now}
+	if err := gdb.Create(&bare).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.Token(bare); got != unsalted(bare) {
+		t.Errorf("a row with no salt has the token %q, want %q", got, unsalted(bare))
+	}
+	if got, err := svc.Find(ctx, gdb, models.LinkInvoice, unsalted(bare)); err != nil || got.ID != bare.ID {
+		t.Errorf("a row with no salt is found as %+v, %v; want it by its ID's signature", got, err)
+	}
+}
+
+// A link whose row is gone opens nothing, even once another link has its ID,
+// as a link made after a backup was put back can be given it. The other
+// opens its own document.
+func TestALinkWhoseIDIsGivenAgain(t *testing.T) {
+	svc, gdb, _ := newLinks(t, 1)
+	ctx := t.Context()
+	lost, err := svc.Make(ctx, gdb, models.LinkInvoice, 7, "office@juniper.example", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Delete(&lost).Error; err != nil {
+		t.Fatal(err)
+	}
+	next, err := svc.Make(ctx, gdb, models.LinkInvoice, 8, "books@cobaltcreek.example", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Model(&models.DocumentLink{}).Where("id = ?", next.ID).Update("id", lost.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	next.ID = lost.ID
+	if got, err := svc.Find(ctx, gdb, models.LinkInvoice, svc.Token(lost)); !errors.Is(err, links.ErrNoLink) {
+		t.Errorf("the link that is gone found %+v, %v; want ErrNoLink", got, err)
+	}
+	if got, err := svc.Find(ctx, gdb, models.LinkInvoice, svc.Token(next)); err != nil || got.DocumentID != 8 {
+		t.Errorf("the link that has its ID found %+v, %v; want its own document", got, err)
 	}
 }
 
