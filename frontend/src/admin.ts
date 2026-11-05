@@ -19,7 +19,7 @@ const app = createApp(App).use(createPinia());
 
 useThemeStore().init();
 // The business's facts are asked of admin's own API, and asked for at once: every time on a page is written in the
-// business's time zone, which they say.
+// business's time zone, which they say, unless whoever is signed in chose another (stores/adminSession.ts).
 const business = useBusinessStore();
 business.init("/admin/business");
 void business.load();

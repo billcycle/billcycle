@@ -17,9 +17,9 @@ export interface CustomerRef {
 export type Standing = "draft" | "due" | "overdue" | "paid" | "void";
 
 // Schedule is a draft's send set for later (scheduleResponse): when it goes, as a moment and as a day and time where
-// the business is (2026-12-09T08:00), which is how the pages write it, whatever the browser's zone; who scheduled it,
-// and the addresses its email goes to. One that could not be made says when it was found so, and why, in the words the
-// send was refused with; both are empty on one still waiting.
+// the business is (2026-12-09T08:00), as it was chosen, which the pages write in the zone they show times in (wallTime);
+// who scheduled it, and the addresses its email goes to. One that could not be made says when it was found so, and why,
+// in the words the send was refused with; both are empty on one still waiting.
 export interface Schedule {
   send_at: string;
   local: string;

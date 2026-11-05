@@ -28,9 +28,11 @@ import {
   periodStart,
   relativeDay,
   setBusinessZone,
+  setChosenZone,
   shortDay,
   shortWeekday,
   timeOfDay,
+  wallHour,
   wallMailDate,
   wallTime,
   weekColumn,
@@ -383,6 +385,128 @@ describe("times in the business's time zone, wherever the browser is", () => {
     expect(localTime(seven)).toBe("07:30");
     expect(businessToday(now)).toBe("2026-12-07");
     expect(periodStart("last7", now)).toBe(at(2026, 12, 1, 0, 0));
+  });
+});
+
+// The zone somebody on staff chose is told as the session's store tells it, over the business's.
+describe("times in a zone somebody chose to see them in", () => {
+  const NEW_YORK = "America/New_York";
+  const CHICAGO = "America/Chicago";
+  const PHOENIX = "America/Phoenix";
+  const KOLKATA = "Asia/Kolkata";
+  const AUCKLAND = "Pacific/Auckland";
+  const instant = (iso: string): Date => new Date(iso);
+  afterEach(() => void vi.useRealTimers());
+
+  // Half past ten at night on December 8 where the business is.
+  const MOMENT = "2026-12-09T03:30:00Z";
+  it.each([
+    [CHICAGO, "today, 9:30 PM", "Today", "2026-12-08", "21:30", "2026-12-02T06:00Z"],
+    [KOLKATA, "today, 9:00 AM", "Today", "2026-12-09", "09:00", "2026-12-02T18:30Z"],
+    [AUCKLAND, "today, 4:30 PM", "Today", "2026-12-09", "16:30", "2026-12-02T11:00Z"],
+  ])("write every moment as it was in %s, and count days by the days there", (zone, said, head, day, clock, week) => {
+    const now = instant("2026-12-09T04:15:00Z");
+    setBusinessZone(NEW_YORK);
+    expect(dayAndTime(MOMENT, now)).toBe("today, 10:30 PM");
+    setChosenZone(zone);
+    expect(dayAndTime(MOMENT, now)).toBe(said);
+    expect(dayHeading(MOMENT, now)).toBe(head);
+    expect([localDay(MOMENT), localTime(MOMENT)]).toEqual([day, clock]);
+    expect(periodStart("last7", now)?.replace(":00.000Z", "Z")).toBe(week);
+    // The business's again once they choose it, or one the browser cannot write in.
+    setChosenZone("Mars/Olympus_Mons");
+    expect(dayAndTime(MOMENT, now)).toBe("today, 10:30 PM");
+    setChosenZone(zone);
+    setChosenZone("");
+    expect([localDay(MOMENT), localTime(MOMENT)]).toEqual(["2026-12-08", "22:30"]);
+  });
+
+  it("leave what day it is to the business, whatever day it is for them", () => {
+    // Ten at night on New Year's Eve where the business is, and the afternoon of New Year's Day in Auckland.
+    const now = instant("2027-01-01T03:00:00Z");
+    vi.useFakeTimers({ now });
+    setBusinessZone(NEW_YORK);
+    setChosenZone(AUCKLAND);
+    expect([businessToday(), businessDay(MOMENT)]).toEqual(["2026-12-31", "2026-12-08"]);
+    expect(calendarDay("2026-12-20")).toBe("Dec 20");
+    expect(calendarDay("2027-01-01")).toBe("Jan 1, 2027");
+    // A moment goes without the year of the day it is for them.
+    expect(shortDay(MOMENT)).toBe("Dec 9, 2026");
+    expect(shortDay("2026-12-31T12:00:00Z")).toBe("Jan 1");
+  });
+
+  // Eight in the morning where the business is, as the server sends a send set for it.
+  it.each([
+    [CHICAGO, "2026-12-09T08:00", "Wed, Dec 9, 7:00 AM", "Wed, Dec 9, 2026, 7:00 AM"],
+    [KOLKATA, "2026-12-09T08:00", "Wed, Dec 9, 6:30 PM", "Wed, Dec 9, 2026, 6:30 PM"],
+    [AUCKLAND, "2026-12-09T08:00", "Thu, Dec 10, 2:00 AM", "Thu, Dec 10, 2026, 2:00 AM"],
+    // Phoenix keeps one time all year, and is two hours behind New York in winter and three in summer: the days before
+    // and after New York's clocks go back, and the hour that comes twice that night, whose first is meant.
+    [PHOENIX, "2026-10-31T08:00", "Sat, Oct 31, 5:00 AM", "Sat, Oct 31, 2026, 5:00 AM"],
+    [PHOENIX, "2026-11-01T01:30", "Sat, Oct 31, 10:30 PM", "Sat, Oct 31, 2026, 10:30 PM"],
+    [PHOENIX, "2026-11-01T08:00", "Sun, Nov 1, 6:00 AM", "Sun, Nov 1, 2026, 6:00 AM"],
+    // And those before and after they go forward, over a year's turn, which is written with its year.
+    [PHOENIX, "2027-03-13T08:00", "Sat, Mar 13, 2027, 6:00 AM", "Sat, Mar 13, 2027, 6:00 AM"],
+    [PHOENIX, "2027-03-14T08:00", "Sun, Mar 14, 2027, 5:00 AM", "Sun, Mar 14, 2027, 5:00 AM"],
+    [AUCKLAND, "2026-12-31T08:00", "Fri, Jan 1, 2027, 2:00 AM", "Fri, Jan 1, 2027, 2:00 AM"],
+  ])("write in %s the time the business's clocks read %s at", (zone, local, said, mailed) => {
+    const now = instant("2026-12-08T15:00:00Z");
+    setBusinessZone(NEW_YORK);
+    setChosenZone(zone);
+    expect([wallTime(local, now), wallMailDate(local)]).toEqual([said, mailed]);
+    // As it is written to everybody else, wherever they are.
+    setChosenZone("");
+    expect(wallTime(local, now)).toMatch(local.endsWith("08:00") ? /, 8:00 AM$/ : /, 1:30 AM$/);
+  });
+
+  it("leave the year out of a time to come by the day it falls on for them", () => {
+    // The morning of New Year's Eve where the business is, and already New Year's Day in Auckland.
+    const now = instant("2026-12-31T15:00:00Z");
+    setBusinessZone(NEW_YORK);
+    setChosenZone(AUCKLAND);
+    expect(wallTime("2026-12-31T08:00", now)).toBe("Fri, Jan 1, 2:00 AM");
+    expect(wallTime("2026-12-30T08:00", now)).toBe("Thu, Dec 31, 2026, 2:00 AM");
+  });
+
+  it.each([
+    ["", "6:00 AM", "6:00 AM"],
+    [CHICAGO, "5:00 AM", "5:00 AM"],
+    // Half an hour off the hour, and an hour earlier while New York's clocks are ahead.
+    [KOLKATA, "4:30 PM", "3:30 PM"],
+    [AUCKLAND, "12:00 AM", "10:00 PM"],
+  ])(
+    "write in %s the hour of something the business does every day, as today's falls there",
+    (zone, winter, summer) => {
+      setBusinessZone(NEW_YORK);
+      setChosenZone(zone);
+      expect(wallHour("06:00", instant("2026-12-09T15:00:00Z"))).toBe(winter);
+      expect(wallHour("06:00", instant("2026-07-09T15:00:00Z"))).toBe(summer);
+    },
+  );
+
+  it("read the business's times as they are written until its zone is known", () => {
+    setChosenZone(KOLKATA);
+    expect(wallTime("2026-12-09T08:00", instant("2026-12-08T15:00:00Z"))).toBe("Wed, Dec 9, 8:00 AM");
+    expect(wallHour("06:00")).toBe("6:00 AM");
+    // A moment needs only theirs.
+    expect(timeOfDay(MOMENT)).toBe("9:00 AM");
+  });
+
+  it("write what is on the page again when they choose another", async () => {
+    vi.useFakeTimers({ now: instant("2026-12-09T14:00:00Z") });
+    setBusinessZone(NEW_YORK);
+    const page = mount({ render: () => h("p", [dayAndTime(MOMENT), " · ", wallTime("2026-12-10T08:00")]) });
+    expect(page.text()).toBe("yesterday, 10:30 PM · Thu, Dec 10, 8:00 AM");
+    setChosenZone(CHICAGO);
+    await nextTick();
+    expect(page.text()).toBe("yesterday, 9:30 PM · Thu, Dec 10, 7:00 AM");
+    // The business moving changes when its eight in the morning is, and no moment.
+    setBusinessZone(KOLKATA);
+    await nextTick();
+    expect(page.text()).toBe("yesterday, 9:30 PM · Wed, Dec 9, 8:30 PM");
+    setChosenZone("");
+    await nextTick();
+    expect(page.text()).toBe("today, 9:00 AM · Thu, Dec 10, 8:00 AM");
   });
 });
 

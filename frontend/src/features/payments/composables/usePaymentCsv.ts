@@ -15,7 +15,7 @@ export type Exported = "all" | "pending" | "failed" | "refunds";
 // usePaymentCsv is what a tab of Payments lists as the rows of its export, under a row naming the columns, in the
 // tab's own columns and words: payments, autopay's tries the bank declined, or refunds. Amounts are numbers a
 // spreadsheet adds up, in each one's currency, which a column beside them names; days are as the server writes them
-// (2026-12-07), a try's in the business's time zone as the list says it.
+// (2026-12-07), a try's in the zone times are shown in, as the list says it.
 export function usePaymentCsv() {
   const { t } = useI18n();
   const words = usePaymentWords();

@@ -3,12 +3,16 @@
 // which the browser sends with every call to the API; this store keeps what the server says of it. The calls that open,
 // change and end the session are made here, as the store's own actions, so that what it keeps is always what the
 // server last said.
+//
+// Whoever is signed in may have chosen a time zone of their own to see times in, which the pages write every time in
+// from then on (utils/dates.ts): the store tells them, and that nobody has once nobody is signed in.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
-import { computed, onScopeDispose, ref } from "vue";
+import { computed, onScopeDispose, ref, watch } from "vue";
 
 import { ApiError, call, onUnauthorized } from "@/api/http";
 import { app } from "@/content/app";
+import { setChosenZone } from "@/utils/dates";
 
 // The four roles, by the names the API gives them (services/staff/roles.go), in the order the pages list them.
 export const roles = ["admin", "billing", "staff", "viewer"] as const;
@@ -55,6 +59,8 @@ export interface Staff {
   // How they sign in, and the DN of the directory group that gave a directory account its role; null for a local one.
   source: "local" | "directory";
   directory_group: string | null;
+  // The time zone they chose to see times in, by its IANA name; "" for the business's.
+  time_zone: string;
   password_changed_at: string | null;
   // Until when a change that asks for the password can be made without typing it again.
   recent_until: string | null;
@@ -161,6 +167,8 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
 
   // The question in flight, so that the page and the router asking at once make one request.
   let asking: Promise<Staff | null> | null = null;
+  // Told at once, before anything that hears the same answer writes a time.
+  watch(() => me.value?.time_zone ?? "", setChosenZone, { immediate: true, flush: "sync" });
 
   // whoami asks the server who is signed in the first time, and answers from memory after that.
   function whoami(): Promise<Staff | null> {
@@ -237,10 +245,10 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     }
   }
 
-  // changed keeps what a page changed of the person signed in, their name or email, so that the bar says it too, or
-  // their backup codes, made afresh.
+  // changed keeps what a page changed of the person signed in: their name or email, so that the bar says it too, the
+  // time zone they see times in, or their backup codes, made afresh.
   function changed(
-    fields: Partial<Pick<Staff, "name" | "email" | "password_changed_at" | "recent_until" | "two_step">>,
+    fields: Partial<Pick<Staff, "name" | "email" | "time_zone" | "password_changed_at" | "recent_until" | "two_step">>,
   ): void {
     if (me.value) {
       me.value = { ...me.value, ...fields };

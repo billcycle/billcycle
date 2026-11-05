@@ -662,6 +662,18 @@ describe("Activity's CSV", () => {
     expect((await lines())[1]).toBe('"2026-12-08","01:35","Sam Ortiz","Signed in","","Sign-ins","198.51.100.17"');
   });
 
+  it("gives them in the zone that whoever saves the file chose to see times in", async () => {
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    setBusinessZone("America/New_York");
+    serve(page([entry(1, "staff.signed_in", { occurred_at: "2026-12-07T20:05:00Z" })]));
+    const w = await open("/activity", { ...reader, time_zone: "Asia/Kolkata" });
+    expect(days(w)).toEqual(["Today"]);
+    await w.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(saved!.name).toBe("activity-2026-12-08.csv");
+    expect((await lines())[1]).toBe('"2026-12-08","01:35","Sam Ortiz","Signed in","","Sign-ins","198.51.100.17"');
+  });
+
   it("gives just the heading for a trail the filters find nothing in", async () => {
     serve(page([]));
     const w = await open("/activity?when=last7");

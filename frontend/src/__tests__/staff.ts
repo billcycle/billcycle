@@ -18,6 +18,7 @@ export const sam: Staff = {
   recent_until: "2026-12-07T15:15:00Z",
   source: "local",
   directory_group: null,
+  time_zone: "",
   must_choose_password: false,
   two_step: off,
 };
@@ -34,6 +35,7 @@ export const lee: Staff = {
   recent_until: "2026-12-07T15:15:00Z",
   source: "local",
   directory_group: null,
+  time_zone: "",
   must_choose_password: true,
   temporary_set_by: "Sam Ortiz",
   two_step: off,

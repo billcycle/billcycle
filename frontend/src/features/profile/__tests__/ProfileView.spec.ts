@@ -10,6 +10,7 @@ import type { Session } from "@/features/profile/api";
 import ProfileView from "@/features/profile/ProfileView.vue";
 import type { SetUp } from "@/features/two-step/api";
 import { FIRST_RULES, useAdminSessionStore, type Staff, type TwoStep } from "@/stores/adminSession";
+import { firstStart, useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -125,6 +126,7 @@ describe("Your profile", () => {
     expect(sent(fetchMock, "PATCH /admin/profile")).toEqual({
       name: "Samantha Ortiz",
       email: "samantha@harborpine.example",
+      time_zone: "",
     });
     expect(toasts()).toEqual([["success", "Saved."]]);
     expect(useAdminSessionStore().me).toMatchObject({ name: "Samantha Ortiz", email: "samantha@harborpine.example" });
@@ -162,6 +164,7 @@ describe("Your profile", () => {
     expect(sent(fetchMock, "PATCH /admin/profile")).toEqual({
       name: "Samantha Ortiz",
       email: "samantha@harborpine.example",
+      time_zone: "",
     });
     expect(toasts()).toEqual([["success", "Saved."]]);
     expect(session.me).toMatchObject({ name: "Samantha Ortiz", email: "samantha@harborpine.example" });
@@ -182,11 +185,12 @@ describe("Your profile", () => {
   });
 
   it.each([
-    ["Name", "name", "Type a name."],
-    ["Email", "email", "“samantha@” is not an email address."],
-  ])("says under %s what the server refused of it, and keeps what was typed", async (label, name, error) => {
+    ["Name", "name", "Type a name.", "samantha@"],
+    ["Email", "email", "“samantha@” is not an email address.", "samantha@"],
+    ["Show times in", "time_zone", "The time zone must be one by its name, such as America/New_York.", "Asia/Kabul"],
+  ])("says under %s what the server refused of it, and keeps what was typed", async (label, name, error, typed) => {
     const w = await open(sam, "/profile", { "PATCH /admin/profile": () => refused(error, name) });
-    await field(w, label).setValue("samantha@");
+    await field(w, label).setValue(typed);
     await details(w).trigger("submit");
     await flushPromises();
     expect(field(w, label).classes()).toContain("is-invalid");
@@ -196,7 +200,7 @@ describe("Your profile", () => {
         .map((f) => f.text()),
     ).toEqual([error]);
     expect(details(w).find('[role="alert"]').exists()).toBe(false);
-    expect(field(w, label).element.value).toBe("samantha@");
+    expect(field(w, label).element.value).toBe(typed);
     expect([toasts(), useAdminSessionStore().me]).toEqual([[], sam]);
     expect(saves(w).disabled).toBe(false);
   });
@@ -208,6 +212,158 @@ describe("Your profile", () => {
     await flushPromises();
     expect(details(w).get('[role="alert"]').text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(details(w).find(".is-invalid").exists()).toBe(false);
+  });
+
+  // keeps tells the page which zone the business keeps, as it hears it with the business's other facts.
+  const keeps = (time_zone: string) =>
+    (useBusinessStore().facts = {
+      name: "Harbor & Pine",
+      email: "billing@harborpine.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.harborpine.example",
+      time_zone,
+      brand: null,
+      portal: firstStart,
+      notice: "",
+      can_pay: false,
+    });
+  const zone = (w: Page) => details(w).get<HTMLSelectElement>("select");
+  // offered are the zones under Show times in: the business's and those with an everyday name, by their words, and the
+  // rest, in their group.
+  const offered = (w: Page) => {
+    const words = (group: string) =>
+      zone(w)
+        .findAll(`${group} > option`)
+        .map((o) => o.text());
+    return { first: words("select"), rest: words("optgroup") };
+  };
+
+  it("offers to show times in the business's zone, those with an everyday name, and every other", async () => {
+    keeps("America/New_York");
+    const w = await open(sam);
+    expect(field(w, "Show times in").element).toBe(zone(w).element);
+    expect(zone(w).element.value).toBe("");
+    expect(offered(w).first).toEqual([
+      "The business's time zone (Eastern)",
+      "Central",
+      "Mountain",
+      "Arizona",
+      "Pacific",
+    ]);
+    expect(zone(w).get("optgroup").attributes("label")).toBe("Other time zones");
+    expect(offered(w).rest.slice(0, 2)).toEqual(["UTC", "Africa/Abidjan"]);
+    expect(offered(w).rest).toContain("Europe/London");
+    expect(offered(w).rest).not.toContain("America/Chicago");
+  });
+
+  it.each([
+    // By its own name where it has no everyday one, and so left out of the rest.
+    ["Europe/London", "", "The business's time zone (Europe/London)", ["Eastern", "Central"], false],
+    // Offered by its own name too to whoever chose it before the business moved there, who keeps it wherever that goes.
+    ["America/Chicago", "America/Chicago", "The business's time zone (Central)", ["Eastern", "Central"], true],
+    ["Europe/London", "Europe/London", "The business's time zone (Europe/London)", ["Eastern", "Central"], true],
+    // One that this browser does not list, or not by that name, is offered while it is the one saved.
+    ["America/Chicago", "US/Alaska", "The business's time zone (Central)", ["Eastern", "Mountain"], true],
+    // Before the page knows it, there is none to leave out.
+    ["", "", "The business's time zone", ["Eastern", "Central"], true],
+  ])("names the business's zone, and offers it again to nobody but whoever saved it (%j, %j)", async (...row) => {
+    const [kept, saved, first, next, others] = row;
+    keeps(kept);
+    const w = await open({ ...sam, time_zone: saved });
+    expect(offered(w).first.slice(0, 3)).toEqual([first, ...next]);
+    expect(offered(w).rest.includes("Europe/London")).toBe(others);
+    expect(zone(w).element.value).toBe(saved);
+    expect(offered(w).rest.includes("US/Alaska")).toBe(saved === "US/Alaska");
+  });
+
+  it("goes on offering the business's zone to whoever chose it before the page knew whose it is", async () => {
+    const w = await open(sam);
+    expect(offered(w).first.slice(0, 2)).toEqual(["The business's time zone", "Eastern"]);
+    await zone(w).setValue("America/New_York");
+    keeps("America/New_York");
+    await flushPromises();
+    expect([zone(w).element.value, offered(w).first[1]]).toEqual(["America/New_York", "Eastern"]);
+    await zone(w).setValue("America/Denver");
+    expect(offered(w).first).toEqual([
+      "The business's time zone (Eastern)",
+      "Central",
+      "Mountain",
+      "Arizona",
+      "Pacific",
+    ]);
+  });
+
+  it("shows times in the zone chosen from the moment it is saved, and in the business's again", async () => {
+    vi.setSystemTime(new Date("2026-12-08T17:00:00Z"));
+    keeps("America/New_York");
+    let saved = "America/Chicago";
+    const w = await open(sam, "/profile", {
+      "GET /admin/profile/sessions": {
+        items: [
+          {
+            id: 9,
+            created_at: "2026-12-08T05:30:00Z",
+            last_seen_at: "2026-12-08T16:58:00Z",
+            ip_address: "203.0.113.7",
+            device: "computer",
+            current: true,
+          },
+        ],
+      },
+      "PATCH /admin/profile": () => json({ ...sam, time_zone: saved }),
+    });
+    const signedIn = () => w.get(".list-group-item .small").text();
+    expect(signedIn()).toBe("Signed in today, 12:30 AM · 203.0.113.7");
+    expect(saves(w).disabled).toBe(true);
+
+    await zone(w).setValue("America/Chicago");
+    // Chosen is not yet saved.
+    expect([signedIn(), saves(w).disabled]).toEqual(["Signed in today, 12:30 AM · 203.0.113.7", false]);
+    await details(w).trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/profile")).toEqual({
+      name: "Sam Ortiz",
+      email: "sam@harborpine.example",
+      time_zone: "America/Chicago",
+    });
+    expect(toasts()).toEqual([["success", "Saved."]]);
+    expect(signedIn()).toBe("Signed in yesterday, 11:30 PM · 203.0.113.7");
+    expect([zone(w).element.value, saves(w).disabled]).toEqual(["America/Chicago", true]);
+
+    saved = "";
+    await zone(w).setValue("");
+    await details(w).trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/profile")).toMatchObject({ time_zone: "" });
+    expect(signedIn()).toBe("Signed in today, 12:30 AM · 203.0.113.7");
+  });
+
+  it("lets a directory account choose its zone, beside the name and email the directory keeps", async () => {
+    const farah: Staff = { ...sam, source: "directory", directory_group: "CN=Accounting,DC=example,DC=com" };
+    const w = await open(farah, "/profile", { "PATCH /admin/profile": { ...farah, time_zone: "America/Phoenix" } });
+    expect([field(w, "Name").element.readOnly, saves(w).disabled]).toEqual([true, true]);
+    await zone(w).setValue("America/Phoenix");
+    expect(saves(w).disabled).toBe(false);
+    await details(w).trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/profile")).toEqual({
+      name: "Sam Ortiz",
+      email: "sam@harborpine.example",
+      time_zone: "America/Phoenix",
+    });
+    expect([toasts(), useAdminSessionStore().me?.time_zone]).toEqual([[["success", "Saved."]], "America/Phoenix"]);
+    expect(saves(w).disabled).toBe(true);
+  });
+
+  it("keeps what was typed and chosen while something else about them changes", async () => {
+    const w = await open(sam);
+    await field(w, "Name").setValue("Samantha Ortiz");
+    await zone(w).setValue("America/Denver");
+    useAdminSessionStore().changed({ password_changed_at: "2026-12-08T17:00:00Z" });
+    await flushPromises();
+    expect([field(w, "Name").element.value, zone(w).element.value]).toEqual(["Samantha Ortiz", "America/Denver"]);
+    expect(saves(w).disabled).toBe(false);
   });
 
   it("shows Emails to you to the Admins and Billing that are emailed", async () => {

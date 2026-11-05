@@ -4,7 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterAll, beforeEach } from "vitest";
 
 import { i18n } from "@/i18n";
-import { setBusinessZone } from "@/utils/dates";
+import { setBusinessZone, setChosenZone } from "@/utils/dates";
 
 // Every component a test mounts has the translator, as every page of the application does. Without it, a component's
 // useI18n() throws before the component draws anything.
@@ -12,11 +12,12 @@ config.global.plugins = [i18n];
 
 // Every test has stores of its own, as every visit to the page does: a store is made when it is first used, in the
 // Pinia that is active, and a new Pinia has none of what an earlier test left in the old one. Nor has it been told the
-// business's time zone: until the business of a test says one, times are in the zone of whoever runs the tests, so that
-// a test that makes a time from their clock reads it as it made it.
+// business's time zone, or one that somebody chose for themselves: until a test says one, times are in the zone of
+// whoever runs the tests, so that a test that makes a time from their clock reads it as it made it.
 beforeEach(() => {
   setActivePinia(createPinia());
   setBusinessZone("");
+  setChosenZone("");
 });
 
 // Bootstrap ends a window's or a toast's transition with a timer of its own, a few milliseconds after it starts, as

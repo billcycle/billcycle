@@ -922,6 +922,38 @@ describe("Settings › Server", () => {
     ]);
   });
 
+  it("says when each daily worker runs in the zone somebody chose to see times in, beside when it last did", async () => {
+    vi.setSystemTime(new Date("2026-12-08T15:00:00Z"));
+    const ran = (name: string, last_run_at: string) => worker(name, { last_run_at, count: 0 });
+    const daily = [
+      ran("subscriptions", "2026-12-08T11:00:00Z"),
+      ran("milestones", "2026-12-08T11:00:00Z"),
+      ran("domain_check", "2026-12-08T11:00:00Z"),
+      ran("autopay", "2026-12-08T12:00:00Z"),
+      ran("reminders", "2026-12-08T12:00:00Z"),
+      ran("card_expiry", "2026-12-08T14:00:00Z"),
+    ];
+    const w = await open({ ...admin, time_zone: "America/Chicago" }, report({ workers: daily }));
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    const said = () =>
+      items(w, "Workers").map((line) => {
+        const [name, what, last] = line.split(" | ");
+        return [name, what!.slice(what!.indexOf("Daily at")), last];
+      });
+    expect(said()).toEqual([
+      ["Subscriptions", "Daily at 5:00 AM.", "Last run today, 5:00 AM"],
+      ["Milestones", "Daily at 5:00 AM.", "Last run today, 5:00 AM"],
+      ["Domain check", "Daily at 5:00 AM.", "Last run today, 5:00 AM"],
+      ["Autopay", "Daily at 6:00 AM.", "Last run today, 6:00 AM"],
+      ["Reminders and late fees", "Daily at 6:00 AM.", "Last run today, 6:00 AM"],
+      ["Card expiry", "Daily at 8:00 AM.", "Last run today, 8:00 AM"],
+    ]);
+    useAdminSessionStore().changed({ time_zone: "" });
+    await flushPromises();
+    expect(said()[0]).toEqual(["Subscriptions", "Daily at 6:00 AM.", "Last run today, 6:00 AM"]);
+  });
+
   it("says debug that lasts a day ends tomorrow, and how long it lasted once changed", async () => {
     const stamp = { at: at(7, 9, 0), by: "Sam Ortiz" };
     const w = await open(

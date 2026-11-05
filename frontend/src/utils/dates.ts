@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Times as the pages write them, in the interface's language: "10:07 AM", "Nov 2", "today, 9:12 AM". The server sends
-// every moment as an ISO string in UTC, and the pages write it in the business's time zone, as its emails and its PDFs
-// do, wherever the browser is. Until a page has been told that zone, it is the browser's.
+// every moment as an ISO string in UTC, and the pages write it in one time zone, wherever the browser is: the
+// business's, as its emails and its PDFs do, or, in admin, the one whoever is signed in chose on Your profile. Until a
+// page has been told the business's, it is the browser's.
 //
 // A day the server sends as a date alone ("2026-12-07") is no moment but a day where the business is, and is read as it
 // is written. What day it is there now is businessToday, whoever is looking: what a date starts at, whether something
 // has run out, and which year goes without saying.
 
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import { i18n } from "@/i18n";
 import { upperFirst } from "@/utils/words";
@@ -17,25 +18,33 @@ function locale(): string {
   return i18n.global.locale.value;
 }
 
-// shown is the zone moments are written in, the business's, by its IANA name, or "" for the browser's own. It is a ref,
-// so that a page writes what it has written again when it changes.
-const shown = ref("");
+// business is the business's time zone, and chosen the one whoever is signed in to admin has chosen to see times in,
+// each by its IANA name, or "" for none. They are refs, so that a page writes what it has written again when either
+// changes. shown is the zone moments are written in, "" for the browser's own.
+const business = ref("");
+const chosen = ref("");
+const shown = computed(() => chosen.value || business.value);
 
-// setBusinessZone tells the pages the business's time zone, which its store does as the server says it
-// (stores/business.ts). A zone the browser does not know is the same as none, as it can write nothing in it.
+// setBusinessZone and setChosenZone tell the pages the two, which the stores do as the server says them
+// (stores/business.ts and stores/adminSession.ts). A zone the browser does not know is the same as none, as it can
+// write nothing in it.
 export function setBusinessZone(zone: string): void {
-  shown.value = knowsZone(zone) ? zone : "";
+  business.value = knowsZone(zone) ? zone : "";
+}
+
+export function setChosenZone(zone: string): void {
+  chosen.value = knowsZone(zone) ? zone : "";
 }
 
 // businessToday is the day it is where the business is, as the server writes a date alone, for what the business's own
 // day decides rather than the reader's. Where an answer carries the server's today, a page goes by that instead.
 export function businessToday(now = new Date()): string {
-  return todayIn(shown.value, now);
+  return todayIn(business.value, now);
 }
 
 // businessDay is the day a moment falls on where the business is, to be counted from or to another of its days.
 export function businessDay(iso: string): string {
-  return todayIn(shown.value, new Date(iso));
+  return todayIn(business.value, new Date(iso));
 }
 
 // written is a moment in the zone shown, by the parts of it asked for.
@@ -259,31 +268,50 @@ export function weekColumn(day: string): string {
 
 // wallTime is a day and a time the server sends as they read where the business is ("2026-12-09T08:00"), as the drawing
 // writes a time to come: "Wed, Dec 9, 8:00 AM", with the year when it is not this year's: "Fri, Jan 8, 2027, 8:00 AM".
-// The zone shown is the business's, so it is read as it is written, as calendarDay is: a send set for eight in the
-// morning where the business is says 8:00 AM wherever the browser is.
+// It is a moment, so it is written in the zone shown as every other is: a send set for eight in the morning where the
+// business is says 8:00 AM wherever the browser is, and 7:00 AM to whoever chose to see times an hour behind.
 export function wallTime(local: string, now = new Date()): string {
-  return wallWritten(local, otherYear(local, dayOf(now)));
+  return wallWritten(local, (day) => otherYear(day, dayOf(now)));
 }
 
 // wallMailDate is a day and a time the server sends as they read where the business is, as a mail app heads a message
-// with it, always with its year, as mailDate writes a moment: "Tue, Dec 15, 2026, 7:00 AM". Like wallTime, it is read
-// as it is written.
+// with it, always with its year, as mailDate writes a moment: "Tue, Dec 15, 2026, 7:00 AM".
 export function wallMailDate(local: string): string {
-  return wallWritten(local, "numeric");
+  return wallWritten(local, () => "numeric");
 }
 
-// wallWritten writes local, a day and a time where the business is, with its year or without.
-function wallWritten(local: string, year: "numeric" | undefined): string {
-  // Written in UTC, where no change of the clocks can move eight o'clock to nine.
-  return new Intl.DateTimeFormat(locale(), {
-    timeZone: "UTC",
+// wallHour is the time of day that something happens at every day where the business is, as the server's workers keep
+// theirs ("06:00"), as today's falls in the zone shown: "6:00 AM", or "5:00 AM" an hour behind.
+export function wallHour(time: string, now = new Date()): string {
+  return asRead(shownWall(`${businessToday(now)}T${time}`), { hour: "numeric", minute: "2-digit" });
+}
+
+// wallWritten writes local, a day and a time where the business is, in the zone shown, with its year as year says of the
+// day it falls on there.
+function wallWritten(local: string, year: (day: string) => "numeric" | undefined): string {
+  const read = shownWall(local);
+  return asRead(read, {
     weekday: "short",
     month: "short",
     day: "numeric",
-    year,
+    year: year(read),
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date(`${local}Z`));
+  });
+}
+
+// shownWall is what the clocks of the zone shown read when the business's read local. In the business's own zone that is
+// local itself, as it also is until the business's zone is known.
+function shownWall(local: string): string {
+  return business.value === "" || shown.value === business.value
+    ? local
+    : wallIn(shown.value, momentIn(business.value, local));
+}
+
+// asRead is a day and a time as they are read off a clock, by the parts of them asked for. They are written in UTC,
+// where no change of the clocks can move eight o'clock to nine.
+function asRead(local: string, parts: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale(), { ...parts, timeZone: "UTC" }).format(new Date(`${local}Z`));
 }
 
 // weekday is the day of the week a day the server sends as a date alone falls on, from 0 for Sunday to 6 for Saturday.

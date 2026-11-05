@@ -24,12 +24,13 @@ import { namedZone } from "@/utils/zones";
 // Invoices & quotes says until it is changed here.
 //
 // Send later, for a draft (later), sends the email at a time to come instead: tomorrow morning or Monday morning, at
-// eight where the business is, from its menu, or a day and a time chosen in the window, which Schedule keeps. A time
-// is a day and a time where the business is, as the server takes it, so that eight in the morning is eight there
-// wherever the window is opened. The menu offers no time after the invoice falls due, which the server would refuse,
-// and Send later is left out once the invoice is due already; a time from the menu the server refuses anyway is put in
-// the day and time fields, with why, to choose another. Once kept, the window closes, then says so (scheduled). A
-// draft scheduled already says when it goes, and the window sends it now or schedules it again.
+// eight where the business is, from its menu, or a day and a time chosen in the window, which Schedule keeps. A time is
+// a day and a time where the business is, as the server takes it, so that eight in the morning is eight there wherever
+// the window is opened: the line under the fields says whose time they are, while a time written out, in the menu or a
+// note, is in the zone times are shown in. The menu offers no time after the invoice falls due, which the server would
+// refuse, and Send later is left out once the invoice is due already; a time from the menu the server refuses anyway is
+// put in the day and time fields, with why, to choose another. Once kept, the window closes, then says so (scheduled).
+// A draft scheduled already says when it goes, and the window sends it now or schedules it again.
 //
 // A draft's number is the next one when the window opens, and its email is written for it; but another invoice may be
 // sent first, or the count raised, while the window is open. The server then refuses the draft rather than email a

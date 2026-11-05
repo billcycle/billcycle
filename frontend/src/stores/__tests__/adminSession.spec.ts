@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { watch } from "vue";
 
 import { call } from "@/api/http";
 import { json, lee, sam } from "@/__tests__/staff";
 import { FIRST_RULES, stepFor, useAdminSessionStore, type Staff, type TwoStep } from "@/stores/adminSession";
+import { setBusinessZone, timeOfDay } from "@/utils/dates";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -112,6 +114,31 @@ describe("who is signed in to admin", () => {
     session.forget(true);
     session.changed({ name: "Sam Ortiz" });
     expect(session.me).toBeNull();
+  });
+
+  it("sees times in the zone they chose, from the moment they are known until they are signed out", async () => {
+    const moment = "2026-12-08T03:30:00Z";
+    setBusinessZone("America/New_York");
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: { ...sam, time_zone: "America/Chicago" } })));
+    const session = useAdminSessionStore();
+    expect(timeOfDay(moment)).toBe("10:30 PM");
+    // What waits on the same answer writes its times in it, though nothing has been drawn since.
+    const heard: string[] = [];
+    watch(
+      () => session.me?.name,
+      () => heard.push(timeOfDay(moment)),
+      { flush: "sync" },
+    );
+    await session.whoami();
+    expect(heard).toEqual(["9:30 PM"]);
+
+    session.changed({ time_zone: "Asia/Kolkata" });
+    expect(timeOfDay(moment)).toBe("9:00 AM");
+    session.changed({ time_zone: "" });
+    expect(timeOfDay(moment)).toBe("10:30 PM");
+    session.changed({ time_zone: "Asia/Kolkata" });
+    session.forget(true);
+    expect(timeOfDay(moment)).toBe("10:30 PM");
   });
 
   it("is whoever chose a password in place of a temporary one, as themselves again", async () => {

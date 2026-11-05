@@ -7,20 +7,24 @@ import { errorMessage, refusedField } from "@/api/http";
 import { useRecent } from "@/composables/useRecent";
 import { updateProfile } from "@/features/profile/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
+import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 
-// Your name and email, which you change here, and the username you sign in with, which is shown and not changed. Save
-// waits for a change. What the server refuses is said under the field it names.
+// Your name and email, which you change here, the username you sign in with, which is shown and not changed, and the
+// time zone admin shows you its times in: the business's, unless you choose another. Save waits for a change. What the
+// server refuses is said under the field it names.
 //
 // Password resets go to the email, so another one may ask for the password again (useRecent), and is saved once it is
-// typed. A new name alone never does.
+// typed. A new name, or another time zone, alone never does.
 //
 // A directory account's name and email are the directory's, brought here at each sign-in: they are shown, and not
-// changed, here.
+// changed, here. The time zone is BillCycle's to keep, so it is chosen here like anybody's.
 //
-// The drawing's language and time zone join when the interface has more than one of each to offer.
+// The drawing's language joins, beside the email, when the interface has more than one to offer.
 const props = defineProps<{ me: Staff }>();
 const session = useAdminSessionStore();
+const business = useBusinessStore();
 const toasts = useToastsStore();
 const withRecent = useRecent();
 const { t } = useI18n();
@@ -31,16 +35,36 @@ const ids = {
   usernameHelp: useId(),
   email: useId(),
   emailHelp: useId(),
+  zone: useId(),
 };
 
-// The fields go by who is signed in as that changes. Each is watched on its own, as typing the password again brings the
-// same person anew, which leaves what is typed here as it is.
-const form = reactive({ name: props.me.name, email: props.me.email });
-watch([() => props.me.name, () => props.me.email], ([name, email]) => Object.assign(form, { name, email }));
+// What is typed and chosen here stays until it is saved, whatever else about you changes meanwhile, as your password
+// may in its own card. Typing the password again brings the same person anew, which changes none of the three.
+const form = reactive({ name: props.me.name, email: props.me.email, zone: props.me.time_zone });
+watch([() => props.me.name, () => props.me.email, () => props.me.time_zone], ([name, email, zone]) =>
+  Object.assign(form, { name, email, zone }),
+);
 const directory = computed(() => props.me.source === "directory");
 const dirty = computed(
-  () => !directory.value && (form.name.trim() !== props.me.name || form.email.trim() !== props.me.email),
+  () =>
+    form.zone !== props.me.time_zone ||
+    (!directory.value && (form.name.trim() !== props.me.name || form.email.trim() !== props.me.email)),
 );
+
+// The zones offered: the business's, whichever it moves to, then those with an everyday name, then the rest. The one it
+// keeps now is not offered a second time by its own name, unless that is the one saved, or was chosen before the page
+// knew whose it is.
+const businessZone = computed(() => business.facts?.time_zone ?? "");
+const businessZoneSaid = computed(() => {
+  const name = namedZone(businessZone.value);
+  return businessZone.value === ""
+    ? t("profile.businessZone")
+    : t("profile.businessZoneNamed", { zone: name ? t(`zones.${name}`) : businessZone.value });
+});
+const offered = (zone: string): boolean =>
+  zone !== businessZone.value || zone === props.me.time_zone || zone === form.zone;
+const named = computed(() => NAMED_ZONES.filter((z) => offered(z.zone)));
+const others = computed(() => otherZones([props.me.time_zone]).filter(offered));
 
 const busy = ref(false);
 const error = reactive({ field: "", message: "" });
@@ -49,8 +73,8 @@ async function save(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    const saved = await withRecent(() => updateProfile(form.name.trim(), form.email.trim()));
-    session.changed({ name: saved.name, email: saved.email });
+    const saved = await withRecent(() => updateProfile(form.name.trim(), form.email.trim(), form.zone));
+    session.changed({ name: saved.name, email: saved.email, time_zone: saved.time_zone });
     toasts.success(t("profile.saved"));
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
@@ -118,10 +142,26 @@ async function save(): Promise<void> {
             {{ directory ? t("profile.fromDirectory") : t("profile.emailHelp") }}
           </div>
         </div>
+        <div class="col-md-8">
+          <label class="form-label" :for="ids.zone">{{ t("profile.timeZone") }}</label>
+          <select
+            :id="ids.zone"
+            v-model="form.zone"
+            class="form-select"
+            :class="{ 'is-invalid': error.field === 'time_zone' }"
+          >
+            <option value="">{{ businessZoneSaid }}</option>
+            <option v-for="z in named" :key="z.zone" :value="z.zone">{{ t(`zones.${z.name}`) }}</option>
+            <optgroup :label="t('general.otherZones')">
+              <option v-for="z in others" :key="z" :value="z">{{ z }}</option>
+            </optgroup>
+          </select>
+          <div v-if="error.field === 'time_zone'" class="invalid-feedback">{{ error.message }}</div>
+        </div>
       </div>
       <p v-if="directory" class="small text-body-secondary mt-3 mb-0">{{ t("profile.setInDirectory") }}</p>
       <div
-        v-if="error.message && !['name', 'email'].includes(error.field)"
+        v-if="error.message && !['name', 'email', 'time_zone'].includes(error.field)"
         class="alert alert-danger mt-3 mb-0"
         role="alert"
       >

@@ -127,6 +127,24 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a time zone chosen to see times in",
+      entry(1, "staff.profile_changed", {
+        details: { changes: [{ field: "time_zone", before: "", after: "America/Chicago" }] },
+      }),
+      "changed their time zone",
+      "",
+    ],
+    [
+      "all of a profile changed",
+      entry(1, "staff.profile_changed", {
+        details: {
+          changes: ["name", "email", "time_zone"].map((field) => ({ field, before: "before", after: "after" })),
+        },
+      }),
+      "changed their name, email, and time zone",
+      "",
+    ],
+    [
       "somebody added to the team",
       entry(1, "staff.added", { details: { name: "Lee Chen", username: "lchen", role: "staff" } }),
       "added Lee Chen to the team",
@@ -2945,6 +2963,15 @@ describe("what a change changed", () => {
     ).toEqual([
       { what: "Name", before: "Sam Ortiz", after: "Sam Ortiz-Lee" },
       { what: "Pronouns", before: "—", after: "—" },
+    ]);
+    // The time zone they see times in, by its everyday name where it has one, and the business's by whose it is.
+    const zones = (before: string, after: string) =>
+      w.changes(entry(1, "staff.profile_changed", { details: { changes: [{ field: "time_zone", before, after }] } }));
+    expect(zones("", "America/Chicago")).toEqual([
+      { what: "Time zone", before: "The business's time zone", after: "Central" },
+    ]);
+    expect(zones("Asia/Kolkata", "")).toEqual([
+      { what: "Time zone", before: "Asia/Kolkata", after: "The business's time zone" },
     ]);
     expect(w.changes(entry(1, "staff.role_changed", { details: { before: "viewer", after: "billing" } }))).toEqual([
       { what: "Role", before: "Viewer", after: "Billing" },

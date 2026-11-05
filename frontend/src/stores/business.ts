@@ -11,7 +11,8 @@
 // page's card, and Powered by BillCycle at the foot. Admin keeps BillCycle's look.
 //
 // They say the time zone the business keeps, which the pages write every time in (utils/dates.ts): the store tells them
-// as it hears it, and again when Settings › General has saved another.
+// as it hears it, and again when Settings › General has saved another. Admin's go by another for staff who chose one
+// (stores/adminSession.ts).
 //
 // They say what Settings › Customer portal lets customers do, and how long their sign-in and links last, which the
 // portal's pages follow (portal): until the server has said, as first start leaves them, everything on, which is what

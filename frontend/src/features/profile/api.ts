@@ -11,6 +11,8 @@ export interface Profile {
   name: string;
   email: string;
   role: Role;
+  // The time zone they see times in, by its IANA name; "" for the business's.
+  time_zone: string;
 }
 
 // Device is the kind of browser a session is in, as the API tells them apart.
@@ -43,9 +45,9 @@ export function setNotices(n: Notices): Promise<Notices> {
   return call<Notices>("PUT", "/admin/profile/notices", n);
 }
 
-// updateProfile saves both. Another email address is refused until the password has been typed lately.
-export function updateProfile(name: string, email: string): Promise<Profile> {
-  return call<Profile>("PATCH", "/admin/profile", { name, email });
+// updateProfile saves all three. Another email address is refused until the password has been typed lately.
+export function updateProfile(name: string, email: string, timeZone: string): Promise<Profile> {
+  return call<Profile>("PATCH", "/admin/profile", { name, email, time_zone: timeZone });
 }
 
 // changePassword answers the sessions it signed out of, everywhere but here.

@@ -23,7 +23,7 @@ import { serverHost } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, dayAndTime, daysAgo, shortDay, timeOfDay } from "@/utils/dates";
+import { calendarDay, dayAndTime, daysAgo, shortDay, timeOfDay, wallHour } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // Settings › Server: whether BillCycle is well, the jobs that run on their own, the log level, and what the server's
@@ -54,6 +54,15 @@ const JOBS = [
   "sending",
   "cleanup",
 ];
+// When each of the workers that run once a day does, where the business is.
+const DAILY: Record<string, string> = {
+  subscriptions: "06:00",
+  milestones: "06:00",
+  autopay: "07:00",
+  reminders: "07:00",
+  domain_check: "06:00",
+  card_expiry: "09:00",
+};
 const PROVIDERS = ["stripe", "paypal", "dev", "dev_paypal"];
 const LEVELS = ["debug", "info", "warn", "error"];
 const FORS = ["1h", "24h", "until_changed"];
@@ -260,10 +269,11 @@ interface Job {
 }
 function job(w: ServerWorker, r: ServerReport): Job {
   const known = JOBS.includes(w.name);
+  const daily = DAILY[w.name];
   const out: Job = {
     name: w.name,
     title: known ? t(`server.jobs.${w.name}.name`) : w.name,
-    what: known ? t(`server.jobs.${w.name}.what`) : "",
+    what: known ? t(`server.jobs.${w.name}.what`, { at: daily ? wallHour(daily) : "" }) : "",
     state: w.state,
     lastRun: w.last_run_at ? dayAndTime(w.last_run_at) : "",
     result: "",
