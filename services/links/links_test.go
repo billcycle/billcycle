@@ -227,6 +227,35 @@ func TestALinkWhoseIDIsGivenAgain(t *testing.T) {
 }
 
 // With no clock given, a link is made by the server's.
+// A link answers its quote unless it was made to read it alone, which is
+// kept: read again, by its token or among the quote's, it does not answer.
+// It opens and lasts as any other does.
+func TestALinkToReadAQuote(t *testing.T) {
+	svc, gdb, clock := newLinks(t, 1)
+	ctx := t.Context()
+	answers, err := svc.Make(ctx, gdb, models.LinkQuote, 7, "ava@northwind.example", "Ava Lind")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads, err := svc.MakeToRead(ctx, gdb, 7, "nina@elsewhere.example", "Nina Hart")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !answers.Answers || reads.Answers || reads.Kind != models.LinkQuote || reads.DocumentID != 7 ||
+		reads.Email != "nina@elsewhere.example" || reads.Name != "Nina Hart" || reads.Salt == "" ||
+		!reads.ExpiresAt.Equal(clock.now.Add(svc.Lasts())) || !svc.Opens(reads) {
+		t.Fatalf("made %+v and %+v, want the second to read quote 7 alone", answers, reads)
+	}
+	found, err := svc.Find(ctx, gdb, models.LinkQuote, svc.Token(reads))
+	if err != nil || found.ID != reads.ID || found.Answers {
+		t.Errorf("found %+v, %v; want it not to answer", found, err)
+	}
+	all, err := svc.Of(ctx, gdb, models.LinkQuote, 7)
+	if err != nil || len(all) != 2 || !all[0].Answers || all[1].Answers {
+		t.Errorf("the quote's links are %+v, %v; want the first alone to answer", all, err)
+	}
+}
+
 func TestTheClockIsTheServersWhenNoneIsGiven(t *testing.T) {
 	_, gdb, _ := newLinks(t, 1)
 	svc := links.New(gdb, mustSecrets(t, 1), site, nil, nil)
@@ -487,6 +516,12 @@ func TestLinksWhenTheDatabaseFails(t *testing.T) {
 		{"making", testsupport.Fault{Op: testsupport.Create, Table: "document_links"},
 			func() error { _, err := svc.Make(ctx, gdb, models.LinkInvoice, 3, "x@y.example", ""); return err },
 			"make a link to invoice 3"},
+		{"making one to read a quote", testsupport.Fault{Op: testsupport.Create, Table: "document_links"},
+			func() error { _, err := svc.MakeToRead(ctx, gdb, 3, "x@y.example", ""); return err },
+			"make a link to quote 3"},
+		{"keeping one from answering", testsupport.Fault{Op: testsupport.Update, Table: "document_links"},
+			func() error { _, err := svc.MakeToRead(ctx, gdb, 3, "x@y.example", ""); return err },
+			"keep a link to quote 3 from answering it"},
 		{"finding what to close", testsupport.Fault{Op: testsupport.Query, Table: "document_links"}, closing,
 			"find the links sent to the address"},
 		{"closing", testsupport.Fault{Op: testsupport.Update, Table: "document_links"}, closing,

@@ -70,9 +70,9 @@ func (w *world) linksOf(t *testing.T, id uint64) []models.DocumentLink {
 }
 
 // letter is the send window's email to the addresses given, as it is
-// written.
+// written, sent by somebody who may bill the customer, as Sam may.
 func letter(to ...string) quotes.SendInput {
-	return quotes.SendInput{To: to, Subject: "Your quote", Message: "Hi Gerald,\n\nHere it is."}
+	return quotes.SendInput{To: to, Subject: "Your quote", Message: "Hi Gerald,\n\nHere it is.", Bills: true}
 }
 
 // sent sends the quote numbered number as Sam to the addresses given,

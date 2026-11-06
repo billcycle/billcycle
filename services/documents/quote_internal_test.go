@@ -385,6 +385,21 @@ func TestQuoteApproved(t *testing.T) {
 				"AM, by typing their name and agreeing to the terms.", "Signed"},
 			{"Quote QUO-2026-0090 · Page 2 of 2"},
 		}, nil},
+		// The link staff copied was never emailed by BillCycle, so the copy
+		// does not say it was.
+		{"from the link staff copied", func(q *Quote) {
+			q.Decision, q.StaffLink = online(models.QuoteThroughLink, "", ""), true
+			q.Started = &QuoteStarted{}
+		}, [][]string{{"Approved", "Dana Whitlock of Harbor & Pine Dental approved it",
+			"from the quote's link on December 6, 2026 at 10:14",
+			"AM, by typing their name and agreeing to Fjord", "Works's terms.", "Signed"}}, []string{"emailed"}},
+		{"from the link staff copied, the business unnamed", func(q *Quote) {
+			q.Business.Name = ""
+			q.Decision, q.StaffLink = online(models.QuoteThroughLink, "", ""), true
+			q.Started = &QuoteStarted{}
+		}, [][]string{{"Approved", "Dana Whitlock of Harbor & Pine Dental approved it",
+			"from the quote's link on December 6, 2026 at 10:14",
+			"AM, by typing their name and agreeing to the terms.", "Signed"}}, []string{"emailed"}},
 		{"in the portal, the business unnamed", func(q *Quote) {
 			q.Business.Name = ""
 			q.Decision = online(models.QuoteThroughPortal, "", "")

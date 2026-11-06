@@ -155,15 +155,18 @@ func ReminderDue(q models.Quote, today string, loc *time.Location) bool {
 func remindOn(q models.Quote) string { return addDays(q.ValidUntil, -models.QuoteRemindDays) }
 
 // remind queues q's reminder to c through tx, to each address q was last sent
-// to with a link of its own, which keys its email, and keeps that by
-// reminded them.
+// to with a link of its own, which keys its email and answers q as the last
+// one sent there does, and keeps that by reminded them.
 func (s *Service) remind(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote, c *models.Customer) error {
 	now := s.now()
-	format := s.settings.Current().General.DateFormat
-	err := s.mailEach(ctx, tx, q, c, q.SendTo, func(who mail.Address, l models.DocumentLink) mailer.Message {
+	all, err := s.links.Of(ctx, tx, models.LinkQuote, q.ID)
+	if err != nil {
+		return err
+	}
+	err = s.mailEach(ctx, tx, q, c, q.SendTo, asBefore(all), func(who mail.Address, l models.DocumentLink) mailer.Message {
 		return mailer.Message{
 			Template: mailer.TemplateQuoteReminder, Language: c.Language, To: who,
-			Params: quoteParams(*q, c, format, s.links.URL(l)), CustomerID: &c.ID,
+			Params: s.linkParams(*q, c, l), CustomerID: &c.ID,
 			Document:  &mailer.Document{Kind: models.LinkQuote, ID: q.ID},
 			DedupeKey: fmt.Sprintf("quote_reminder:%d:link:%d", q.ID, l.ID),
 		}
@@ -253,11 +256,17 @@ func (s *Service) ComingReminder(ctx context.Context, number string, within time
 		if err != nil {
 			return Coming{}, mailer.Message{}, err
 		}
+		all, err := s.links.Of(ctx, s.db, models.LinkQuote, q.ID)
+		if err != nil {
+			return Coming{}, mailer.Message{}, err
+		}
+		v := s.settings.Current()
+		params := quoteParams(q, &cust, v.General.DateFormat, "")
+		params["answers"] = asBefore(all)(q.SendTo[0], members) && v.Portal.ApproveFromLink
 		return c, mailer.Message{
 			Template: mailer.TemplateQuoteReminder, Language: cust.Language,
 			To:     mail.Address{Name: cust.NameAt(q.SendTo[0], members), Address: q.SendTo[0]},
-			Params: quoteParams(q, &cust, s.settings.Current().General.DateFormat, ""), CustomerID: &cust.ID,
-			Document: &mailer.Document{Kind: models.LinkQuote, ID: q.ID},
+			Params: params, CustomerID: &cust.ID, Document: &mailer.Document{Kind: models.LinkQuote, ID: q.ID},
 		}, nil
 	}
 	return Coming{}, mailer.Message{}, apierr.NotFound("No reminder of %s is coming up.", number)

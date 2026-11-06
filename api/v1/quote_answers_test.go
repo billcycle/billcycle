@@ -42,7 +42,8 @@ type answeredBody struct {
 		Part   string `json:"part"`
 		Number string `json:"number"`
 	} `json:"started"`
-	Today string `json:"today"`
+	Today   string `json:"today"`
+	Answers bool   `json:"answers"`
 }
 
 // A quote's customer approves it by its link, signed with the name typed
@@ -66,7 +67,7 @@ func TestAnsweringAQuoteThroughTheAPI(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	opened := decode[answeredBody](t, rec)
 	if opened.Number != number || opened.Version != 1 || opened.Terms == "" || opened.BilledIn != "USD" ||
-		opened.Decision != nil || len(opened.Started) != 0 {
+		opened.Decision != nil || len(opened.Started) != 0 || !opened.Answers {
 		t.Fatalf("opened %+v", opened)
 	}
 	approval := map[string]any{"version": 1, "name": "Maya Brooks", "agreed": true, "terms": opened.Terms}

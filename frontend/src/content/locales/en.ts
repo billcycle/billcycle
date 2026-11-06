@@ -4376,6 +4376,10 @@ export const en = {
       linkAbout: "Opens this quote only, without signing in. Safe to forward.",
       // While Settings › Customer portal lets a quote's link answer it.
       linkAnswers: "Opens this quote only, to read, approve or decline. Safe to forward.",
+      // For a role that may not send invoices, which is not given the link: whose it is to copy, and why, while a
+      // quote's link may answer it.
+      linkBills: "Admins and Billing can copy it: approving the quote with it bills the customer.",
+      linkOthers: "Admins and Billing can copy it.",
       stands: "Where it stands",
       // When it is approved: what approving it sets going, a line for each part. "The deposit invoice, $2,284.74 (25%),
       // is sent at once, due on receipt." "$390.00 a month is added to Managed IT & website care, which becomes
@@ -4400,7 +4404,7 @@ export const en = {
       approvedBy: "Approved by {by}",
       // Over a quote approved online: "Approved by Hannah Lee on December 3, 2026, from the emailed link."
       approvedOnline: "{approvedBy} on {date}, {from}.",
-      from: { link: "from the emailed link", portal: "in the portal" },
+      from: { link: "from the emailed link", copied: "from the link staff copied", portal: "in the portal" },
       startedRight: "It started what is listed on the right.",
       // Over a quote declined: "Declined by Dr. Ian Murray on November 19, 2026: “Going with our current vendor for the
       // firewall this year.”", without the reason when they gave none.
@@ -4431,7 +4435,7 @@ export const en = {
       agreedTerms: "{business}'s terms, as shown with the quote",
       // The same, sent before the business had a name.
       agreedTermsNoName: "The terms, as shown with the quote",
-      through: { link: "The emailed link", portal: "The portal" },
+      through: { link: "The emailed link", copied: "The link staff copied", portal: "The portal" },
       quoted: "“{words}”",
       // The decline, in place of Where it stands: who declined it, when, from where, and their reason, if they gave one.
       decline: "The decline",
@@ -4521,6 +4525,8 @@ export const en = {
         "The email’s Review quote button opens this quote only. {who} can approve it there with a typed name, or decline it with a reason.",
       noteAnswersThey:
         "The email’s Review quote button opens this quote only. They can approve it there with a typed name, or decline it with a reason.",
+      // After either, for a role that may not send invoices, as approving a quote sends one.
+      noteReads: "Sent to anyone who does not approve quotes for the customer, it opens the quote to read.",
       cancel: "Cancel",
       send: "Send quote",
       // After it is sent: "Sent QUO-2026-0093 to shop@northwindcycles.example."
@@ -9705,6 +9711,8 @@ export const en = {
       approvedBy: "Approved by {by} {how} on {day}",
       // Under a quote its customer approved themselves, the name they typed to sign it: "typed name: Hannah Lee".
       typedName: "typed name: {name}",
+      // Under one answered by the link staff copied from its page, rather than by one emailed.
+      staffLink: "By the link staff copied",
       given: {
         phone: "by phone",
         email: "by email",

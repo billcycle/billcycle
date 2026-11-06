@@ -268,6 +268,10 @@ func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*docum
 	if err != nil {
 		return nil, err
 	}
+	staffs, err := byStaffsLink(ctx, tx, *q, d)
+	if err != nil {
+		return nil, err
+	}
 	st, err := startedBy(ctx, tx, *q)
 	if err != nil {
 		return nil, err
@@ -278,7 +282,7 @@ func (s *Service) pdf(ctx context.Context, tx *gorm.DB, q *models.Quote) (*docum
 			return nil, err
 		}
 	}
-	return s.drawn(ctx, o, d, st, own, theirs)
+	return s.drawn(ctx, o, d, staffs, st, own, theirs)
 }
 
 // startedBy is what approving q started, read through tx, as its PDF says
@@ -334,16 +338,17 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 // quote sent as they were when it was last sent, as its customer read it; on
 // the paper, with the stamps and under the file name Settings gives
 // documents now, headed with the logo it was sent with or a draft would be.
-// d is the answer it was given, which its notes say, or nil, and st what
-// approving it started, or nil.
-func (s *Service) drawn(ctx context.Context, o *One, d *models.QuoteDecision, st *documents.QuoteStarted,
-	own, theirs []models.SentField,
+// d is the answer it was given, which its notes say, or nil, with whether
+// that came by staff's own link (staffs), and st what approving it started,
+// or nil.
+func (s *Service) drawn(ctx context.Context, o *One, d *models.QuoteDecision, staffs bool,
+	st *documents.QuoteStarted, own, theirs []models.SentField,
 ) (*documents.File, error) {
 	v := s.settings.Current()
 	q := documents.Quote{
 		Business: v.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
-		Site: s.site, Started: st, Fields: own, CustomerFields: theirs,
+		Site: s.site, StaffLink: staffs, Started: st, Fields: own, CustomerFields: theirs,
 	}
 	// The answer is printed at the time it was given where the business is,
 	// as its day is kept.
@@ -709,29 +714,31 @@ var standsActions = []string{
 // while it starts one of its own; once it is approved, the one its approval
 // grew or made.
 //
-// Once it is answered, Decision is the answer: the approval or the decline.
-// Once it is approved, Proof is the file kept as the proof of a yes given
-// to staff, without its bytes, nil for none; and Invoices and Invites are
-// what it started beside the subscription: the invoices it made, each as it
-// stands now, and the portal invites and sign-in links sent to its
-// customer's contact since, the first first, with SignedIn, once there are
-// any, the addresses of the customer's people who have signed in to the
-// portal, whose invite has done its work. A quote approved before
-// approvals were kept has none of them.
+// Once it is answered, Decision is the answer: the approval or the decline;
+// and StaffsAnswer whether it came by the link staff copy, from whoever they
+// passed it on to, rather than by one emailed. Once it is approved, Proof is
+// the file kept as the proof of a yes given to staff, without its bytes, nil
+// for none; and Invoices and Invites are what it started beside the
+// subscription: the invoices it made, each as it stands now, and the portal
+// invites and sign-in links sent to its customer's contact since, the first
+// first, with SignedIn, once there are any, the addresses of the customer's
+// people who have signed in to the portal, whose invite has done its work. A
+// quote approved before approvals were kept has none of them.
 // Scheduled are the drafts among Invoices that a send waits for, by ID: the
 // deposit, and what the approval or a run sends, until it goes; a draft
 // staff made, as the rest is, waits for them unless they schedule it.
 type Page struct {
 	One
-	StaffLink string
-	Stands    []models.Activity
-	Joins     *subscriptions.One
-	Decision  *models.QuoteDecision
-	Proof     *models.StoredFile
-	Invoices  []models.Invoice
-	Invites   []models.Activity
-	SignedIn  []string
-	Scheduled []uint64
+	StaffLink    string
+	Stands       []models.Activity
+	Joins        *subscriptions.One
+	Decision     *models.QuoteDecision
+	StaffsAnswer bool
+	Proof        *models.StoredFile
+	Invoices     []models.Invoice
+	Invites      []models.Activity
+	SignedIn     []string
+	Scheduled    []uint64
 }
 
 // Page is the quote numbered number as its page shows it.
@@ -786,6 +793,9 @@ func (s *Service) started(ctx context.Context, p *Page) error {
 		return fmt.Errorf("read the quote's answer: %w", err)
 	}
 	p.Decision = &d
+	if p.StaffsAnswer, err = byStaffsLink(ctx, s.db, p.Quote, &d); err != nil {
+		return err
+	}
 	if p.Quote.Status != models.QuoteApproved {
 		return nil
 	}

@@ -246,6 +246,8 @@ var (
 	quoteDeposits = v("quote.sends_deposit", "Yes when approving it sends the deposit invoice.")
 	quoteInvoices = v("quote.sends_invoice", "Yes when approving it sends one invoice for all it bills once.")
 	quoteReview   = opens("quote.review_url", "The link that opens the quote, to approve or decline it.")
+	quoteByLink   = v("quote.by_link", "Yes when the link approves or declines it, with no sign-in.")
+	quoteCopied   = v("quote.staff_link", "Yes when it was answered from the link staff copied, not the emailed one.")
 )
 
 // Kinds are every kind of email BillCycle sends to a customer or to staff
@@ -496,7 +498,7 @@ var Kinds = []Kind{
 		Name: TemplateQuote, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
 		Variables: []Variable{
 			quoteNumber, quoteTitle, quoteAmount, quoteMonthly, quoteDeposit, quoteValid, quoteDeposits, quoteInvoices,
-			quoteReview,
+			quoteReview, quoteByLink,
 		},
 		Required: []string{"quote.review_url"},
 	},
@@ -504,7 +506,7 @@ var Kinds = []Kind{
 		Name: TemplateQuoteReminder, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
 		Variables: []Variable{
 			quoteNumber, quoteTitle, quoteAmount, quoteMonthly, quoteDeposit, quoteValid, quoteDeposits, quoteInvoices,
-			quoteReview,
+			quoteReview, quoteByLink,
 			v("quote.valid_long", "Its last day, as a letter writes it: Thursday, December 31."),
 			v("quote.valid_short", "Its last day, as a subject writes it: Dec 31."),
 		},
@@ -518,6 +520,7 @@ var Kinds = []Kind{
 			v("quote.signed_as", "The name it was signed with: Dana Whitfield."),
 			v("quote.when", "When, where the business is: Dec 8, 2026, 10:42 AM."),
 			v("quote.in_portal", "Yes when it was approved in the portal, rather than from the emailed link."),
+			quoteCopied,
 		},
 	},
 	{
@@ -558,6 +561,7 @@ var Kinds = []Kind{
 			v("quote.approved", "Yes when they approved it, rather than declined it."),
 			v("quote.by", "Who answered: Dana Whitfield."),
 			v("quote.in_portal", "Yes when they answered in the portal, rather than from the emailed link."),
+			quoteCopied,
 			v("quote.when", "When, where the business is: Dec 8, 2026, 10:42 AM."),
 			v("quote.signed_as", "The name an approval was signed with, or nothing."),
 			v("quote.reason", "Why a decline was given, or nothing."),

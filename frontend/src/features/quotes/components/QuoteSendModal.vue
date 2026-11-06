@@ -7,6 +7,7 @@ import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import type { Quote, QuoteEmail, Sending } from "@/features/quotes/api";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 
 // The send window, as the drawing's: whom the email goes to, its subject and its message, as the customer's template
@@ -34,6 +35,7 @@ const props = defineProps<{
 const emit = defineEmits<{ sent: [quote: Quote] }>();
 const { t } = useI18n();
 const business = useBusinessStore();
+const session = useAdminSessionStore();
 const ids = { valid: useId(), to: useId(), subject: useId(), message: useId(), attach: useId() };
 
 const form = reactive({ to: [] as string[], subject: "", message: "", attach: true, validUntil: "" });
@@ -73,12 +75,15 @@ const formError = computed(() =>
 
 // The note under the fields: the email's button opens this quote alone, and, while Settings › Customer portal lets a
 // quote's link answer it, that whoever it is for can approve it there with a typed name, or decline it, as the drawing
-// says. With the link unable to, approving needs a sign-in, which the link offers, so the note says no more.
+// says. With the link unable to, approving needs a sign-in, which the link offers, so the note says no more. Approving a
+// quote bills its customer, so one sent by somebody who may not do that is answered by those who approve quotes for the
+// customer alone, wherever else it is sent, which the note says to them.
 const note = computed(() => {
   if (!business.portal.approve_from_link) {
     return t("quotes.sending.note");
   }
-  return props.who ? t("quotes.sending.noteAnswers", { who: props.who }) : t("quotes.sending.noteAnswersThey");
+  const answers = props.who ? t("quotes.sending.noteAnswers", { who: props.who }) : t("quotes.sending.noteAnswersThey");
+  return session.can("invoices.send") ? answers : `${answers} ${t("quotes.sending.noteReads")}`;
 });
 
 // Each time it opens, the window starts again from the email as the template writes it.

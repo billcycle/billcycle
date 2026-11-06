@@ -2045,6 +2045,44 @@ func TestTheQuoteEmailsSayHowToAnswer(t *testing.T) {
 	}
 }
 
+// An email whose link does not answer its quote says how to answer it
+// instead, and what approving it sends, as ever; one that says nothing of its
+// link is of one that does.
+func TestTheQuoteEmailsWhoseLinkOnlyReads(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	const byLink, signIn = "You can approve or decline it from the link, with no account needed.",
+		"To approve or decline it, sign in to your account."
+	for _, template := range []string{TemplateQuote, TemplateQuoteReminder} {
+		for _, tt := range []struct {
+			name      string
+			answers   any
+			says, not string
+		}{
+			{"answers", true, byLink, signIn},
+			{"reads", false, signIn, byLink},
+			{"unsaid", nil, byLink, signIn},
+		} {
+			t.Run(template+" "+tt.name, func(t *testing.T) {
+				params := maps.Clone(samples[template])
+				params["approving"] = "invoice"
+				if tt.answers != nil {
+					params["answers"] = tt.answers
+				}
+				got, err := r.Render(t.Context(), "en", template, params)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, part := range []string{got.Text, got.HTML} {
+					if !strings.Contains(part, tt.says+" Approving sends the invoice. Questions?") ||
+						strings.Contains(part, tt.not) {
+						t.Errorf("%q does not say %q alone", part, tt.says)
+					}
+				}
+			})
+		}
+	}
+}
+
 // The signed copy's email: the quote approved, where, by whom, signed as
 // what and when, and what comes next, with the PDF attached; a quote with
 // no title is named by its number, and one approved in the portal says so.
@@ -2096,6 +2134,12 @@ func TestTheQuoteApprovedEmail(t *testing.T) {
 		"\n\nQuestions? Reply to this email.") {
 		t.Errorf("with nothing invoiced: %v\n%s", err, got.Text)
 	}
+	// By the link staff copied, which was not emailed, it says so.
+	params["through"], params["staff_link"] = "link", true
+	if got, err = r.Render(t.Context(), "en", TemplateQuoteApproved, params); err != nil || !strings.Contains(got.Text,
+		"Quote QUO-2026-0091 was approved from its link. The signed copy") {
+		t.Errorf("approved by the link staff copied: %v\n%s", err, got.Text)
+	}
 }
 
 // The email that tells staff a customer answered a quote online: who, where
@@ -2143,6 +2187,9 @@ func TestTheQuoteDecidedEmailToStaff(t *testing.T) {
 			"Maple Street Yoga declined QUO-2026-0091", "Hannah Lee declined it in the portal on Thursday, " +
 				"December 3 at 10:04 AM.", "“We went with another studio.”", "Copy into a new quote",
 		}, []string{"signing it as", "on its way", "Subscription", "QUO-2026-0091, "}},
+		{"approved from the link staff copied", map[string]any{"staff_link": true},
+			[]string{"Hannah Lee approved it from the link staff copied on Thursday, December 3 at 10:04 AM"},
+			[]string{"the emailed link", "in the portal"}},
 		{"approved, invoiced in full, joining a subscription", map[string]any{
 			"deposit": "", "invoiced": "$1,850.00", "subscription_made": false, "amount": "",
 		}, []string{"$1,850.00, on its way to them", "Website care, its monthly lines added"},

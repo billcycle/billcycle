@@ -446,8 +446,8 @@ func TestStaffAreToldOfAnAnswer(t *testing.T) {
 	}
 	want := map[string]any{
 		"customer": "Northwind Cycles", "number": q.Number, "title": "Online store", "approved": true,
-		"by": "owner@northwind-cycles.example", "through": "link", "when": "Tuesday, December 8 at 4:00 PM",
-		"typed": "Gerald Park", "reason": "", "amount": utils.Money(q.Total, "USD"), "monthly": "$150.00",
+		"by": "owner@northwind-cycles.example", "through": "link", "staff_link": false,
+		"when": "Tuesday, December 8 at 4:00 PM", "typed": "Gerald Park", "reason": "", "amount": utils.Money(q.Total, "USD"), "monthly": "$150.00",
 		"deposit": utils.Money(q.Deposit, "USD"), "invoiced": "", "subscription": "Hosting",
 		"subscription_made": true, "link": site + "/admin/quotes/" + q.Number,
 	}

@@ -16,7 +16,6 @@ package quotelinks
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
@@ -29,7 +28,5 @@ func (h *Handler) getQuoteLink(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	today := h.quotes.Today()
-	quote := sheet.NewTheirQuote(c.Request.Context(), o, today, h.quotes.SentOn(o.Quote), h.logos)
-	response.OK(c, linkResponse{TheirQuote: quote, Today: today})
+	h.page(c, o)
 }

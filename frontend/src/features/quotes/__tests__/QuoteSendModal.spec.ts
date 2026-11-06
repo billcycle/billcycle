@@ -2,9 +2,11 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { sam } from "@/__tests__/staff";
 import { ApiError } from "@/api/http";
 import type { Quote, QuoteEmail, Sending } from "@/features/quotes/api";
 import QuoteSendModal from "@/features/quotes/components/QuoteSendModal.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { firstStart, useBusinessStore } from "@/stores/business";
 
 import { sentQuote } from "./quotes";
@@ -24,6 +26,10 @@ const email: QuoteEmail = {
   attach_pdf: true,
   valid_until: "2027-01-07",
 };
+// The roles, by what they may do with it: Billing sends invoices too, as approving a quote does; Staff send quotes
+// alone.
+const billing: Staff = { ...sam, role: "billing", permissions: ["customers.read", "quotes.send", "invoices.send"] };
+const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "quotes.send"] };
 const refused = (message: string, field?: string) =>
   new ApiError(422, message, "validation", field === undefined ? {} : { field });
 
@@ -53,13 +59,16 @@ interface Opening {
   send?: (s: Sending) => Promise<Quote>;
   extend?: boolean;
   who?: string;
+  me?: Staff;
 }
 async function open({
   load = () => Promise.resolve(email),
   send = () => Promise.resolve(sentQuote()),
   extend,
   who = "Ava",
+  me = billing,
 }: Opening = {}) {
+  useAdminSessionStore().me = me;
   const loads = vi.fn(load);
   const sends = vi.fn(send);
   wrapper = mount(QuoteSendModal, {
@@ -137,6 +146,13 @@ describe("the quote's send window", () => {
     };
     await open({ who });
     expect(win().get('[role="note"]').text()).toBe(want);
+  });
+
+  it("says to a role that may not send invoices that it is only read by those who do not approve quotes", async () => {
+    await open({ me: staff });
+    expect(win().get('[role="note"]').text()).toBe(
+      "The email’s Review quote button opens this quote only. Ava can approve it there with a typed name, or decline it with a reason. Sent to anyone who does not approve quotes for the customer, it opens the quote to read.",
+    );
   });
 
   it("sends the email as changed, and says it was sent once it has closed", async () => {

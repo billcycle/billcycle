@@ -109,7 +109,7 @@ func (s *Service) Their(ctx context.Context, id uint64, number string, who audit
 		if err != nil {
 			return err
 		}
-		out, err = s.shown(ctx, tx, o, who.Name)
+		out, err = s.shown(ctx, tx, o, who.Name, true)
 		return err
 	})
 	if err != nil {

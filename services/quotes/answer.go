@@ -50,6 +50,29 @@ type Client struct {
 	UserAgent string
 }
 
+// way is how an answer given online came: through the quote's link or the
+// portal, one of the QuoteThrough ways, and, for one by a link, whether the
+// link was staff's own (staffs), which staff copied from the quote's page to
+// pass on, rather than one emailed to whoever answers.
+type way struct {
+	through string
+	staffs  bool
+}
+
+// byLink is how an answer by the link l comes.
+func byLink(l models.DocumentLink) way {
+	return way{through: models.QuoteThroughLink, staffs: l.IsStaffs()}
+}
+
+// into adds how an answer came to ds, the trail's details of it, for the
+// quote's page and Activity to say.
+func (w way) into(ds map[string]any) {
+	ds["through"] = w.through
+	if w.staffs {
+		ds["staff_link"] = true
+	}
+}
+
 // Answer is a customer's own answer to a quote, as the page they gave it on
 // sends it. Version is the quote's version the page showed (Quote.Version),
 // so that a quote sent again since is not answered for what it was. An
@@ -71,7 +94,8 @@ type Answer struct {
 // sent to, by name, or else by the address it went to, and on a link sent
 // to nobody, which staff copied from the quote's page, by the customer's
 // contact. A link that opens nothing, or has run out, is refused as Open
-// refuses it.
+// refuses it, and so is one that does not answer the quote
+// (models.DocumentLink.Answers).
 func (s *Service) ApproveByLink(ctx context.Context, token string, in Answer) (*Shown, error) {
 	a, err := tidyAnswer(in, true)
 	if err != nil {
@@ -87,7 +111,7 @@ func (s *Service) ApproveByLink(ctx context.Context, token string, in Answer) (*
 			return err
 		}
 		signer = signerOf(l, *c)
-		billed, err = s.approveOnline(ctx, tx, answerer(l, *c), q, *c, a, models.QuoteThroughLink)
+		billed, err = s.approveOnline(ctx, tx, answerer(l, *c), q, *c, a, byLink(l))
 		return err
 	})
 	if err != nil {
@@ -114,7 +138,7 @@ func (s *Service) DeclineByLink(ctx context.Context, token string, in Answer) (*
 			return err
 		}
 		signer = signerOf(l, *c)
-		return s.decline(ctx, tx, answerer(l, *c), q, *c, a, models.QuoteThroughLink)
+		return s.decline(ctx, tx, answerer(l, *c), q, *c, a, byLink(l))
 	})
 	if err != nil {
 		return nil, err
@@ -139,7 +163,7 @@ func (s *Service) ApproveTheirs(ctx context.Context, id uint64, number string, w
 		if err != nil {
 			return err
 		}
-		billed, err = s.approveOnline(ctx, tx, who, q, *c, a, models.QuoteThroughPortal)
+		billed, err = s.approveOnline(ctx, tx, who, q, *c, a, way{through: models.QuoteThroughPortal})
 		return err
 	})
 	if err != nil {
@@ -163,7 +187,7 @@ func (s *Service) DeclineTheirs(ctx context.Context, id uint64, number string, w
 		if err != nil {
 			return err
 		}
-		return s.decline(ctx, tx, who, q, *c, a, models.QuoteThroughPortal)
+		return s.decline(ctx, tx, who, q, *c, a, way{through: models.QuoteThroughPortal})
 	})
 	if err != nil {
 		return nil, err
@@ -202,9 +226,10 @@ func tidyWords(s string) string {
 	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 }
 
-// lockedLink is the link token names, the quote it opens, its row locked for
-// the rest of tx, and the quote's customer: refused as Open refuses a link
-// that opens nothing or has run out.
+// lockedLink is the link token names, the quote it opens and answers, its
+// row locked for the rest of tx, and the quote's customer: refused as Open
+// refuses a link that opens nothing or has run out, and, as a sign-in that
+// does not answer quotes is, for one that opens the quote to read.
 func (s *Service) lockedLink(ctx context.Context, tx *gorm.DB, token string,
 ) (models.DocumentLink, *models.Quote, *models.Customer, error) {
 	l, q, err := s.linked(ctx, tx, token)
@@ -213,6 +238,10 @@ func (s *Service) lockedLink(ctx context.Context, tx *gorm.DB, token string,
 	}
 	if !s.links.Opens(l) {
 		return l, nil, nil, s.expired(l, q)
+	}
+	if !l.Answers {
+		return l, nil, nil, apierr.Forbidden("This link opens %s to read. Sign in to the portal to approve or decline it.",
+			q.Number)
 	}
 	locked, err := lockedQuote(ctx, tx, q.Number)
 	if err != nil {
@@ -291,7 +320,7 @@ func (s *Service) answerable(q models.Quote, version int) error {
 }
 
 // approveOnline approves q, its row locked through tx, for its customer c,
-// as by, the customer, signed it in a, which came through the link or the
+// as by, the customer, signed it in a, which came by from, the link or the
 // portal, and starts what approving it starts. Besides what answerable
 // refuses, a customer on the lists is needed, billed in the quote's
 // currency (once they are billed in another, it must be sent again in
@@ -300,7 +329,7 @@ func (s *Service) answerable(q models.Quote, version int) error {
 // words as they are now (apierr.WordsChanged), so that the customer agrees
 // to what is kept. It says whether the approval made an invoice to send now.
 func (s *Service) approveOnline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote,
-	c models.Customer, a Answer, through string,
+	c models.Customer, a Answer, from way,
 ) (bool, error) {
 	if err := s.answerable(*q, a.Version); err != nil {
 		return false, err
@@ -320,28 +349,29 @@ func (s *Service) approveOnline(ctx context.Context, tx *gorm.DB, by audit.Actor
 	now := s.now()
 	d := models.QuoteDecision{
 		QuoteID: q.ID, Answer: models.QuoteApproved, Version: q.Version, ByName: utils.Truncate(by.Name, 255),
-		Through: through, GivenOn: s.local(now), DecidedAt: now, TypedName: a.Name, Terms: terms,
+		Through: from.through, GivenOn: s.local(now), DecidedAt: now, TypedName: a.Name, Terms: terms,
 		IPAddress: a.Client.IP, UserAgent: a.Client.UserAgent,
 	}
 	ds := details(*q)
-	ds["typed"], ds["through"], ds["version"] = a.Name, through, q.Version
+	ds["typed"], ds["version"] = a.Name, q.Version
+	from.into(ds)
 	billed, err := s.approveIn(ctx, tx, by, q, c, d, ActionApproved, ds)
 	if err != nil {
 		return false, err
 	}
-	if err := s.sendSignedCopy(ctx, tx, *q, c, d); err != nil {
+	if err := s.sendSignedCopy(ctx, tx, *q, c, d, from); err != nil {
 		return false, err
 	}
 	return billed, s.tellStaff(ctx, tx, *q, c, d, ds)
 }
 
 // sendSignedCopy queues, through tx, the email that carries the signed copy
-// of q, approved online by its customer c as d keeps it, to each address q
-// was sent to, when q's editor asked for it (SignedCopy): the quote's PDF,
-// drawn when the email goes, which prints the approval, and who signed it,
-// how and when.
+// of q, approved online by its customer c as d keeps it, which came by from,
+// to each address q was sent to, when q's editor asked for it (SignedCopy):
+// the quote's PDF, drawn when the email goes, which prints the approval, and
+// who signed it, how and when.
 func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quote, c models.Customer,
-	d models.QuoteDecision,
+	d models.QuoteDecision, from way,
 ) error {
 	if !q.SignedCopy {
 		return nil
@@ -355,6 +385,7 @@ func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quot
 		params := quoteParams(q, &c, s.settings.Current().General.DateFormat, "")
 		delete(params, "link")
 		params["by"], params["through"], params["typed"] = d.ByName, d.Through, d.TypedName
+		params["staff_link"] = from.staffs
 		params["when"] = utils.FullDay(d.GivenOn) + " at " + at.Format("3:04 PM")
 		if err := s.outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateQuoteApproved, Language: c.Language,
@@ -369,11 +400,11 @@ func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quot
 }
 
 // decline declines q, its row locked through tx, as by, the customer, said
-// in a, which came through the link or the portal: the answer is kept, the
+// in a, which came by from, the link or the portal: the answer is kept, the
 // deposit drafted with it thrown away, and the trail says so. A quote
 // declined is never approved: its work is offered again in a new quote.
 func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote, c models.Customer,
-	a Answer, through string,
+	a Answer, from way,
 ) error {
 	if err := s.answerable(*q, a.Version); err != nil {
 		return err
@@ -381,7 +412,7 @@ func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *m
 	now := s.now()
 	d := models.QuoteDecision{
 		QuoteID: q.ID, Answer: models.QuoteDeclined, Version: q.Version, ByName: utils.Truncate(by.Name, 255),
-		Through: through, GivenOn: s.local(now), DecidedAt: now, Reason: a.Reason, IPAddress: a.Client.IP,
+		Through: from.through, GivenOn: s.local(now), DecidedAt: now, Reason: a.Reason, IPAddress: a.Client.IP,
 		UserAgent: a.Client.UserAgent,
 	}
 	if err := tx.WithContext(ctx).Create(&d).Error; err != nil {
@@ -395,7 +426,8 @@ func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *m
 		return fmt.Errorf("decline the quote: %w", err)
 	}
 	ds := details(*q)
-	ds["reason"], ds["through"], ds["version"] = a.Reason, through, q.Version
+	ds["reason"], ds["version"] = a.Reason, q.Version
+	from.into(ds)
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: ActionDeclined, Details: ds, About: audit.Quote(q.ID, q.CustomerID),
 	}); err != nil {
@@ -438,11 +470,12 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, q models.Quote, c 
 	}
 	sub, _ := ds["subscription"].(string)
 	made, _ := ds["subscription_made"].(bool)
+	staffs, _ := ds["staff_link"].(bool)
 	at := d.DecidedAt.In(s.zone())
 	params := map[string]any{
 		"customer": c.Name, "number": q.Number, "title": q.Title, "approved": d.Answer == models.QuoteApproved,
-		"by": d.ByName, "through": d.Through, "when": utils.LongDay(at.Format(time.DateOnly)) + " at " +
-			at.Format("3:04 PM"),
+		"by": d.ByName, "through": d.Through, "staff_link": staffs,
+		"when":  utils.LongDay(at.Format(time.DateOnly)) + " at " + at.Format("3:04 PM"),
 		"typed": d.TypedName, "reason": d.Reason, "amount": amount, "monthly": monthly, "deposit": money("deposit"),
 		"invoiced": money("invoiced"), "subscription": sub, "subscription_made": made,
 		"link": s.admin + "/quotes/" + q.Number,

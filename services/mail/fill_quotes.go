@@ -31,8 +31,16 @@ func fillOffer(f *fill) {
 	f.set("quote.sends_invoice", f.text("approving") == "invoice")
 }
 
+// fillLink reads how a quote is answered by the link its email carries: by
+// whoever holds it, unless the email says its link does not answer.
+func fillLink(f *fill) {
+	answers, said := f.p["answers"].(bool)
+	f.set("quote.by_link", answers || !said)
+}
+
 func fillQuote(f *fill) {
 	fillOffer(f)
+	fillLink(f)
 	f.copyText("quote.valid", "valid", "quote.review_url", "link")
 	f.set("email.message", paragraphsHTML(f.p["message"], "\n"))
 	f.why("why.quote")
@@ -40,6 +48,7 @@ func fillQuote(f *fill) {
 
 func fillQuoteReminder(f *fill) {
 	fillOffer(f)
+	fillLink(f)
 	f.copyText("quote.valid", "valid", "quote.valid_long", "valid_long", "quote.valid_short", "valid_short",
 		"quote.review_url", "link")
 	f.why("why.quote")
@@ -49,6 +58,7 @@ func fillQuoteApproved(f *fill) {
 	fillOffer(f)
 	f.copyText("quote.approved_by", "by", "quote.signed_as", "typed", "quote.when", "when")
 	f.set("quote.in_portal", f.text("through") == "portal")
+	f.copyIs("quote.staff_link", "staff_link")
 	f.why("why.quote_approved")
 }
 
@@ -57,7 +67,8 @@ func fillQuoteDecided(f *fill) {
 		"quote.signed_as", "typed", "quote.reason", "reason", "quote.amount", "amount", "quote.monthly", "monthly",
 		"quote.deposit_invoice", "deposit", "quote.invoice", "invoiced", "quote.subscription", "subscription",
 		"quote.admin_url", "link")
-	f.copyIs("quote.approved", "approved", "quote.subscription_made", "subscription_made")
+	f.copyIs("quote.approved", "approved", "quote.subscription_made", "subscription_made", "quote.staff_link",
+		"staff_link")
 	f.set("quote.in_portal", f.text("through") == "portal")
 	f.why("why.quote_decided")
 }

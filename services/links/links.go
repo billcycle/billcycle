@@ -24,6 +24,9 @@
 // A link sent to somebody opens it only while their address reaches the
 // customer: once it no longer does, the links to the customer's documents
 // that were sent to it are closed, for good (Close).
+//
+// Whoever holds a quote's link may answer the quote by it, unless it was made
+// to read the quote alone (MakeToRead).
 package links
 
 import (
@@ -132,10 +135,26 @@ func (s *Service) Make(ctx context.Context, tx *gorm.DB, kind string, doc uint64
 	now := s.now().UTC()
 	l := models.DocumentLink{
 		Kind: kind, DocumentID: doc, Email: email, Name: name,
-		CreatedAt: now, ExpiresAt: now.Add(s.Lasts()), Salt: utils.NewToken(),
+		CreatedAt: now, ExpiresAt: now.Add(s.Lasts()), Salt: utils.NewToken(), Answers: true,
 	}
 	if err := tx.WithContext(ctx).Create(&l).Error; err != nil {
 		return models.DocumentLink{}, fmt.Errorf("make a link to %s %d: %w", kind, doc, err)
+	}
+	return l, nil
+}
+
+// MakeToRead adds a link as Make does, by which the quote with ID doc is
+// read and not answered (models.DocumentLink.Answers). That is written once
+// the link is made, as GORM would write the column's default for a false in
+// the insert, and in the same transaction, so that no such link ever
+// answers.
+func (s *Service) MakeToRead(ctx context.Context, tx *gorm.DB, doc uint64, email, name string) (models.DocumentLink, error) {
+	l, err := s.Make(ctx, tx, models.LinkQuote, doc, email, name)
+	if err != nil {
+		return models.DocumentLink{}, err
+	}
+	if err := tx.WithContext(ctx).Model(&l).Update("answers", false).Error; err != nil {
+		return models.DocumentLink{}, fmt.Errorf("keep a link to quote %d from answering it: %w", doc, err)
 	}
 	return l, nil
 }

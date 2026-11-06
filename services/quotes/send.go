@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/people"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -56,6 +57,10 @@ const (
 // is sent again (Edit and resend), which is the only way a quote sent is
 // changed; nil sends it as it is kept. ValidUntil is a new last day, as
 // Extend and resend gives it, as 2006-01-02; "" keeps the one it has.
+//
+// Bills is whether whoever sends it may bill the customer, as approving a
+// quote does: every link the send makes answers the quote then, and only
+// those to the customer's people who answer its quotes without it (sentBy).
 type SendInput struct {
 	To         []string
 	Subject    string
@@ -63,6 +68,7 @@ type SendInput struct {
 	AttachPDF  *bool
 	Quote      *Input
 	ValidUntil string
+	Bills      bool
 }
 
 // Outgoing is the email a quote would be sent with, as the send window
@@ -125,18 +131,54 @@ func (s *Service) goodUntil(v settings.Values) string {
 	return s.now().In(s.zone()).AddDate(0, 0, v.Invoicing.QuoteDays).Format(time.DateOnly)
 }
 
-// email is a SendInput's email as it is sent.
+// email is a SendInput's email as it is sent. answers says which of the
+// links it carries answer the quote.
 type email struct {
 	to               []string
 	subject, message string
 	attach           bool
+	answers          answering
+}
+
+// answering says whether a link to a quote answers it, sent to address,
+// members being the quote's customer's people.
+type answering func(address string, members []models.Member) bool
+
+// sentBy says which links of a send answer the quote. Approving one bills
+// its customer, so each does when whoever sends it may do that themselves
+// (bills), as they decide who answers for the customer; and otherwise only
+// one to somebody the customer has answering its quotes, by their role in
+// the portal. Sent to any other address, a link opens the quote to read.
+func sentBy(bills bool) answering {
+	return func(address string, members []models.Member) bool {
+		return bills || slices.ContainsFunc(members, func(m models.Member) bool {
+			return portal.Allows(m.Membership.Role, portal.AnswerQuotes) &&
+				utils.FoldEmail(m.Person.Email) == utils.FoldEmail(address)
+		})
+	}
+}
+
+// asBefore says which fresh links to a quote answer it, a reminder's, and one
+// in place of one that ran out: as the last to the same address did, among
+// all, the links to the quote, the oldest first. A quote an import brought
+// may have been sent to somebody without a link of BillCycle's: theirs
+// answers.
+func asBefore(all []models.DocumentLink) answering {
+	return func(address string, _ []models.Member) bool {
+		for _, l := range slices.Backward(all) {
+			if utils.FoldEmail(l.Email) == utils.FoldEmail(address) {
+				return l.Answers
+			}
+		}
+		return true
+	}
 }
 
 // tidyEmail checks in's email and returns it as it is sent, or says which
 // part is wrong: carrying the PDF as in says, or else as attach, Settings'
 // choice, does.
 func tidyEmail(in SendInput, attach bool) (email, error) {
-	e := email{attach: attach}
+	e := email{attach: attach, answers: sentBy(in.Bills)}
 	if in.AttachPDF != nil {
 		e.attach = *in.AttachPDF
 	}
@@ -415,9 +457,8 @@ func SentAsFor(ctx context.Context, tx *gorm.DB, v settings.Values, c models.Cus
 // deliver makes a link to q for each address e goes to, and queues the email
 // that carries it through tx, the PDF attached when e says.
 func (s *Service) deliver(ctx context.Context, tx *gorm.DB, q *models.Quote, c *models.Customer, e email) error {
-	v := s.settings.Current()
-	return s.mailEach(ctx, tx, q, c, e.to, func(who mail.Address, l models.DocumentLink) mailer.Message {
-		params := quoteParams(*q, c, v.General.DateFormat, s.links.URL(l))
+	return s.mailEach(ctx, tx, q, c, e.to, e.answers, func(who mail.Address, l models.DocumentLink) mailer.Message {
+		params := s.linkParams(*q, c, l)
 		params["subject"], params["message"] = e.subject, e.message
 		return mailer.Message{
 			Template: mailer.TemplateQuote, Language: c.Language, To: who, Params: params, CustomerID: &c.ID,
@@ -427,11 +468,12 @@ func (s *Service) deliver(ctx context.Context, tx *gorm.DB, q *models.Quote, c *
 	})
 }
 
-// mailEach makes a link to q for each address in to, and queues through tx
-// the email write makes of it, given who it goes to, named when it is one of
-// the customer's people (models.Customer.NameAt), and the link.
+// mailEach makes a link to q for each address in to, which answers q where
+// answers says, and queues through tx the email write makes of it, given who
+// it goes to, named when it is one of the customer's people
+// (models.Customer.NameAt), and the link.
 func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, q *models.Quote, c *models.Customer, to []string,
-	write func(who mail.Address, l models.DocumentLink) mailer.Message,
+	answers answering, write func(who mail.Address, l models.DocumentLink) mailer.Message,
 ) error {
 	members, err := people.Of(ctx, tx, c.ID)
 	if err != nil {
@@ -439,7 +481,12 @@ func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, q *models.Quote, c 
 	}
 	for _, address := range to {
 		who := mail.Address{Name: c.NameAt(address, members), Address: address}
-		l, err := s.links.Make(ctx, tx, models.LinkQuote, q.ID, address, who.Name)
+		var l models.DocumentLink
+		if answers(address, members) {
+			l, err = s.links.Make(ctx, tx, models.LinkQuote, q.ID, address, who.Name)
+		} else {
+			l, err = s.links.MakeToRead(ctx, tx, q.ID, address, who.Name)
+		}
 		if err != nil {
 			return err
 		}
@@ -462,6 +509,17 @@ func (s *Service) staffLink(ctx context.Context, tx *gorm.DB, id uint64) error {
 	}
 	_, err = s.links.Make(ctx, tx, models.LinkQuote, id, "", "")
 	return err
+}
+
+// linkParams are quoteParams for the email to c that carries l, a link to q,
+// and whether q is answered by it: where l does not answer, or Settings ›
+// Customer portal has no link answer, the email says to sign in for that, as
+// the page l opens does.
+func (s *Service) linkParams(q models.Quote, c *models.Customer, l models.DocumentLink) map[string]any {
+	v := s.settings.Current()
+	params := quoteParams(q, c, v.General.DateFormat, s.links.URL(l))
+	params["answers"] = l.Answers && v.Portal.ApproveFromLink
+	return params
 }
 
 // quoteParams are what the quote's emails say of q, sent to c, which link

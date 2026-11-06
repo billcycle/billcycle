@@ -70,7 +70,7 @@ func (s *Service) Open(ctx context.Context, token string) (*Shown, error) {
 		if err != nil {
 			return err
 		}
-		out, err = s.shown(ctx, tx, o, signerOf(l, o.Customer))
+		out, err = s.shown(ctx, tx, o, signerOf(l, o.Customer), l.Answers)
 		return err
 	})
 	if err != nil {
@@ -97,10 +97,11 @@ func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, e
 
 // Renew emails a fresh link to the address the link token names was sent
 // to, in place of one that has run out, in the quote's email as its template
-// writes it, and says that address, masked. A link that still opens its
-// quote, staff's own, which was sent to nobody, and one closed, as its
-// address no longer reaches the customer, are refused. Asked again within
-// renewWait, it sends nothing more.
+// writes it, and says that address, masked. The fresh one answers the quote
+// as the last one sent there does. A link that still opens its quote,
+// staff's own, which was sent to nobody, and one closed, as its address no
+// longer reaches the customer, are refused. Asked again within renewWait, it
+// sends nothing more.
 func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 	var masked string
 	sent := false
@@ -136,14 +137,14 @@ func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 		if err != nil {
 			return err
 		}
-		e := email{to: []string{l.Email}, subject: o.Subject, message: o.Message, attach: o.AttachPDF}
-		err = s.mailEach(ctx, tx, &q, &c, e.to, func(_ mail.Address, fresh models.DocumentLink) mailer.Message {
-			params := quoteParams(q, &c, s.settings.Current().General.DateFormat, s.links.URL(fresh))
-			params["subject"], params["message"] = e.subject, e.message
+		err = s.mailEach(ctx, tx, &q, &c, []string{l.Email}, asBefore(all), func(_ mail.Address, fresh models.DocumentLink,
+		) mailer.Message {
+			params := s.linkParams(q, &c, fresh)
+			params["subject"], params["message"] = o.Subject, o.Message
 			return mailer.Message{
 				Template: mailer.TemplateQuote, Language: c.Language, To: mail.Address{Name: l.Name, Address: l.Email},
 				Params: params, CustomerID: &c.ID,
-				Document:  &mailer.Document{Kind: models.LinkQuote, ID: q.ID, AttachPDF: e.attach},
+				Document:  &mailer.Document{Kind: models.LinkQuote, ID: q.ID, AttachPDF: o.AttachPDF},
 				DedupeKey: fmt.Sprintf("quote:%d:renewed:link:%d", q.ID, fresh.ID),
 			}
 		})

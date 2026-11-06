@@ -62,6 +62,13 @@ type DocumentLink struct {
 	// It opens nothing from then on, and unlike one that ran out or was
 	// revoked, no fresh one is sent in its place.
 	ClosedAt *time.Time `gorm:"column:closed_at"`
+	// Answers is whether whoever holds the link may answer the quote it
+	// opens, approve or decline it: by one that does not, the quote is read,
+	// and answering it takes signing in to the portal (services/quotes). A
+	// link to anything else has nothing to answer. GORM leaves a false out
+	// of an insert and lets the column's default stand in for it, so a link
+	// that does not answer is made with links.MakeToRead.
+	Answers bool `gorm:"column:answers;not null;default:true"`
 }
 
 // TableName is the document_links table.

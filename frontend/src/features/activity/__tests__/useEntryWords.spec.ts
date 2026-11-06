@@ -1945,6 +1945,24 @@ describe("an entry in words", () => {
       "Why: Going with our current vendor.",
     ],
     [
+      "a quote approved by the link staff copied",
+      entry(1, "quotes.approved", {
+        customer: harbor,
+        details: { number: "QUO-2026-0091", typed: "Hannah Lee", through: "link", staff_link: true },
+      }),
+      "approved quote QUO-2026-0091",
+      "typed name: Hannah Lee · By the link staff copied",
+    ],
+    [
+      "a quote declined by the link staff copied",
+      entry(1, "quotes.declined", {
+        customer: harbor,
+        details: { number: "QUO-2026-0087", reason: "Too dear.", through: "link", staff_link: true },
+      }),
+      "declined quote QUO-2026-0087",
+      "Why: Too dear. · By the link staff copied",
+    ],
+    [
       "a quote its customer declined without saying why",
       entry(1, "quotes.declined", { customer: harbor, details: { number: "QUO-2026-0087", reason: "" } }),
       "declined quote QUO-2026-0087",

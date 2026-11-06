@@ -60,6 +60,7 @@ function opened(more: Partial<OpenedQuote> = {}): OpenedQuote {
     decision: null,
     started: [],
     billed_from: { monthly: "", once: "" },
+    answers: true,
     ...more,
   };
 }
@@ -185,9 +186,15 @@ describe("a quote opened from its email", () => {
     expect(box().get(".btn-primary").text()).toBe("Approve");
   });
 
-  it("offers Sign in to approve in place of Approve and Decline while links may not answer but the portal may", async () => {
-    await open({ [`GET ${LINK}`]: opened() });
-    useBusinessStore().facts = { ...useBusinessStore().facts!, portal: { ...firstStart, approve_from_link: false } };
+  it.each([
+    ["links may not answer but the portal may", true, false],
+    ["this link only opens the quote to read", false, true],
+  ])("offers Sign in to approve in place of Approve and Decline while %s", async (_, answers, fromLink) => {
+    await open({ [`GET ${LINK}`]: opened({ answers }) });
+    useBusinessStore().facts = {
+      ...useBusinessStore().facts!,
+      portal: { ...firstStart, approve_from_link: fromLink },
+    };
     await flushPromises();
     expect(
       box()
@@ -198,11 +205,14 @@ describe("a quote opened from its email", () => {
     expect(box().find("[data-test=turned-off]").exists()).toBe(false);
   });
 
-  it("says to write to the business to answer while neither the link nor the portal may", async () => {
-    await open({ [`GET ${LINK}`]: opened() });
+  it.each([
+    ["neither a link nor the portal may", true, false],
+    ["this link only opens it to read and the portal may not", false, true],
+  ])("says to write to the business to answer while %s", async (_, answers, fromLink) => {
+    await open({ [`GET ${LINK}`]: opened({ answers }) });
     useBusinessStore().facts = {
       ...useBusinessStore().facts!,
-      portal: { ...firstStart, approve_from_link: false, approve: false },
+      portal: { ...firstStart, approve_from_link: fromLink, approve: false },
       notice: "",
     };
     await flushPromises();

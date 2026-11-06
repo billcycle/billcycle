@@ -174,15 +174,17 @@ export type Given = "phone" | "email" | "in_person" | "paper";
 
 // Decision is a customer's answer to a quote (decisionResponse): "approved" or "declined"; the version they answered;
 // who answered, and how it came, "link" or "portal" for an answer given online, "staff" for a yes given to staff, with
-// how it was given and the day; when it was recorded, and by whom, for a yes given to staff. One given online has the
-// name an approval was signed with (typed_name), the reason a decline gave, and where it came from: the address, and
-// the browser, system and kind of device its browser said, each "" when it is not known. proof is the file kept as the
-// proof of a yes given to staff, null for none.
+// how it was given and the day; when it was recorded, and by whom, for a yes given to staff. staff_link is whether one
+// that came by a link came by the one staff copied from the quote's page, rather than by one emailed. One given online
+// has the name an approval was signed with (typed_name), the reason a decline gave, and where it came from: the
+// address, and the browser, system and kind of device its browser said, each "" when it is not known. proof is the file
+// kept as the proof of a yes given to staff, null for none.
 export interface Decision {
   answer: "approved" | "declined";
   version: number;
   by: string;
   through: "link" | "portal" | "staff";
+  staff_link: boolean;
   given_as: Given | "";
   given_on: string;
   decided_at: string;
@@ -288,7 +290,8 @@ export interface Person {
 // by whom and on what day where the business is; sent_as is what it said then of who it is from and to, which the sheet
 // prints, null for a draft; viewed_at and viewed_by are when the customer first opened it since, and who, and
 // reminded_at when they were last reminded of it since, each null until then. Its page alone has link, the address
-// staff copy to open it as the customer does, "" while none does, and stands, Where it stands, the latest first.
+// staff copy to open it as the customer does, and answer it, "" while none does and for a role that may not send
+// invoices; and stands, Where it stands, the latest first.
 export interface Quote {
   number: string;
   status: Standing;

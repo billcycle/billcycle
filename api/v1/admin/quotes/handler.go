@@ -27,12 +27,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
+	"github.com/billcycle/billcycle/services/staff"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/utils"
@@ -188,8 +192,9 @@ type quoteResponse struct {
 	ViewedBy   string        `json:"viewed_by"`
 	RemindedAt *time.Time    `json:"reminded_at"`
 	// Link is the link staff copy, which opens the quote as its customer
-	// reads it, "" for a draft; Stands is Where it stands, the latest
-	// first. Only its page is sent them.
+	// reads it, and answers it, "" for a draft and for a role that may not
+	// send invoices; Stands is Where it stands, the latest first. Only its
+	// page is sent them.
 	Link   string          `json:"link"`
 	Stands []standResponse `json:"stands"`
 	// OneTimeAs is what approving it does with what it bills once:
@@ -245,7 +250,9 @@ type startRequest struct {
 // "declined"; the version answered; who answered, and how it came, "link"
 // or "portal" for an answer given online and "staff" for a yes given to
 // staff, with how it was given and on which day; when it was recorded, and
-// by whom, for one given to staff. One given online has the name an
+// by whom, for one given to staff. StaffLink is whether one that came by a
+// link came by the one staff copied from the quote's page, rather than by
+// one emailed. One given online has the name an
 // approval was signed with (typed_name), the reason a decline gave, and
 // where it came from: the address, and the browser, system and kind of
 // device, as its browser said them; each is "" when it is not known. Proof
@@ -256,6 +263,7 @@ type decisionResponse struct {
 	Version    int            `json:"version"`
 	By         string         `json:"by"`
 	Through    string         `json:"through"`
+	StaffLink  bool           `json:"staff_link"`
 	GivenAs    string         `json:"given_as"`
 	GivenOn    string         `json:"given_on"`
 	DecidedAt  time.Time      `json:"decided_at"`
@@ -269,24 +277,25 @@ type decisionResponse struct {
 	Proof      *proofResponse `json:"proof"`
 }
 
-// newDecisionResponse is the answer d, with the file kept as its proof, nil
-// for none, as the quote's page shows it. A browser that said nothing of
-// itself, as staff's record of a yes has none, is no device at all rather
-// than the computer ReadAgent takes it for.
-func newDecisionResponse(d *models.QuoteDecision, proof *models.StoredFile) *decisionResponse {
+// newDecisionResponse is the answer p's quote was given, with the file kept
+// as its proof, if there is one, as the quote's page shows it. A browser that
+// said nothing of itself, as staff's record of a yes has none, is no device
+// at all rather than the computer ReadAgent takes it for.
+func newDecisionResponse(p *qsvc.Page) *decisionResponse {
+	d := p.Decision
 	var agent utils.Agent
 	if d.UserAgent != "" {
 		agent = utils.ReadAgent(d.UserAgent)
 	}
 	out := &decisionResponse{
-		Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, GivenAs: d.GivenAs,
-		GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy, TypedName: d.TypedName,
-		Reason: d.Reason, IPAddress: d.IPAddress, Browser: agent.Browser, System: agent.System,
-		Device: agent.Device,
+		Answer: d.Answer, Version: d.Version, By: d.ByName, Through: d.Through, StaffLink: p.StaffsAnswer,
+		GivenAs: d.GivenAs, GivenOn: d.GivenOn, DecidedAt: d.DecidedAt, RecordedBy: d.RecordedBy,
+		TypedName: d.TypedName, Reason: d.Reason, IPAddress: d.IPAddress, Browser: agent.Browser,
+		System: agent.System, Device: agent.Device,
 	}
-	if proof != nil {
-		p := newProofResponse(proof)
-		out.Proof = &p
+	if p.Proof != nil {
+		proof := newProofResponse(p.Proof)
+		out.Proof = &proof
 	}
 	return out
 }
@@ -432,14 +441,27 @@ type standResponse struct {
 	Details    json.RawMessage `json:"details"`
 }
 
+// page answers with the quote p as its page shows it to whoever is signed
+// in. The link staff copy answers the quote for whoever has it, and
+// approving a quote bills its customer, as Approve for them does: so only a
+// role that may send invoices is given the link.
+func (h *Handler) page(c *gin.Context, p *qsvc.Page) {
+	out := newPageResponse(c.Request.Context(), p, h.quotes.Today(), h.quotes.SentOn(p.Quote), h.logos)
+	if who, ok := middlewares.Staff(c); ok && who.Can(staff.SendInvoices) {
+		out.Link = p.StaffLink
+	}
+	response.OK(c, out)
+}
+
 // newPageResponse is the quote p as its page shows it on today, sent last on
-// sentOn, with the logo it was sent with, which logos say where to find.
+// sentOn, with the logo it was sent with, which logos say where to find, but
+// for the link staff copy, which is page's to give.
 func newPageResponse(ctx context.Context, p *qsvc.Page, today, sentOn string, logos sheet.Logos) quoteResponse {
 	out := newQuoteResponse(ctx, &p.One, today, logos)
-	out.SentOn, out.Link = sentOn, p.StaffLink
+	out.SentOn = sentOn
 	out.Subscription = newJoinsResponse(p.Quote.SubscriptionID, p.Joins)
 	if d := p.Decision; d != nil {
-		out.Decision = newDecisionResponse(d, p.Proof)
+		out.Decision = newDecisionResponse(p)
 		if d.Answer == models.QuoteApproved {
 			out.Started = newStartedResponse(p, today)
 		}
