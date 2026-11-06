@@ -23,6 +23,7 @@ export type Role = (typeof roles)[number];
 export type Permission =
   | "customers.read"
   | "customers.edit"
+  | "customers.sign_ins"
   | "customers.view_as"
   | "documents.write"
   | "quotes.send"

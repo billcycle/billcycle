@@ -72,7 +72,7 @@ func TestAnAddressLetGoIsOffItsLinks(t *testing.T) {
 		return func(w *world, hp *models.Customer, _ uint64) error {
 			in := form()
 			change(&in)
-			_, err := w.svc.Change(t.Context(), sam, hp.Slug, in)
+			_, err := w.svc.Change(t.Context(), admin, hp.Slug, in)
 			return err
 		}
 	}
@@ -80,7 +80,7 @@ func TestAnAddressLetGoIsOffItsLinks(t *testing.T) {
 		return func(w *world, hp *models.Customer, id uint64) error {
 			in := jamie()
 			change(&in)
-			_, err := w.svc.ChangePerson(t.Context(), sam, hp.Slug, id, in)
+			_, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, id, in)
 			return err
 		}
 	}
@@ -140,14 +140,14 @@ func TestAnAddressLetGoIsOffItsLinks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w, hp, kestrel := peopleWorld(t, &inviter{})
-			added, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie())
+			added, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, jamie()); err != nil {
+			if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, jamie()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.svc.Change(t.Context(), sam, hp.Slug, form()); err != nil {
+			if _, err := w.svc.Change(t.Context(), admin, hp.Slug, form()); err != nil {
 				t.Fatal(err)
 			}
 			sent := map[string]uint64{danas: w.linkTo(t, hp.ID, danas), jamies: w.linkTo(t, hp.ID, jamies), desk: w.linkTo(t, hp.ID, desk)}
@@ -194,7 +194,7 @@ func TestLettingAnAddressGoWhenTheDatabaseFails(t *testing.T) {
 		{"saving the form", func(w *world, hp *models.Customer, _ uint64) error {
 			in := harbor()
 			in.Contact = "Dana Whitlock"
-			_, err := w.svc.Change(t.Context(), sam, hp.Slug, in)
+			_, err := w.svc.Change(t.Context(), admin, hp.Slug, in)
 			return err
 		}},
 		{"taking an address off in the portal", func(w *world, hp *models.Customer, _ uint64) error {
@@ -209,13 +209,13 @@ func TestLettingAnAddressGoWhenTheDatabaseFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w, hp, _ := peopleWorld(t, &inviter{})
-			added, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie())
+			added, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie())
 			if err != nil {
 				t.Fatal(err)
 			}
 			in := harbor()
 			in.Contact, in.SendTo = "Dana Whitlock", []string{"office@harborpine.example", desk}
-			if _, err := w.svc.Change(t.Context(), sam, hp.Slug, in); err != nil {
+			if _, err := w.svc.Change(t.Context(), admin, hp.Slug, in); err != nil {
 				t.Fatal(err)
 			}
 			before := w.snapshot(t)

@@ -696,6 +696,35 @@ describe("the form for a customer being changed", () => {
     expect(field("Currency").element.disabled).toBe(false);
   });
 
+  it("greys out the email once it is held, for a role that gives no sign-ins, saying whose it is to change", async () => {
+    const held = { [`GET ${HARBOR}`]: { ...harbor, contact_held: true }, [`PUT ${HARBOR}`]: harbor };
+    await open("/customers/harbor-pine-dental/edit", staff, held);
+    expect(field("Email").element.disabled).toBe(true);
+    expect(under("Email")).toBe(
+      "Only Admins and Billing can change it now: whoever has the new address could sign in as an account owner.",
+    );
+    expect(field("Email").attributes("aria-describedby")).toBeDefined();
+    // The rest of the form is theirs, and sends the email as it is.
+    await field("Phone").setValue("(207) 555-0100");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({
+      email: "billing@harborpine.example",
+      phone: "(207) 555-0100",
+    });
+
+    for (const [me, contact_held] of [
+      [{ ...staff, permissions: [...staff.permissions, "customers.sign_ins"] }, true],
+      [staff, false],
+      [staff, undefined],
+    ] as [Staff, boolean | undefined][]) {
+      wrapper!.unmount();
+      await open("/customers/harbor-pine-dental/edit", me, { [`GET ${HARBOR}`]: { ...harbor, contact_held } });
+      expect(field("Email").element.disabled).toBe(false);
+      expect(under("Email")).toBe("The contact's address: sign-in links and notices go here.");
+    }
+  });
+
   it("offers a customer's own currency and language even when the settings no longer do", async () => {
     await open("/customers/harbor-pine-dental/edit", admin, {
       [`GET ${HARBOR}`]: { ...harbor, currency: "CAD", language: "fr" },

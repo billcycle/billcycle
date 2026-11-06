@@ -84,7 +84,7 @@ func TestACopyOfTheCertificate(t *testing.T) {
 	}
 	// Saved again with the same copy, nothing changed.
 	before := len(w.entries(t))
-	if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+	if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(w.entries(t)); n != before {
@@ -92,7 +92,7 @@ func TestACopyOfTheCertificate(t *testing.T) {
 	}
 	second := w.copied(t, "ST-5 Harbor, renewed.pdf")
 	in.Copy = second.ID
-	changed, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+	changed, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 	if err != nil || changed.ExemptionCopyID == nil || *changed.ExemptionCopyID != second.ID || !w.kept(t, second.ID) {
 		t.Fatalf("changed to %v, %v, want copy %d kept", changed.ExemptionCopyID, err, second.ID)
 	}
@@ -101,7 +101,7 @@ func TestACopyOfTheCertificate(t *testing.T) {
 	}
 
 	in.Exempt = false
-	changed, err = w.svc.Change(t.Context(), sam, c.Slug, in)
+	changed, err = w.svc.Change(t.Context(), admin, c.Slug, in)
 	if err != nil || changed.ExemptionCopyID != nil {
 		t.Fatalf("no longer exempt = %v, %v, want no copy", changed.ExemptionCopyID, err)
 	}
@@ -150,7 +150,7 @@ func TestACopyIsRefused(t *testing.T) {
 			}
 			change := harbor()
 			change.Exempt, change.Copy = true, tt.copy
-			_, err = w.svc.Change(t.Context(), sam, saved.Slug, change)
+			_, err = w.svc.Change(t.Context(), admin, saved.Slug, change)
 			if e, ok := apierr.As(err); !ok || e.Message != tt.want {
 				t.Fatalf("Change = %v, want %q", err, tt.want)
 			}
@@ -203,7 +203,7 @@ func TestWhenTheDatabaseFailsOnACopy(t *testing.T) {
 		in := in
 		in.Copy = w.copied(t, "st-5, renewed.pdf").ID
 		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Update, Table: "stored_files"})
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		server(t, err, "keep file")
 	})
 	t.Run("reading it", func(t *testing.T) {

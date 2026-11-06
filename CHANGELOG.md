@@ -254,7 +254,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Custom fields of six types on customers, invoices, quotes, payments and projects, shown where you choose.
 * [FEATURE] Settings › Branding: your logo, a logo for dark grounds, an icon and an accent colour, on documents, emails and the portal.
 * [FEATURE] Attach the proof of an approval given for a customer, and a copy of a tax exemption certificate.
-* [FEATURE] Each person at a customer signs in with their own role and email choices, and one sign-in switches between every customer that added them.
+* [FEATURE] Each person at a customer signs in with their own role and email choices, and one sign-in switches between every customer that added them. In admin, giving somebody a sign-in, or a role that does more than theirs, takes Billing or an Admin, and so does changing the contact's address once the customer is billed, has saved a way to pay or its contact has signed in. Staff add people who only get copies, change what each gets by email and take people off.
 * [ENHANCEMENT] Reminders, on the portal's Emails, are each person's own, as Receipts and Quotes are: no reminder goes to a person who turned theirs off, whoever sends it, and the switch on the customer's form stays staff's, for the whole customer.
 * [FEATURE] The portal's People page: account owners add and remove people, and choose what each gets by email.
 * [FEATURE] Settings › Customer portal: what customers can do for themselves, how long sign-in and links last, Revoke every link, and a notice under the portal's bar.

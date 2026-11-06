@@ -95,6 +95,13 @@ func newWorld(t *testing.T, st customers.Settings) *world {
 // sam is the member of staff the tests act as.
 var sam = audit.Staff(7, "Sam Ortiz")
 
+// admin is sam as the service is told of an Admin or of Billing, whose role
+// gives a customer's people a sign-in. pat's does not, as Staff's does not.
+var (
+	admin = customers.Who{Actor: sam, SignIns: true}
+	pat   = customers.Who{Actor: audit.Staff(8, "Pat Reyes")}
+)
+
 // harbor is a customer as the form would send it, with only what it needs.
 func harbor() customers.Input {
 	return customers.Input{Name: "Harbor & Pine Dental", Email: "office@harborpine.example"}

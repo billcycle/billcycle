@@ -62,6 +62,10 @@ export interface Customer {
   // What fixes the currency they are billed in, once anything does: invoices sent them, or failing those a payment
   // they made, whose credit is in it. On a customer read alone, as tax is; left out while nothing does.
   fixed?: "invoices" | "payments";
+  // Whether their contact's email is changed only by a role that gives a customer's people a sign-in, as whoever has
+  // the address is an account owner: once the contact has signed in, an invoice or a quote has been sent, or a way to
+  // pay is saved. On a customer read alone, as tax is.
+  contact_held?: boolean;
   // Whether Settings › Late fees adds late fees now, on a customer read alone, as tax is; late_fees is said only while
   // it does.
   adds_fees?: boolean;

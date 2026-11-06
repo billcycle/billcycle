@@ -56,13 +56,13 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	rename := func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 		in := harbor()
 		in.Name = "Harbor and Pine Dental"
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		return err
 	}
 	readdress := func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 		in := harbor()
 		in.Email = "front@harborpine.example"
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		return err
 	}
 	add := func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
@@ -337,7 +337,7 @@ func TestTheIndexHasTheLastWord(t *testing.T) {
 		race(t, w, "update", "Birchwood Books")
 		in := harbor()
 		in.Name = "Birchwood Books"
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || e.Message != "Another customer was saved at the same moment. Save again." {
 			t.Fatalf("Change = %v, want to be asked to save again", err)
 		}

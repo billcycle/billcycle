@@ -101,6 +101,14 @@ func CanSignIn(role string) bool { return len(abilities[role]) > 0 }
 // Allows reports whether role allows c.
 func Allows(role string, c Capability) bool { return slices.Contains(abilities[role], c) }
 
+// Raises reports whether the role to allows anything that the role from does
+// not, from Email only up: an account owner made somebody who pays invoices
+// is given nothing new, and somebody who pays made one who approves quotes
+// is given the quotes.
+func Raises(from, to string) bool {
+	return slices.ContainsFunc(abilities[to], func(c Capability) bool { return !Allows(from, c) })
+}
+
 // Capabilities are what role allows, in the table's order.
 func Capabilities(role string) []Capability { return slices.Clone(abilities[role]) }
 

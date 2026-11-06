@@ -3,11 +3,12 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { json } from "@/__tests__/staff";
+import { json, sam } from "@/__tests__/staff";
 import { button, control, footer, once, submit, win } from "@/features/custom-fields/__tests__/fields";
-import type { Customer, Person } from "@/features/customers/api";
+import type { Customer, MemberRole, Person } from "@/features/customers/api";
 import CustomerPeople from "@/features/customers/components/CustomerPeople.vue";
 import PersonModal from "@/features/customers/components/PersonModal.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
@@ -15,10 +16,15 @@ import { danaPerson, frontDesk, harbor, harborPeople, jamiePerson, noraPerson } 
 
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
+// Sam gives a customer's people their sign-ins, as Admins and Billing do; pat, who is Staff, does not.
+const biller: Staff = { ...sam, permissions: ["customers.read", "customers.edit", "customers.sign_ins"] };
+const pat: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
+
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+  useAdminSessionStore().me = biller;
 });
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
@@ -284,6 +290,22 @@ const checks = () =>
       c.element.checked,
     ]);
 const field = (w: DOMWrapper<Element>) => w.text();
+// greyed are the roles that cannot be chosen, by their names, and why is what is said of them under the roles, behind a
+// lock: each greyed out names it for a screen reader.
+const greyed = () =>
+  win()
+    .findAll<HTMLInputElement>("input[type=radio]")
+    .map((r, i) => (r.element.disabled ? radios()[i]![0] : ""))
+    .filter(Boolean);
+const why = () => {
+  const said = win().find("p.small:has(.bi-lock)");
+  const names = win()
+    .findAll("input[type=radio]:disabled")
+    .map((r) => r.attributes("aria-describedby"));
+  expect(names.every((id) => id === said.attributes("id"))).toBe(true);
+  expect(win().findAll("input[type=radio]:enabled[aria-describedby]")).toHaveLength(0);
+  return said.exists() ? said.text() : "";
+};
 
 describe("Add a person", () => {
   it("adds somebody who pays the invoices, inviting them, as drawn", async () => {
@@ -363,6 +385,25 @@ describe("Add a person", () => {
     await shown;
     expect((control("Name").element as HTMLInputElement).value).toBe("");
     expect(radios()[0]![2]).toBe(true);
+  });
+
+  it("adds only somebody who gets copies for a role that gives no sign-ins, saying whose it is to give one", async () => {
+    useAdminSessionStore().me = pat;
+    await open(null, { [`POST ${HARBOR}/people`]: () => json(frontDesk, 201) });
+    expect(greyed()).toEqual(["Pays invoices", "Approves quotes", "Account owner"]);
+    expect(radios().map((r) => r[2])).toEqual([false, false, false, true]);
+    expect(why()).toBe("Only Admins and Billing can give somebody a sign-in to the portal.");
+    expect(win().findAll("p.small")).toHaveLength(1);
+    expect(footer()).toEqual(["Cancel", "Add"]);
+    await control("Email").setValue("frontdesk@harborpine.example");
+    await submit();
+    expect(sent(fetchMock, `POST ${HARBOR}/people`)).toMatchObject({ role: "email", invoices: true });
+    expect(toasts()).toEqual([["success", "Added Front desk."]]);
+  });
+
+  it("says nothing of whose it is to a role that gives them", async () => {
+    await open(null);
+    expect([greyed(), why()]).toEqual([[], ""]);
   });
 
   it("marks the field the server refuses, with why, and says anything else over the buttons", async () => {
@@ -446,6 +487,25 @@ describe("Edit", () => {
     });
     expect(toasts().at(-1)).toEqual(["success", "Saved Jamie Cole."]);
     expect(w.emitted("saved")).toEqual([[{ ...jamiePerson, role: "quotes" }]]);
+  });
+
+  it.each<[MemberRole, string[]]>([
+    ["owner", []],
+    ["pays", ["Approves quotes", "Account owner"]],
+    ["quotes", ["Pays invoices", "Account owner"]],
+    ["email", ["Pays invoices", "Approves quotes", "Account owner"]],
+  ])("greys out what would let somebody who is %s do more, for a role that gives no sign-ins", async (now, more) => {
+    useAdminSessionStore().me = pat;
+    const jamie: Person = { ...jamiePerson, role: now };
+    await open(jamie, { [`PUT ${HARBOR}/people/3`]: { ...jamie, title: "Bookkeeper" } });
+    expect(greyed()).toEqual(more);
+    expect(why()).toBe(
+      more.length > 0 ? "Only Admins and Billing can let Jamie Cole do more in the portal than now." : "",
+    );
+    // The rest of what is there about them is theirs to change, the role they have kept.
+    await control("Title (optional)").setValue("Bookkeeper");
+    await submit();
+    expect(sent(fetchMock, `PUT ${HARBOR}/people/3`)).toMatchObject({ role: now, title: "Bookkeeper" });
   });
 
   it("removes somebody, which closes the window, and offers no sign-in link to one who cannot sign in", async () => {

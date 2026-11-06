@@ -192,7 +192,7 @@ func TestTheLimitOnPeopleAnOwnerAdds(t *testing.T) {
 	}); !isCode(err, apierr.CodeValidation) {
 		t.Fatalf("an add refused for being there already = %v", err)
 	}
-	if _, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie()); err != nil {
 		t.Fatalf("staff adding past the owners' limit: %v", err)
 	}
 	if err := add(ivy, kestrel.Slug, 99); err != nil {
@@ -224,7 +224,7 @@ func TestTheLimitOnPeopleAnOwnerAdds(t *testing.T) {
 func TestAnOwnerChangesAPerson(t *testing.T) {
 	w, hp, kestrel := peopleWorld(t, &inviter{})
 	dana, self := w.owner(t, hp.ID)
-	added, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie())
+	added, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestAnOwnerChangesAPerson(t *testing.T) {
 	}
 
 	// Jamie belongs to Kestrel too: her name stays.
-	if _, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, jamie()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, jamie()); err != nil {
 		t.Fatal(err)
 	}
 	atHarbor, atKestrel := portalSession(t, w, hp.ID, id), portalSession(t, w, kestrel.ID, id)
@@ -366,7 +366,7 @@ func TestAnOwnerRemovesAPerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := added.Person.ID
-	if _, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, jamie()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, jamie()); err != nil {
 		t.Fatal(err)
 	}
 	atHarbor, atKestrel := portalSession(t, w, hp.ID, id), portalSession(t, w, kestrel.ID, id)

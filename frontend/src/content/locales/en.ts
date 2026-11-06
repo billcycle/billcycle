@@ -3348,6 +3348,9 @@ export const en = {
     email: "Email",
     emailPlaceholder: "billing{'@'}company.example",
     emailHelp: "The contact's address: sign-in links and notices go here.",
+    // In its place for somebody whose role gives no sign-ins, once the customer is billed or its contact signs in.
+    emailHeld:
+      "Only Admins and Billing can change it now: whoever has the new address could sign in as an account owner.",
     sendToLabel: "Send invoices to",
     sendToFirst: "The email above, or others",
     sendToAdd: "Add a recipient",
@@ -3529,6 +3532,10 @@ export const en = {
       firm: "Firm",
       optional: "(optional)",
       canLegend: "What they can do",
+      // Under the roles, for somebody whose own role gives no sign-ins: the ones greyed out, for a new person and for
+      // one there already.
+      signInsHeld: "Only Admins and Billing can give somebody a sign-in to the portal.",
+      raisesHeld: "Only Admins and Billing can let {name} do more in the portal than now.",
       getsLegend: "What they get by email",
       checks: {
         invoices: "Invoices",
@@ -11518,6 +11525,7 @@ export const en = {
     customers: {
       read: "See customers, quotes, invoices and payments",
       edit: "Add and change customers",
+      sign_ins: "Give a customer's people a sign-in to the portal",
       view_as: "View the portal as a customer",
     },
     documents: {

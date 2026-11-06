@@ -95,6 +95,24 @@ func TestWhatEachRoleAllows(t *testing.T) {
 	}
 }
 
+// What raises somebody is a role that allows anything theirs does not, and
+// nothing else: an owner has everything there is, and nobody is raised to
+// Email only, or to the role they have.
+func TestWhatRaisesARole(t *testing.T) {
+	const owner, pays, quotes, mail = models.MemberOwner, models.MemberPays, models.MemberQuotes, models.MemberEmail
+	raised := map[string][]string{
+		owner: nil, pays: {owner, quotes}, quotes: {owner, pays}, mail: {owner, pays, quotes},
+	}
+	roles := []string{owner, pays, quotes, mail}
+	for _, from := range roles {
+		for _, to := range roles {
+			if got, want := Raises(from, to), slices.Contains(raised[from], to); got != want {
+				t.Errorf("Raises(%s, %s) = %v, want %v", from, to, got, want)
+			}
+		}
+	}
+}
+
 // Only the four roles are roles, and anything else allows nothing.
 func TestWhatIsNotARole(t *testing.T) {
 	for _, role := range []string{"", "admin", "Owner", "bookkeeper"} {

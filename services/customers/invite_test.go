@@ -101,7 +101,7 @@ func TestAddingACustomerInvitesTheirContact(t *testing.T) {
 	quiet := customers.Input{Name: "Birchwood Books", Email: "books@birchwood.example"}
 	w.add(t, quiet)
 	in.Phone = "(207) 555-0186"
-	if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+	if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil {
 		t.Fatal(err)
 	}
 	if len(inv.got) != 1 {

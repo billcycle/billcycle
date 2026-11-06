@@ -143,10 +143,12 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 // the portal. A field required of them that holds nothing refuses the form
 // until it is filled in, as the form marks it. A contact renamed is renamed
 // among their people too, and a new address moves the contact to the person
-// who has it (people.SetContact). An address that reaches them no longer,
+// who has it (people.SetContact), who is an account owner from then on: once
+// there is something for them to own (ContactHeld), only a role that gives
+// sign-ins changes it (Who.SignIns). An address that reaches them no longer,
 // neither their people's nor one their invoices go to, is off the links it
 // was sent (people.LetGo).
-func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Customer, error) {
+func (s *Service) Change(ctx context.Context, by Who, slug string, in Input) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var err error
@@ -157,6 +159,16 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 		before.SendTo = slices.Clone(c.SendTo)
 		if err := s.fill(c, in, false); err != nil {
 			return err
+		}
+		if c.EmailKey != before.EmailKey && !by.SignIns {
+			held, err := contactHeld(ctx, tx, c.ID)
+			if err != nil {
+				return err
+			}
+			if held {
+				return notTheirs("email", "Only Admins and Billing can change %s's email now: "+
+					"whoever has the new address could sign in as an account owner.", before.Name)
+			}
 		}
 		now := s.now()
 		own, err := customfields.Set(ctx, tx, models.FieldOnCustomer, c.ID, in.Fields, now)
@@ -208,7 +220,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 			return err
 		}
 		return audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
+			Actor: by.Actor, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
 			About: audit.Customer(c.ID),
 		})
 	})
@@ -216,6 +228,36 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 		return nil, s.raced(ctx, err, c, idOf(c))
 	}
 	return c, nil
+}
+
+// ContactHeld reports whether giving the customer with id another address
+// for their contact takes a role that gives sign-ins (Who.SignIns), as it
+// gives whoever has the address a sign-in with everything the customer has:
+// once the contact has signed in for them, an invoice or a quote has been
+// sent to them, or they have saved a way to pay. Until then there is nothing
+// there to be given, and whoever changes customers can put right an address
+// mistyped as the customer was added.
+func (s *Service) ContactHeld(ctx context.Context, id uint64) (bool, error) {
+	return contactHeld(ctx, s.db, id)
+}
+
+// contactHeld is ContactHeld, read through q.
+func contactHeld(ctx context.Context, q *gorm.DB, id uint64) (bool, error) {
+	for _, by := range []*gorm.DB{
+		q.Model(&models.Membership{}).Where("contact = ? AND visited_at IS NOT NULL", true),
+		q.Model(&models.Invoice{}).Where("number IS NOT NULL"),
+		q.Model(&models.Quote{}).Where("status <> ?", models.QuoteDraft),
+		q.Model(&models.PaymentMethod{}),
+	} {
+		var n int64
+		if err := by.WithContext(ctx).Where("customer_id = ?", id).Count(&n).Error; err != nil {
+			return false, fmt.Errorf("find whether the customer's contact is held: %w", err)
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // Readdress puts to in place of from among the addresses the customer with

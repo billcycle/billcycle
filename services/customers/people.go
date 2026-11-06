@@ -167,16 +167,27 @@ func listPeople(ctx context.Context, q *gorm.DB, c *models.Customer, all []model
 // who is among the customer's people already is refused, naming them.
 //
 // Somebody who can sign in is invited, in the same transaction, by the
-// invitation that names the customer and opens it; one who only gets copies
-// is sent nothing. An archived customer takes nobody, as nobody signs in for
-// it.
-func (s *Service) AddPerson(ctx context.Context, by audit.Actor, slug string, in PersonInput) (*Person, error) {
-	return s.addPerson(ctx, by, slug, in, adding{
+// invitation that names the customer and opens it, and is only added by a
+// role that gives sign-ins (Who.SignIns); one who only gets copies is sent
+// nothing, and is added by whoever changes customers. An archived customer
+// takes nobody, as nobody signs in for it.
+func (s *Service) AddPerson(ctx context.Context, by Who, slug string, in PersonInput) (*Person, error) {
+	if !by.SignIns && portalsvc.CanSignIn(in.Role) {
+		return nil, notTheirs("role", "Only Admins and Billing can give somebody a sign-in to the portal.")
+	}
+	return s.addPerson(ctx, by.Actor, slug, in, adding{
 		open: s.openFor,
 		already: func(p *models.Person, c *models.Customer) error {
 			return invalid("email", "%s is one of %s's people already.", named(p), c.Name)
 		},
 	})
+}
+
+// notTheirs is the refusal of a change that takes a role to make the member of
+// staff making it does not have, naming the field that asks for it, which
+// the form shows it under.
+func notTheirs(field, format string, args ...any) error {
+	return apierr.Forbidden(format, args...).WithDetails(map[string]any{"field": field})
 }
 
 // adding is what adding a person differs in, between staff's People tab and
@@ -302,8 +313,9 @@ func (s *Service) makePerson(ctx context.Context, tx *gorm.DB, v placeInput, ema
 // form gives them, and is changed there. Their address is who they are, and
 // stays. The contact stays an account owner, as somebody is always in
 // charge of a customer; one made Email only is signed out of it, as they can
-// no longer sign in for it.
-func (s *Service) ChangePerson(ctx context.Context, by audit.Actor, slug string, personID uint64, in PersonInput,
+// no longer sign in for it. A role there that allows anything theirs does
+// not is only given by a role that gives sign-ins (Who.SignIns).
+func (s *Service) ChangePerson(ctx context.Context, by Who, slug string, personID uint64, in PersonInput,
 ) (*Person, error) {
 	v, err := in.read()
 	if err != nil {
@@ -322,12 +334,15 @@ func (s *Service) ChangePerson(ctx context.Context, by audit.Actor, slug string,
 		if m.Membership.Contact && v.role != models.MemberOwner {
 			return invalid("role", "%s is the contact, so stays an account owner.", named(&m.Person))
 		}
+		if !by.SignIns && portalsvc.Raises(m.Membership.Role, v.role) {
+			return notTheirs("role", "Only Admins and Billing can let %s do more in the portal than now.", named(&m.Person))
+		}
 		now := s.now()
 		fields, err := s.renamed(ctx, tx, m, v, now)
 		if err != nil {
 			return err
 		}
-		out, err = s.placed(ctx, tx, by, c, m, v, in, fields, now)
+		out, err = s.placed(ctx, tx, by.Actor, c, m, v, in, fields, now)
 		return err
 	})
 	if err != nil {

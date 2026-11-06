@@ -128,7 +128,7 @@ func TestTheCustomersOwnFields(t *testing.T) {
 			before := len(w.entries(t))
 			in := harbor()
 			tt.change(&in)
-			saved, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+			saved, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,7 +210,7 @@ func TestTheCustomersFieldsRefused(t *testing.T) {
 				in := harbor()
 				in.Phone = "(207) 555-0186"
 				in.Fields = entered(t, tt.values)
-				_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+				_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 				refused(t, err)
 				if after := w.snapshot(t); after != before || w.values(t) != values {
 					t.Errorf("the refusal changed what was there:\nbefore %s\nafter  %s", before, after)
@@ -226,7 +226,7 @@ func TestTheCustomersFieldsRefused(t *testing.T) {
 		in.Fields = entered(t, map[string]any{"cost_centre": "Dental", "po_required": "yes", "approver": "Dana"})
 		c := w.add(t, in)
 		in.Fields = entered(t, map[string]any{"po_required": "no", "approver": nil})
-		if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+		if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil {
 			t.Fatalf("with PO required no, the approver is not needed: %v", err)
 		}
 		if got, want := w.own(t, c.ID), map[string]any{"cost_centre": "Dental"}; !maps.Equal(got, want) {
@@ -327,7 +327,7 @@ func TestEveryStatementOfTheFieldsThatFailsChangesNothing(t *testing.T) {
 	change := func(t *testing.T, w *world, c *models.Customer) error {
 		in := harbor()
 		in.Fields = entered(t, map[string]any{"account_manager": "Sam Ortiz"})
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		return err
 	}
 	company := func(t *testing.T, w *world, c *models.Customer) error {

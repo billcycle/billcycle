@@ -539,6 +539,9 @@ const nameError = computed(() => fieldError("name") || (nameClash.value ? t("cus
 const emailError = computed(
   () => fieldError("email") || (emailClash.value ? t("customers.emailTaken", { name: emailClash.value.name }) : ""),
 );
+// Whoever has the contact's address signs in as an account owner. So once there is something for them to own, which the
+// server says (contact_held), it is greyed out for a role that gives no sign-ins, with why under it in its help's place.
+const emailHeld = computed(() => (c.value?.contact_held ?? false) && !session.can("customers.sign_ins"));
 const FIELDS = new Set([
   "name",
   "contact",
@@ -806,12 +809,15 @@ function turnedOff(now: StaffAutopay): void {
                   class="form-control"
                   :class="{ 'is-invalid': emailError }"
                   :placeholder="t('customers.emailPlaceholder')"
+                  :disabled="emailHeld"
                   autocomplete="off"
                   :aria-describedby="emailError ? undefined : ids.emailHelp"
                   required
                 />
                 <div v-if="emailError" class="invalid-feedback">{{ emailError }}</div>
-                <div v-else :id="ids.emailHelp" class="form-text">{{ t("customers.emailHelp") }}</div>
+                <div v-else :id="ids.emailHelp" class="form-text">
+                  {{ emailHeld ? t("customers.emailHeld") : t("customers.emailHelp") }}
+                </div>
               </div>
               <div class="col-md-6">
                 <label class="form-label" :for="ids.sendTo">{{ t("customers.sendToLabel") }}</label>
