@@ -20,8 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/billcycle/billcycle/apierr"
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Sending is what the portal lists of the emails a customer was sent: the
@@ -49,18 +51,54 @@ type Sending struct {
 // first sending had, which starts a sending of its own anyway.
 const sendingGap = 2 * time.Second
 
-// SentTo is the last n sendings to the customer with customerID, the newest
-// first, for the portal's Emails. A sending is never more emails than an
-// invoice has addresses, so the last n are among the last n × MaxSendTo
-// emails, and those are all that is read.
-func (s *Service) SentTo(ctx context.Context, customerID uint64, n int) ([]Sending, error) {
+// Reader is the person who reads a customer's emails in the portal: the
+// customer whose portal is open, the person's own address, and the topics
+// their role at the customer reads on the portal's other pages.
+type Reader struct {
+	CustomerID uint64
+	Email      string
+	Topics     []Topic
+}
+
+// theirs narrows emails to those r reads: of the kinds that go to customers,
+// those about what their role reads elsewhere in the portal, and those sent
+// to their own address, whatever they are about, as they have had them. So
+// an email that carries a way in to the portal, or a code, is read by
+// whoever it was sent to alone, and one to staff by nobody, though it is
+// about the customer and kept with them.
+//
+// An address is matched whatever its case. MySQL's collations leave accents
+// out of it as well, as they do in the index that keeps one person to an
+// address there, so no two people differ by those alone.
+func (r Reader) theirs(emails *gorm.DB) *gorm.DB {
+	var kinds, read []string
+	for _, k := range Kinds {
+		if !k.Customer {
+			continue
+		}
+		kinds = append(kinds, k.Name)
+		if slices.Contains(r.Topics, k.Topic) {
+			read = append(read, k.Name)
+		}
+	}
+	return emails.Where("emails.customer_id = ? AND emails.staff_id IS NULL", r.CustomerID).
+		Where("emails.template IN ? OR (emails.template IN ? AND LOWER(emails.to_address) = ?)",
+			read, kinds, utils.FoldEmail(r.Email))
+}
+
+// SentTo is the last n sendings of those r reads, the newest first, for the
+// portal's Emails. A sending is never more emails than an invoice has
+// addresses, so the last n are among the last n × MaxSendTo emails, and
+// those are all that is read. One r reads as it came to their own address
+// names no other it went to.
+func (s *Service) SentTo(ctx context.Context, r Reader, n int) ([]Sending, error) {
 	var emails []models.Email
 	err := s.db.WithContext(ctx).
 		Select("id", "template", "subject", "to_address", "status", "created_at", "sent_at", "document_kind", "document_id").
-		Where("customer_id = ?", customerID).Order("created_at DESC").Order("id DESC").Limit(n * models.MaxSendTo).
+		Scopes(r.theirs).Order("created_at DESC").Order("id DESC").Limit(n * models.MaxSendTo).
 		Find(&emails).Error
 	if err != nil {
-		return nil, fmt.Errorf("read the emails sent to customer %d: %w", customerID, err)
+		return nil, fmt.Errorf("read the emails sent to customer %d: %w", r.CustomerID, err)
 	}
 	found := sendings(emails)
 	return found[:min(n, len(found))], nil
@@ -118,16 +156,13 @@ func sameDocument(a, b *uint64) bool {
 }
 
 // MessageTo is what the email with id said, as See the message writes it
-// again, for the customer with customerID to see in the portal. Only an email
-// they were sent is found: any other is answered as one there is none of, so
-// that the portal says nothing of anybody else's.
-func (s *Service) MessageTo(ctx context.Context, customerID, id uint64) (Shown, error) {
-	l, err := s.find(ctx, id)
+// again, for r to see in the portal. Only one they read is found, as SentTo
+// lists it: any other is answered as one there is none of, so that the
+// portal says nothing of the others.
+func (s *Service) MessageTo(ctx context.Context, r Reader, id uint64) (Shown, error) {
+	l, err := s.find(ctx, id, r.theirs)
 	if err != nil {
 		return Shown{}, err
-	}
-	if l.CustomerID == nil || *l.CustomerID != customerID {
-		return Shown{}, apierr.NotFound("There is no email %d.", id)
 	}
 	return s.written(ctx, l)
 }

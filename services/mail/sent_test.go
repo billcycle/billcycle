@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,12 @@ func to(m Message, address string) Message {
 func signIn(c models.Customer) Message {
 	return Message{Template: TemplateSignInLink, To: mail.Address{Name: c.Contact, Address: c.Email},
 		CustomerID: &c.ID, Params: samples[TemplateSignInLink]}
+}
+
+// owner is the account owner of customer c, its contact, as they read its
+// emails in the portal: every topic, and what came to their own address.
+func owner(c models.Customer) Reader {
+	return Reader{CustomerID: c.ID, Email: c.Email, Topics: Topics}
 }
 
 // sendingsSaid is each sending as the test reads it: its email, its
@@ -89,7 +96,7 @@ func TestTheSendingsToACustomer(t *testing.T) {
 	h.now = h.now.Add(5 * time.Second)
 	waiting := h.queue(invoiceEmail(c, inv, 3))
 
-	got, err := s.SentTo(t.Context(), c.ID, 10)
+	got, err := s.SentTo(t.Context(), owner(c), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,10 +115,11 @@ func TestTheSendingsToACustomer(t *testing.T) {
 	}
 
 	// The last n, and no more.
-	if two, err := s.SentTo(t.Context(), c.ID, 2); err != nil || len(two) != 2 || two[1].ID != again {
+	if two, err := s.SentTo(t.Context(), owner(c), 2); err != nil || len(two) != 2 || two[1].ID != again {
 		t.Fatalf("the last two: %v, %v", sendingsSaid(two), err)
 	}
-	if none, err := s.SentTo(t.Context(), other.ID+1, 10); err != nil || len(none) != 0 {
+	nobody := Reader{CustomerID: other.ID + 1, Email: c.Email, Topics: Topics}
+	if none, err := s.SentTo(t.Context(), nobody, 10); err != nil || len(none) != 0 {
 		t.Fatalf("a customer sent nothing: %v, %v", none, err)
 	}
 }
@@ -208,7 +216,7 @@ func TestTheSendingsWhenTheDatabaseFails(t *testing.T) {
 	c, _ := h.harbor(models.InvoiceDue)
 	s := h.service(config.MailSMTP)
 	testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Query, Table: "emails"})
-	_, err := s.SentTo(t.Context(), c.ID, 10)
+	_, err := s.SentTo(t.Context(), owner(c), 10)
 	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), fmt.Sprintf("read the emails sent to customer %d", c.ID)) {
 		t.Fatalf("SentTo = %v", err)
 	}
@@ -225,7 +233,7 @@ func TestAMessageToItsCustomer(t *testing.T) {
 	staff := h.queue(test())
 	s := h.service(config.MailSMTP)
 
-	got, err := s.MessageTo(t.Context(), c.ID, id)
+	got, err := s.MessageTo(t.Context(), owner(c), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,9 +246,151 @@ func TestAMessageToItsCustomer(t *testing.T) {
 		"nobody's":           {c.ID, staff},
 		"none there is":      {c.ID, staff + 1},
 	} {
-		_, err := s.MessageTo(t.Context(), ask[0], ask[1])
+		_, err := s.MessageTo(t.Context(), Reader{CustomerID: ask[0], Email: c.Email, Topics: Topics}, ask[1])
 		if ae, ok := apierr.As(err); !ok || ae.Code != apierr.CodeNotFound || ae.Message != fmt.Sprintf("There is no email %d.", ask[1]) {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// Each person reads, of the emails sent to their customer, those of the
+// topics they read, and those sent to their own address, whatever its case
+// and whatever they are about: a way in or a code is nobody else's to read,
+// though they read every topic. Nobody reads one sent to staff, at the
+// address it went to even, nor any with a member of staff on it. One they do
+// not read is not listed, and opens as one there is none of.
+func TestWhoReadsWhichEmails(t *testing.T) {
+	h := newHarness(t)
+	c, _ := h.harbor(models.InvoiceDue)
+	s := h.service(config.MailSMTP)
+	const books, sam = "Books@HarborPine.example", "sam@fjord.example"
+	staff := uint64(7)
+	ids := map[string]uint64{}
+	for _, k := range Kinds {
+		m := Message{Template: k.Name, To: mail.Address{Address: books}, CustomerID: &c.ID, Params: samples[k.Name]}
+		if !k.Customer {
+			m.To.Address = sam
+		}
+		if k.Name == TemplateQuoteDecided || k.Name == TemplateAutopayStopped {
+			m.StaffID = &staff
+		}
+		ids[k.Name] = h.queue(m)
+	}
+	// An email of a kind that goes to customers, sent to a member of staff.
+	tried := h.queue(Message{Template: TemplateInvoice, To: mail.Address{Address: sam}, StaffID: &staff, CustomerID: &c.ID,
+		Params: samples[TemplateInvoice]})
+
+	about := func(topics ...Topic) []string {
+		var names []string
+		for _, k := range Kinds {
+			if k.Customer && slices.Contains(topics, k.Topic) {
+				names = append(names, k.Name)
+			}
+		}
+		return names
+	}
+	everyKind := append(about(Topics...), about(TopicWayIn)...)
+	tests := []struct {
+		name  string
+		email string
+		reads []Topic
+		want  []string
+	}{
+		{"invoices", "dana@harborpine.example", []Topic{TopicInvoices}, []string{
+			TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateLateFee, TemplateCreditNote}},
+		{"payments", "dana@harborpine.example", []Topic{TopicPayments}, []string{
+			TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateCardExpiring, TemplateMethodRequest}},
+		{"subscriptions", "dana@harborpine.example", []Topic{TopicSubscriptions}, []string{
+			TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateAutopayOn, TemplateAutopayRemoved,
+			TemplateSubscriptionCancelled, TemplateSubscriptionSkipped, TemplateSubscriptionEnded, TemplateSubscriptionAmount}},
+		{"quotes", "dana@harborpine.example", []Topic{TopicQuotes}, []string{
+			TemplateQuote, TemplateQuoteReminder, TemplateQuoteApproved}},
+		{"every topic", "dana@harborpine.example", Topics, about(Topics...)},
+		{"none of them", "dana@harborpine.example", nil, nil},
+		{"the address they went to", "books@harborpine.example", nil, everyKind},
+		{"that address, and every topic", "BOOKS@harborpine.example", Topics, everyKind},
+		{"the address staff's went to", sam, nil, nil},
+		{"that address, and every topic", sam, Topics, about(Topics...)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := Reader{CustomerID: c.ID, Email: tt.email, Topics: tt.reads}
+			listed, err := s.SentTo(t.Context(), r, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, sending := range listed {
+				if sending.ID != ids[sending.Template] || !slices.Equal(sending.To, []string{books}) {
+					t.Errorf("listed %+v, want the %s sent to %s alone", sending, sending.Template, books)
+				}
+				got = append(got, sending.Template)
+			}
+			want := slices.Clone(tt.want)
+			slices.Sort(got)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("listed %v\nwant %v", got, want)
+			}
+			opens := func(id uint64) bool {
+				t.Helper()
+				m, err := s.MessageTo(t.Context(), r, id)
+				if ae, ok := apierr.As(err); ok && ae.Code == apierr.CodeNotFound {
+					return false
+				}
+				if err != nil || m.ID != id {
+					t.Fatalf("opened %d as %d: %v", id, m.ID, err)
+				}
+				return true
+			}
+			for name, id := range ids {
+				if got := opens(id); got != slices.Contains(want, name) {
+					t.Errorf("the %s email opens: %v", name, got)
+				}
+			}
+			if opens(tried) {
+				t.Error("one with a member of staff on it opens")
+			}
+		})
+	}
+}
+
+// The last sendings are the last of those the person reads, however many
+// others went out after them, and a sending that went to several addresses
+// names, to somebody who reads it as it came to their own, theirs alone.
+func TestTheLastSendingsAreOfThoseTheyRead(t *testing.T) {
+	h := newHarness(t)
+	c, inv := h.harbor(models.InvoiceDue)
+	s := h.service(config.MailSMTP)
+	m := invoiceEmail(c, inv, 1)
+	m.DedupeKey = ""
+	dana := h.queue(m)
+	m.To = mail.Address{Address: "desk@harborpine.example"}
+	desk := h.queue(m)
+	for range 2 * models.MaxSendTo {
+		h.now = h.now.Add(time.Minute)
+		h.queue(Message{Template: TemplateReceipt, To: mail.Address{Address: "ap@harborpine.example"}, CustomerID: &c.ID,
+			Params: samples[TemplateReceipt]})
+	}
+	for _, tt := range []struct {
+		name  string
+		email string
+		reads []Topic
+		want  string
+	}{
+		{"who reads invoices", "nora@harborpine.example", []Topic{TopicInvoices},
+			fmt.Sprintf("%d dana@harborpine.example,desk@harborpine.example", dana)},
+		{"one it went to", "desk@harborpine.example", []Topic{TopicQuotes},
+			fmt.Sprintf("%d desk@harborpine.example", desk)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := s.SentTo(t.Context(), Reader{CustomerID: c.ID, Email: tt.email, Topics: tt.reads}, 1)
+			if err != nil || len(got) != 1 {
+				t.Fatalf("the last: %v, %v", sendingsSaid(got), err)
+			}
+			if said := fmt.Sprintf("%d %s", got[0].ID, strings.Join(got[0].To, ",")); said != tt.want {
+				t.Fatalf("the last: %s, want %s", said, tt.want)
+			}
+		})
 	}
 }

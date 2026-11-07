@@ -14,7 +14,8 @@
 // Package emails is a signed-in customer's Emails page in the portal: what
 // the person signed in gets by email from that customer, which they change
 // themselves, and the emails the company was sent, each of which opens as it
-// landed.
+// landed: those about what their role opens elsewhere in the portal, and
+// those sent to their own address (reader).
 //
 // Invoices go to the addresses on Company details, and the person's own is
 // one of them or not by their switch here. A new quote goes there too, and to
@@ -93,7 +94,7 @@ func choice(c *gin.Context) (on, ok bool) {
 // to it; how many days before each charge
 // autopay emails the account owner, 0 while it does not, and whether it
 // emails them when a charge fails; how many minutes a support code works;
-// and the last sendings to the company, the newest first.
+// and the last sendings to the company of those they read, the newest first.
 //
 // Others are the customer's other people, for an account owner, who
 // changes what they get on People: the page's Everyone else. It is null for
@@ -186,10 +187,23 @@ func newInvoiceResponse(a mail.About) *invoiceResponse {
 	return &invoiceResponse{Number: a.InvoiceNumber}
 }
 
+// reader is m, the person signed in, as they read the emails sent to
+// customer c: of each topic their role opens the pages of, and those sent to
+// their own address.
+func reader(c *models.Customer, m *models.Member) mail.Reader {
+	r := mail.Reader{CustomerID: c.ID, Email: m.Person.Email}
+	for _, t := range mail.Topics {
+		if portalsvc.Allows(m.Membership.Role, portalsvc.Capability(t)) {
+			r.Topics = append(r.Topics, t)
+		}
+	}
+	return r
+}
+
 // answer is the page for customer c as m, the person signed in, has it, as
 // each of its endpoints answers.
 func (h *Handler) answer(gc *gin.Context, c *models.Customer, m *models.Member) {
-	sent, err := h.mail.SentTo(gc.Request.Context(), c.ID, sentShown)
+	sent, err := h.mail.SentTo(gc.Request.Context(), reader(c, m), sentShown)
 	if err != nil {
 		response.Fail(gc, err)
 		return

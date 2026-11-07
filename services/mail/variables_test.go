@@ -90,6 +90,27 @@ func TestTheKindsAreInTheListsOrder(t *testing.T) {
 	}
 }
 
+// Every email to a customer says what it is about, so that the portal knows
+// who may read it: one of the topics a role reads, or a way in or a code,
+// which is each email that opens the portal or stands for the customer's
+// word, and which no role reads. One to staff has no topic, as nobody reads
+// it there.
+func TestEveryKindSaysWhoReadsIt(t *testing.T) {
+	waysIn := []string{TemplateSupportCode, TemplateAutopayLink, TemplatePortalInvite, TemplateSignInLink}
+	for _, k := range Kinds {
+		want := !k.Customer && k.Topic == "" || k.Customer && slices.Contains(Topics, k.Topic)
+		if slices.Contains(waysIn, k.Name) {
+			want = k.Topic == TopicWayIn
+		}
+		if !want {
+			t.Errorf("%s, to a customer %v, is about %q", k.Name, k.Customer, k.Topic)
+		}
+	}
+	if slices.Contains(Topics, TopicWayIn) {
+		t.Error("a way in is a topic a role reads")
+	}
+}
+
 // Every variable is named as a template writes it, record and field in
 // lower case, once in its kind, and says what it holds for the editor.
 func TestEveryVariableIsDescribed(t *testing.T) {
