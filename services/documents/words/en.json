@@ -117,6 +117,7 @@
     "total": "Invoice total",
     "paidNow": "Paid now",
     "left": "Left to pay",
+    "others": "Other invoices",
     "paidTo": "Paid to invoices",
     "credit": "Kept as account credit",
     "creditNote": "Account credit",

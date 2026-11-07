@@ -25,9 +25,10 @@ import (
 // the receipt's number, the day the money came in and the payment's number;
 // who paid and with what, stamped paid; each invoice the payment went to,
 // with its total, what this payment paid of it and what was left on it once
-// it had; what was kept as account credit, or is to be given back, when the
-// invoices took less than all of it; what was paid in all; and how it was
-// paid, with whom to ask.
+// it had, or, opened from the link to one of them, that one alone and what
+// the others were paid; what was kept as account credit, or is to be given
+// back, when the invoices took less than all of it; what was paid in all;
+// and how it was paid, with whom to ask.
 //
 // The drawing draws payments made through a payment provider, which say they
 // were paid online, or by autopay where autopay charged them: a card's
@@ -50,6 +51,12 @@ type Receipt struct {
 	Language string
 	Payment  models.Payment
 	Lines    []ReceiptLine
+	// Others is what the payment paid of invoices Lines does not name, which
+	// the receipt says as one line of its own: whoever holds the link to one
+	// invoice sees that one, and what the rest came to, so that the receipt
+	// adds up, and nothing else of them. None on any other receipt, whose
+	// Lines are every invoice the payment went to.
+	Others int64
 	// FeesOff says the customer's processing fees are waived, as they are
 	// now: their receipt says nothing of a fee the payment did not carry,
 	// neither a fee of none nor that bank payments carry none, as nothing
@@ -214,8 +221,9 @@ func (s *receiptSheet) parties() block {
 
 // lines is the receipt's table: each invoice the payment went to, with what
 // it was for under its number, its total, what this payment paid of it, and
-// what was left to pay of it then. A payment that went to no invoice, all of
-// it kept as account credit or to be given back, has none.
+// what was left to pay of it then; and what it paid of those the receipt
+// does not name, in one sum. A payment that went to no invoice, all of it
+// kept as account credit or to be given back, has none.
 func (s *receiptSheet) lines() lineTable {
 	if len(s.r.Lines) == 0 {
 		return lineTable{}
@@ -235,6 +243,9 @@ func (s *receiptSheet) lines() lineTable {
 		}
 		rows = append(rows, []column{what, money(l.Total), money(l.Paid), money(l.Left)})
 	}
+	if s.r.Others > 0 {
+		rows = append(rows, []column{{line(s.w.t("receipt.others"), body)}, nil, money(s.r.Others), nil})
+	}
 	return s.table(cols, rows)
 }
 
@@ -243,7 +254,7 @@ func (s *receiptSheet) lines() lineTable {
 // what it came to, less what its lines say it paid them. What has become of
 // it since does not change it.
 func (s *receiptSheet) credit() int64 {
-	kept := s.r.Payment.Amount
+	kept := s.r.Payment.Amount - s.r.Others
 	for _, l := range s.r.Lines {
 		kept -= l.Paid
 	}
@@ -264,7 +275,7 @@ func (s *receiptSheet) back() bool { return s.r.Payment.LeftOver == models.LeftG
 // is none (FeesOff); and what was paid in all, or charged, for a card.
 func (s *receiptSheet) totals() block {
 	p := s.r.Payment
-	var paid int64
+	paid := s.r.Others
 	for _, l := range s.r.Lines {
 		paid += l.Paid
 	}

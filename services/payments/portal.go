@@ -159,7 +159,7 @@ func (s *Service) PortalReceipt(ctx context.Context, c models.Customer, number s
 	if err != nil {
 		return nil, err
 	}
-	return s.drawReceipt(ctx, s.db, p)
+	return s.drawReceipt(ctx, s.db, p, 0)
 }
 
 // PortalPayment is customer c's payment numbered number as the page after

@@ -361,6 +361,42 @@ func TestPayingByALinkRefused(t *testing.T) {
 		body: payingByLink(bsent.Balance, cardPays)}), http.StatusServiceUnavailable, "unavailable")
 }
 
+// A check that paid two invoices has, by the link to one of them, a receipt
+// that names that one, with what the other was paid in one sum; the page the
+// link opens says nothing of the other either. The customer signed in reads
+// the receipt whole.
+func TestAnInvoicesLinkTellsOfThatInvoiceAlone(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	first, second := sentDraft(t, a, sam), sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(first.Total+5000, first.Number, first.Total, second.Number, 5000)}), http.StatusCreated, "")
+	var p models.Payment
+	if err := a.db.Take(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	theirs := "/api/v1/links/" + tokenOf(t, a.emailed()[0])
+	rec := a.do(request{method: http.MethodGet, path: theirs})
+	expect(t, rec, http.StatusOK, "")
+	if body := rec.Body.String(); !strings.Contains(body, first.Number) || strings.Contains(body, second.Number) {
+		t.Fatalf("the link to %s opens %s", first.Number, body)
+	}
+	receipt := func(path string, cookie *http.Cookie) string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path, cookie: cookie})
+		expect(t, rec, http.StatusOK, "")
+		return pdfText(t, rec.Body.Bytes())
+	}
+	if said := receipt(theirs+"/receipts/"+p.Number, nil); !strings.Contains(said, first.Number) ||
+		strings.Contains(said, second.Number) || !strings.Contains(said, "Other invoices") || !strings.Contains(said, "$50.00") {
+		t.Errorf("by the link to %s, the receipt says %q", first.Number, said)
+	}
+	if said := receipt("/api/v1/portal/payments/"+p.Number+"/receipt", a.kestrelSignedIn()); !strings.Contains(said, first.Number) ||
+		!strings.Contains(said, second.Number) || strings.Contains(said, "Other invoices") {
+		t.Errorf("signed in, the receipt says %q", said)
+	}
+}
+
 // A link whose customer cannot be read pays nothing, and says only that
 // something went wrong.
 func TestPayingByALinkWhenTheDatabaseFails(t *testing.T) {
