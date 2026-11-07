@@ -159,7 +159,7 @@ func TestAPersonStaffCannotAdd(t *testing.T) {
 	if _, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.Archive(t.Context(), sam, kestrel.Slug); err != nil {
+	if _, err := w.svc.Archive(t.Context(), admin, kestrel.Slug); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {

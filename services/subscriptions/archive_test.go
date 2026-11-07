@@ -27,6 +27,10 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
+// biller is sam as the customers service is told of a role that bills, which
+// ending a customer's subscriptions with the archive takes.
+var biller = customers.Who{Actor: sam, Bills: true}
+
 // archiving is the customers service as main builds it, which ends a
 // customer's subscriptions as they are archived.
 func (w *world) archiving() *customers.Service {
@@ -40,7 +44,7 @@ func (w *world) archiving() *customers.Service {
 // cannot be.
 func (w *world) archived(t *testing.T, slug string) {
 	t.Helper()
-	if c, err := w.archiving().Archive(t.Context(), sam, slug); err != nil || c.ArchivedAt == nil {
+	if c, err := w.archiving().Archive(t.Context(), biller, slug); err != nil || c.ArchivedAt == nil {
 		t.Fatalf("Archive = %+v, %v", c, err)
 	}
 }
@@ -194,7 +198,7 @@ func TestArchivingThatFailsEndsNothing(t *testing.T) {
 			before := w.made(t)
 			t.Run("failing", func(t *testing.T) {
 				testsupport.Fail(t, w.db, tt.fault)
-				_, err := w.archiving().Archive(t.Context(), sam, "harbor-and-pine-dental")
+				_, err := w.archiving().Archive(t.Context(), biller, "harbor-and-pine-dental")
 				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
 					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
 				}

@@ -117,7 +117,7 @@ func TestWhomAnOwnerCannotAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 	ivy, _ := w.owner(t, kestrel.ID)
-	if _, err := w.svc.Archive(t.Context(), sam, kestrel.Slug); err != nil {
+	if _, err := w.svc.Archive(t.Context(), admin, kestrel.Slug); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
@@ -304,7 +304,7 @@ func TestWhatAnOwnerCannotChangeOrRemove(t *testing.T) {
 	}
 	jamieAt := audit.Person(added.Person, hp.ID)
 	ivy, ivyID := w.owner(t, kestrel.ID)
-	if _, err := w.svc.Archive(t.Context(), sam, kestrel.Slug); err != nil {
+	if _, err := w.svc.Archive(t.Context(), admin, kestrel.Slug); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {

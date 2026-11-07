@@ -23,8 +23,9 @@ import "github.com/gin-gonic/gin"
 // every customer on the list who never signed in, at once; records may read
 // what happened with them; and viewAs may open the portal as their contact,
 // or any other of their people who can sign in, sees it. Giving somebody a
-// sign-in, or one that does more, takes staff.GiveSignIns besides, which
-// depends on what is sent, so the service is told of it (who).
+// sign-in, or one that does more, takes staff.GiveSignIns besides, and
+// archiving a customer with a subscription staff.SendInvoices: each depends
+// on what is sent or on the customer, so the service is told of both (who).
 func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	see.GET("/customers", h.getCustomers)
 	see.GET("/customers/:slug", h.getCustomer)

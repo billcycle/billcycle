@@ -1636,6 +1636,32 @@ describe("the side card's subscription", () => {
     expect(line().exists()).toBe(false);
   });
 
+  it("greys out archiving a customer with a subscription for a role that does not bill, saying why", async () => {
+    const button = () => wrapper!.findAll("button").find((b) => b.text() === "Archive customer")!;
+    const why = "Only Admins and Billing can archive a customer with a subscription, as archiving ends it for good.";
+    const biller: Staff = { ...staff, role: "billing", permissions: [...staff.permissions, "invoices.send"] };
+    const theirs = (status: ListedSubscription["status"]) => ({
+      ...harborAccount,
+      subscription: { ...care, status },
+    });
+    for (const [me, account, held] of [
+      [staff, theirs("active"), true],
+      [staff, theirs("scheduled"), true],
+      [staff, theirs("paused"), true],
+      [staff, theirs("ended"), false],
+      [staff, { ...harborAccount, subscription: null }, false],
+      [biller, theirs("active"), false],
+    ] as [Staff, Account, boolean][]) {
+      await open(EDIT, me, { [ACCOUNT]: account });
+      const said = wrapper!.find('[data-test="archive-held"]');
+      expect([button().attributes("disabled"), button().attributes("title"), said.exists() && said.text()]).toEqual(
+        held ? ["", why, why] : [undefined, undefined, false],
+      );
+      expect(said.exists() && said.find(".bi-lock").exists()).toBe(held);
+      wrapper!.unmount();
+    }
+  });
+
   it("says the next customer's when the form moves to them", async () => {
     const router = await open(EDIT, admin, {
       [ACCOUNT]: { ...harborAccount, subscription: care },

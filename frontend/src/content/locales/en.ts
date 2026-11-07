@@ -3568,6 +3568,8 @@ export const en = {
     archiveAbout:
       "Archiving keeps their invoices and payments, takes them off the lists, and ends their subscriptions. It can be undone.",
     archive: "Archive customer",
+    // Under it, greyed out, for somebody whose role sends no invoices, while the customer has a subscription.
+    archiveHeld: "Only Admins and Billing can archive a customer with a subscription, as archiving ends it for good.",
     archivedAbout: "Archived on {date}. Bringing them back puts them on the lists again.",
     // A name or an email another customer has.
     already: "{name} is already a customer.",

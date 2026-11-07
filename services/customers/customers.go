@@ -308,18 +308,20 @@ func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id
 
 // Archive takes a customer off the lists, keeping their invoices and
 // payments, and ends their subscriptions, in the same transaction: nobody
-// archived is billed. A customer archived already stays as they are.
-func (s *Service) Archive(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
+// archived is billed. A subscription ended stays ended, so a customer with
+// one that has not is only archived by a role that bills (Who.Bills), as
+// ending one takes. A customer archived already stays as they are.
+func (s *Service) Archive(ctx context.Context, by Who, slug string) (*models.Customer, error) {
 	return s.setArchived(ctx, by, slug, true)
 }
 
 // Restore puts an archived customer back on the lists. The subscriptions
 // archiving ended stay ended: billing them again is a new subscription.
 func (s *Service) Restore(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
-	return s.setArchived(ctx, by, slug, false)
+	return s.setArchived(ctx, Who{Actor: by}, slug, false)
 }
 
-func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, archived bool) (*models.Customer, error) {
+func (s *Service) setArchived(ctx context.Context, by Who, slug string, archived bool) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var err error
@@ -328,6 +330,17 @@ func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, 
 		}
 		if c.Archived() == archived {
 			return nil
+		}
+		if archived && !by.Bills {
+			var n int64
+			if err := tx.WithContext(ctx).Model(&models.Subscription{}).
+				Where("customer_id = ? AND status <> ?", c.ID, models.SubscriptionEnded).Count(&n).Error; err != nil {
+				return fmt.Errorf("find whether the customer has a subscription: %w", err)
+			}
+			if n > 0 {
+				return apierr.Forbidden("Only Admins and Billing can archive a customer with a subscription, " +
+					"as archiving ends it for good.")
+			}
 		}
 		now := s.now()
 		action, verb := ActionRestored, "restore"
@@ -340,7 +353,7 @@ func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, 
 			return fmt.Errorf("%s the customer: %w", verb, err)
 		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: action, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
+			Actor: by.Actor, Action: action, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
 		}); err != nil {
 			return err
 		}
@@ -349,7 +362,7 @@ func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, 
 		if !archived || s.subscriptions == nil {
 			return nil
 		}
-		return s.subscriptions.EndAll(ctx, tx, by, c.ID)
+		return s.subscriptions.EndAll(ctx, tx, by.Actor, c.ID)
 	})
 	if err != nil {
 		return nil, err

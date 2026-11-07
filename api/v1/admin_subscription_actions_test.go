@@ -49,6 +49,51 @@ func TestArchivingACustomerEndsTheirSubscription(t *testing.T) {
 	}
 }
 
+// Ending a subscription takes a role that sends invoices, and so does
+// archiving a customer who has one: Staff are refused, in words that say
+// whose it is to do, and it goes on. With it ended, and for a customer with
+// none, archiving is Staff's as it was, and bringing them back is too.
+func TestStaffArchiveNoCustomerWithASubscription(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	made := decode[subscriptionBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions",
+		cookie: sam, body: careBody("kestrel-law", firstOfMonths(2))}))
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	a.member("lee", "Lee Chan", models.RoleBilling, leePassword)
+	a.member("pat", "Pat Doyle", models.RoleStaff, patPassword)
+	lee, pat := a.signIn("lee", leePassword, computerUA), a.signIn("pat", patPassword, computerUA)
+	kestrel := "/api/v1/admin/customers/kestrel-law/archive"
+
+	rec := a.do(request{method: http.MethodPut, path: kestrel, cookie: pat})
+	expect(t, rec, http.StatusForbidden, "forbidden")
+	if got := decode[errorBody](t, rec).Error; got != "Only Admins and Billing can archive a customer with a "+
+		"subscription, as archiving ends it for good." {
+		t.Errorf("refused as %q", got)
+	}
+	var sub models.Subscription
+	if err := a.db.Take(&sub, made.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if sub.Status != models.SubscriptionScheduled || sub.NextRunOn == nil {
+		t.Fatalf("refused, and the subscription is %s, its next run %v", sub.Status, sub.NextRunOn)
+	}
+
+	harbor := "/api/v1/admin/customers/harbor-pine-dental/archive"
+	for _, tt := range []struct {
+		name string
+		req  request
+	}{
+		{"Staff archive a customer with none", request{method: http.MethodPut, path: harbor, cookie: pat}},
+		{"and bring them back", request{method: http.MethodDelete, path: harbor, cookie: pat}},
+		{"Billing archive the one with it", request{method: http.MethodPut, path: kestrel, cookie: lee}},
+		{"Staff bring them back", request{method: http.MethodDelete, path: kestrel, cookie: pat}},
+		{"and archive them, with it ended", request{method: http.MethodPut, path: kestrel, cookie: pat}},
+	} {
+		t.Run(tt.name, func(t *testing.T) { expect(t, a.do(tt.req), http.StatusOK, "") })
+	}
+}
+
 // Staff start a scheduled subscription now, pause and resume it, skip a run,
 // make one ahead of its day and end it, from its page, and each answers with
 // the page as it left it, its history saying so; the customer is emailed of

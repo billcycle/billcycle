@@ -621,7 +621,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	w.clock = now.Add(time.Hour)
 
 	for range 2 {
-		got, err := w.svc.Archive(t.Context(), sam, c.Slug)
+		got, err := w.svc.Archive(t.Context(), admin, c.Slug)
 		if err != nil || got.ArchivedAt == nil || !got.ArchivedAt.Equal(w.clock) || !got.Archived() {
 			t.Fatalf("Archive = %+v, %v", got, err)
 		}
@@ -642,7 +642,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	if want := []string{customers.ActionAdded, customers.ActionArchived, customers.ActionRestored}; !slices.Equal(actions, want) {
 		t.Errorf("actions %q, want %q", actions, want)
 	}
-	if _, err := w.svc.Archive(t.Context(), sam, "nobody"); err == nil {
+	if _, err := w.svc.Archive(t.Context(), admin, "nobody"); err == nil {
 		t.Error("archived a customer nobody has")
 	}
 }
@@ -679,7 +679,7 @@ func TestArchivingEndsTheSubscriptions(t *testing.T) {
 	subs := &ending{fail: testsupport.ErrInjected}
 	w.svc.ArchiveWith(subs)
 
-	if _, err := w.svc.Archive(t.Context(), sam, c.Slug); !errors.Is(err, testsupport.ErrInjected) {
+	if _, err := w.svc.Archive(t.Context(), admin, c.Slug); !errors.Is(err, testsupport.ErrInjected) {
 		t.Fatalf("got %v, want the subscriptions' failure", err)
 	}
 	if got := w.stored(t, c.ID); got.ArchivedAt != nil || len(w.entries(t)) != 1 {
@@ -687,7 +687,7 @@ func TestArchivingEndsTheSubscriptions(t *testing.T) {
 	}
 
 	subs.fail = nil
-	if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
+	if _, err := w.svc.Archive(t.Context(), admin, c.Slug); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.svc.Restore(t.Context(), sam, c.Slug); err != nil {
@@ -697,4 +697,81 @@ func TestArchivingEndsTheSubscriptions(t *testing.T) {
 	if want := []string{asked, asked}; !slices.Equal(subs.asked, want) {
 		t.Errorf("the subscriptions were asked %q, want %q", subs.asked, want)
 	}
+}
+
+// Archiving ends a customer's subscriptions for good, which takes a role that
+// bills. So a customer with one that has not ended, whatever it is doing, is
+// archived by such a role alone, and stays as they are otherwise; with none
+// left, they are archived by whoever changes customers. Bringing them back
+// starts nothing, and is anybody's of those.
+func TestWhoArchivesACustomerWithASubscription(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// theirs are how the customer's subscriptions stand, and others
+		// how another customer's do.
+		theirs, others []string
+		held           bool
+	}{
+		{"none", nil, nil, false},
+		{"another customer's", nil, []string{models.SubscriptionActive}, false},
+		{"active", []string{models.SubscriptionActive}, nil, true},
+		{"scheduled", []string{models.SubscriptionScheduled}, nil, true},
+		{"paused", []string{models.SubscriptionPaused}, nil, true},
+		{"ended", []string{models.SubscriptionEnded, models.SubscriptionEnded}, nil, false},
+		{"one ended and one active", []string{models.SubscriptionEnded, models.SubscriptionActive}, nil, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, oneCurrency())
+			subs := &ending{}
+			w.svc.ArchiveWith(subs)
+			c := w.add(t, harbor())
+			other := w.add(t, customers.Input{Name: "Kestrel Law", Email: "billing@kestrel.example"})
+			for id, all := range map[uint64][]string{c.ID: tt.theirs, other.ID: tt.others} {
+				for _, status := range all {
+					if err := w.db.Create(&models.Subscription{CustomerID: id, Name: "Managed IT", Status: status,
+						CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			before := w.snapshot(t)
+			_, err := w.svc.Archive(t.Context(), pat, c.Slug)
+			if tt.held {
+				var ae *apierr.Error
+				if !errors.As(err, &ae) || ae.Code != apierr.CodeForbidden || ae.Message != "Only Admins and Billing can "+
+					"archive a customer with a subscription, as archiving ends it for good." {
+					t.Fatalf("= %v, want it refused", err)
+				}
+				if w.snapshot(t) != before || len(subs.asked) != 0 {
+					t.Fatalf("a refused archive changed something, or ended %q", subs.asked)
+				}
+				_, err = w.svc.Archive(t.Context(), admin, c.Slug)
+			}
+			if err != nil || w.stored(t, c.ID).ArchivedAt == nil || len(subs.asked) != 1 {
+				t.Fatalf("archived with %v, ending %q", err, subs.asked)
+			}
+			// Archived already, there is nothing to refuse.
+			if _, err := w.svc.Archive(t.Context(), pat, c.Slug); err != nil {
+				t.Fatalf("again: %v", err)
+			}
+			if _, err := w.svc.Restore(t.Context(), pat.Actor, c.Slug); err != nil {
+				t.Fatalf("bringing them back: %v", err)
+			}
+		})
+	}
+
+	t.Run("not read", func(t *testing.T) {
+		w := newWorld(t, oneCurrency())
+		c := w.add(t, harbor())
+		t.Run("failing", func(t *testing.T) {
+			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"})
+			if _, err := w.svc.Archive(t.Context(), pat, c.Slug); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), "find whether the customer has a subscription") {
+				t.Fatalf("= %v, want the failure", err)
+			}
+		})
+		if w.stored(t, c.ID).ArchivedAt != nil {
+			t.Fatal("the failure archived the customer")
+		}
+	})
 }

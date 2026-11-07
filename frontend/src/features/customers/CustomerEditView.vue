@@ -657,6 +657,11 @@ const sideSubState = computed(() => {
   const s = sideSub.value;
   return s && (standing(s) !== "active" || s.more > 0) ? words.subscription(s) : "";
 });
+// Archiving ends their subscriptions for good, which takes a role that sends invoices. So while one of them has not
+// ended (the one shown has ended only when none is left), Archive customer is greyed out for any other role, with why.
+const archiveHeld = computed(
+  () => sideSub.value !== null && sideSub.value.status !== "ended" && !session.can("invoices.send"),
+);
 
 // ---- the portal
 // Who signs in is the contact, or the email alone when the customer names none; the line under them says the address,
@@ -1409,11 +1414,15 @@ function turnedOff(now: StaffAutopay): void {
               <button
                 type="button"
                 class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-2"
-                :disabled="archiving.busy.value"
+                :disabled="archiving.busy.value || archiveHeld"
+                :title="archiveHeld ? t('customers.archiveHeld') : undefined"
                 @click="archiving.run()"
               >
                 <i class="bi bi-archive" aria-hidden="true"></i>{{ t("customers.archive") }}
               </button>
+              <p v-if="archiveHeld" class="small text-body-secondary mt-2 mb-0" data-test="archive-held">
+                <i class="bi bi-lock me-1" aria-hidden="true"></i>{{ t("customers.archiveHeld") }}
+              </p>
             </template>
             <div v-if="sideError" class="alert alert-danger small mt-3 mb-0" role="alert">{{ sideError }}</div>
           </div>

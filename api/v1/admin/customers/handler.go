@@ -64,10 +64,10 @@ func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *por
 }
 
 // who is the member of staff changing a customer, as the service weighs what
-// their role lets them give the customer's people.
+// their role lets them give the customer's people, and end of its billing.
 func who(c *gin.Context) custsvc.Who {
 	p, _ := middlewares.Staff(c)
-	return custsvc.Who{Actor: p.Actor(), SignIns: p.Can(staff.GiveSignIns)}
+	return custsvc.Who{Actor: p.Actor(), SignIns: p.Can(staff.GiveSignIns), Bills: p.Can(staff.SendInvoices)}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a

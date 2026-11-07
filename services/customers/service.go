@@ -60,13 +60,14 @@ const (
 func TermsOffered() []int { return slices.Clone(settings.PaymentTermsDays) }
 
 // Who is the member of staff changing a customer, as their session says:
-// whom the trail names, and whether their role lets them give its people a
-// sign-in to the portal, or one that does more (SignIns). Whoever changes
-// customers changes the rest without it: their details, what each of their
-// people gets by email, and those who only get copies.
+// whom the trail names, whether their role lets them give its people a
+// sign-in to the portal, or one that does more (SignIns), and whether it lets
+// them bill it, and so end its subscriptions (Bills), as archiving it does.
+// Whoever changes customers changes the rest without either: their details,
+// what each of their people gets by email, and those who only get copies.
 type Who struct {
 	audit.Actor
-	SignIns bool
+	SignIns, Bills bool
 }
 
 // Settings is where the service reads the business's rules: the currency or

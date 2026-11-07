@@ -16,15 +16,14 @@ package customers
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
 // putArchive archives a customer: off the lists, with everything they have
-// kept. Archiving one archived already changes nothing.
+// kept, their subscriptions ended, which takes a role that bills while there
+// is one to end. Archiving one archived already changes nothing.
 func (h *Handler) putArchive(c *gin.Context) {
-	p, _ := middlewares.Staff(c)
-	archived, err := h.customers.Archive(c.Request.Context(), p.Actor(), c.Param("slug"))
+	archived, err := h.customers.Archive(c.Request.Context(), who(c), c.Param("slug"))
 	if err != nil {
 		response.Fail(c, err)
 		return
