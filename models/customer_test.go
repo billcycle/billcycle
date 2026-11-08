@@ -58,13 +58,15 @@ func TestPortalStanding(t *testing.T) {
 // An email to the customer's own address reaches their contact, by the name
 // the customer's form gives them, however the address is written; one to
 // another of the customer's people reaches them by theirs, unless they are
-// known by their address alone; one to any other address reaches nobody
-// known by name.
+// known by their address alone, or by what an account owner called them; one
+// to any other address reaches nobody known by name.
 func TestNameAt(t *testing.T) {
 	members := []Member{
 		{Person: Person{Name: "Ines Duarte", Email: "ines@copperline.example"}, Membership: Membership{Contact: true}},
 		{Person: Person{Name: "Rui Costa", Email: "rui@copperline.example"}},
 		{Person: Person{Name: "ap@copperline.example", Email: "ap@copperline.example"}},
+		{Person: Person{Name: "Priya Raman", Email: "priya@raman.example", EmailKey: "priya@raman.example"},
+			Membership: Membership{KnownAs: "Our lawyer"}},
 	}
 	tests := []struct {
 		name, contact, address, want string
@@ -74,6 +76,7 @@ func TestNameAt(t *testing.T) {
 		{"a contact with no name", "", "ines@copperline.example", ""},
 		{"another of their people", "Ines Duarte", "Rui@Copperline.example", "Rui Costa"},
 		{"one known by their address", "Ines Duarte", "ap@copperline.example", ""},
+		{"one an owner added", "Ines Duarte", "Priya@Raman.example", "Our lawyer"},
 		{"an address nobody has", "Ines Duarte", "accounts@copperline.example", ""},
 		{"no address", "Ines Duarte", "", ""},
 	}
@@ -138,6 +141,17 @@ func TestQuotesTo(t *testing.T) {
 				t.Errorf("ReceiptsTo() = %s, want %s", got, tt.want)
 			}
 		})
+	}
+}
+
+// What goes to somebody an account owner added goes to the address as the
+// customer has it, not as the business wrote it for another.
+func TestWhereOneAnOwnerAddedIsSentThings(t *testing.T) {
+	c := Customer{SendTo: []string{"office@hp.example"}}
+	priya := Member{Person: Person{Email: "Priya@Raman.example", EmailKey: "priya@raman.example"},
+		Membership: Membership{KnownAs: "Our lawyer"}}
+	if got := fmt.Sprint(c.ReceiptsTo([]Member{priya})); got != "[priya@raman.example office@hp.example]" {
+		t.Errorf("ReceiptsTo() = %s", got)
 	}
 }
 

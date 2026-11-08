@@ -228,13 +228,14 @@ func TestChangingWhatAPersonIs(t *testing.T) {
 	harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
 	m := join(t, gdb, harbor, newPerson(t, gdb, "Jamie Cole", "jamie.cole@bookkeeping.example"), models.MemberPays, false)
 	m.Role, m.Title, m.Contact = models.MemberOwner, "Outside bookkeeper", true
-	m.ReceiptsOff, m.QuotesOff, m.RemindersOff = true, true, true
+	m.ReceiptsOff, m.QuotesOff, m.RemindersOff, m.KnownAs = true, true, true, "Our bookkeeper"
 	if err := people.Change(t.Context(), gdb, m, later); err != nil {
 		t.Fatal(err)
 	}
 	got, err := people.MembershipOf(t.Context(), gdb, harbor.ID, m.PersonID, false)
 	if err != nil || got.Role != models.MemberOwner || got.Title != "Outside bookkeeper" || !got.Contact ||
-		!got.ReceiptsOff || !got.QuotesOff || !got.RemindersOff || !got.UpdatedAt.Equal(later) || !got.CreatedAt.Equal(now) {
+		!got.ReceiptsOff || !got.QuotesOff || !got.RemindersOff || got.KnownAs != "Our bookkeeper" ||
+		!got.UpdatedAt.Equal(later) || !got.CreatedAt.Equal(now) {
 		t.Fatalf("saved %+v, %v", got, err)
 	}
 	// Each turned off again is saved as off, which is a column's zero.
@@ -299,6 +300,42 @@ func TestACustomersPeople(t *testing.T) {
 			t.Fatalf("OfCustomers() = %v, %v, want nothing, unasked", got, err)
 		}
 	})
+}
+
+// The portal lists a customer's people as the customer knows them, in the
+// order of those names: somebody an account owner added is where the name
+// typed puts them, until they come.
+func TestACustomersPeopleAsItKnowsThem(t *testing.T) {
+	member := func(id uint64, name, email string, at models.Membership) models.Member {
+		at.ID, at.PersonID = id, id
+		return models.Member{Person: models.Person{ID: id, Name: name, Email: email, EmailKey: utils.FoldEmail(email)}, Membership: at}
+	}
+	all := []models.Member{
+		member(1, "Dana Whitlock", "office@harborpine.example", models.Membership{Contact: true}),
+		member(2, "Aaron Abel", "Aaron@abel.example", models.Membership{KnownAs: "Zed at the bank"}),
+		member(3, "Jamie Cole", "jamie.cole@bookkeeping.example", models.Membership{}),
+		member(4, "Bea Lund", "Bea@lund.example", models.Membership{KnownAs: "Yusuf", VisitedAt: &later}),
+		member(5, "Aaron Adler", "zoe@adler.example", models.Membership{KnownAs: "zoe@adler.example"}),
+	}
+	said := func(all []models.Member) string {
+		var out []string
+		for _, m := range all {
+			out = append(out, fmt.Sprintf("%d %s <%s>", m.Membership.ID, m.Person.Named(), m.Person.Email))
+		}
+		return strings.Join(out, "; ")
+	}
+	want := "1 Dana Whitlock <office@harborpine.example>; 4 Bea Lund <Bea@lund.example>; " +
+		"3 Jamie Cole <jamie.cole@bookkeeping.example>; 2 Zed at the bank <aaron@abel.example>; 5  <zoe@adler.example>"
+	before := said(all)
+	if got := said(people.Known(all)); got != want {
+		t.Errorf("the customer knows them as %s\nwant %s", got, want)
+	}
+	if said(all) != before {
+		t.Errorf("the people read were changed: %s", said(all))
+	}
+	if got := people.Known(nil); len(got) != 0 {
+		t.Errorf("nobody is known as %v", got)
+	}
 }
 
 // The contact is the customer's form's: made, or found, at its address,

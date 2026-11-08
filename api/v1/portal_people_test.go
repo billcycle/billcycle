@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -101,9 +102,11 @@ func (a *api) invitedBy(customerID uint64) (by string, added bool) {
 // adds Jamie Cole, a bookkeeper who pays for Kestrel Law already, whom the
 // invitation, saying Dana added her, signs in with both accounts to switch
 // between; and the front desk, who only gets copies, and is invited to
-// nothing. Dana changes what Jamie can do and gets, but not her name, which
-// is hers at Kestrel too, nor Dana's own place; and takes her off, which
-// leaves her Kestrel's. Each change is on the customer's Activity as Dana's.
+// nothing. Until Jamie comes, she is what Dana called her, and nothing says
+// she pays for anybody else; then she is who she is. Dana changes what she
+// can do and gets, but not her name, which is hers at Kestrel too, nor
+// Dana's own place; and takes her off, which leaves her Kestrel's. Each
+// change is on the customer's Activity as Dana's.
 func TestThePortalsPeople(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -133,7 +136,7 @@ func TestThePortalsPeople(t *testing.T) {
 	}})
 	expect(t, rec, http.StatusCreated, "")
 	jamie := decode[portalPersonBody](t, rec)
-	if jamie.Name != "Jamie Cole" || !jamie.SignsIn || jamie.Elsewhere != "pays" || !jamie.NameFixed || jamie.You ||
+	if jamie.Name != "J. Cole" || !jamie.SignsIn || jamie.Elsewhere != "" || jamie.NameFixed || jamie.You ||
 		jamie.VisitedAt != nil {
 		t.Fatalf("added %s", rec.Body)
 	}
@@ -153,23 +156,32 @@ func TestThePortalsPeople(t *testing.T) {
 	}}), http.StatusCreated, "")
 	if got := list().said(); !slices.Equal(got, []string{
 		"Dana Whitfield <billing@harborpine.example> owner you contact fixed invoices receipts quotes reminders",
-		"Dr. Nora Fields <nora@fields.example> pays fixed elsewhere signs_in quotes",
 		"Front desk <frontdesk@harborpine.example> email invoices",
-		"Jamie Cole <jamie.cole@bookkeeping.example> pays fixed elsewhere pays invoices receipts reminders",
+		"J. Cole <jamie.cole@bookkeeping.example> pays invoices receipts reminders",
+		" <nora@fields.example> pays quotes",
 	}) {
 		t.Fatalf("the people: %q", got)
 	}
 
-	// Jamie signs in with the invitation, and has both accounts.
-	link, _ := a.signInLinkOf(hp.ID, "portal_invite")
-	_, token, _ := strings.Cut(link, "#")
-	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}})
+	// Nora and Jamie sign in, Jamie with the invitation, and has both
+	// accounts.
+	a.personSignIn(hp.ID, "nora@fields.example")
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"token": a.invitationOf("jamie.cole@bookkeeping.example")}})
 	expect(t, rec, http.StatusCreated, "")
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/accounts", cookie: portalCookie(rec)})
 	expect(t, rec, http.StatusOK, "")
 	if l := decode[accountsBody](t, rec); len(l.Items) != 2 || l.Items[0].Name != "Harbor & Pine Dental" ||
 		l.Items[1].Name != "Kestrel Law" {
 		t.Fatalf("Jamie's accounts: %s", rec.Body)
+	}
+	if got := list().said(); !slices.Equal(got, []string{
+		"Dana Whitfield <billing@harborpine.example> owner you contact fixed invoices receipts quotes reminders",
+		"Dr. Nora Fields <nora@fields.example> pays fixed elsewhere signs_in quotes",
+		"Front desk <frontdesk@harborpine.example> email invoices",
+		"Jamie Cole <jamie.cole@bookkeeping.example> pays fixed elsewhere pays invoices receipts reminders",
+	}) {
+		t.Fatalf("the people, once both came: %q", got)
 	}
 
 	path := fmt.Sprintf("/api/v1/portal/people/%d", jamie.ID)
@@ -241,6 +253,96 @@ func TestThePortalsPeople(t *testing.T) {
 		"Dana Whitfield portal.invited",
 	}; !slices.Equal(did[:len(want)], want) {
 		t.Fatalf("the trail: %q", did)
+	}
+}
+
+// invitationOf is the token in the invitation queued last to address.
+func (a *api) invitationOf(address string) string {
+	a.t.Helper()
+	var e models.Email
+	if err := a.db.Where("to_address = ? AND template = ?", address, "portal_invite").Order("id DESC").
+		Take(&e).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	raw, err := a.keys.OpenParams(e.ParamsSealed)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	var params struct {
+		Link string `json:"link"`
+	}
+	if err := json.Unmarshal(raw, &params); err != nil {
+		a.t.Fatal(err)
+	}
+	_, token, _ := strings.Cut(params.Link, "#")
+	return token
+}
+
+// An account owner who types an address is answered the same whether the
+// business knows it, as the person of another customer, or not: by People, on
+// adding, listing and changing them, and by every other page of the portal
+// that names the company's people or shows an email they were sent. All
+// that tells the two apart is the ID.
+func TestAnAddressTheBusinessKnowsAndOneItDoesNot(t *testing.T) {
+	// Only what is the answer's own is left out: which record it is, and when.
+	own := regexp.MustCompile(`"id":\d+|"[a-z]*_?at":"[^"]*"`)
+	told := func(t *testing.T, address string) []string {
+		a := newAPI(t, "http://localhost:8080")
+		sam := billing(t, a)
+		hp := a.harborCustomer()
+		if err := a.db.Model(a.joins(hp, "Priya Raman", "Priya@Raman-Counsel.example", models.MemberQuotes)).
+			Update("firm", "Raman Counsel").Error; err != nil {
+			t.Fatal(err)
+		}
+		maya := a.kestrelSignedIn()
+		var out []string
+		ask := func(method, path string, body any, status int) *httptest.ResponseRecorder {
+			t.Helper()
+			rec := a.do(request{method: method, path: "/api/v1/portal/" + path, cookie: maya, body: body})
+			expect(t, rec, status, "")
+			said := own.ReplaceAllString(rec.Body.String(), "")
+			out = append(out, method+" "+strings.ReplaceAll(said, address, "ADDRESS"))
+			return rec
+		}
+		person := map[string]any{"name": "Our lawyer", "email": address, "role": "quotes", "receipts": true, "invoices": true}
+		id := decode[portalPersonBody](t, ask(http.MethodPost, "people", person, http.StatusCreated)).ID
+		ask(http.MethodGet, "people", nil, http.StatusOK)
+		person["name"], person["quotes"] = "Counsel", true
+		ask(http.MethodPut, fmt.Sprintf("people/%d", id), person, http.StatusOK)
+		ask(http.MethodGet, "people", nil, http.StatusOK)
+
+		sent := sentDraft(t, a, sam)
+		paid := checkBody(sent.Total, sent.Number, sent.Total)
+		paid["email_receipt"] = true
+		expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: paid}),
+			http.StatusCreated, "")
+		ask(http.MethodGet, "emails", nil, http.StatusOK)
+		var receipt models.Email
+		if err := a.db.Where("template = ? AND to_address = ?", "receipt", address).Take(&receipt).Error; err != nil {
+			t.Fatal(err)
+		}
+		rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/portal/emails/%d", receipt.ID), cookie: maya})
+		expect(t, rec, http.StatusOK, "")
+		if m := decode[portalMessageBody](t, rec); m.ToName != "Counsel" {
+			t.Errorf("the receipt is to %q", m.ToName)
+		} else {
+			out = append(out, m.ToName+" "+strings.ReplaceAll(m.HTML, address, "ADDRESS"))
+		}
+		for _, page := range []string{"account", "quotes"} {
+			if body := ask(http.MethodGet, page, nil, http.StatusOK).Body.String(); !strings.Contains(body, "Counsel") {
+				t.Errorf("%s names nobody: %s", page, body)
+			}
+		}
+		return out
+	}
+	known, unknown := told(t, "priya@raman-counsel.example"), told(t, "nobody@raman-counsel.example")
+	for i := range known {
+		if known[i] != unknown[i] {
+			t.Errorf("of the one the business knows:\n%s\nof the other:\n%s", known[i], unknown[i])
+		}
+		if strings.Contains(known[i], "Priya") {
+			t.Errorf("the owner is told her name: %s", known[i])
+		}
 	}
 }
 

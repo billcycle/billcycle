@@ -103,12 +103,12 @@ func Join(ctx context.Context, tx *gorm.DB, customerID uint64, p *models.Person,
 }
 
 // Change saves through tx what m says its person is at their customer: their
-// role, title and switches, and whether they are the contact, as changed at
-// now.
+// role, title and switches, whether they are the contact, and what the
+// customer calls them, as changed at now.
 func Change(ctx context.Context, tx *gorm.DB, m *models.Membership, now time.Time) error {
 	m.UpdatedAt = now
 	if err := tx.WithContext(ctx).Model(m).
-		Select("role", "contact", "title", "receipts_off", "quotes_off", "reminders_off", "updated_at").
+		Select("role", "contact", "title", "receipts_off", "quotes_off", "reminders_off", "known_as", "updated_at").
 		Updates(m).Error; err != nil {
 		return fmt.Errorf("change what the person is at the customer: %w", err)
 	}
@@ -335,6 +335,18 @@ func OfCustomers(ctx context.Context, q *gorm.DB, ids []uint64) (map[uint64][]mo
 		slices.SortFunc(out[id], inOrder)
 	}
 	return out, nil
+}
+
+// Known is all, a customer's people, as the customer knows them
+// (models.Member.Known), the contact first and then by those names: how the
+// portal lists them to one another.
+func Known(all []models.Member) []models.Member {
+	out := make([]models.Member, 0, len(all))
+	for _, m := range all {
+		out = append(out, models.Member{Person: m.Known(), Membership: m.Membership})
+	}
+	slices.SortFunc(out, inOrder)
+	return out
 }
 
 // inOrder is the order a customer's people come in: the contact first, then

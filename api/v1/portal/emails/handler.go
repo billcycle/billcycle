@@ -43,6 +43,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/people"
 	portalsvc "github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/settings"
 )
@@ -233,7 +234,8 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer, m *models.Member) 
 }
 
 // others are customer c's people but m, the person signed in, as Everyone
-// else lists them, when m is an account owner; nil for anybody else.
+// else lists them, by what the portal's People calls each (people.Known),
+// when m is an account owner; nil for anybody else.
 func (h *Handler) others(gc *gin.Context, c *models.Customer, m *models.Member) ([]otherResponse, error) {
 	if !portalsvc.Allows(m.Membership.Role, portalsvc.ManageAccount) {
 		return nil, nil
@@ -243,7 +245,7 @@ func (h *Handler) others(gc *gin.Context, c *models.Customer, m *models.Member) 
 		return nil, err
 	}
 	out := []otherResponse{}
-	for _, o := range all[c.ID] {
+	for _, o := range people.Known(all[c.ID]) {
 		if o.Person.ID == m.Person.ID {
 			continue
 		}

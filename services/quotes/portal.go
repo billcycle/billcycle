@@ -35,8 +35,9 @@ import (
 // waiting for them, which have not run out, the soonest to run out first;
 // and the earlier ones, answered or run out, the last sent first. A draft is
 // not theirs yet, and is in neither. Approvers are the customer's people
-// whose role lets them approve a quote (portal.AnswerQuotes), as People
-// lists them, the contact first, whom the card of those waiting names.
+// whose role lets them approve a quote (portal.AnswerQuotes), as the
+// portal's People lists them (people.Known), the contact first, whom the
+// card of those waiting names.
 type Theirs struct {
 	Waiting   []models.Quote
 	Earlier   []models.Quote
@@ -55,7 +56,7 @@ func (s *Service) Theirs(ctx context.Context, id uint64) (Theirs, error) {
 		return Theirs{}, err
 	}
 	out := Theirs{Waiting: []models.Quote{}, Earlier: []models.Quote{}, Approvers: []models.Person{}}
-	for _, m := range members {
+	for _, m := range people.Known(members) {
 		if portal.Allows(m.Membership.Role, portal.AnswerQuotes) {
 			out.Approvers = append(out.Approvers, m.Person)
 		}

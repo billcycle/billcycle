@@ -65,6 +65,11 @@ func listOf(t *testing.T, w *world, slug string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return saidOf(all)
+}
+
+// saidOf is each of all as listOf says them.
+func saidOf(all []customers.Person) []string {
 	var out []string
 	for _, p := range all {
 		s := p.Person.Name + " <" + p.Person.Email + "> " + p.Membership.Role

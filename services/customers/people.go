@@ -177,8 +177,8 @@ func (s *Service) AddPerson(ctx context.Context, by Who, slug string, in PersonI
 	}
 	return s.addPerson(ctx, by.Actor, slug, in, adding{
 		open: s.openFor,
-		already: func(p *models.Person, c *models.Customer) error {
-			return invalid("email", "%s is one of %s's people already.", named(p), c.Name)
+		already: func(m models.Member, c *models.Customer) error {
+			return invalid("email", "%s is one of %s's people already.", named(&m.Person), c.Name)
 		},
 	})
 }
@@ -193,13 +193,16 @@ func notTheirs(field, format string, args ...any) error {
 // adding is what adding a person differs in, between staff's People tab and
 // the portal's People: open reads and locks the customer they are added to,
 // refusing one that takes nobody; already refuses an address that is one of
-// its people already; and allow, when there is one, is asked last, once
-// everything else has gone through, so that an add refused for anything
-// else does not count against it, and its refusal undoes the rest. It is
-// asked as often as the transaction is tried.
+// its people already; owners is whether one of its account owners adds them,
+// and so knows them by the name typed (models.Membership.KnownAs); and
+// allow, when there is one, is asked last, once everything else has gone
+// through, so that an add refused for anything else does not count against
+// it, and its refusal undoes the rest. It is asked as often as the
+// transaction is tried.
 type adding struct {
 	open    func(ctx context.Context, tx *gorm.DB, slug string) (*models.Customer, error)
-	already func(p *models.Person, c *models.Customer) error
+	already func(m models.Member, c *models.Customer) error
+	owners  bool
 	allow   func(c *models.Customer) error
 }
 
@@ -239,7 +242,7 @@ func (s *Service) addPerson(ctx context.Context, by audit.Actor, slug string, in
 				return err
 			}
 			if there != nil {
-				return how.already(p, c)
+				return how.already(models.Member{Person: *p, Membership: *there}, c)
 			}
 		}
 		if p == nil {
@@ -253,11 +256,14 @@ func (s *Service) addPerson(ctx context.Context, by audit.Actor, slug string, in
 		}
 		m := &models.Member{Person: *p, Membership: *place}
 		place.Title, place.ReceiptsOff, place.QuotesOff, place.RemindersOff = v.title, !in.Receipts, !in.Quotes, !in.Reminders
+		if how.owners {
+			place.KnownAs = cmp.Or(v.name, p.EmailKey)
+		}
 		if err := people.Change(ctx, tx, place, now); err != nil {
 			return err
 		}
 		m.Membership = *place
-		if _, err := s.sendInvoices(ctx, tx, c, p.Email, in.Invoices, now); err != nil {
+		if _, err := s.sendInvoices(ctx, tx, c, m.Known().Email, in.Invoices, now); err != nil {
 			return err
 		}
 		if portalsvc.CanSignIn(v.role) {
@@ -342,6 +348,11 @@ func (s *Service) ChangePerson(ctx context.Context, by Who, slug string, personI
 		if err != nil {
 			return err
 		}
+		if slices.Contains(fields, "name") && m.Membership.KnownAs != "" {
+			if err := s.knownAs(ctx, tx, m); err != nil {
+				return err
+			}
+		}
 		out, err = s.placed(ctx, tx, by.Actor, c, m, v, in, fields, now)
 		return err
 	})
@@ -349,6 +360,22 @@ func (s *Service) ChangePerson(ctx context.Context, by Who, slug string, personI
 		return nil, err
 	}
 	return out, nil
+}
+
+// knownAs has the customer know m, whom an account owner of theirs added and
+// staff have just given another name, by that name too, read through tx,
+// while they belong to this customer alone: the one name is then theirs and
+// the customer's. The name of one who belongs to another customer as well
+// is not told to this one by changing it here.
+func (s *Service) knownAs(ctx context.Context, tx *gorm.DB, m *models.Member) error {
+	shared, err := sharedPeople(ctx, tx, m.Membership.CustomerID, []uint64{m.Person.ID})
+	if err != nil {
+		return err
+	}
+	if !shared[m.Person.ID] {
+		m.Membership.KnownAs = m.Person.Name
+	}
+	return nil
 }
 
 // placed makes m, one of customer c's people, what v and in say they are
@@ -369,7 +396,7 @@ func (s *Service) placed(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 	if place.Title != before.Title {
 		fields = append(fields, "title")
 	}
-	sent, err := s.sendInvoices(ctx, tx, c, m.Person.Email, in.Invoices, now)
+	sent, err := s.sendInvoices(ctx, tx, c, m.Known().Email, in.Invoices, now)
 	if err != nil {
 		return nil, err
 	}

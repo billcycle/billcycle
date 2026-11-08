@@ -52,11 +52,12 @@ func ownJamie() customers.PersonInput {
 // firms are staff's to write; is invited, naming the owner as the one who
 // invited them; and is on the trail as the owner's doing. An address that is
 // somebody's already, as Kestrel Law's contact's is, joins them as they are,
-// keeping their name, and listed as belonging elsewhere too. Somebody who
+// keeping their name, as staff see on the People tab, though the owner is
+// told of them by the name typed, and nothing of Kestrel Law. Somebody who
 // only gets copies is invited to nothing.
 func TestAnOwnerAddsPeople(t *testing.T) {
 	inv := &inviter{}
-	w, hp, kestrel := peopleWorld(t, inv)
+	w, hp, _ := peopleWorld(t, inv)
 	dana, _ := w.owner(t, hp.ID)
 
 	in := ownJamie()
@@ -80,8 +81,7 @@ func TestAnOwnerAddsPeople(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ivy.Person.Name != "Ivy Moss" || !ivy.Shared || len(ivy.Also) != 1 || ivy.Also[0].Customer.ID != kestrel.ID ||
-		ivy.Invoices {
+	if ivy.Person.Name != "Somebody Else" || ivy.Shared || len(ivy.Also) != 0 || ivy.Invoices {
 		t.Fatalf("Kestrel's contact joined as %+v", ivy)
 	}
 	desk := customers.PersonInput{Name: "Front desk", Email: "frontdesk@harborpine.example", Role: models.MemberEmail,
@@ -103,6 +103,185 @@ func TestAnOwnerAddsPeople(t *testing.T) {
 	}
 	if list := listOf(t, w, hp.Slug); !slices.Equal(list, want) {
 		t.Fatalf("Harbor & Pine's people:\n%s\nwant\n%s", strings.Join(list, "\n"), strings.Join(want, "\n"))
+	}
+	// In the portal, she is where the name typed puts her.
+	want[2], want[3] = want[3], "Somebody Else <billing@kestrel.example> quotes gets quotes"
+	if list := ownListOf(t, w, hp.Slug); !slices.Equal(list, want) {
+		t.Fatalf("Harbor & Pine's people in the portal:\n%s\nwant\n%s", strings.Join(list, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// ownListOf is a customer's people as the portal's People lists them to its
+// owners, each as listOf says them.
+func ownListOf(t *testing.T, w *world, slug string) []string {
+	t.Helper()
+	all, err := w.svc.OwnPeople(t.Context(), slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return saidOf(all)
+}
+
+// An owner who types an address the business knows, as another customer's
+// person, is told the same as of one it does not: on adding them, on adding
+// them again, on the list, on changing what they are and what they are
+// called, and by where the invoices go. All there is of either is what the
+// owner typed. The one the business knows keeps her own name and firm, which
+// staff see; the other is called what the owner calls them. Once she comes to
+// the portal for the customer, she is who she is, and named as she is.
+func TestAnOwnerIsToldOnlyWhatTheyTyped(t *testing.T) {
+	const priya, nobody = "Priya@Raman-Counsel.example", "Nobody@Raman-Counsel.example"
+	for _, typed := range []string{"Our lawyer", ""} {
+		t.Run("called "+typed, func(t *testing.T) {
+			w, hp, kestrel := peopleWorld(t, &inviter{})
+			dana, self := w.owner(t, hp.ID)
+			if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, customers.PersonInput{Name: "Priya Raman",
+				Email: priya, Firm: "Raman Counsel", Title: "Partner", Role: models.MemberQuotes, Quotes: true}); err != nil {
+				t.Fatal(err)
+			}
+
+			// told is everything the owner is told of the person at address, who
+			// is taken off again, with the address the same for each.
+			ids := map[string]uint64{}
+			told := func(address string) []string {
+				var out []string
+				say := func(format string, args ...any) {
+					out = append(out, strings.ReplaceAll(fmt.Sprintf(format, args...), strings.ToLower(address), "ADDRESS"))
+				}
+				person := func(p *customers.Person, err error) {
+					if err != nil {
+						t.Fatal(err)
+					}
+					ids[address] = p.Person.ID
+					say("%s; called %q of %q as %q; shared %v; came %v; goes to %v", saidOf([]customers.Person{*p})[0],
+						p.Person.Named(), p.Person.Firm, p.Membership.Title, p.Shared, p.Membership.VisitedAt, w.stored(t, hp.ID).SendTo)
+				}
+				in := customers.PersonInput{Name: typed, Email: strings.Replace(address, "Raman", "raman", 1),
+					Role: models.MemberPays, Invoices: true, Quotes: true}
+				person(w.svc.AddOwnPerson(t.Context(), dana, hp.Slug, in))
+				_, err := w.svc.AddOwnPerson(t.Context(), dana, hp.Slug, in)
+				say("again: %v", err)
+				say("listed: %v", ownListOf(t, w, hp.Slug))
+				for _, change := range []customers.PersonInput{
+					{Name: typed, Role: models.MemberQuotes, Reminders: true}, {Name: "Counsel", Role: models.MemberQuotes, Invoices: true},
+					{Name: "", Role: models.MemberEmail}, {Name: "Our Counsel", Role: models.MemberOwner, Invoices: true, Receipts: true},
+				} {
+					person(w.svc.ChangeOwnPerson(t.Context(), dana, hp.Slug, self, ids[address], change))
+					say("listed: %v", ownListOf(t, w, hp.Slug))
+				}
+				return out
+			}
+			known := told(priya)
+			at := w.stored(t, hp.ID)
+			if !slices.Contains(at.SendTo, "priya@raman-counsel.example") {
+				t.Errorf("the invoices go to %v", at.SendTo)
+			}
+			if err := w.svc.RemoveOwnPerson(t.Context(), dana, hp.Slug, self, ids[priya]); err != nil {
+				t.Fatal(err)
+			}
+			if unknown := told(nobody); !slices.Equal(known, unknown) {
+				t.Errorf("of the one the business knows, the owner is told\n%s\nand of the other\n%s",
+					strings.Join(known, "\n"), strings.Join(unknown, "\n"))
+			}
+			if all := strings.Join(known, "\n"); strings.Contains(all, "Priya") || strings.Contains(all, "Kestrel") ||
+				!strings.Contains(all, `called "Our Counsel" of "" as ""; shared false`) {
+				t.Errorf("the owner is told\n%s", all)
+			}
+			for address, want := range map[string]models.Person{
+				priya: {Name: "Priya Raman", Email: priya, Firm: "Raman Counsel"}, nobody: {Name: "Our Counsel", Email: "Nobody@raman-Counsel.example"},
+			} {
+				if p, err := people.Find(t.Context(), w.db, utils.FoldEmail(address)); err != nil || p.Name != want.Name ||
+					p.Email != want.Email || p.Firm != want.Firm {
+					t.Errorf("the person at %s is %+v, %v", address, p, err)
+				}
+			}
+		})
+	}
+}
+
+// Somebody an owner added is, once they come to the portal for the customer,
+// who they are: by the name, the address and the firm they have, with the
+// other customers they sign in for said to be there; and the name of one who
+// belongs to another customer too is no longer the owner's to change.
+func TestSomebodyAnOwnerAddedWhoCame(t *testing.T) {
+	w, hp, kestrel := peopleWorld(t, &inviter{})
+	dana, self := w.owner(t, hp.ID)
+	in := jamie()
+	in.Email = "Jamie.Cole@Bookkeeping.example"
+	if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, in); err != nil {
+		t.Fatal(err)
+	}
+	mine := ownJamie()
+	mine.Name = "J. at the bookkeepers"
+	added, err := w.svc.AddOwnPerson(t.Context(), dana, hp.Slug, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := w.db.Model(&models.Membership{}).Where("customer_id = ? AND person_id = ?", hp.ID, added.Person.ID)
+	if err := at.Update("visited_at", now).Error; err != nil {
+		t.Fatal(err)
+	}
+	all, err := w.svc.OwnPeople(t.Context(), hp.Slug)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("Harbor & Pine's people: %v, %v", all, err)
+	}
+	if p := all[1]; p.Person.Name != "Jamie Cole" || p.Person.Email != "Jamie.Cole@Bookkeeping.example" ||
+		p.Person.Firm != "Cole Bookkeeping" || !p.Shared || len(p.Also) != 1 || !p.Invoices {
+		t.Errorf("Jamie, who came, is %+v", p)
+	}
+	mine.Name = "Jamie C."
+	_, err = w.svc.ChangeOwnPerson(t.Context(), dana, hp.Slug, self, added.Person.ID, mine)
+	if e, field := refusal(t, err); e.Code != apierr.CodeValidation || field != "name" {
+		t.Errorf("renaming Jamie, who came = %v", err)
+	}
+}
+
+// The name staff give somebody an owner added is what the customer calls
+// them too while they belong to it alone; the name of one who belongs to
+// another customer as well is not told to this one by it.
+func TestTheNameStaffGiveOneAnOwnerAdded(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		shared bool
+		called string
+	}{
+		{"the customer's alone", false, "Jamie Cole-Park"},
+		{"another customer's too", true, "Jamei Cole"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w, hp, kestrel := peopleWorld(t, &inviter{})
+			dana, _ := w.owner(t, hp.ID)
+			if tt.shared {
+				if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, jamie()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			in := ownJamie()
+			in.Name = "Jamei Cole"
+			added, err := w.svc.AddOwnPerson(t.Context(), dana, hp.Slug, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in = jamie()
+			in.Name = "Jamie Cole-Park"
+			before := w.snapshot(t)
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 1})
+				_, err = w.svc.ChangePerson(t.Context(), admin, hp.Slug, added.Person.ID, in)
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read who belongs to other customers") ||
+				w.snapshot(t) != before {
+				t.Fatalf("with nobody's places read: %v", err)
+			}
+			got, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, added.Person.ID, in)
+			if err != nil || got.Person.Name != "Jamie Cole-Park" {
+				t.Fatalf("staff renamed them %+v, %v", got, err)
+			}
+			all, err := w.svc.OwnPeople(t.Context(), hp.Slug)
+			if err != nil || len(all) != 2 || all[1].Person.Name != tt.called {
+				t.Errorf("the owner is told of %+v, %v; want %q", all, err, tt.called)
+			}
+		})
 	}
 }
 
@@ -401,6 +580,10 @@ func TestOwnPeopleWhenTheDatabaseFails(t *testing.T) {
 		}
 	}
 	rename := change(func(in *customers.PersonInput) { in.Name = "Jamie Cole-Park" })
+	list := func(w *world, hp *models.Customer, _ audit.Actor, _, _ uint64) error {
+		_, err := w.svc.OwnPeople(t.Context(), hp.Slug)
+		return err
+	}
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -416,11 +599,12 @@ func TestOwnPeopleWhenTheDatabaseFails(t *testing.T) {
 		{"renaming", testsupport.Fault{Op: testsupport.Update, Table: "people"}, rename, "rename the person"},
 		{"their place", testsupport.Fault{Op: testsupport.Update, Table: "customer_people"},
 			change(func(in *customers.PersonInput) { in.Role = models.MemberQuotes }), "change what the person is"},
-		{"listing", testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 2},
-			func(w *world, hp *models.Customer, _ audit.Actor, _, _ uint64) error {
-				_, _, err := w.svc.People(t.Context(), hp.Slug)
-				return err
-			}, "read who belongs to other customers"},
+		{"listing", testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 2}, list,
+			"read who belongs to other customers"},
+		{"listing the people", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, list,
+			"read the customers' people"},
+		{"listing for the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, list,
+			"read the customer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

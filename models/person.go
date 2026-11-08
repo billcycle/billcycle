@@ -130,10 +130,25 @@ type Membership struct {
 	// here: their role, their title, their switches, or whether they are the
 	// contact. Visits and invitations have columns of their own.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// KnownAs is what an account owner who added them in the portal called
+	// them: the name typed, or their address when none was, so that it is
+	// "" only for somebody staff or an import added. The customer knows them
+	// by it, and by nothing else, until they come to its portal
+	// (Member.Known).
+	KnownAs string `gorm:"column:known_as;size:255;not null;default:''"`
 }
 
 // TableName is the table joining people to customers.
 func (Membership) TableName() string { return "customer_people" }
+
+// KnownByName reports whether all the customer knows of the person is an
+// address and what an account owner who added them there called them
+// (KnownAs): until they come to the portal for it. The contact is named by
+// the customer's form, and somebody staff or an import added by who they
+// are.
+func (m Membership) KnownByName() bool {
+	return m.KnownAs != "" && m.VisitedAt == nil && !m.Contact
+}
 
 // Member is a person as one customer has them: who they are, and their place
 // there. It is not a table: a customer's members are read from both
@@ -141,4 +156,19 @@ func (Membership) TableName() string { return "customer_people" }
 type Member struct {
 	Person     Person
 	Membership Membership
+}
+
+// Known is the person as the customer knows them: how its other people see
+// them in the portal, and who the emails it is sent say they are to. It is
+// who they are, but for one known by a name alone (KnownByName): the address
+// the owner typed may be anybody's, so they are what the owner called them,
+// at that address, however it is written, with no firm, and nothing says
+// whether the business knew them already, or as whom.
+func (m Member) Known() Person {
+	if !m.Membership.KnownByName() {
+		return m.Person
+	}
+	p := m.Person
+	p.Name, p.Email, p.Firm = m.Membership.KnownAs, p.EmailKey, ""
+	return p
 }
