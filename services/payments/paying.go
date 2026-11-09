@@ -59,7 +59,7 @@ type OnlineChoice struct {
 	// the server says, never the browser (returnTo).
 	ReturnTo string
 	// From is the address the card came from, which a card declined counts
-	// against (tooManyDeclined); "" counts it against the customer alone.
+	// against (tryCard); "" counts it against the customer alone.
 	From string
 	// Through is where the customer pays from: an invoice's emailed link
 	// (models.TryThroughLink) or the portal (models.TryThroughPortal), which
@@ -89,7 +89,7 @@ type Outcome struct {
 // card it cannot use as given a 422 (apierr.CardDetails), after which the
 // card is typed in again. Either of those counts against the network the
 // card came from and the customer, and once one has had too many, another
-// card is refused before anything is tried (tooManyDeclined).
+// card is refused before anything is tried (tryCard).
 //
 // A saved PayPal account is paid from as it is asked, with the customer
 // never leaving the page, unless PayPal wants them on its page all the same,
@@ -118,9 +118,11 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 		// server's, even from a saved account, should PayPal want them there.
 		return nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
 	}
-	if err := s.tooManyDeclined(in.From, c); err != nil {
+	card, err := s.tryCard(ctx, in.From, c)
+	if err != nil {
 		return nil, err
 	}
+	defer card.done()
 	try, numbers, err := s.start(ctx, c, in.Choice, nil, in.Through)
 	if err != nil {
 		return nil, err
@@ -146,7 +148,7 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 	res, err := s.through(try.Method).Pay(ctx, req)
 	if err != nil {
 		if errors.Is(err, provider.ErrCardDetails) {
-			s.countDeclined(in.From, c)
+			card.declined()
 		}
 		refusal := s.unanswered(ctx, try, err)
 		if saved != nil && errors.Is(err, provider.ErrNotFound) {
@@ -160,8 +162,8 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 		return nil, refusal
 	}
 	out, err := s.land(ctx, by, try.ID, res)
-	if e, ok := apierr.As(err); ok && e.Code == apierr.CodePaymentFailed {
-		s.countDeclined(in.From, c)
+	if wasDeclined(err) {
+		card.declined()
 	}
 	return out, err
 }
@@ -194,7 +196,7 @@ func (s *Service) returnTo(page, reference string) string {
 // found: a reference is never enough to finish anybody else's.
 //
 // PayPal declining the payment as it is captured counts against the
-// customer, as a card declined does (tooManyDeclined).
+// customer, as a card declined does (countDeclined).
 func (s *Service) Returned(ctx context.Context, by audit.Actor, c models.Customer, reference string) (*Outcome, error) {
 	return s.returned(ctx, by, c, 0, reference)
 }
@@ -249,8 +251,8 @@ func (s *Service) returned(ctx context.Context, by audit.Actor, c models.Custome
 		return nil, fmt.Errorf("try %d: the provider's payment %s is for %q", try.ID, res.ID, res.Reference)
 	}
 	out, err := s.land(ctx, by, try.ID, res)
-	if e, ok := apierr.As(err); ok && e.Code == apierr.CodePaymentFailed && try.Method == models.MethodPayPal {
-		s.countDeclined("", c)
+	if wasDeclined(err) && try.Method == models.MethodPayPal {
+		s.countDeclined(c)
 	}
 	return out, err
 }

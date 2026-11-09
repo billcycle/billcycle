@@ -420,7 +420,7 @@ func TestConfirmingFromANetworkTryingMany(t *testing.T) {
 	s := newService(gdb, c)
 	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
 	in := signIn(t, s, "lchen", leePassword, laptop)
-	for range failuresPerAddress {
+	for range failuresPerNetwork {
 		s.countFrom(laptop)
 	}
 	if _, err := s.ConfirmPassword(t.Context(), &in.Principal, leePassword, laptop); codeOf(err) != apierr.CodeRateLimited {

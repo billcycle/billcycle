@@ -196,25 +196,72 @@ func TestAUsernameNobodyHasLocksTheSame(t *testing.T) {
 	}
 }
 
-// Wrong passwords from one address stop being checked past a limit,
-// whichever usernames they are for; other addresses carry on.
-func TestOneAddressTryingMany(t *testing.T) {
+// Wrong passwords from one network stop being checked past a limit,
+// whichever usernames they are for; other networks carry on.
+func TestOneNetworkTryingMany(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c)
 	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
 
-	for i := range failuresPerAddress {
+	for i := range failuresPerNetwork {
 		_, err := s.SignIn(t.Context(), fmt.Sprintf("guess%d", i), "wrong-but-long-enough", laptop)
 		if codeOf(err) != apierr.CodeInvalidCredentials {
 			t.Fatalf("try %d = %v", i+1, err)
 		}
 	}
 	if _, err := s.SignIn(t.Context(), "lchen", leePassword, laptop); codeOf(err) != apierr.CodeRateLimited {
-		t.Fatalf("from the same address = %v, want refused", err)
+		t.Fatalf("from the same network = %v, want refused", err)
 	}
 	signIn(t, s, "lchen", leePassword, phone)
 	c.advance(failureWindow)
 	signIn(t, s, "lchen", leePassword, laptop)
+}
+
+// The addresses of one IPv6 line are one network, for the wrong passwords
+// it sends and the reset links it asks for alike, and the next line is
+// another.
+func TestALineIsOneNetwork(t *testing.T) {
+	line := func(i int) Client { return Client{IP: fmt.Sprintf("2001:db8:77:1:%x::1", i)} }
+	next := Client{IP: "2001:db8:77:2::1"}
+	for _, tt := range []struct {
+		name string
+		most int
+		// send sends one more, as somebody nobody is, which is answered as
+		// its code says; and right is one that would do.
+		send     func(s *Service, from Client, i int) error
+		answered apierr.Code
+		right    func(s *Service, from Client) error
+	}{
+		{"wrong passwords", failuresPerNetwork, func(s *Service, from Client, i int) error {
+			_, err := s.SignIn(t.Context(), fmt.Sprintf("guess%d", i), "wrong-but-long-enough", from)
+			return err
+		}, apierr.CodeInvalidCredentials, func(s *Service, from Client) error {
+			_, err := s.SignIn(t.Context(), "lchen", leePassword, from)
+			return err
+		}},
+		{"reset links", resetsPerNetwork, func(s *Service, from Client, i int) error {
+			return s.RequestReset(t.Context(), fmt.Sprintf("guess%d", i), from)
+		}, "", func(s *Service, from Client) error {
+			return s.RequestReset(t.Context(), "lchen", from)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newResetService(gdb, c, &postbox{})
+			addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			for i := range tt.most {
+				if err := tt.send(s, line(i), i); codeOf(err) != tt.answered {
+					t.Fatalf("number %d = %v", i+1, err)
+				}
+			}
+			if err := tt.right(s, line(tt.most)); codeOf(err) != apierr.CodeRateLimited {
+				t.Fatalf("from another of its addresses = %v, want the network told to wait", err)
+			}
+			if err := tt.right(s, next); err != nil {
+				t.Fatalf("from the next line = %v", err)
+			}
+		})
+	}
 }
 
 // Only somebody who typed an account's password learns it is turned off.
@@ -407,14 +454,15 @@ func TestNormalizeUsername(t *testing.T) {
 // fault, not a wrong password: nothing is counted against the account, the
 // username or the network.
 func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
-	for _, username := range []string{"lchen", "nobody"} {
+	for username, reads := range map[string]int{"lchen": 2, "nobody": 1} {
 		t.Run(username, func(t *testing.T) {
 			gdb, c := openDB(t), newClock()
 			s := newService(gdb, c)
 			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
 			before := footprint(t, gdb, lee.ID)
-			// Given up once the account, or the lack of one, has been read.
-			ctx := givenUpAfterReading(t, gdb, "staff", 1)
+			// Given up once the account has been read, and read again in
+			// its turn, or the lack of one has.
+			ctx := givenUpAfterReading(t, gdb, "staff", reads)
 			allTurnsTaken(s)
 			if _, err := s.SignIn(ctx, username, "wrong-but-long-enough", laptop); !errors.Is(err, context.Canceled) || codeOf(err) != "" {
 				t.Fatalf("SignIn = %v, want it given up", err)
@@ -423,7 +471,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 			if l := s.unknown.Get(username); l.Failures != 0 {
 				t.Fatalf("%d wrong passwords counted against the username", l.Failures)
 			}
-			if s.limits.Full(addressKey(laptop), 1, failureWindow) {
+			if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 				t.Fatal("a wrong password was counted against the network")
 			}
 		})
@@ -437,9 +485,11 @@ func TestASignInThatCannotBeSaved(t *testing.T) {
 		name, said string
 		fault      testsupport.Fault
 	}{
-		// The account is read to check the password, and again, locked, to
-		// sign in.
-		{"reading the account to sign in", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		// The account is found by its username, read in its turn to check
+		// the password, and read again, locked, to sign in.
+		{"finding the account", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+		{"reading the account in its turn", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"reading the account to sign in", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 2}},
 		{"noting the sign-in", "note the sign-in", testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
 		{"starting the session", "start the session", testsupport.Fault{Op: testsupport.Create, Table: "staff_sessions"}},
 		{"recording it", "record " + ActionSignedIn, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
@@ -535,9 +585,9 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 		wrong int
 		fault testsupport.Fault
 	}{
-		// The account is read to check the password, and again, locked, to
-		// count it.
-		{"reading the account to count it", 0, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		// The account is found, read in its turn to check the password, and
+		// read again, locked, to count it.
+		{"reading the account to count it", 0, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 2}},
 		{"counting it", 0, testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
 		{"recording the lock it makes", failuresToLock - 1, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
 	}

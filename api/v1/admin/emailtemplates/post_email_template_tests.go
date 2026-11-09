@@ -26,6 +26,10 @@ import (
 // sent it. Sent or refused by the mail server, the answer is 200; with no
 // address of their own, or nowhere for email to go, it is refused.
 func (h *Handler) postEmailTemplateTest(c *gin.Context) {
+	if err := h.mayChange(c); err != nil {
+		response.Fail(c, err)
+		return
+	}
 	var req draftRequest
 	if !response.Bind(c, &req) {
 		return

@@ -33,7 +33,7 @@ const fine = `<!DOCTYPE html>
 {{#autopay.invoices}}<p>{{number}}</p>{{/autopay.invoices}}
 <a href="{{invoice.pay_url}}" style="background:{{brand.accent}}">Pay</a>
 <a href=" https://x.example/i/{{invoice.number}}">Open</a>
-<!--[if mso]><v:roundrect href="{{invoice.pay_url}}" style="width:200px">Pay</v:roundrect><![endif]-->
+<!--[if mso]><v:rect style="width:200px"><a href="{{invoice.pay_url}}">Pay</a></v:rect><![endif]-->
 </body>
 </html>`
 
@@ -84,9 +84,18 @@ func TestCheckRefuses(t *testing.T) {
 			"srcset on <img>: javascript: is not"},
 		{"a bad address in a style", "x", "<td style=\"background:url('javascript:x')\">x</td>", nil, PartHTML, 1,
 			"the style of <td>: javascript: is not"},
-		{"a bad address in a style element", "x", "<style>\n@import 'javascript:x';</style>", nil, PartHTML, 1,
+		{"a bad address in a style element", "x", "<style>\n.a{background:url(javascript:x)}</style>", nil, PartHTML, 1,
 			"javascript: is not"},
+		{"a bad address in a style element closed in itself", "x", "<style/>.a{background:url(javascript:x)}</style>", nil,
+			PartHTML, 1, "javascript: is not"},
 		{"a CSS expression", "x", "<style>a{width:expression(alert(1))}</style>", nil, PartHTML, 1, "expression()"},
+		{"CSS from somewhere else", "x", "<style>\n@import url(https://x.example/a.css);</style>", nil, PartHTML, 1,
+			"@import cannot be in an email's CSS"},
+		{"CSS from somewhere else, escaped", "x", "<style>@\\69\r\nmp\\ort 'https://x.example/a.css';</style>", nil,
+			PartHTML, 1, "@import cannot"},
+		{"an address told where a link leads", "x", "<p>\n<a href=\"https://x.example\" ping=\"https://x.example/a\">x</a></p>",
+			nil, PartHTML, 2, "ping on <a> would tell another address where it leads"},
+		{"what a mail app with no scripts shows", "x", "<noscript><p>x</p></noscript>", nil, PartHTML, 1, "<noscript> cannot"},
 		{"a variable then more, starting an address", "x", "<a href=\"{{invoice.pay_url}}script:x\">x</a>", nil, PartHTML,
 			1, "that variable alone"},
 		{"a variable before the scheme", "x", "<a href=\"java{{invoice.number}}script:x\">x</a>", nil, PartHTML, 1,
@@ -101,6 +110,10 @@ func TestCheckRefuses(t *testing.T) {
 			1, "part of an attribute's name"},
 		{"a script in a conditional comment", "x", "<p>x</p>\n<!--[if mso]>\n<script>x</script><![endif]-->", nil, PartHTML,
 			3, "<script> cannot"},
+		{"a script after a comment that is not written", "x", "<p title=\"{{! \"> }}\"><script>x</script></p>", nil, PartHTML, 1,
+			"<script> cannot"},
+		{"an address in a tag a comment ends in the source alone", "x", "<a title=\"{{! \"> }}\" href=\"javascript:x\">x</a>", nil,
+			PartHTML, 0, "javascript: is not"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			subject := tt.subject
@@ -113,5 +126,134 @@ func TestCheckRefuses(t *testing.T) {
 				t.Errorf("got %+v, want %s line %d saying %q", r, tt.part, tt.line, tt.problem)
 			}
 		})
+	}
+}
+
+// A link that opens something, and a code, stand where whoever gets the email
+// reads them, as words, and a link where they follow it, as the whole address
+// of an <a>, on either side of a section, in a list or in a conditional
+// comment.
+func TestWhatOpensSomethingIsReadOrFollowed(t *testing.T) {
+	for _, tt := range []struct{ name, html string }{
+		{"as words", "<p>Copy {{invoice.pay_url}} or read {{support.code}}</p>"},
+		{"followed", `<a href="{{invoice.pay_url}}">Pay</a>`},
+		{"followed, quoted otherwise", `<A HREF='{{invoice.pay_url}}'>Pay</A><a href={{invoice.pay_url}}>Pay</a>`},
+		{"followed, with spaces around it", `<a href=" {{ invoice.pay_url }} ">Pay</a>`},
+		{"followed, among other attributes", `<a class="x" href="{{invoice.pay_url}}" title="{{invoice.number}}">Pay</a>`},
+		{
+			"on either side of a section",
+			`{{#invoice.paid}}<a href="{{invoice.pay_url}}">See it</a>{{/invoice.paid}}` +
+				`{{^invoice.paid}}<a href="{{invoice.pay_url}}">Pay</a>{{/invoice.paid}}`,
+		},
+		{"asked about by a section", `<p title="{{#invoice.pay_url}}Open{{/invoice.pay_url}}">x</p>`},
+		{
+			"in a list",
+			`{{#autopay.invoices}}{{#first}}<a href="{{invoice.pay_url}}">{{number}}</a>{{/first}}{{/autopay.invoices}}`,
+		},
+		{"in a conditional comment", `<!--[if mso]><a href="{{invoice.pay_url}}">{{invoice.pay_url}}</a><![endif]-->`},
+		{"followed from a button of Outlook's",
+			`<!--[if mso]><v:roundrect href="{{invoice.pay_url}}">Pay</v:roundrect><![endif]-->`},
+		{"in a comment, which is not written", `<!-- https://x.example/{{invoice.pay_url}} --><p>x</p>`},
+		{"after a style of its own", `<style>.a{color:red}</style><p>{{support.code}}</p>`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := Check("x", tt.html, words, nil); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
+// Anywhere else, the link or the code would go somewhere beside whoever the
+// email is for: Check refuses it, naming the variable and the line it is on,
+// however the template is written.
+func TestWhatOpensSomethingGoesNowhereElse(t *testing.T) {
+	const (
+		link = "{{invoice.pay_url}} can stand only as words, or as the whole address of an <a>, so that nobody else gets it"
+		code = "{{support.code}} can stand only as words, so that nobody else gets it"
+	)
+	for _, tt := range []struct {
+		name, html string
+		line       int
+		problem    string
+	}{
+		{"the end of an address", "<p>\n<a href=\"https://x.example/?to={{invoice.pay_url}}\">Pay</a></p>", 2, link},
+		{"the end of an address, on a line of its own", "<p>\n<a href=\"https://x.example/\n{{invoice.pay_url}}\">Pay</a></p>", 3, link},
+		{"the start of an address told of it by its words", `<a href="mailto:a@x.example?body={{support.code}}">Write</a>`, 1, code},
+		{"a code as an address", `<a href="{{support.code}}">Pay</a>`, 1, code},
+		{"a picture", "<p>x</p>\n\n<img src=\"{{invoice.pay_url}}\">", 3, link},
+		{"part of a picture's address", `<img src="https://x.example/{{support.code}}.png">`, 1, code},
+		{"a picture's other addresses", `<img srcset="{{invoice.pay_url}} 1x, https://x.example/b.png 2x">`, 1, link},
+		{"the last of a picture's other addresses", `<img srcset="https://x.example/{{support.code}} 2x">`, 1, code},
+		{"a background", `<td background="{{invoice.pay_url}}">x</td>`, 1, link},
+		{"an area of a picture", `<map name="m"><area href="{{invoice.pay_url}}"></map>`, 1, link},
+		{"a picture of Outlook's", `<!--[if mso]><v:imagedata src="{{invoice.pay_url}}"/><![endif]-->`, 1, link},
+		{"part of the address of a button of Outlook's",
+			`<!--[if mso]><v:roundrect href="https://x.example/?{{invoice.pay_url}}">Pay</v:roundrect><![endif]-->`, 1, link},
+		{"another attribute of an <a>", `<a href="{{invoice.pay_url}}" title="{{invoice.pay_url}}">Pay</a>`, 1, link},
+		{"a picture's words", `<img src="https://x.example/a.png" alt="{{support.code}}">`, 1, code},
+		{"an attribute's name", `<p title="{{! "> }}" {{support.code}}="x">x</p>`, 1, code},
+		{"a <meta>", `<meta name="x" content="{{support.code}}">`, 1, code},
+		{"an address in a style", `<td style="background:url('{{invoice.pay_url}}')">x</td>`, 1, link},
+		{"a value in a style", `<td style="width:{{support.code}}">x</td>`, 1, code},
+		{"CSS", "<style>\n.a{background:url(\"https://x.example/{{invoice.pay_url}}\")}</style>", 2, link},
+		{"CSS after a <style> closed in itself", "<style/>.a{width:{{support.code}}}</style>", 1, code},
+		{"an end tag", `<p>x</p title="{{support.code}}">`, 1, code},
+		{"the document's type", "<!DOCTYPE html \"{{support.code}}\"><p>x</p>", 1, code},
+		{"the second of two", `<a href="{{invoice.pay_url}}">Pay</a><img src="{{invoice.pay_url}}">`, 1, link},
+		{
+			"one side of a section",
+			"{{#invoice.paid}}<p>x</p>{{/invoice.paid}}\n{{^invoice.paid}}<img src=\"{{invoice.pay_url}}\">{{/invoice.paid}}", 2, link,
+		},
+		{"a list", "{{#autopay.invoices}}\n<img src=\"{{invoice.pay_url}}\">{{/autopay.invoices}}", 2, link},
+		{"a conditional comment", "<p>x</p>\n<!--[if mso]>\n<img src=\"{{invoice.pay_url}}\"><![endif]-->", 3, link},
+		{
+			"an address after a comment that is not written",
+			"<a title=\"{{! \"> }}\"\nhref=\"https://x.example/{{invoice.pay_url}}\">Pay</a>", 2, link,
+		},
+		{
+			"an address with a comment that is not written",
+			"<a href=\"https://x.example/{{! \"> }}{{invoice.pay_url}}\">Pay</a>", 1, link,
+		},
+		{
+			"an address with a conditional comment in it",
+			`<a title="{{! "> }}" href="https://x.example/{{! "> }}<!--[if mso]>{{invoice.pay_url}}<![endif]-->">Pay</a>`, 1, link,
+		},
+		{"a tag after what only looks like a comment", `<!x <img src="https://x.example/{{support.code}}">`, 1, code},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Check("x", tt.html, words, nil)
+			var r *Refusal
+			if !errors.As(err, &r) {
+				t.Fatalf("got %v, want a refusal", err)
+			}
+			if *r != (Refusal{Part: PartHTML, Line: tt.line, Problem: tt.problem}) {
+				t.Errorf("got %+v, want line %d saying %q", r, tt.line, tt.problem)
+			}
+		})
+	}
+	for _, subject := range []string{
+		"Pay at {{invoice.pay_url}}", "{{#invoice.pay_url}}Pay{{/invoice.pay_url}}", "{{^invoice.pay_url}}x{{/invoice.pay_url}}",
+		"{{#invoice.paid}}Paid{{/invoice.paid}}{{^invoice.paid}}Pay at {{invoice.pay_url}}{{/invoice.paid}}",
+	} {
+		err := Check(subject, fine, words, nil)
+		var r *Refusal
+		if !errors.As(err, &r) || *r != (Refusal{Part: PartSubject, Line: 1,
+			Problem: "{{invoice.pay_url}} cannot be in the subject, which Emails lists: put it in the HTML"}) {
+			t.Errorf("%q: got %v, want it refused in the subject", subject, err)
+		}
+	}
+}
+
+// A template that could not be run to be read is refused as it would be when
+// it was compiled, not taken.
+func TestATemplateThatCannotBeRunIsRefused(t *testing.T) {
+	d, err := read("<p>x</p>\n<p", words)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r *Refusal
+	if err := checkWritten(d, words); !errors.As(err, &r) || r.Part != PartHTML || r.Line != 2 {
+		t.Errorf("got %v, want a refusal on line 2", err)
 	}
 }

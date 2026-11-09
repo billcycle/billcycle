@@ -91,6 +91,21 @@ func (c *clock) set(t time.Time) {
 	c.t = t
 }
 
+// waits is a wait that notes how long it was asked for, and is over at once,
+// or as gone says: no test waits for an answer (utils.Evenly).
+type waits struct {
+	asked []time.Duration
+	gone  error
+}
+
+func (w *waits) wait(_ context.Context, d time.Duration) error {
+	w.asked = append(w.asked, d)
+	return w.gone
+}
+
+// noWait is a wait that is over at once.
+func noWait(context.Context, time.Duration) error { return nil }
+
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
@@ -101,7 +116,7 @@ func openDB(t *testing.T) *gorm.DB {
 }
 
 func newService(gdb *gorm.DB, c *clock) *Service {
-	return New(gdb, Options{Now: c.now}, testsupport.Logger())
+	return New(gdb, Options{Now: c.now, Wait: noWait}, testsupport.Logger())
 }
 
 // policy is Settings › Staff sign-in as a test has it, which it may change
@@ -155,7 +170,7 @@ func (p *policy) set(change func(*settings.SignIn)) {
 // newServiceUnder is the service going by Staff sign-in as p has it, sending
 // reset links to box.
 func newServiceUnder(gdb *gorm.DB, c *clock, p *policy, box *postbox) *Service {
-	return New(gdb, Options{Now: c.now, Settings: p, Mailer: box, ResetURL: resetPage}, testsupport.Logger())
+	return New(gdb, Options{Now: c.now, Settings: p, Mailer: box, ResetURL: resetPage, Wait: noWait}, testsupport.Logger())
 }
 
 // addStaff adds somebody with a password of their own.
@@ -481,5 +496,5 @@ func (l *logBook) String() string {
 // newLoggedService is newService with a log the test can read.
 func newLoggedService(gdb *gorm.DB, c *clock) (*Service, *logBook) {
 	book := &logBook{}
-	return New(gdb, Options{Now: c.now}, slog.New(slog.NewTextHandler(book, nil))), book
+	return New(gdb, Options{Now: c.now, Wait: noWait}, slog.New(slog.NewTextHandler(book, nil))), book
 }

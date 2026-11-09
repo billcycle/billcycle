@@ -182,10 +182,12 @@ DB_NAME=/var/lib/billcycle/billcycle.db
   BillCycle believe its `X-Forwarded-For`, reading it from the right to
   the first address that is not a trusted proxy's. Left empty behind a
   proxy, every request seems to come from the proxy, and that matters:
-  BillCycle counts wrong passwords and declined cards by the address they
-  came from, so a few customers' mistakes would hold everybody back for a
-  while. The address is also logged with each request, and kept with each
-  sign-in, a quote's answer and an autopay agreement.
+  BillCycle counts wrong passwords, the sign-in and reset links asked for,
+  and declined cards by the network they came from, which is an IPv4
+  address or the /64 of an IPv6 one, so a few customers' mistakes would
+  hold everybody back for a while. The address is also logged with each
+  request, and kept with each sign-in, a quote's answer and an autopay
+  agreement.
 - **`HSTS_ENABLED=true`** has browsers refuse plain http to the host for a
   year (`max-age=31536000; includeSubDomains`). Turn it on once https is
   there to stay: a browser that has seen it cannot be told otherwise.
@@ -1323,12 +1325,14 @@ directory's name, email and role for them, which are read again at each
 sign-in, and kept under the directory's lasting ID for them, so that a
 renamed person stays who they are. A username that a local account has
 is that account's, and never reaches the directory; the Test says so. A
-wrong directory password counts towards BillCycle's lock on the account,
-as a local one does, and Settings › Team's **Unlock** lifts it; the
-directory's own lock is the directory's. Active Directory's reasons for
-keeping somebody out, such as a password that has expired, are said only
-to whoever typed the right password. Directory passwords are changed in
-the directory, as **Forgot your password?** says.
+wrong directory password counts towards BillCycle's lock on whoever it
+was typed for, whichever of their names was typed, and Settings › Team's
+**Unlock** lifts it. While the lock lasts the directory is not asked about
+their password, so that its own lock, which is the directory's to lift,
+hears of no more wrong ones than BillCycle does. Active Directory's
+reasons for keeping somebody out, such as a password that has expired,
+are said only to whoever typed the right password. Directory passwords
+are changed in the directory, as **Forgot your password?** says.
 
 While the directory is on, Settings › Server has a **Directory** row and
 Staff sign-in a dot beside it in the side nav. BillCycle asks the

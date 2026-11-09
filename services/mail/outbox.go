@@ -35,6 +35,7 @@ import (
 	"fmt"
 	"maps"
 	"net/mail"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -216,8 +217,11 @@ const (
 	TemplateAutopayFailed = "autopay_failed"
 	// TemplateAutopayNewCard asks a customer, as staff asked, for another
 	// card or bank account for autopay: params customer, first, method,
-	// bank, paypal, number, amount, reason, next (the next try's day, or
-	// empty), by (who asked) and methods.
+	// bank, paypal, number, amount, reason, approve (whether the bank, or
+	// PayPal, wanted them to approve the payment, so that they are asked to
+	// pay the invoice themselves), next (the next try's day, or empty), by
+	// (who asked), methods and link (what opens the invoice, not kept;
+	// absent unless approve).
 	TemplateAutopayNewCard = "autopay_new_card"
 	// TemplateMethodRequest asks a customer's account owner, as staff
 	// asked, to add a payment method in the portal, for no invoice in
@@ -326,21 +330,22 @@ var templates = []string{
 // not kept with the email: only the outbox holds them, sealed, while the
 // email waits. When the email is shown again, each stands in as standIn.
 var secretParams = map[string][]string{
-	TemplateAutopayBefore: {"link"},
-	TemplateAutopayFailed: {"link"},
-	TemplatePasswordReset: {"link"},
-	TemplateInvoice:       {"link"},
-	TemplateReminder:      {"link"},
-	TemplateOverdue:       {"link"},
-	TemplateSignInLink:    {"link"},
-	TemplatePortalInvite:  {"link"},
-	TemplateReceipt:       {"link"},
-	TemplateBankReturned:  {"link"},
-	TemplateSupportCode:   {"code"},
-	TemplateAutopayLink:   {"link"},
-	TemplateLateFee:       {"link"},
-	TemplateQuote:         {"link"},
-	TemplateQuoteReminder: {"link"},
+	TemplateAutopayBefore:  {"link"},
+	TemplateAutopayFailed:  {"link"},
+	TemplateAutopayNewCard: {"link"},
+	TemplatePasswordReset:  {"link"},
+	TemplateInvoice:        {"link"},
+	TemplateReminder:       {"link"},
+	TemplateOverdue:        {"link"},
+	TemplateSignInLink:     {"link"},
+	TemplatePortalInvite:   {"link"},
+	TemplateReceipt:        {"link"},
+	TemplateBankReturned:   {"link"},
+	TemplateSupportCode:    {"code"},
+	TemplateAutopayLink:    {"link"},
+	TemplateLateFee:        {"link"},
+	TemplateQuote:          {"link"},
+	TemplateQuoteReminder:  {"link"},
 }
 
 // fromNames are the names an email of a template goes from in place of the
@@ -498,6 +503,11 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 // write writes m now, reading through tx what the change it is part of
 // may have just written: its subject, and the two copies of it that are
 // kept, as it goes (sealed) and as See the message shows it (shown).
+//
+// The subject is kept in the open, for Emails to list, so it is the one
+// written with what opens anything standing in, and that is the one sent. No
+// template may name such a variable in its subject (Check), so it reads the
+// same either way.
 func (o *Outbox) write(ctx context.Context, tx *gorm.DB, m Message, lang string) (goes Rendered, written, shown string,
 	err error,
 ) {
@@ -518,9 +528,10 @@ func (o *Outbox) write(ctx context.Context, tx *gorm.DB, m Message, lang string)
 			// it is written when the email is shown, from what was sent.
 			s.Attached = attachedMarkOf(b.Accent)
 		}
-		shows, err = o.renderer.write(s, m.Template, standingIn(m.Template, m.Params))
+		shows, err = o.renderer.write(s, m.Template, standingIn(m.Template, kept(m.Template, m.Params)))
 	}
 	if err == nil {
+		goes.Subject = shows.Subject
 		written, err = sealWritten(o.secrets, goes)
 	}
 	if err == nil {
@@ -530,30 +541,48 @@ func (o *Outbox) write(ctx context.Context, tx *gorm.DB, m Message, lang string)
 }
 
 // standingIn is params with each that opens anything standing in
-// (standIn), for an email shown rather than sent.
+// (standIn), for an email shown rather than sent. One that is "" is one the
+// email was not given (kept), and nothing stands in for it.
 func standingIn(template string, params map[string]any) map[string]any {
-	out := maps.Clone(params)
-	if out == nil {
-		out = map[string]any{}
-	}
+	out := map[string]any{}
+	maps.Copy(out, params)
 	for _, name := range secretParams[template] {
-		out[name] = standIn(name)
+		if !without(out, name) {
+			out[name] = standIn(name)
+		}
 	}
 	return out
 }
 
 // kept is params without what opens anything, kept with the email for
-// showing it again. It is never nil, even for an email that needs nothing,
-// so that nil is an email from before what emails say was kept.
+// showing it again; one the email was not given, as an email about several
+// invoices has no link to one, is kept as "", to say so. It is never nil,
+// even for an email that needs nothing, so that nil is an email from before
+// what emails say was kept.
 func kept(template string, params map[string]any) map[string]any {
-	out := maps.Clone(params)
-	if out == nil {
-		out = map[string]any{}
-	}
+	out := map[string]any{}
+	maps.Copy(out, params)
 	for _, name := range secretParams[template] {
-		delete(out, name)
+		if v, given := out[name].(string); given && v != "" {
+			delete(out, name)
+		} else {
+			out[name] = ""
+		}
 	}
 	return out
+}
+
+// without reports whether what was kept of an email says that it was not
+// given the param name.
+func without(kept map[string]any, name string) bool {
+	v, ok := kept[name]
+	return ok && v == ""
+}
+
+// hides reports whether an email of template, of which kept was kept, was
+// given something that opens anything, which stands in when it is shown.
+func hides(template string, kept map[string]any) bool {
+	return slices.ContainsFunc(secretParams[template], func(name string) bool { return !without(kept, name) })
 }
 
 // Unhandled is the failed email with id, locked through tx, for sending it

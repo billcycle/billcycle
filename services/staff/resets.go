@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -38,7 +39,7 @@ const (
 	// password?" from being a way to fill somebody's inbox, or to try many
 	// usernames from one network.
 	resetsPerUsername = 3
-	resetsPerAddress  = 10
+	resetsPerNetwork  = 10
 	resetWindow       = 15 * time.Minute
 	// maxToken is longer than any token BillCycle makes, which is 43
 	// characters: anything longer is not one, and is not worth a hash.
@@ -57,17 +58,24 @@ type Mailer interface {
 // nothing of who has an account; what was done goes to the log.
 //
 // The bounds are counted before the account is looked for, so they too
-// answer alike for a username nobody has. Within them, the answer takes a
-// moment longer when a link is queued; with so few tries allowed from one
-// network, that is no way to tell who has an account.
+// answer alike for a username nobody has. Making a link and queuing its email
+// takes a moment that finding nobody does not, so the answer is given as
+// long after it was asked for either way (utils.Evenly): the time it takes
+// says no more than its words do.
 func (s *Service) RequestReset(ctx context.Context, username string, client Client) error {
 	username = NormalizeUsername(username)
 	if username == "" {
 		return apierr.Validation("Type your username.").WithDetails(map[string]any{"field": "username"})
 	}
-	if client.IP != "" && !s.limits.Take("staff-reset:addr:"+client.IP, resetsPerAddress, resetWindow) {
+	if client.IP != "" && !s.limits.Take("staff-reset:addr:"+ratelimit.Network(client.IP), resetsPerNetwork, resetWindow) {
 		return apierr.RateLimited("Too many reset links have been asked for from your network. Try again in a few minutes.")
 	}
+	return utils.Evenly(ctx, s.wait, func() error { return s.requestReset(ctx, username) })
+}
+
+// requestReset sends the reset link asked for to the account with username,
+// where there is one to send it to (RequestReset).
+func (s *Service) requestReset(ctx context.Context, username string) error {
 	if len(username) > maxUsername {
 		return nil // nobody has one so long
 	}
@@ -274,7 +282,7 @@ func (s *Service) Reset(ctx context.Context, token, plain string, client Client)
 // resetFor is the reset a token is for and its account, read through q, and
 // locked when lock is set, or the answer for a link that no longer works.
 //
-// A token BillCycle never made counts against the address it came from as a
+// A token BillCycle never made counts against the network it came from as a
 // wrong password does: no guesser finds a link, but one trying is slowed as
 // one trying passwords is.
 func (s *Service) resetFor(ctx context.Context, q *gorm.DB, token string, client Client, lock bool,

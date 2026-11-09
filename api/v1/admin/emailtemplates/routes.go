@@ -17,7 +17,8 @@ import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the email templates. see may read them, and preview
 // one as it is typed, which changes nothing; billing may save one, reset
-// it, and send one as a test, which is an email.
+// it, and send one as a test, which is an email. The password reset's takes
+// more, which depends on the kind the request names (Handler.mayChange).
 func RegisterRoutes(see, billing *gin.RouterGroup, h *Handler) {
 	see.GET("/email-templates", h.getEmailTemplates)
 	see.GET("/email-templates/:kind", h.getEmailTemplate)

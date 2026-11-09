@@ -155,7 +155,7 @@ func (s *Service) TwoStepOf(ctx context.Context, p *Principal) (TwoStep, error) 
 // session in, before it does: a code works once, and no code of an earlier
 // step works after it, so one read over a shoulder, or sent twice, is of no
 // use. A wrong code counts towards the account's lock as a wrong password
-// does, and against the address it came from; text that is not six digits
+// does, and against the network it came from; text that is not six digits
 // is said to be so, and counts for nothing, as a slip of the keyboard is no
 // guess. Neither does a code used already, which only its owner could type.
 func (s *Service) TypeCode(ctx context.Context, p *Principal, typed string, client Client) (*Principal, error) {
@@ -591,29 +591,17 @@ func (s *Service) keepBackupCodes(ctx context.Context, tx *gorm.DB, staffID uint
 }
 
 // wrongCode counts a wrong code, from the app or a backup code, against p's
-// account and the address it came from, as a wrong password is counted
+// account and the network it came from, as a wrong password is counted
 // (failed), and answers it: says so, with the lock wrong tries put on an
 // account, or that the account is locked now.
 func (s *Service) wrongCode(ctx context.Context, p *Principal, client Client, says string) error {
-	if answer := s.failed(ctx, p.Staff.ID, p.Staff.Username, client); !isWrongPassword(answer) {
+	s.countFrom(client)
+	if answer := s.failed(ctx, &p.Staff); !isWrongPassword(answer) {
 		return answer
 	}
 	l := s.lock()
 	return apierr.TwoStepCodeWrong("%s", says).
 		WithDetails(map[string]any{"tries": l.Tries, "minutes": int(l.For / time.Minute)})
-}
-
-// refuseLocked answers while wrong tries have locked an account, as SignIn
-// does: by the account's own lock, or by the one kept in memory while the
-// database would not count them.
-func (s *Service) refuseLocked(a *models.Staff, now time.Time) error {
-	if l := lockoutOf(a); l.Locked(now) {
-		return s.accountLocked(l.LockedUntil)
-	}
-	if l := s.unknown.Get(a.Username); l.Locked(now) {
-		return s.accountLocked(l.LockedUntil)
-	}
-	return nil
 }
 
 // sameKey reports whether an account read now has the two-step key it had

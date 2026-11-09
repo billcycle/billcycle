@@ -6,6 +6,7 @@ import { expect, request, test, type APIRequestContext, type Locator, type Page 
 
 import { inbox } from "./mail";
 import { ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Settings › Branding through the real server: a PNG logo uploaded on its page heads the portal's bar and the sheet an
@@ -118,7 +119,7 @@ async function mailedLink(email: string, subject: string, path: string): Promise
 // portal signs the customer at email in to the portal with a link emailed to them, as they would.
 async function portal(page: Page, api: APIRequestContext, email: string): Promise<void> {
   expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
-  await page.goto(await mailedLink(email, "Sign-in link", "/sign-in/link#"));
+  await openSignInLink(page, await mailedLink(email, "Sign-in link", "/sign-in/link#"));
   await expect(page).toHaveURL(at("/"));
 }
 

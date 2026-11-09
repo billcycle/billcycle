@@ -119,6 +119,21 @@ func (p *postbox) last(t *testing.T) (billmail.Message, string) {
 	return m, token
 }
 
+// waits is a wait that notes how long it was asked for, and is over at once,
+// or as gone says: no test waits for an answer (utils.Evenly).
+type waits struct {
+	asked []time.Duration
+	gone  error
+}
+
+func (w *waits) wait(_ context.Context, d time.Duration) error {
+	w.asked = append(w.asked, d)
+	return w.gone
+}
+
+// noWait is a wait that is over at once.
+func noWait(context.Context, time.Duration) error { return nil }
+
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
@@ -135,7 +150,7 @@ func newService(gdb *gorm.DB, c *clock, box *postbox) *Service {
 // newServiceWith is newService with the settings r has, or as first start
 // leaves them for nil.
 func newServiceWith(gdb *gorm.DB, c *clock, box *postbox, r *rules) *Service {
-	opts := Options{Now: c.now, LinkURL: linkPage}
+	opts := Options{Now: c.now, LinkURL: linkPage, Wait: noWait}
 	if box != nil {
 		opts.Mailer = box
 	}

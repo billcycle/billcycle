@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/people"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -40,9 +41,10 @@ import (
 // of who is a customer; what was done goes to the log.
 //
 // The bounds are counted before the person is looked for, so they too
-// answer alike for an address nobody has. Within them, the answer takes a
-// moment longer when a link is queued; with so few allowed from one network,
-// that is no way to tell who is a customer.
+// answer alike for an address nobody has. Making a link and queuing its email
+// takes a moment that finding nobody does not, so the answer is given as
+// long after it was asked for either way (utils.Evenly): the time it takes
+// says no more than its words do.
 func (s *Service) AskLink(ctx context.Context, email string, remember bool, client Client) error {
 	email = strings.TrimSpace(email)
 	switch {
@@ -52,9 +54,15 @@ func (s *Service) AskLink(ctx context.Context, email string, remember bool, clie
 		return apierr.Validation("That is not an email address. Check it and try again.").
 			WithDetails(map[string]any{"field": "email"})
 	}
-	if client.IP != "" && !s.limits.Take("portal-link:addr:"+client.IP, linksPerNetwork, linkWindow) {
+	if client.IP != "" && !s.limits.Take("portal-link:addr:"+ratelimit.Network(client.IP), linksPerNetwork, linkWindow) {
 		return apierr.RateLimited("Too many sign-in links have been asked for from your network. Try again in a few minutes.")
 	}
+	return utils.Evenly(ctx, s.wait, func() error { return s.askLink(ctx, email, remember) })
+}
+
+// askLink sends the link asked for to email, where there is somebody to
+// send one to (AskLink).
+func (s *Service) askLink(ctx context.Context, email string, remember bool) error {
 	key := utils.FoldEmail(email)
 	if !s.limits.Take("portal-link:email:"+key, linksPerAddress, linkWindow) {
 		s.log.Warn("sign-in link not sent: asked for too often", "email", email)
@@ -163,9 +171,47 @@ func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, p *models.Person, 
 	})
 }
 
-// errNoLink is a token that was never a link's, counted against the network
-// it came from once the transaction that looked for it is over.
-var errNoLink = errors.New("no sign-in link has this token")
+// LinkCheck is whom a sign-in link is for, as the page it opens says it
+// before anybody is signed in with it: the person, the address the link was
+// sent to, and the customer it opens, or that they choose one first, as
+// SignedIn says it.
+type LinkCheck struct {
+	Person   models.Person
+	Email    string
+	Customer models.Customer
+	Choose   bool
+	// Asked is whether it was asked for on the sign-in page, rather than
+	// sent: by staff, or to invite somebody.
+	Asked bool
+	// Same is whether the browser that opened it is signed in as that person
+	// already.
+	Same bool
+}
+
+// CheckLink says whom the link token came in is for, where as is who is
+// signed in, or nil for nobody. The page the link opens says it, and waits
+// for a press, unless the browser is theirs already or asked for the link:
+// links are passed on, and signing in with one replaces whoever was signed
+// in there. Staff viewing the portal as somebody are not that person.
+//
+// It changes nothing, and the link still works after. One that would sign
+// nobody in is refused just as SignInWithLink refuses it, and a token that
+// was never a link's counts against the network just as it does there.
+func (s *Service) CheckLink(ctx context.Context, token string, as *Principal, client Client) (*LinkCheck, error) {
+	var out *LinkCheck
+	err := s.withLink(token, client, func() error {
+		l, err := s.workingLink(ctx, s.db, token, false, s.now())
+		if err != nil {
+			return err
+		}
+		out = &LinkCheck{
+			Person: l.member.Person, Email: l.Email, Customer: *l.customer, Choose: l.choose,
+			Asked: l.Purpose == models.SignInAsked, Same: as != nil && !as.Viewing() && as.Person.ID == l.PersonID,
+		}
+		return nil
+	})
+	return out, err
+}
 
 // SignInWithLink signs in with the link token came in, which then works no
 // more, and starts a session for its person, on the customer it was sent
@@ -185,72 +231,111 @@ var errNoLink = errors.New("no sign-in link has this token")
 // longer the customer's, such as a contact whose address was changed, whose
 // new one is not for the link's holder to learn.
 func (s *Service) SignInWithLink(ctx context.Context, token string, client Client) (*SignedIn, error) {
-	if err := s.tooManyFrom(client); err != nil {
-		return nil, err
-	}
-	if token == "" || len(token) > maxToken {
-		s.countFrom(client)
-		return nil, s.linkExpired("", "")
-	}
-	now := s.now()
 	var out *SignedIn
-	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		// Locked, so that two pages opening one link at once sign in once
-		// between them.
-		var l models.SignInLink
-		err := db.LockForUpdate(tx.WithContext(ctx)).Where("token_hash = ?", utils.HashToken(token)).First(&l).Error
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			return errNoLink
-		case err != nil:
-			return fmt.Errorf("read the sign-in link: %w", err)
-		}
-		c, err := lockCustomer(ctx, tx, l.CustomerID)
-		if err != nil {
-			return err
-		}
-		if c == nil || c.Archived() {
-			return s.linkExpired("", "")
-		}
-		m, err := people.At(ctx, tx, c.ID, l.PersonID)
-		if err != nil {
-			return err
-		}
-		// One whose role here no longer lets them sign in, made Email
-		// only since, is answered as one no longer the customer's.
-		if m == nil || utils.FoldEmail(l.Email) != m.Person.EmailKey || !CanSignIn(m.Membership.Role) {
-			return s.linkExpired("", "")
-		}
-		if l.UsedAt != nil || !now.Before(s.linkEnds(&l)) {
-			return s.linkExpired(l.Email, l.Purpose)
-		}
-		if err := tx.WithContext(ctx).Model(&models.SignInLink{}).Where("id = ?", l.ID).Update("used_at", now).Error; err != nil {
-			return fmt.Errorf("spend the sign-in link: %w", err)
-		}
-		in, err := s.start(ctx, tx, m, c, client, l.Remember, now)
-		if err != nil {
-			return err
-		}
-		in.Opens = l.Opens
-		if l.Purpose == models.SignInAsked {
-			// Asked for on the sign-in page, which names no customer.
-			all, _, err := signable(ctx, tx, m.Person.ID)
+	err := s.withLink(token, client, func() error {
+		now := s.now()
+		return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+			// Locked, so that two pages opening one link at once sign in once
+			// between them.
+			l, err := s.workingLink(ctx, tx, token, true, now)
 			if err != nil {
 				return err
 			}
-			in.Choose = len(all) > 1
-		}
-		out = in
-		return nil
+			if err := tx.WithContext(ctx).Model(&models.SignInLink{}).Where("id = ?", l.ID).Update("used_at", now).Error; err != nil {
+				return fmt.Errorf("spend the sign-in link: %w", err)
+			}
+			in, err := s.start(ctx, tx, l.member, l.customer, client, l.Remember, now)
+			if err != nil {
+				return err
+			}
+			in.Opens, in.Choose = l.Opens, l.choose
+			out = in
+			return nil
+		})
 	})
-	if errors.Is(err, errNoLink) {
-		s.countFrom(client)
-		return nil, s.linkExpired("", "")
-	}
 	if err != nil {
 		return nil, err
 	}
 	s.log.Info("signed in to the portal", "customer", out.Customer.Slug, "person", out.Person.ID, "with", "a link")
+	return out, nil
+}
+
+// errNoLink is a token that was never a link's, counted against the network
+// it came from once whatever looked for it is over (withLink).
+var errNoLink = errors.New("no sign-in link has this token")
+
+// withLink does do with a sign-in link's token, unless the network has sent
+// too many that were never a link's, and counts one more when do finds it
+// was never one (errNoLink), or when nobody need look to know.
+func (s *Service) withLink(token string, client Client, do func() error) error {
+	if err := s.tooManyFrom(client); err != nil {
+		return err
+	}
+	err := errNoLink
+	if token != "" && len(token) <= maxToken {
+		err = do()
+	}
+	if errors.Is(err, errNoLink) {
+		s.countFrom(client)
+		return s.linkExpired("", "")
+	}
+	return err
+}
+
+// signInLink is a sign-in link that works, with the place its person has at
+// the customer it opens, and whether they choose a customer first
+// (SignedIn.Choose).
+type signInLink struct {
+	models.SignInLink
+	member   *models.Member
+	customer *models.Customer
+	choose   bool
+}
+
+// workingLink is the sign-in link token came in, read through q, or the
+// answer for one that signs nobody in, which is errNoLink for a token that
+// was never a link's. With lock, the link and its customer stay as they were
+// read until q's transaction is over.
+func (s *Service) workingLink(ctx context.Context, q *gorm.DB, token string, lock bool, now time.Time) (*signInLink, error) {
+	read := func() *gorm.DB {
+		if lock {
+			return db.LockForUpdate(q.WithContext(ctx))
+		}
+		return q.WithContext(ctx)
+	}
+	out := &signInLink{}
+	err := read().Where("token_hash = ?", utils.HashToken(token)).First(&out.SignInLink).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, errNoLink
+	case err != nil:
+		return nil, fmt.Errorf("read the sign-in link: %w", err)
+	}
+	if out.customer, err = customerWith(read(), out.CustomerID); err != nil {
+		return nil, err
+	}
+	if out.customer == nil || out.customer.Archived() {
+		return nil, s.linkExpired("", "")
+	}
+	if out.member, err = people.At(ctx, q, out.CustomerID, out.PersonID); err != nil {
+		return nil, err
+	}
+	// One whose role here no longer lets them sign in, made Email only
+	// since, is answered as one no longer the customer's.
+	if m := out.member; m == nil || utils.FoldEmail(out.Email) != m.Person.EmailKey || !CanSignIn(m.Membership.Role) {
+		return nil, s.linkExpired("", "")
+	}
+	if out.UsedAt != nil || !now.Before(s.linkEnds(&out.SignInLink)) {
+		return nil, s.linkExpired(out.Email, out.Purpose)
+	}
+	if out.Purpose == models.SignInAsked {
+		// Asked for on the sign-in page, which names no customer.
+		all, _, err := signable(ctx, q, out.PersonID)
+		if err != nil {
+			return nil, err
+		}
+		out.choose = len(all) > 1
+	}
 	return out, nil
 }
 

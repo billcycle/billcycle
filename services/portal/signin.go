@@ -46,6 +46,10 @@ import (
 // nothing of who is a customer. That every customer of theirs is archived
 // is said only to somebody who typed their password.
 //
+// One password is checked at a time for each person, and for each address
+// nobody has, so that the lock holds however many are sent at once: each is
+// checked, and counted, before the next is looked at.
+//
 // While Settings › Customer portal takes no passwords, every one is refused
 // before anything is looked up or counted (passwordsOff); the passwords
 // people chose are kept, and sign them in again once it takes them.
@@ -58,14 +62,20 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, r
 	if email == "" || len(email) > maxEmail || plain == "" || len(plain) > password.MaxLength {
 		return nil, wrongPassword()
 	}
-	if err := s.tooManyFrom(client); err != nil {
+	try, err := s.try(ctx, client)
+	if err != nil {
 		return nil, err
 	}
-	now := s.now()
+	defer try.Done()
 	key := utils.FoldEmail(email)
 	p, err := people.Find(ctx, s.db, key)
 	if err != nil {
 		return nil, err
+	}
+	if p != nil {
+		if p, err = s.inTurn(ctx, try, p.ID); err != nil {
+			return nil, err
+		}
 	}
 	why := notACustomer
 	if p != nil {
@@ -74,20 +84,22 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, r
 		}
 	}
 	if why == notACustomer {
-		return nil, s.refuseUnknown(ctx, key, plain, client, now)
+		return nil, s.refuseUnknown(ctx, try, key, plain)
 	}
+	now := s.now()
 	if l := lockoutOf(p); l.Locked(now) {
 		return nil, passwordLocked(l.LockedUntil)
 	}
 	// Wrong passwords the database could not count were counted in memory,
 	// as those for an address nobody has are (failed), and lock alike.
-	if l := s.unknown.Get(key); l.Locked(now) {
+	if l := s.unknown.Get(p.EmailKey); l.Locked(now) {
 		return nil, passwordLocked(l.LockedUntil)
 	}
 	err = s.hasher.Check(ctx, plain, p.PasswordHash)
 	switch {
 	case errors.Is(err, password.ErrMismatch):
-		return nil, s.failed(ctx, p.ID, key, client)
+		try.Wrong()
+		return nil, s.failed(ctx, p)
 	case errors.Is(err, password.ErrInvalidHash):
 		s.log.Error("a person's stored password hash cannot be read; they can still sign in with a link",
 			"person", p.ID)
@@ -222,17 +234,50 @@ func opening(ctx context.Context, q *gorm.DB, p *models.Person) (*models.Member,
 	return &models.Member{Person: *p, Membership: first.Member}, &first.Customer, "", nil
 }
 
+// try begins checking a password typed from client, or refuses it unchecked
+// when its network has sent too many wrong ones lately. It takes no turn
+// yet: that is for whoever it turns out to have been typed for.
+func (s *Service) try(ctx context.Context, client Client) (*password.Try, error) {
+	try, err := s.tries.Start(ctx, client.IP)
+	if errors.Is(err, password.ErrTooMany) {
+		return nil, tooMany()
+	}
+	return try, err
+}
+
+// inTurn takes the turn of the person with id, and reads them once it has
+// come, their lock and their hash as the try before left them; nil when
+// there is nobody any more.
+func (s *Service) inTurn(ctx context.Context, try *password.Try, id uint64) (*models.Person, error) {
+	if err := try.Turn(ctx, fmt.Sprintf("id:%d", id)); err != nil {
+		return nil, err
+	}
+	var p models.Person
+	err := s.db.WithContext(ctx).First(&p, id).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("read the person: %w", err)
+	}
+	return &p, nil
+}
+
 // refuseUnknown answers a password for an address nobody has as a wrong one
 // would be answered, after as long as checking one takes, and counts it
-// towards that address's lock.
-func (s *Service) refuseUnknown(ctx context.Context, key, plain string, client Client, now time.Time) error {
+// towards that address's lock, in that address's turn.
+func (s *Service) refuseUnknown(ctx context.Context, try *password.Try, key, plain string) error {
+	if err := try.Turn(ctx, "name:"+key); err != nil {
+		return err
+	}
+	now := s.now()
 	if l := s.unknown.Get(key); l.Locked(now) {
 		return passwordLocked(l.LockedUntil)
 	}
 	if err := s.hasher.Check(ctx, plain, ""); !errors.Is(err, password.ErrMismatch) {
 		return fmt.Errorf("check a password: %w", err)
 	}
-	s.countFrom(client)
+	try.Wrong()
 	s.log.Warn("portal sign-in refused", "email", key, "known", false)
 	if l, lockedNow := s.unknown.Fail(key, now, password.StandardLock); lockedNow {
 		return passwordLocked(l.LockedUntil)
@@ -240,20 +285,24 @@ func (s *Service) refuseUnknown(ctx context.Context, key, plain string, client C
 	return wrongPassword()
 }
 
-// failed counts a wrong password against a person and the network it came
-// from, locking the password at the fifth in a row, and returns the answer.
+// failed counts a wrong password typed for a person, locking the password at
+// the fifth in a row, and returns the answer. Whoever checked it counts it
+// against the network it came from.
+//
+// One that was being checked as another server locked the password is
+// answered as locked and starts no count of its own: the right password is
+// answered the same then.
 //
 // A count the database will not take is no reason to answer otherwise: a
 // 500 here, where an address nobody has is refused as a wrong password,
 // would tell anybody guessing, while writes fail, who is a customer. The
 // wrong password is counted in memory instead, as one for an address nobody
 // has is, and SignInWithPassword heeds that lock as well as the person's.
-func (s *Service) failed(ctx context.Context, id uint64, key string, client Client) error {
-	s.countFrom(client)
+func (s *Service) failed(ctx context.Context, whose *models.Person) error {
 	now := s.now()
 	var answer error
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		p, err := lockPerson(ctx, tx, id)
+		p, err := lockPerson(ctx, tx, whose.ID)
 		if err != nil {
 			return err
 		}
@@ -261,7 +310,12 @@ func (s *Service) failed(ctx context.Context, id uint64, key string, client Clie
 			answer = wrongPassword()
 			return nil
 		}
-		l, lockedNow := lockoutOf(p).Fail(now, password.StandardLock)
+		before := lockoutOf(p)
+		if before.Locked(now) {
+			answer = passwordLocked(before.LockedUntil)
+			return nil
+		}
+		l, lockedNow := before.Fail(now, password.StandardLock)
 		if err := tx.WithContext(ctx).Model(&models.Person{}).Where("id = ?", p.ID).Updates(lockoutColumns(l)).Error; err != nil {
 			return fmt.Errorf("count a wrong password: %w", err)
 		}
@@ -276,8 +330,8 @@ func (s *Service) failed(ctx context.Context, id uint64, key string, client Clie
 		return nil
 	})
 	if err != nil {
-		s.log.Error("could not count a wrong password, so it is counted in memory", "email", key, "error", err)
-		if l, lockedNow := s.unknown.Fail(key, now, password.StandardLock); lockedNow {
+		s.log.Error("could not count a wrong password, so it is counted in memory", "email", whose.EmailKey, "error", err)
+		if l, lockedNow := s.unknown.Fail(whose.EmailKey, now, password.StandardLock); lockedNow {
 			return passwordLocked(l.LockedUntil)
 		}
 		return wrongPassword()
@@ -313,26 +367,25 @@ func timeOrNil(t time.Time) *time.Time {
 	return &t
 }
 
-// tooManyFrom refuses, unchecked, a password or link from a network that has
-// sent too many wrong ones lately.
+// tooManyFrom refuses, unchecked, a link's token from a network that has
+// sent too many that were never a link's, or wrong passwords, lately. A
+// password holds a place among them instead (try).
 func (s *Service) tooManyFrom(client Client) error {
-	if client.IP != "" && s.limits.Full(networkKey(client), failuresPerNetwork, failureWindow) {
-		return apierr.RateLimited("Too many wrong passwords or links have come from your network. Try again in a few minutes.")
+	if s.tries.Full(client.IP) {
+		return tooMany()
 	}
 	return nil
 }
 
-// countFrom counts a wrong password, or a token that was never a link's,
-// against the network it came from.
-func (s *Service) countFrom(client Client) {
-	if client.IP != "" {
-		s.limits.Add(networkKey(client), failureWindow)
-	}
-}
+// countFrom counts a token that was never a link's against the network it
+// came from.
+func (s *Service) countFrom(client Client) { s.tries.Count(client.IP) }
 
-// networkKey is the limiter's key for wrong passwords and links from a
-// network.
-func networkKey(client Client) string { return "portal-password:addr:" + client.IP }
+// tooMany is the answer to a network that has sent too many wrong passwords
+// and links.
+func tooMany() error {
+	return apierr.RateLimited("Too many wrong passwords or links have come from your network. Try again in a few minutes.")
+}
 
 // lockPerson reads a person locked for the rest of tx, so that a sign-in and
 // a change to their password wait for each other; nil when there is none.
@@ -348,12 +401,12 @@ func lockPerson(ctx context.Context, tx *gorm.DB, id uint64) (*models.Person, er
 	return &p, nil
 }
 
-// lockCustomer reads a customer locked for the rest of tx, so that a sign-in
-// and a change to them, such as their contact's address, wait for each
-// other; nil when there is none.
-func lockCustomer(ctx context.Context, tx *gorm.DB, id uint64) (*models.Customer, error) {
+// customerWith is the customer with id, read through q, or nil when there is
+// none. Signing in reads them locked, so that a sign-in and a change to
+// them, such as their contact's address, wait for each other.
+func customerWith(q *gorm.DB, id uint64) (*models.Customer, error) {
 	var c models.Customer
-	err := db.LockForUpdate(tx.WithContext(ctx)).Where("id = ?", id).First(&c).Error
+	err := q.Where("id = ?", id).First(&c).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return nil, nil

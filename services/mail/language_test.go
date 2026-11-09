@@ -21,14 +21,16 @@ import (
 )
 
 // words is the vocabulary the language's tests write with: values, yes or
-// no, a list of invoices, and HTML BillCycle writes.
+// no, a list of invoices, a link and a code that open something, and HTML
+// BillCycle writes.
 var words = Vocabulary{
 	"customer.name":    {},
 	"invoice.number":   {},
 	"invoice.title":    {},
-	"invoice.pay_url":  {},
+	"invoice.pay_url":  {Opens: true},
 	"invoice.paid":     {},
 	"brand.accent":     {},
+	"support.code":     {Opens: true},
 	"email.message":    {HTML: true},
 	"autopay.invoices": {Fields: map[string]Shape{"number": {}, "amount": {}, "first": {}}},
 }

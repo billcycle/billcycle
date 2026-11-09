@@ -4,12 +4,15 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { typeCard } from "./card";
 import { emailTitled, inbox, newEmail } from "./mail";
 import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Signing in to the portal through the real server. A customer's contact asks for a link at the sign-in page, reads it
-// in their email (the server's log, as a development server writes email), and opens it to their account. The link
-// works once: opened again, it says so with the address filled in, to send another in one click. The page answers alike
-// for an address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
+// in their email (the server's log, as a development server writes email), and opens it to their account. Opened in a
+// browser that did not ask for it, as any invitation is, a link says whom it is for and waits for Sign in to be
+// pressed; where somebody else is signed in, it says that too, and they stay so until it is. The link works once:
+// opened again, it says so with the address filled in, to send another in one click. The page answers alike for an
+// address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
 // what the customer owes once an invoice is sent them, and signing out leaves it; their invoices are listed, found, and
 // opened, each with its PDF, and the statement of their account is a click away. Payments lists what they paid, each
 // payment with the invoices it paid and its receipt, which the overview's Recent payments and the box of an invoice
@@ -123,7 +126,7 @@ async function signIn(page: Page, email: string): Promise<void> {
   await expect
     .poll(() => links().length, { message: `a sign-in link to ${email}`, timeout: 15_000 })
     .toBeGreaterThan(seen);
-  await page.goto(signInLink(links().at(-1)!.text));
+  await openSignInLink(page, signInLink(links().at(-1)!.text));
   await expect(page).toHaveURL("/");
 }
 
@@ -138,7 +141,8 @@ function signInLink(text: string): string {
 
 test("a customer signs in to the portal with a link emailed to them, which works once", async ({ page, browser }) => {
   const email = mine("dana");
-  await addCustomer(`Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex}`, email);
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex}`;
+  await addCustomer(name, email);
 
   // The account asks who is there first.
   await page.goto("/");
@@ -154,7 +158,17 @@ test("a customer signs in to the portal with a link emailed to them, which works
   expect(mail.text).toContain("Hi Dana,");
   const link = signInLink(mail.text);
 
-  // Opened, it signs in, and leaves for the account in place of itself.
+  // Opened in another browser, which did not ask for it, it says whom it is for and waits for Sign in to be pressed,
+  // which leaves it as it was.
+  const elsewhere = await browser.newContext();
+  const other = await elsewhere.newPage();
+  await other.goto(link);
+  await expect(other.getByRole("heading", { level: 1, name: "Sign in as Dana Whitlock" })).toBeVisible();
+  await expect(other.getByText(`This link was sent to ${email} and opens ${name}.`)).toBeVisible();
+  await expect(other.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(other).toHaveURL(/\/sign-in\/link#/);
+
+  // Opened where it was asked for, it signs in by itself, and leaves for the account in place of itself.
   await page.goto(link);
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
@@ -162,9 +176,10 @@ test("a customer signs in to the portal with a link emailed to them, which works
   await page.goto("/sign-in");
   await expect(page).toHaveURL("/");
 
-  // In another browser, the same link says it has run out, with the address it went to, to send another.
-  const elsewhere = await browser.newContext();
-  const other = await elsewhere.newPage();
+  // In the other browser, the same link says it has run out, with the address it went to, to send another: pressed
+  // now, as it was opened before, and as opened again.
+  await other.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(other).toHaveURL("/sign-in?link=expired");
   await other.goto(link);
   await expect(other).toHaveURL("/sign-in?link=expired");
   await expect(other.getByRole("alert")).toContainText("That sign-in link has expired.");
@@ -174,6 +189,38 @@ test("a customer signs in to the portal with a link emailed to them, which works
   await expect(other).toHaveURL("/sign-in");
   await newEmail(email, 1);
   await elsewhere.close();
+});
+
+test("a link for somebody else, opened where a customer is signed in, says whose it is, and signs nobody out until Sign in is pressed", async ({
+  page,
+}) => {
+  const [dana, ivy] = [mine("dana-stays"), mine("ivy")];
+  const at = `${test.info().project.name} ${test.info().workerIndex}`;
+  await addCustomer(`Harbor & Pine Dental ${at} stays`, dana);
+  await addCustomer(`Kestrel Law ${at}`, ivy, { contact: "Ivy Moss" });
+  await signIn(page, dana);
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
+
+  const api = await request.newContext({ baseURL: ADDRESS, extraHTTPHeaders: { "X-Forwarded-For": network() } });
+  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email: ivy } })).status()).toBe(200);
+  await api.dispose();
+  const link = signInLink((await newEmail(ivy)).text);
+
+  // Dana stays as she is, and the link is not used.
+  await page.goto(link);
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in as Ivy Moss" })).toBeVisible();
+  await expect(page.getByText(`This link was sent to ${ivy} and opens Kestrel Law ${at}.`)).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText(
+    `You are signed in as Dana Whitlock, ${dana}. Signing in with this link ends that on this device.`,
+  );
+  await page.getByRole("button", { name: "Stay as Dana Whitlock" }).click();
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
+
+  // Opened again and pressed, Ivy is signed in, in Dana's place.
+  await openSignInLink(page, link);
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Ivy" })).toBeVisible();
 });
 
 test("staff invite a new customer's contact, who signs in from the invitation, and send them a link from the form", async ({
@@ -208,10 +255,10 @@ test("staff invite a new customer's contact, who signs in from the invitation, a
   expect(invitation.text).toContain(`Sent because ${ADMIN.name} at`);
   const link = signInLink(invitation.text);
 
-  // The contact opens it in their own browser, and is in.
+  // The contact opens it in their own browser, which says whom it is for, and is in once they press Sign in.
   const theirs = await browser.newContext();
   const contact = await theirs.newPage();
-  await contact.goto(link);
+  await openSignInLink(contact, link);
   await expect(contact).toHaveURL("/");
   await expect(contact.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
   await theirs.close();
@@ -1318,7 +1365,7 @@ test("staff send a customer's contact a link to turn autopay on, which signs the
   expect(sent.text).toContain("Hi Dana,");
   expect(sent.text).toContain(`${ADMIN.name} sent you this link, to turn on autopay for Website care.`);
   expect(sent.text).toContain("It works once, within 15 minutes, on any device.");
-  await page.goto(signInLink(sent.text));
+  await openSignInLink(page, signInLink(sent.text));
   await expect(page).toHaveURL(`/subscriptions/${id}`);
   const autopay = page.locator('[data-test="autopay"]');
   await expect(autopay).toContainText("Autopay is off");
@@ -1610,7 +1657,7 @@ test.describe("on a server of its own", () => {
       links().at(-1)!.text,
     );
     expect(link, "a sign-in link in the email").not.toBeNull();
-    await page.goto(link![0]);
+    await openSignInLink(page, link![0]);
     await expect(page).toHaveURL(at("/"));
   }
 

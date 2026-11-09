@@ -3,6 +3,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 
 import { inbox, newEmail } from "./mail";
 import { ADMIN, OWN_SERVERS } from "./server";
+import { openSignInLink } from "./signin";
 import { startWithAdmin, type Started } from "./start";
 
 // Quotes through the real server: one written on New quote with a line billed once and one billed every month, which
@@ -251,7 +252,7 @@ test("a quote is sent, its link opened, read in the portal, changed and sent aga
     signIns()[0]!.text,
   )?.[0];
   expect(signInLink, `a sign-in link in:\n${signIns()[0]!.text}`).toBeTruthy();
-  await theirs.goto(signInLink!);
+  await openSignInLink(theirs, signInLink!);
   await expect(theirs).toHaveURL(at("/"));
   const quotes = theirs.locator('nav[aria-label="Your account"]').getByRole("link", { name: /^Quotes/ });
   await expect(quotes.locator(".badge")).toContainText("1");
@@ -559,7 +560,7 @@ test("a quote approved from its link emails the signed copy and tells staff; ano
     signIns()[0]!.text,
   )?.[0];
   expect(signInLink, "a sign-in link").toBeTruthy();
-  await theirs.goto(signInLink!);
+  await openSignInLink(theirs, signInLink!);
   await expect(theirs).toHaveURL(at("/"));
   await theirs.goto(at(`/quotes/${declining}`));
   await theirs.getByRole("button", { name: "Decline", exact: true }).click();
@@ -744,7 +745,7 @@ test("the rest of an approved quote is invoiced less its deposit; another's setu
   expect(signInLink, "a sign-in link").toBeTruthy();
   const visitor = await browser.newContext({ locale: "en-US" });
   const theirs = await visitor.newPage();
-  await theirs.goto(signInLink!);
+  await openSignInLink(theirs, signInLink!);
   await expect(theirs).toHaveURL(at("/"));
   const coming = theirs.locator('[data-test="first-invoice"]');
   await expect(coming.getByRole("heading", { name: `Your first invoice comes on ${fullDay(second)}` })).toBeVisible();

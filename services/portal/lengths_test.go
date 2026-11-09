@@ -50,7 +50,7 @@ func TestSignInLinksLastAsTheSettingsSay(t *testing.T) {
 	// has run out, and says a link works for ten.
 	c.advance(20 * time.Minute)
 	r.set(func(p *settings.Portal) { p.LinkFor = 10 * time.Minute })
-	_, err := s.SignInWithLink(t.Context(), hour, laptop)
+	err := refusedLink(t, s, hour, laptop)
 	if codeOf(err) != apierr.CodeSignInLinkExpired || !strings.Contains(err.Error(), "within 10 minutes") {
 		t.Fatalf("an hour's link on ten minutes' setting = %v", err)
 	}
@@ -62,7 +62,7 @@ func TestSignInLinksLastAsTheSettingsSay(t *testing.T) {
 	_, ten := box.last(t)
 	r.set(func(p *settings.Portal) { p.LinkFor = 30 * time.Minute })
 	c.advance(15 * time.Minute)
-	if _, err := s.SignInWithLink(t.Context(), ten, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
+	if err := refusedLink(t, s, ten, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
 		t.Fatalf("ten minutes' link a quarter of an hour on = %v", err)
 	}
 

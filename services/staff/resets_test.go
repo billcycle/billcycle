@@ -72,7 +72,7 @@ func (p *postbox) last(t *testing.T) (billmail.Message, string) {
 const resetPage = "https://billing.fjord.example/admin/reset"
 
 func newResetService(gdb *gorm.DB, c *clock, box *postbox) *Service {
-	return New(gdb, Options{Now: c.now, Mailer: box, ResetURL: resetPage}, testsupport.Logger())
+	return New(gdb, Options{Now: c.now, Mailer: box, ResetURL: resetPage, Wait: noWait}, testsupport.Logger())
 }
 
 func TestAResetLinkIsSent(t *testing.T) {
@@ -155,6 +155,48 @@ func TestAResetLinkIsNotSentToEveryone(t *testing.T) {
 	}
 }
 
+// Asking for a reset link is answered as long after it was asked for whoever
+// has the username, and whatever was done: the time an answer takes says no
+// more than its words. A request given up is waited for no longer.
+func TestAskingForAResetTakesAsLongForEverybody(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newResetService(gdb, c, box)
+	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	off := addStaff(t, gdb, c, "sam", "Sam Ortiz", models.RoleAdmin, samPassword)
+	if err := gdb.Model(off).Update("disabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, username string
+		sent           int
+	}{
+		{"somebody", "lchen", 1},
+		{"somebody turned off", "sam", 0},
+		{"nobody", "guess", 0},
+		{"a name nobody can have", strings.Repeat("a", maxUsername+1), 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			held, before := &waits{}, len(box.all())
+			s.wait = held.wait
+			came := time.Now()
+			if err := s.RequestReset(t.Context(), tt.username, phone); err != nil {
+				t.Fatal(err)
+			}
+			took := time.Since(came)
+			if len(held.asked) != 1 || held.asked[0] > utils.AnswerAfter || held.asked[0]+took < utils.AnswerAfter {
+				t.Fatalf("answered after %s and a wait of %s, want %s in all", took, held.asked, utils.AnswerAfter)
+			}
+			if sent := len(box.all()) - before; sent != tt.sent {
+				t.Fatalf("%d sent, want %d", sent, tt.sent)
+			}
+			held.gone = context.Canceled
+			if err := s.RequestReset(t.Context(), tt.username, phone); !errors.Is(err, context.Canceled) {
+				t.Fatalf("given up = %v", err)
+			}
+		})
+	}
+}
+
 // A few links an account, and a few more a network, in a quarter of an hour.
 func TestAskingForResetLinksIsBounded(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
@@ -172,7 +214,7 @@ func TestAskingForResetLinksIsBounded(t *testing.T) {
 	}
 
 	// Past the network's, it is refused, whoever is asked for.
-	for i := range resetsPerAddress {
+	for i := range resetsPerNetwork {
 		if err := s.RequestReset(t.Context(), "someone", laptop); err != nil {
 			t.Fatalf("ask %d: %v", i+1, err)
 		}
@@ -355,7 +397,7 @@ func TestMadeUpResetLinksAreCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, token := box.last(t)
-	for range failuresPerAddress {
+	for range failuresPerNetwork {
 		if _, err := s.CheckReset(t.Context(), utils.NewToken(), "", laptop); codeOf(err) != apierr.CodeResetLinkExpired {
 			t.Fatal(err)
 		}
@@ -555,7 +597,7 @@ func TestCheckingAResetLinkThatCannotBeRead(t *testing.T) {
 			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
 				t.Fatalf("CheckReset = %v, want the failure to %s", err, tt.said)
 			}
-			if s.limits.Full(addressKey(laptop), 1, failureWindow) {
+			if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 				t.Fatal("the network was counted as guessing")
 			}
 			if _, err := s.CheckReset(t.Context(), token, "", laptop); err != nil {

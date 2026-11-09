@@ -20,6 +20,7 @@ import (
 	htmltemplate "html/template"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -65,6 +66,11 @@ type Shape struct {
 	// HTML is a value BillCycle writes as HTML, which goes into the email as
 	// it is, rather than escaped.
 	HTML bool
+	// Opens is a value that opens something for whoever has it: a link that
+	// signs somebody in or shows a document, or a support code. A template
+	// staff save may write one only where whoever gets the email reads it or
+	// follows it (Check).
+	Opens bool
 }
 
 // List reports whether the variable is a list.
@@ -261,6 +267,12 @@ type listScope struct {
 	loop  string
 }
 
+// inside is where a list's section, which stands at s, puts what it holds:
+// in one of the items of the list, of shape, named by loop.
+func (s scope) inside(shape Shape, loop string) scope {
+	return scope{lists: append(slices.Clone(s.lists), listScope{shape: shape, loop: loop})}
+}
+
 // lookup is the shape of the variable name where s is: a dotted name is the
 // email's, and a name of one word a field of the item of the innermost list
 // it is inside. ref is how the translated template reads it.
@@ -298,7 +310,7 @@ func check(part string, nodes []*node, vocab Vocabulary, s scope) error {
 			}
 			inner := s
 			if shape.List() && n.kind == sectionNode {
-				inner = scope{lists: append(append([]listScope(nil), s.lists...), listScope{shape: shape})}
+				inner = s.inside(shape, "")
 			}
 			if err := check(part, n.children, vocab, inner); err != nil {
 				return err
@@ -345,9 +357,8 @@ func translate(b *strings.Builder, nodes []*node, vocab Vocabulary, s scope) {
 				translate(b, n.children, vocab, s)
 			case shape.List():
 				loop := "$item" + strconv.Itoa(len(s.lists)+1)
-				inner := scope{lists: append(append([]listScope(nil), s.lists...), listScope{shape: shape, loop: loop})}
 				b.WriteString(leftDelim + "range " + loop + " := " + ref + rightDelim)
-				translate(b, n.children, vocab, inner)
+				translate(b, n.children, vocab, s.inside(shape, loop))
 			default:
 				b.WriteString(leftDelim + "if " + ref + rightDelim)
 				translate(b, n.children, vocab, s)
@@ -486,6 +497,38 @@ var conditional = regexp.MustCompile(`^\[if [^\]]*\](><!|>)`)
 // template staff save (Check): BillCycle's own templates are checked by
 // their tests.
 func ParseTemplate(name, src string, vocab Vocabulary) (*Template, error) {
+	d, err := read(src, vocab)
+	if err != nil {
+		return nil, err
+	}
+	t := d.template(name, vocab)
+	// html/template finds the context of every action the first time a
+	// template runs: running it once now, with a value for every variable,
+	// refuses here what would otherwise fail an email being written.
+	if _, err := t.Write(sample(vocab)); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// document is an email's HTML read into its pieces: its own, and those of
+// each of Outlook's conditional comments lifted out of it.
+type document struct {
+	nodes    []*node
+	comments []comment
+}
+
+// comment is one of Outlook's conditional comments, as it is written and as
+// the pieces of what it holds, none for one that is kept whole.
+type comment struct {
+	raw
+	nodes []*node
+}
+
+// read reads src as the HTML of an email whose variables are vocab, into its
+// pieces, refusing what the language does not have and what vocab does not
+// know.
+func read(src string, vocab Vocabulary) (*document, error) {
 	if len(src) > MaxTemplate {
 		return nil, &Refusal{Part: PartHTML, Problem: fmt.Sprintf("the HTML is %d KB, and a template is at most %d KB",
 			(len(src)+1023)>>10, MaxTemplate>>10)}
@@ -494,46 +537,50 @@ func ParseTemplate(name, src string, vocab Vocabulary) (*Template, error) {
 		return nil, &Refusal{Part: PartHTML, Line: lineOf(src, i), Problem: "a NUL character cannot be in an email"}
 	}
 	outer, lifted := lift(src)
-	nodes, err := parse(PartHTML, outer, 1)
-	if err != nil {
+	pieces := func(src string, first int) ([]*node, error) {
+		nodes, err := parse(PartHTML, src, first)
+		if err != nil {
+			return nil, err
+		}
+		return nodes, check(PartHTML, nodes, vocab, scope{})
+	}
+	d := &document{}
+	var err error
+	if d.nodes, err = pieces(outer, 1); err != nil {
 		return nil, err
 	}
-	if err := check(PartHTML, nodes, vocab, scope{}); err != nil {
-		return nil, err
+	for _, c := range lifted {
+		nodes, err := pieces(c.inside, c.line)
+		if err != nil {
+			return nil, err
+		}
+		d.comments = append(d.comments, comment{raw: c, nodes: nodes})
 	}
+	return d, nil
+}
+
+// template is d compiled for the variables of vocab.
+func (d *document) template(name string, vocab Vocabulary) *Template {
 	t := &Template{vocab: vocab}
 	var b strings.Builder
-	translate(&b, nodes, vocab, scope{})
+	translate(&b, d.nodes, vocab, scope{})
 	t.source = b.String()
 	t.main = compile(name, t.source)
-	for i, c := range lifted {
+	for i, c := range d.comments {
 		lc := liftedComment{open: c.open, close: c.close}
 		if c.inside != "" || c.close != "" {
-			inner, err := parse(PartHTML, c.inside, c.line)
-			if err != nil {
-				return nil, err
-			}
-			if err := check(PartHTML, inner, vocab, scope{}); err != nil {
-				return nil, err
-			}
 			var ib strings.Builder
 			// Lines before it, so that a problem inside it is on its line.
 			if c.line > 1 {
 				ib.WriteString(leftDelim + "/*" + strings.Repeat("\n", c.line-1) + "*/" + rightDelim)
 			}
-			translate(&ib, inner, vocab, scope{})
+			translate(&ib, c.nodes, vocab, scope{})
 			lc.source = ib.String()
 			lc.inside = compile(name+" comment "+strconv.Itoa(i), lc.source)
 		}
 		t.comments = append(t.comments, lc)
 	}
-	// html/template finds the context of every action the first time a
-	// template runs: running it once now, with a value for every variable,
-	// refuses here what would otherwise fail an email being written.
-	if _, err := t.Write(sample(vocab)); err != nil {
-		return nil, err
-	}
-	return t, nil
+	return t
 }
 
 // compile parses src, a translated template, with BillCycle's delimiters and

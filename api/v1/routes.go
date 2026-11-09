@@ -292,7 +292,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminexports.RegisterRoutes(can(staff.ServerSettings), recent(staff.ServerSettings),
 		adminexports.NewHandler(d.Exports))
 	emailtemplates.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
-		emailtemplates.NewHandler(d.EmailTemplates))
+		emailtemplates.NewHandler(d.EmailTemplates, d.Staff))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
 		emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions, d.Quotes, d.Payments))
 	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),

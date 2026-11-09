@@ -55,9 +55,13 @@ const (
 // renamed person stays who they are, and their name, email and role are
 // the directory's afresh at each sign-in, and at each "sign in again".
 //
-// A wrong directory password counts towards BillCycle's own lock on the
-// account, and on a typed name with no account in memory, as a wrong local
-// one does; the directory's own lock is its own.
+// A person of the directory has one lock here, whichever of the names it
+// finds them by was typed: the one on their account, or one in memory until
+// they have an account. A wrong password counts towards it as a wrong local
+// one does, and while it holds the directory is not asked about their
+// password at all: its own lock is its own, for everything else that they
+// sign in to with it. Only a name that it finds nobody by has a lock to
+// itself, as a username nobody has does while the directory is off.
 
 // openDirectory is the directory as Settings › Staff sign-in has it now, or
 // nil while it is off. It was checked as it was saved, so settings that
@@ -98,33 +102,21 @@ func (s *Service) SignInChanged(v settings.Values) {
 // hold up the next change for long.
 const endWait = 10 * time.Second
 
-// signInWithDirectory signs in somebody with no local account: a directory
-// account (a), or a username nobody here has (a nil). While the directory
-// is off, both are answered as a username nobody has.
-func (s *Service) signInWithDirectory(ctx context.Context, a *models.Staff, username, plain string, client Client,
-	now time.Time,
+// signInWithDirectory signs in somebody with no local account: whoever has a
+// directory account, or none here yet. While the directory is off, both are
+// answered as a username nobody has.
+func (s *Service) signInWithDirectory(ctx context.Context, try *password.Try, username, plain string, client Client,
 ) (*SignedIn, error) {
 	d, err := s.openDirectory()
 	if err != nil {
 		return nil, err
 	}
 	if d == nil {
-		return nil, s.refuseUnknown(ctx, username, plain, client, now)
+		return nil, s.refuseUnknown(ctx, try, username, plain)
 	}
-	if a != nil {
-		if l := lockoutOf(a); l.Locked(now) {
-			return nil, s.accountLocked(l.LockedUntil)
-		}
-	}
-	if l := s.unknown.Get(username); l.Locked(now) {
-		return nil, s.accountLocked(l.LockedUntil)
-	}
-	person, err := d.SignIn(ctx, username, plain)
+	person, err := s.askDirectory(ctx, try, d, username, plain, nil)
+	now := s.now()
 	switch {
-	case isWrongPassword(err) && a != nil:
-		return nil, s.failed(ctx, a.ID, username, client)
-	case isWrongPassword(err):
-		return nil, s.unknownFailed(username, client, now)
 	case err != nil:
 		return nil, err
 	case person.Role == "":
@@ -138,8 +130,8 @@ func (s *Service) signInWithDirectory(ctx context.Context, a *models.Staff, user
 		if err != nil {
 			return err
 		}
-		// The account may be another than the one typed, found by another
-		// name of the person's, and it may be locked.
+		// A code typed wrong, or a password on another server, may have locked
+		// the account since the directory was asked.
 		if l := lockoutOf(cur); l.Locked(now) {
 			return s.accountLocked(l.LockedUntil)
 		}
@@ -181,6 +173,93 @@ func (s *Service) signInWithDirectory(ctx context.Context, a *models.Staff, user
 	}
 	s.log.Info("signed in to admin with the directory", "username", out.Staff.Username, "role", out.Staff.Role)
 	return out, nil
+}
+
+// askDirectory has the directory check a password typed for username, and
+// returns whose it is. A wrong one is counted, and answered as one checked
+// here is.
+//
+// Passwords typed for one person take turns and count towards one lock,
+// whichever of their names was typed; those for a name that the directory
+// finds nobody by take that name's. The turn is taken and the lock looked at
+// once the directory has said whom it finds, and before it is asked about
+// the password, so that it never hears of one for somebody who is locked.
+//
+// mine is the account whose password it has to be, where a session types
+// its own again, and nil for whoever is signing in.
+func (s *Service) askDirectory(ctx context.Context, try *password.Try, d *directory.Directory, username, plain string,
+	mine *models.Staff,
+) (directory.Person, error) {
+	var account *models.Staff // of whoever was found, once they have one
+	under := username
+	person, err := d.SignIn(ctx, username, plain, func(ctx context.Context, found *directory.Person) error {
+		if found != nil {
+			under = personName(found.Key())
+			if mine != nil && under != lockName(mine) {
+				return errSomebodyElse
+			}
+		}
+		if err := try.Turn(ctx, "name:"+under); err != nil {
+			return err
+		}
+		if found != nil {
+			a, err := s.bySubject(ctx, found.Key())
+			if err != nil {
+				return err
+			}
+			account = a
+		}
+		if account != nil {
+			return s.refuseLocked(account, s.now())
+		}
+		return s.refuseLockedName(under, s.now())
+	})
+	switch {
+	case errors.Is(err, errSomebodyElse):
+		// The directory has given the username to somebody new since. Their
+		// password would not do either, so it is not asked about, and nothing
+		// is counted against them.
+		return directory.Person{}, s.wrongPassword()
+	case !isWrongPassword(err):
+		return person, err
+	}
+	try.Wrong()
+	if account != nil {
+		return directory.Person{}, s.failed(ctx, account)
+	}
+	return directory.Person{}, s.unknownFailed(username, under, s.now())
+}
+
+// errSomebodyElse is a username that is somebody else's in the directory now
+// than the session's whose password was typed again.
+var errSomebodyElse = errors.New("staff: the directory knows somebody else by the username")
+
+// personName is the name that a person of the directory has their turn and,
+// in memory, their lock under: their subject, since they have several names
+// to type. It is longer than any username can be, so it is nobody's.
+func personName(subject string) string { return "directory:" + subject }
+
+// lockName is the name that an account's lock is kept under in memory, when
+// it is not on its row: its username, or its person's in the directory.
+func lockName(a *models.Staff) string {
+	if a.Subject != nil {
+		return personName(*a.Subject)
+	}
+	return a.Username
+}
+
+// bySubject returns the account of the directory's person with a subject, or
+// nil while they have none.
+func (s *Service) bySubject(ctx context.Context, subject string) (*models.Staff, error) {
+	var a models.Staff
+	err := s.db.WithContext(ctx).Where("source = ? AND subject = ?", models.SourceDirectory, subject).First(&a).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("read the directory account: %w", err)
+	}
+	return &a, nil
 }
 
 // joinOrRefresh is a directory person's account, in tx: made at their first
@@ -335,17 +414,11 @@ func (s *Service) confirmWithDirectory(ctx context.Context, p *Principal, plain 
 	if plain == "" || len(plain) > password.MaxLength {
 		return nil, wrong
 	}
-	if err := s.tooManyFrom(client); err != nil {
+	try, err := s.try(ctx, client)
+	if err != nil {
 		return nil, err
 	}
-	now := s.now()
-	var a models.Staff
-	if err := s.db.WithContext(ctx).First(&a, p.Staff.ID).Error; err != nil {
-		return nil, fmt.Errorf("read the account: %w", err)
-	}
-	if l := lockoutOf(&a); l.Locked(now) {
-		return nil, s.accountLocked(l.LockedUntil)
-	}
+	defer try.Done()
 	d, err := s.openDirectory()
 	switch {
 	case err != nil:
@@ -353,18 +426,13 @@ func (s *Service) confirmWithDirectory(ctx context.Context, p *Principal, plain 
 	case d == nil:
 		return nil, apierr.Unauthorized("Sign in to go on.")
 	}
-	person, err := d.SignIn(ctx, a.Username, plain)
+	person, err := s.askDirectory(ctx, try, d, p.Staff.Username, plain, &p.Staff)
+	now := s.now()
 	switch {
 	case isWrongPassword(err):
-		if answer := s.failed(ctx, a.ID, a.Username, client); !isWrongPassword(answer) {
-			return nil, answer
-		}
 		return nil, wrong
 	case err != nil:
 		return nil, err
-	case a.Subject == nil || person.Key() != *a.Subject:
-		// The directory has given the username to somebody else since.
-		return nil, wrong
 	case person.Role == "":
 		return nil, s.inNoGroup(ctx, person, now)
 	}

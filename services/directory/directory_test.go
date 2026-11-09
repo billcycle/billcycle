@@ -20,6 +20,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"reflect"
@@ -138,6 +139,9 @@ func serve(t testing.TB, config ldapserver.Config) (*ldapserver.Server, *directo
 	return server, open(t, settings(server))
 }
 
+// anybody refuses nobody, for the tests of everything else.
+func anybody(context.Context, *directory.Person) error { return nil }
+
 // told checks what a client would be told of an error.
 func told(t testing.TB, err error, code apierr.Code, message string) {
 	t.Helper()
@@ -180,7 +184,7 @@ func TestSomebodySignsInWithTheirDirectoryPassword(t *testing.T) {
 		{"4711", benPW, ben},
 	} {
 		t.Run(tt.typed, func(t *testing.T) {
-			got, err := d.SignIn(t.Context(), tt.typed, tt.password)
+			got, err := d.SignIn(t.Context(), tt.typed, tt.password, anybody)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,6 +197,95 @@ func TestSomebodySignsInWithTheirDirectoryPassword(t *testing.T) {
 	if asked := server.Asked(); !reflect.DeepEqual(asked[:4], want) {
 		t.Errorf("asked %q, want %q first", asked, want)
 	}
+}
+
+// Whoever asks is given whom the directory found, once and before it is
+// asked about the password: the same person under each of their names, and
+// nobody where it found nobody, or where nobody can have typed that.
+func TestWhoeverAsksIsGivenWhomTheDirectoryFound(t *testing.T) {
+	server := ldapserver.Start(t, company())
+	s := settings(server)
+	s.Servers = []string{"ldap://127.0.0.1:1", server.Address()} // the backup answers, which asks nothing twice
+	d := open(t, s)
+	withoutRole := func(p directory.Person) *directory.Person {
+		p.Role, p.Group, p.Groups = "", "", nil
+		return &p
+	}
+	for _, tt := range []struct {
+		name, typed, password string
+		want                  *directory.Person
+	}{
+		{"their password", "farah", farahPW, withoutRole(farah)},
+		{"another", "farah", "wrong", withoutRole(farah)},
+		{"one of their names", "BWeiss", "wrong", withoutRole(ben)},
+		{"another of them", "ben@example.net", "wrong", withoutRole(ben)},
+		{"a third", "4711", benPW, withoutRole(ben)},
+		{"a name that nobody has", "nobody", farahPW, nil},
+		{"a name that nobody can have", "farah\x00", farahPW, nil},
+		{"a password that nobody can have", "farah", "\x00", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			before := len(server.Asked())
+			var given []*directory.Person
+			_, _ = d.SignIn(t.Context(), tt.typed, tt.password, func(_ context.Context, found *directory.Person) error {
+				given = append(given, found)
+				for _, request := range server.Asked()[before:] {
+					if strings.HasPrefix(request, "bind ") && request != "bind "+account {
+						t.Errorf("already asked to %s", request)
+					}
+				}
+				return nil
+			})
+			if len(given) != 1 || !reflect.DeepEqual(given[0], tt.want) {
+				t.Fatalf("given %+v, want %+v alone", given, tt.want)
+			}
+		})
+	}
+}
+
+// Whom the caller refuses, the directory is not asked about: it never hears
+// of the password, and its own count of wrong ones stays as it is.
+func TestTheDirectoryIsNotAskedAboutWhomTheCallerRefuses(t *testing.T) {
+	locked := apierr.AccountLocked("Locked here for now.")
+	for _, typed := range []string{"farah", "nobody", "farah\x00"} {
+		t.Run(typed, func(t *testing.T) {
+			server, d := serve(t, company())
+			_, err := d.SignIn(t.Context(), typed, farahPW, func(context.Context, *directory.Person) error { return locked })
+			if !errors.Is(err, locked) {
+				t.Fatalf("got %v, want %v", err, locked)
+			}
+			for _, request := range server.Asked() {
+				if strings.HasPrefix(request, "bind ") && request != "bind "+account {
+					t.Errorf("asked to %s", request)
+				}
+			}
+		})
+	}
+}
+
+func TestACallerThatIsStillDecidingIsNotWaitedForWithoutEnd(t *testing.T) {
+	_, d := serve(t, company())
+	t.Run("as long as the server is given", func(t *testing.T) {
+		_, err := d.SignIn(t.Context(), "farah", farahPW, func(ctx context.Context, _ *directory.Person) error {
+			if ends, ok := ctx.Deadline(); !ok || time.Until(ends) > 10*time.Second {
+				t.Errorf("it may take until %v", ends)
+			}
+			return fmt.Errorf("wait for their turn: %w", context.DeadlineExceeded)
+		})
+		told(t, err, apierr.CodeUnavailable, notAnswering)
+		contains(t, err, "wait to ask 127.0.0.1 about them: wait for their turn")
+	})
+	t.Run("until whoever asked has gone", func(t *testing.T) {
+		ctx, leave := context.WithCancel(t.Context())
+		_, err := d.SignIn(ctx, "farah", farahPW, func(ctx context.Context, _ *directory.Person) error {
+			leave()
+			<-ctx.Done()
+			return fmt.Errorf("wait for their turn: %w", ctx.Err())
+		})
+		if _, ok := apierr.As(err); ok || !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %v, want it given up on", err)
+		}
+	})
 }
 
 func TestAnAccountIsKeptUnderItsSubjectHashed(t *testing.T) {
@@ -214,7 +307,7 @@ func TestAWrongPasswordAndANameThatNobodyHasLookTheSame(t *testing.T) {
 		{"somebody else's password", "farah", benPW, "Invalid Credentials"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := d.SignIn(t.Context(), tt.typed, tt.password)
+			_, err := d.SignIn(t.Context(), tt.typed, tt.password, anybody)
 			told(t, err, apierr.CodeInvalidCredentials, wrongPassword)
 			contains(t, err, tt.cause)
 		})
@@ -224,7 +317,7 @@ func TestAWrongPasswordAndANameThatNobodyHasLookTheSame(t *testing.T) {
 	// away.
 	t.Run("as long", func(t *testing.T) {
 		server, d := serve(t, company())
-		_, err := d.SignIn(t.Context(), "nobody", farahPW)
+		_, err := d.SignIn(t.Context(), "nobody", farahPW, anybody)
 		told(t, err, apierr.CodeInvalidCredentials, wrongPassword)
 		asked := server.Asked()
 		if len(asked) != 4 {
@@ -285,7 +378,7 @@ func TestADirectoryThatTakesAnEmptyPasswordIsNotAsked(t *testing.T) {
 		{"a name longer than any", strings.Repeat("a", 1025), farahPW},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := d.SignIn(t.Context(), tt.typed, tt.password)
+			_, err := d.SignIn(t.Context(), tt.typed, tt.password, anybody)
 			told(t, err, apierr.CodeInvalidCredentials, wrongPassword)
 		})
 	}
@@ -302,7 +395,7 @@ func TestATypedNameIsOnlyAName(t *testing.T) {
 	})
 	_, d := serve(t, config)
 	t.Run("an odd name", func(t *testing.T) {
-		got, err := d.SignIn(t.Context(), odd, benPW)
+		got, err := d.SignIn(t.Context(), odd, benPW, anybody)
 		if err != nil || got.Username != strings.ToLower(odd) {
 			t.Fatalf("got %+v, %v", got, err)
 		}
@@ -312,7 +405,7 @@ func TestATypedNameIsOnlyAName(t *testing.T) {
 		"{username}", "{username}{username}", `\66arah`, "farah,ou=people", "(uid=farah)", "&", "|",
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := d.SignIn(t.Context(), name, farahPW)
+			_, err := d.SignIn(t.Context(), name, farahPW, anybody)
 			told(t, err, apierr.CodeInvalidCredentials, wrongPassword)
 			contains(t, err, "nobody has that username")
 		})
@@ -336,7 +429,7 @@ func TestANameThatSeveralHaveSignsNobodyIn(t *testing.T) {
 			s := settings(server)
 			s.Filter = tt.filter
 			d, log := openLogged(t, s)
-			_, err := d.SignIn(t.Context(), "kiosk", "shared")
+			_, err := d.SignIn(t.Context(), "kiosk", "shared", anybody)
 			told(t, err, apierr.CodeUnavailable, "The directory knows more than one person by that username. Ask an Admin.")
 			if !strings.Contains(log.String(), "finds more than one person") || strings.Contains(log.String(), "kiosk") {
 				t.Errorf("logged %s", log)
@@ -402,7 +495,7 @@ func TestADirectoryThatCannotBeAskedIsNoWrongGuess(t *testing.T) {
 			if tt.change != nil {
 				tt.change(&s)
 			}
-			_, err := open(t, s).SignIn(t.Context(), "farah", farahPW)
+			_, err := open(t, s).SignIn(t.Context(), "farah", farahPW, anybody)
 			told(t, err, apierr.CodeUnavailable, notAnswering)
 			contains(t, err, tt.answers)
 		})
@@ -415,7 +508,7 @@ func TestADirectoryThatDoesNotAnswerIsNotWaitedForWithoutEnd(t *testing.T) {
 	t.Run("as long as the sign-in may take", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
-		_, err := open(t, silent).SignIn(ctx, "farah", farahPW)
+		_, err := open(t, silent).SignIn(ctx, "farah", farahPW, anybody)
 		told(t, err, apierr.CodeUnavailable, notAnswering)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("got %v, want the wait to have ended", err)
@@ -424,7 +517,7 @@ func TestADirectoryThatDoesNotAnswerIsNotWaitedForWithoutEnd(t *testing.T) {
 	t.Run("as long as a server is given", func(t *testing.T) {
 		d := open(t, silent)
 		d.WaitFor(100 * time.Millisecond)
-		_, err := d.SignIn(t.Context(), "farah", farahPW)
+		_, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 		told(t, err, apierr.CodeUnavailable, notAnswering)
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("got %v, want the wait to have ended", err)
@@ -434,7 +527,7 @@ func TestADirectoryThatDoesNotAnswerIsNotWaitedForWithoutEnd(t *testing.T) {
 	t.Run("until whoever asked has gone", func(t *testing.T) {
 		ctx, leave := context.WithCancel(t.Context())
 		time.AfterFunc(50*time.Millisecond, leave)
-		_, err := open(t, silent).SignIn(ctx, "farah", farahPW)
+		_, err := open(t, silent).SignIn(ctx, "farah", farahPW, anybody)
 		if _, ok := apierr.As(err); ok || !errors.Is(err, context.Canceled) {
 			t.Fatalf("got %v, want it given up on", err)
 		}
@@ -448,7 +541,7 @@ func TestADirectoryIsNotWhereOnlyThisServerCanReach(t *testing.T) {
 		t.Run(address, func(t *testing.T) {
 			s := settings()
 			s.Servers = []string{address}
-			_, err := open(t, s).SignIn(t.Context(), "farah", farahPW)
+			_, err := open(t, s).SignIn(t.Context(), "farah", farahPW, anybody)
 			told(t, err, apierr.CodeUnavailable, notAnswering)
 			contains(t, err, "is not an address that a directory can be at")
 		})
@@ -496,7 +589,7 @@ func TestTheDirectoryHasToShowWhoItIs(t *testing.T) {
 			server := ldapserver.Start(t, config)
 			s := settings(server)
 			signIn := func() error {
-				_, err := open(t, s).SignIn(t.Context(), "farah", farahPW)
+				_, err := open(t, s).SignIn(t.Context(), "farah", farahPW, anybody)
 				return err
 			}
 
@@ -540,7 +633,7 @@ func TestWhatIsSaidBeforeEncryptionBeginsIsNotTaken(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := settings()
 			s.Servers = []string{ldapserver.Say(t, tt.answers...)}
-			_, err := open(t, s).SignIn(t.Context(), "farah", farahPW)
+			_, err := open(t, s).SignIn(t.Context(), "farah", farahPW, anybody)
 			told(t, err, apierr.CodeUnavailable, notAnswering)
 			contains(t, err, tt.says)
 		})
@@ -571,7 +664,7 @@ func TestActiveDirectorySaysWhyToWhoeverKnowsThePassword(t *testing.T) {
 	} {
 		t.Run(tt.code, func(t *testing.T) {
 			_, d := serve(t, activeDirectory(tt.code))
-			_, err := d.SignIn(t.Context(), "farah", farahPW)
+			_, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 			told(t, err, apierr.CodeForbidden, tt.says)
 		})
 	}
@@ -580,7 +673,7 @@ func TestActiveDirectorySaysWhyToWhoeverKnowsThePassword(t *testing.T) {
 	for _, code := range []string{"525", "52e", "775", "999"} {
 		t.Run(code, func(t *testing.T) {
 			_, d := serve(t, activeDirectory(code))
-			_, err := d.SignIn(t.Context(), "farah", farahPW)
+			_, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 			told(t, err, apierr.CodeInvalidCredentials, wrongPassword)
 		})
 	}
@@ -595,7 +688,7 @@ func TestWhatADirectoryRepeatsOfAPasswordIsNotInTheLogNorOnThePage(t *testing.T)
 			}
 			server := ldapserver.Start(t, config)
 			d, log := openLogged(t, settings(server))
-			_, err := d.SignIn(t.Context(), "farah", farahPW)
+			_, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 			contains(t, err, "no such pair: ")
 			trial, _ := d.Try(t.Context(), "farah", farahPW)
 			said := ""
@@ -615,7 +708,7 @@ func TestWhatADirectoryRepeatsOfAPasswordIsNotInTheLogNorOnThePage(t *testing.T)
 		config := company()
 		config.Instead = instead("search", 1, "I can’t look for (uid=hunter2)")
 		_, d := serve(t, config)
-		_, err := d.SignIn(t.Context(), "hunter2", "farah") // the one in the field of the other
+		_, err := d.SignIn(t.Context(), "hunter2", "farah", anybody) // the one in the field of the other
 		contains(t, err, "I can’t look for (uid=…)")
 	})
 }
@@ -640,7 +733,7 @@ func TestSomebodyStaysWhoTheyAreWhenTheirNameChanges(t *testing.T) {
 				{DN: account, Password: bindPW},
 				{DN: people},
 			}})
-			got, err := d.SignIn(t.Context(), "farah", farahPW)
+			got, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 			if err != nil || got.Subject != tt.want {
 				t.Fatalf("got %+v, %v, want the subject %q", got, err, tt.want)
 			}
@@ -669,7 +762,7 @@ func TestSomebodysNameIsWhateverTheDirectoryHas(t *testing.T) {
 			config.Entries = append(config.Entries, ldapserver.Entry{DN: dn, Password: farahPW, Attributes: tt.attributes})
 			s := settings(ldapserver.Start(t, config))
 			s.Filter = "(employeeNumber={username})"
-			got, err := open(t, s).SignIn(t.Context(), "17", farahPW)
+			got, err := open(t, s).SignIn(t.Context(), "17", farahPW, anybody)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -743,7 +836,7 @@ func TestAServerIsAskedAtItsPort(t *testing.T) {
 				dialled = address
 				return nil, errors.New("nowhere")
 			})
-			_, err := d.SignIn(t.Context(), "farah", farahPW)
+			_, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 			told(t, err, apierr.CodeUnavailable, notAnswering)
 			if dialled != tt.dialled {
 				t.Fatalf("dialled %q, want %q", dialled, tt.dialled)
@@ -775,7 +868,7 @@ func TestTheBackupIsAskedWhenTheServerDoesNotAnswer(t *testing.T) {
 			first := tt.first(t)
 			s.Servers = []string{first, backup.Address()}
 			d, log := openLogged(t, s)
-			got, err := d.SignIn(t.Context(), "farah", farahPW)
+			got, err := d.SignIn(t.Context(), "farah", farahPW, anybody)
 			if err != nil || !reflect.DeepEqual(got, farah) {
 				t.Fatalf("got %+v, %v", got, err)
 			}
@@ -789,7 +882,7 @@ func TestTheBackupIsAskedWhenTheServerDoesNotAnswer(t *testing.T) {
 		server, backup := ldapserver.Start(t, busy), ldapserver.Start(t, company())
 		d := open(t, settings(server, backup))
 		for range 2 {
-			if _, err := d.SignIn(t.Context(), "farah", farahPW); err != nil {
+			if _, err := d.SignIn(t.Context(), "farah", farahPW, anybody); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -800,7 +893,7 @@ func TestTheBackupIsAskedWhenTheServerDoesNotAnswer(t *testing.T) {
 	t.Run("neither answers", func(t *testing.T) {
 		s := settings()
 		s.Servers = []string{"ldap://127.0.0.1:1", ldapserver.Say(t, []byte{})}
-		_, err := open(t, s).SignIn(t.Context(), "farah", farahPW)
+		_, err := open(t, s).SignIn(t.Context(), "farah", farahPW, anybody)
 		told(t, err, apierr.CodeUnavailable, notAnswering)
 		contains(t, err, "127.0.0.1:1", "EOF")
 	})
@@ -833,7 +926,7 @@ func TestTheBackupIsNotAskedWhatTheServerAnswered(t *testing.T) {
 			if tt.change != nil {
 				tt.change(&s)
 			}
-			_, err := open(t, s).SignIn(t.Context(), "farah", cmp.Or(tt.password, farahPW))
+			_, err := open(t, s).SignIn(t.Context(), "farah", cmp.Or(tt.password, farahPW), anybody)
 			told(t, err, tt.code, "")
 			if asked := backup.Asked(); asked != nil {
 				t.Errorf("the backup was asked %q", asked)

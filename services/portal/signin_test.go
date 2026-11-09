@@ -304,7 +304,7 @@ func TestEmailOnlyCannotSignIn(t *testing.T) {
 	if _, err := s.Authenticate(t.Context(), byLink.Token); codeOf(err) != apierr.CodeUnauthorized {
 		t.Fatalf("her session = %v, want it ended", err)
 	}
-	if _, err := s.SignInWithLink(t.Context(), unused, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
+	if err := refusedLink(t, s, unused, laptop); codeOf(err) != apierr.CodeSignInLinkExpired {
 		t.Fatalf("the link sent before = %v, want it expired", err)
 	}
 	if _, err := s.SignInWithPassword(t.Context(), jamie.Email, "cole-bookkeeping-books", false, laptop); codeOf(err) != apierr.CodeInvalidCredentials {
@@ -342,10 +342,10 @@ func TestAPasswordForNobody(t *testing.T) {
 	if _, err := s.SignInWithPassword(t.Context(), "nobody@harborpine.example", wrong, false, phone); codeOf(err) != apierr.CodeAccountLocked {
 		t.Fatalf("while locked = %v", err)
 	}
-	if !s.limits.Full(networkKey(laptop), password.FailuresToLock, failureWindow) {
+	if !s.limits.Full(s.tries.Key(laptop.IP), password.FailuresToLock, failureWindow) {
 		t.Fatal("the wrong passwords were not counted against the network")
 	}
-	if s.limits.Full(networkKey(phone), 1, failureWindow) {
+	if s.limits.Full(s.tries.Key(phone.IP), 1, failureWindow) {
 		t.Fatal("a password refused for the lock alone was counted against the network")
 	}
 	var n int64
@@ -395,7 +395,7 @@ func TestWhatIsNotAPassword(t *testing.T) {
 		})
 	}
 	unchanged(t, gdb, hp.ID, before)
-	if s.limits.Full(networkKey(laptop), 1, failureWindow) {
+	if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 		t.Fatal("counted against the network")
 	}
 }
@@ -423,6 +423,53 @@ func TestPasswordsFromABusyNetwork(t *testing.T) {
 	unchanged(t, gdb, hp.ID, before)
 	if _, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, phone); err != nil {
 		t.Fatalf("from another network = %v", err)
+	}
+}
+
+// The addresses of one IPv6 line are one network, for the wrong passwords
+// it sends and the sign-in links it asks for alike, and the next line is
+// another.
+func TestALineIsOneNetwork(t *testing.T) {
+	line := func(i int) Client { return Client{IP: fmt.Sprintf("2001:db8:77:1:%x::1", i)} }
+	next := Client{IP: "2001:db8:77:2::1"}
+	for _, tt := range []struct {
+		name string
+		most int
+		// send sends one more, as somebody nobody is, which is answered as
+		// its code says; and right is one that would do.
+		send     func(s *Service, from Client, i int) error
+		answered apierr.Code
+		right    func(s *Service, from Client) error
+	}{
+		{"wrong passwords", failuresPerNetwork, func(s *Service, from Client, i int) error {
+			_, err := s.SignInWithPassword(t.Context(), fmt.Sprintf("nobody%d@harborpine.example", i), wrong, false, from)
+			return err
+		}, apierr.CodeInvalidCredentials, func(s *Service, from Client) error {
+			_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", danaPassword, false, from)
+			return err
+		}},
+		{"sign-in links", linksPerNetwork, func(s *Service, from Client, i int) error {
+			return s.AskLink(t.Context(), fmt.Sprintf("nobody%d@harborpine.example", i), false, from)
+		}, "", func(s *Service, from Client) error {
+			return s.AskLink(t.Context(), "office@harborpine.example", false, from)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c, &postbox{})
+			choosePassword(t, gdb, c, harbor(t, gdb, c), danaPassword)
+			for i := range tt.most {
+				if err := tt.send(s, line(i), i); codeOf(err) != tt.answered {
+					t.Fatalf("number %d = %v", i+1, err)
+				}
+			}
+			if err := tt.right(s, line(tt.most)); codeOf(err) != apierr.CodeRateLimited {
+				t.Fatalf("from another of its addresses = %v, want the network told to wait", err)
+			}
+			if err := tt.right(s, next); err != nil {
+				t.Fatalf("from the next line = %v", err)
+			}
+		})
 	}
 }
 
@@ -525,7 +572,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 			if l := s.unknown.Get(utils.FoldEmail(tt.email)); l.Failures != 0 {
 				t.Fatalf("%d wrong passwords counted against the address", l.Failures)
 			}
-			if s.limits.Full(networkKey(laptop), 1, failureWindow) {
+			if s.limits.Full(s.tries.Key(laptop.IP), 1, failureWindow) {
 				t.Fatal("counted against the network")
 			}
 		})
@@ -535,7 +582,7 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 // A change made to the person, or to their customer, while the password is
 // checked, before the sign-in reads them again to sign in, is answered as
 // that change says, and starts no session. The people table has been read
-// once by then: the person found by the address.
+// twice by then: the person found by the address, and read in their turn.
 func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 	c := newClock()
 	other, err := password.Hash("another-good-one-99")
@@ -621,9 +668,9 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 		name  string
 		fault testsupport.Fault
 	}{
-		// The person is read by their address, and again, locked, to count
-		// it.
-		{"reading the person to count it", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
+		// The person is found by their address, read in their turn, and
+		// read again, locked, to count it.
+		{"reading the person to count it", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
 		{"counting it", testsupport.Fault{Op: testsupport.Update, Table: "people"}},
 	}
 	for _, tt := range steps {
@@ -689,7 +736,8 @@ func TestASignInThatCannotBeSaved(t *testing.T) {
 		{"finding their customers", "read the person's customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
 		{"finding their places", "read the person's places",
 			testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}},
-		{"reading them again, locked", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
+		{"reading them in their turn", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1}},
+		{"reading them again, locked", "read the person", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 2}},
 		{"finding their customers again", "read the person's customers",
 			testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
 		{"finding their places again", "read the person's places",

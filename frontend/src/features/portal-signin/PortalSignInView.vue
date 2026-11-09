@@ -10,6 +10,7 @@ import EntryHead from "@/components/EntryHead.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { askLink } from "@/features/portal-signin/api";
+import { noteAsked } from "@/features/portal-signin/asked";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -22,7 +23,8 @@ import { safeNext } from "@/utils/links";
 // sent.
 //
 // Link sent never says whether the address has an account, as the server does not: the page cannot be used to find out
-// who is a customer. Send it again asks again for the same address, which the server bounds as it bounds any ask.
+// who is a customer. Send it again asks again for the same address, which the server bounds as it bounds any ask. Each
+// ask leaves a mark in the browser, so that the link signs in at once when it is opened here (asked.ts).
 //
 // A link that no longer works opens this page as /sign-in?link=expired, with the address it went to, when the server
 // said it, in the history entry rather than the address bar (PortalLinkView): the warning says so, and the address is
@@ -132,6 +134,7 @@ async function sendLink(): Promise<void> {
   const to = email.value.trim();
   try {
     const asked = await askLink(to, remember.value);
+    noteAsked(to, asked.minutes);
     sent.value = { email: to, minutes: asked.minutes, remember: remember.value };
     mode.value = "sent";
     password.value = "";
@@ -153,7 +156,8 @@ async function sendAgain(): Promise<void> {
   busy.value = true;
   problem.value = null;
   try {
-    await askLink(sent.value.email, sent.value.remember);
+    const asked = await askLink(sent.value.email, sent.value.remember);
+    noteAsked(sent.value.email, asked.minutes);
     toasts.success(t("portalSignIn.sentAgain"));
   } catch (e) {
     problem.value = { kind: "other", message: errorMessage(e) };

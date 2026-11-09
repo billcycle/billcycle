@@ -11,6 +11,9 @@ export const app = {
   // The key admin's search box keeps what was opened lately under in the browser, followed by the staff member's ID, so
   // that two people sharing a browser each have their own.
   openedKey: "billcycle-opened",
+  // The key the customers' sign-in page keeps the address it last asked for a link to under in the browser, for the page
+  // the link opens to tell that it was asked for there (features/portal-signin/asked.ts).
+  linkAskedKey: "billcycle-link-asked",
   // The fewest characters any password may have (services/password, MinLength), which a customer's and the first
   // Admin's are held to: a page counts them as they are typed, and says the rule. Staff's follow Settings › Staff
   // sign-in, as the session says it (stores/adminSession, rules).

@@ -36,6 +36,10 @@ type Profile struct {
 
 // UpdateProfile changes p's name and email. The username is not theirs to
 // change: it is what they sign in with, and what others know them by.
+//
+// Another email address needs the password typed lately, as what is sent
+// there can choose a new one: a session left open does not say where that
+// goes. A new name alone is theirs to change as they are.
 func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (*models.Staff, error) {
 	name, err := cleanName(in.Name)
 	if err != nil {
@@ -54,6 +58,11 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (
 		}
 		if a.Source == models.SourceDirectory && (a.Name != name || a.Email != email) {
 			return apierr.Conflict("Your name and email are the directory's, and are changed there.")
+		}
+		if a.Email != email {
+			if err := s.RequireRecent(p); err != nil {
+				return err
+			}
 		}
 		var changes []map[string]any
 		if a.Name != name {

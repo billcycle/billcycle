@@ -57,8 +57,7 @@ type MethodChoice struct {
 	// place of, removed once this one is saved; 0 for none.
 	Replaces uint64
 	// From is the address the card came from, which a card the bank declined
-	// to save counts against, as one declined when paying does
-	// (tooManyDeclined).
+	// to save counts against, as one declined when paying does (tryCard).
 	From string
 	// Autopay is what the customer agreed to for autopay to charge it, once
 	// saved, in the place of what it charged before; nil leaves autopay as
@@ -242,9 +241,11 @@ func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Custo
 	case !offered(pay, method, c.Currency):
 		return nil, invalid("method", "A bank account can pay only invoices in US dollars.")
 	}
-	if err := s.tooManyDeclined(in.From, c); err != nil {
+	card, err := s.tryCard(ctx, in.From, c)
+	if err != nil {
 		return nil, err
 	}
+	defer card.done()
 	if err := s.canAgree(ctx, c, method, in.Autopay); err != nil {
 		return nil, err
 	}
@@ -262,11 +263,15 @@ func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Custo
 	})
 	if err != nil {
 		if errors.Is(err, provider.ErrCardDetails) {
-			s.countDeclined(in.From, c)
+			card.declined()
 		}
 		return nil, fromSaving(err)
 	}
-	return s.methodSaved(ctx, by, c, saver.Name(), setup, replaced, in.From, in.Autopay)
+	m, err := s.methodSaved(ctx, by, c, saver.Name(), setup, replaced, in.Autopay)
+	if wasDeclined(err) {
+		card.declined()
+	}
+	return m, err
 }
 
 // SetupReturned saves the card customer c's bank was asked to approve, once
@@ -313,7 +318,11 @@ func (s *Service) SetupReturned(ctx context.Context, by audit.Actor, c models.Cu
 	if err != nil {
 		return nil, err
 	}
-	return s.methodSaved(ctx, by, c, s.cards.Name(), setup, replaced, "", autopay)
+	m, err := s.methodSaved(ctx, by, c, s.cards.Name(), setup, replaced, autopay)
+	if wasDeclined(err) {
+		s.countDeclined(c)
+	}
+	return m, err
 }
 
 // replaced is customer c's saved method with id, which one being saved takes
@@ -382,8 +391,7 @@ func (s *Service) providerCustomer(ctx context.Context, c *models.Customer) (str
 // methodSaved lists the card or bank account the provider called name saved
 // for customer c (setup), as by saved it, in the place of replaced when it
 // replaces one, or refuses it with what still stands in the way: the bank's
-// approval, or its answer. A card or an account declined counts against from
-// and c, as in SaveMethod.
+// approval, or its answer.
 //
 // A method is listed once, however many times its setup is landed: the
 // unique index on the provider's ID for it refuses it listed again, by the
@@ -393,7 +401,7 @@ func (s *Service) providerCustomer(ctx context.Context, c *models.Customer) (str
 // there that BillCycle no longer lists or charges, so it is logged and no
 // more.
 func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Customer, name string,
-	setup provider.Setup, replaced *models.PaymentMethod, from string, autopay *AutopayChoice,
+	setup provider.Setup, replaced *models.PaymentMethod, autopay *AutopayChoice,
 ) (*models.PaymentMethod, error) {
 	switch setup.Status {
 	case provider.Succeeded:
@@ -403,7 +411,6 @@ func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Cust
 	case provider.Processing:
 		return nil, apierr.Unavailable("Your bank is still checking the card. Look again in a minute.")
 	default:
-		s.countDeclined(from, c)
 		return nil, notSaved(setup)
 	}
 	if setup.PaymentMethod == "" {

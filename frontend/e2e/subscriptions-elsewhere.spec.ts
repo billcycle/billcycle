@@ -3,6 +3,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 
 import { emailTitled, inbox } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
+import { openSignInLink } from "./signin";
 
 // Subscriptions where else staff meet them. One that has run is on its customer's row on Customers, with what it bills
 // and that autopay is off; search finds it by its customer's name and opens it; the customer's Subscriptions tab says
@@ -271,7 +272,7 @@ async function portalSignIn(page: Page, email: string): Promise<void> {
     links().at(-1)!.text,
   )?.[0];
   expect(link, links().at(-1)!.text).toBeTruthy();
-  await page.goto(link!);
+  await openSignInLink(page, link!);
   await expect(page).toHaveURL("/");
 }
 

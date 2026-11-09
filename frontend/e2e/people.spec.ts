@@ -4,6 +4,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { typeCard } from "./card";
 import { inbox } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
+import { openSignInLink } from "./signin";
 
 // A customer's people, each with their own role, through the real server. Staff add a bookkeeper on a customer's People
 // tab whose address signs in for another customer already: the bookkeeper is invited, and signing in from the sign-in
@@ -174,7 +175,7 @@ test("a bookkeeper added for a second customer chooses, switches, pays, and meet
   const theirs = await browser.newContext({ locale: "en-US" });
   const bookkeeper = await theirs.newPage();
   await askForLink(jamie);
-  await bookkeeper.goto(await signInLink(jamie));
+  await openSignInLink(bookkeeper, await signInLink(jamie));
   await expect(bookkeeper).toHaveURL("/accounts");
   await expect(bookkeeper.getByRole("heading", { level: 1, name: "Choose an account" })).toBeVisible();
   await expect(bookkeeper.getByText("Signed in as Jamie Cole, Cole Bookkeeping.")).toBeVisible();
@@ -299,7 +300,7 @@ test("somebody who approves quotes approves one, somebody who gets copies cannot
   const theirs = await browser.newContext({ locale: "en-US" });
   const approver = await theirs.newPage();
   await askForLink(nora);
-  await approver.goto(await signInLink(nora));
+  await openSignInLink(approver, await signInLink(nora));
   await expect(approver).toHaveURL("/");
   // Maple Street Yoga has no invoice yet, so is welcomed.
   await expect(approver.getByRole("heading", { level: 1, name: "Welcome, Nora" })).toBeVisible();

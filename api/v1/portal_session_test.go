@@ -107,6 +107,88 @@ func portalCookie(rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
+// linkCheckBody is whom a sign-in link is for, as the page it opens is told.
+type linkCheckBody struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Customer string `json:"customer"`
+	Choose   bool   `json:"choose"`
+	Asked    bool   `json:"asked"`
+	SignedIn bool   `json:"signed_in"`
+}
+
+// A sign-in link says whom it is for before it signs anybody in, wherever
+// it is opened. One passed on to Dana, whose own session her browser has,
+// says it was sent to another address, however like hers the names are, and
+// leaves her signed in as she was; her own says it is hers. Neither is used
+// up by it, and one that no longer works says so as signing in does.
+func TestASignInLinkSaysWhoseItIs(t *testing.T) {
+	a := standIn(t)
+	billing(t, a)
+	dana := a.portalSignIn(a.harborCustomer())
+	maya := a.kestrelSignedIn()
+	check := func(token string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links/checks", cookie: cookie,
+			body: map[string]string{"token": token}})
+		if set := portalCookie(rec); set != nil {
+			t.Fatalf("being told whom a link is for set the cookie %+v", set)
+		}
+		return rec
+	}
+	told := func(token string, cookie *http.Cookie, want linkCheckBody) {
+		t.Helper()
+		rec := check(token, cookie)
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[linkCheckBody](t, rec); got != want {
+			t.Fatalf("told %+v, want %+v", got, want)
+		}
+	}
+
+	expect(t, a.do(request{method: http.MethodPut, path: "/api/v1/portal/account/company", cookie: maya, body: map[string]any{
+		"name": "Harbor & Pine Dental.", "address_line1": "12 Church Street", "city": "Burlington", "region": "VT",
+		"postcode": "05401"}}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/people", cookie: maya, body: map[string]any{
+		"name": "Dana Whitfield", "email": "second@kestrel.example", "role": "owner"}}), http.StatusCreated, "")
+	var kestrel, harbor models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Where("slug = ?", "harbor-pine-dental").Take(&harbor).Error; err != nil {
+		t.Fatal(err)
+	}
+	link, _ := a.signInLinkOf(kestrel.ID, "portal_invite")
+	_, passedOn, _ := strings.Cut(link, "#")
+	theirs := linkCheckBody{Name: "Dana Whitfield", Email: "second@kestrel.example", Customer: "Harbor & Pine Dental."}
+	told(passedOn, dana, theirs)
+	told(passedOn, nil, theirs)
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: dana})
+	expect(t, rec, http.StatusOK, "")
+	if s := decode[portalSessionBody](t, rec); s.Person.Email != "billing@harborpine.example" || s.Customer.Slug != harbor.Slug {
+		t.Fatalf("signed in after as %+v", s)
+	}
+
+	own := a.askForLink(harbor.ID, "billing@harborpine.example")
+	hers := linkCheckBody{Name: "Dana Whitfield", Email: "billing@harborpine.example", Customer: "Harbor & Pine Dental", Asked: true}
+	told(own, nil, hers)
+	told(own, maya, hers)
+	hers.SignedIn = true
+	told(own, dana, hers)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions", cookie: dana,
+		body: map[string]string{"token": own}}), http.StatusCreated, "")
+
+	rec = check(own, dana)
+	expect(t, rec, http.StatusGone, "sign_in_link_expired")
+	if e := decode[errorBody](t, rec); e.Details["email"] != "billing@harborpine.example" {
+		t.Fatalf("used, it is refused as %+v", e)
+	}
+	rec = check("never-a-token", nil)
+	expect(t, rec, http.StatusGone, "sign_in_link_expired")
+	if e := decode[errorBody](t, rec); len(e.Details) != 0 {
+		t.Fatalf("one never sent is refused as %+v", e)
+	}
+}
+
 // A customer's contact asks for a link, signs in with it, sees who they are,
 // and signs out; a link works once, and neither site's cookie opens the
 // other.
@@ -327,6 +409,10 @@ func TestThePortalsSignInWhenTheDatabaseFails(t *testing.T) {
 				return request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links",
 					body: map[string]string{"email": "billing@harborpine.example"}}
 			}},
+		{"asking whom a link is for", testsupport.Fault{Op: testsupport.Query, Table: "sign_in_links"},
+			func(token string, _ *http.Cookie) request {
+				return request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links/checks", body: map[string]string{"token": token}}
+			}},
 		{"signing in", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"},
 			func(token string, _ *http.Cookie) request {
 				return request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}}
@@ -406,7 +492,7 @@ func TestSigningOutOfAPortalSessionThatCannotBeRead(t *testing.T) {
 // the service.
 func TestThePortalsSignInRefusesABodyItCannotRead(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
-	for _, path := range []string{"sign-in-links", "sessions"} {
+	for _, path := range []string{"sign-in-links", "sign-in-links/checks", "sessions"} {
 		t.Run(path, func(t *testing.T) {
 			expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/" + path,
 				body: []string{"billing@harborpine.example"}}), http.StatusUnprocessableEntity, "validation_failed")

@@ -82,6 +82,7 @@ export function overdue(more: Partial<Template> = {}): Template {
   return {
     kind: "overdue",
     customer: true,
+    permission: "settings.billing",
     language: "en",
     subject: DRAWN_SUBJECT,
     html: DRAWN_HTML,

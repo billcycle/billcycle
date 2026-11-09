@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import type { Template } from "@/features/email-templates/api";
 import EmailTemplateView from "@/features/email-templates/EmailTemplateView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -485,6 +486,88 @@ describe("Settings › Email templates, one template", () => {
     expect(said(w, ".bc-savebar")).toBe("Your role can look at these settings, not change them.");
     await w.get("form").trigger("submit");
     expect(asked(fetchMock).some((a) => a.startsWith("PUT"))).toBe(false);
+  });
+
+  // The password reset's template, which an Admin alone changes, as its link lets whoever has it in.
+  const RESET = "/admin/email-templates/password_reset";
+  const resetEmail = (more: Partial<Template> = {}): Template =>
+    overdue({
+      kind: "password_reset",
+      customer: false,
+      permission: "staff.reset_passwords",
+      html: '<a href="{{reset.url}}">Choose a new password</a>',
+      required: ["reset.url"],
+      ...more,
+    });
+  const resetAnswers = (more: Answers = {}): Answers => ({
+    [`GET ${RESET}`]: resetEmail(),
+    [`GET ${RESET}/samples`]: { items: [] },
+    [`POST ${RESET}/previews`]: PREVIEWED,
+    ...more,
+  });
+  const asksAgain = () => json({ error: "For this, type your password again.", code: "recent_sign_in_required" }, 403);
+
+  it("lets Billing, who changes every other template, only read and preview the password reset's", async () => {
+    const billing: Staff = { ...sam, role: "billing", permissions: ["settings.read", "settings.billing"] };
+    const w = await open(resetAnswers(), billing, "password_reset");
+    expect((html(w).element.closest("fieldset") as HTMLFieldSetElement).disabled).toBe(true);
+    expect(button(w, "Send a test to me").attributes("disabled")).toBeDefined();
+    expect(button(w, "Reset to BillCycle's").attributes("disabled")).toBeDefined();
+    expect(said(w, ".bc-savebar")).toBe("Your role can look at these settings, not change them.");
+    expect(w.get("iframe").attributes("srcdoc")).toBe(PREVIEWED.html);
+  });
+
+  const typed = '<a href="{{reset.url}}">Yours</a>';
+  const pressed = (words: string) => (w: VueWrapper) => button(w, words).trigger("click");
+  it.each([
+    {
+      does: "sends the test",
+      request: `POST ${RESET}/tests`,
+      asks: pressed("Send a test to me"),
+      done: { to: "sam@harborpine.example", sent: true, problem: "" },
+      says: "Test sent to sam@harborpine.example, with each variable by its name, in English.",
+    },
+    {
+      does: "saves it",
+      request: `PUT ${RESET}/en`,
+      asks: (w: VueWrapper) => w.get("form").trigger("submit"),
+      done: resetEmail({ html: typed }),
+      says: "Saved.",
+    },
+    {
+      does: "resets it",
+      request: `DELETE ${RESET}/en`,
+      asks: pressed("Reset to BillCycle's"),
+      done: resetEmail({ edited: null }),
+      says: "Reset to BillCycle's own.",
+    },
+  ])("asks an Admin for their password again, and $does once it is typed", async ({ request, asks, done, says }) => {
+    const w = await open(resetAnswers({ [request]: asksAgain }), admin, "password_reset");
+    const session = useAdminSessionStore();
+    await html(w).setValue(typed);
+    await asks(w);
+    await flushPromises();
+    expect(session.confirming).toBe(true);
+    expect(toasts()).toEqual([]);
+    answer(fetchMock, answers(resetAnswers({ [request]: done })));
+    session.answered(true);
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === request)).toHaveLength(2);
+    expect(toasts().map((said) => said[1])).toEqual([says]);
+    expect(w.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("saves nothing when the password is put aside, and keeps what was typed", async () => {
+    const w = await open(resetAnswers({ [`PUT ${RESET}/en`]: asksAgain }), admin, "password_reset");
+    await html(w).setValue(typed);
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    useAdminSessionStore().answered(false);
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === `PUT ${RESET}/en`)).toHaveLength(1);
+    expect(said(w, ".bc-set-pad .alert-danger")).toBe("For this, type your password again.");
+    expect(html(w).element.value).toBe(typed);
+    expect(said(w, ".bc-savebar .grow")).toBe("1 unsaved change");
   });
 
   it("says why the template could not be opened, or its preview written", async () => {

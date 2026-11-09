@@ -101,7 +101,8 @@ var (
 		"GET /api/v1/portal/session", "GET /api/v1/portal/accounts", "PUT /api/v1/portal/session/customer",
 	}
 	forVisitors = []string{
-		"POST /api/v1/portal/sign-in-links", "POST /api/v1/portal/sessions", "DELETE /api/v1/portal/sessions/current",
+		"POST /api/v1/portal/sign-in-links", "POST /api/v1/portal/sign-in-links/checks", "POST /api/v1/portal/sessions",
+		"DELETE /api/v1/portal/sessions/current",
 	}
 )
 

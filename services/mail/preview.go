@@ -243,7 +243,7 @@ func nameOf(name string, shape Shape) any {
 			item[field] = nameOf(field, s)
 		}
 		return []map[string]any{item}
-	case strings.HasSuffix(name, "url"):
+	case isAddress(name):
 		return standIn(name)
 	}
 	return "{{" + name + "}}"

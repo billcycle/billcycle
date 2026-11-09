@@ -12,7 +12,8 @@
 // limitations under the License.
 
 // Package session is signing in to the portal and out of it: a link asked
-// for by email, the session it or a password starts, and who it is.
+// for by email, whom it is for, the session it or a password starts, and who
+// it is.
 package session
 
 import (
@@ -54,6 +55,30 @@ type linkRequest struct {
 // whether one was sent or not: how long a link works, for the page to say.
 type linkAskedResponse struct {
 	Minutes int `json:"minutes"`
+}
+
+// linkCheckRequest is the token of a sign-in link, from after the "#" in its
+// address, to be told whom it is for. It is in the body, and never in the
+// address, which is written in logs on the way.
+type linkCheckRequest struct {
+	Token string `json:"token"`
+}
+
+// linkCheckResponse is whom a sign-in link is for: the person, by name, ""
+// for one known only by their address; the address it was sent to; and the
+// customer it opens, unless they are to choose one first, as
+// signedInResponse says it. Asked is whether it was asked for on the sign-in
+// page, rather than sent by staff or as an invitation, and SignedIn whether
+// the browser asking is signed in as that person already. The page signs in
+// by itself only with one of those, and says the rest and waits for a press
+// without.
+type linkCheckResponse struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Customer string `json:"customer"`
+	Choose   bool   `json:"choose"`
+	Asked    bool   `json:"asked"`
+	SignedIn bool   `json:"signed_in"`
 }
 
 // signInRequest signs in with a link's token, from after the "#" in its

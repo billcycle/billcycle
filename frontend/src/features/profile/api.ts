@@ -43,6 +43,7 @@ export function setNotices(n: Notices): Promise<Notices> {
   return call<Notices>("PUT", "/admin/profile/notices", n);
 }
 
+// updateProfile saves both. Another email address is refused until the password has been typed lately.
 export function updateProfile(name: string, email: string): Promise<Profile> {
   return call<Profile>("PATCH", "/admin/profile", { name, email });
 }

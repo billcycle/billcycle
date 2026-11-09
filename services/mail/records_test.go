@@ -615,6 +615,13 @@ func TestAnEmailComingIsWrittenAsItWillBeSent(t *testing.T) {
 		t.Fatalf("the message given now links to %v", m.Params["link"])
 	}
 
+	// As Coming up gives it, its link not made yet, it says the same.
+	unmade := m
+	unmade.Params = with(TemplateInvoice, map[string]any{"link": ""})
+	if again, err := s.Preview(t.Context(), unmade, nil); err != nil || again != got {
+		t.Fatalf("with its link not made yet: %v\n%+v\nwant\n%+v", err, again, got)
+	}
+
 	d := h.delivery()
 	d.From = mail.Address{Name: "Fjord Works billing", Address: "accounts@fjord.example"}
 	h.worker.Configure(d)

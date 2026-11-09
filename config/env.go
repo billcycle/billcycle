@@ -120,7 +120,7 @@ const minSecretKey = 32
 //
 // Gin refuses a whole list over one entry it cannot read, and the server would then
 // trust no proxy at all. That fails safe, but every customer behind the proxy would
-// arrive from the proxy's one address, and a sign-in rate limit counting by address
+// arrive from the proxy's one address, and a sign-in rate limit counting by network
 // would lock them all out together.
 func (r *reader) proxies(key string) []string {
 	list := utils.GetEnvAsSlice(key, nil)

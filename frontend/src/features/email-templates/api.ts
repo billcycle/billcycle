@@ -4,6 +4,7 @@
 // it is typed, before it is saved.
 
 import { call } from "@/api/http";
+import type { Permission } from "@/stores/adminSession";
 
 // Edited is a template staff saved (editedResponse): its language, who saved it last and when, and why it no longer
 // works, "" while it does. One that no longer works is passed over, and BillCycle's own is sent until it is fixed.
@@ -38,12 +39,13 @@ export interface Variable {
   list: boolean;
 }
 
-// Template is a kind's template in one language as the editor opens it (templateResponse): the one staff saved
-// (edited), or BillCycle's own (edited null); the variables it must write, which a save is refused without; and every
-// variable it can write, the custom fields with In emails ticked among them.
+// Template is a kind's template in one language as the editor opens it (templateResponse): the permission it takes to
+// save, reset or test it; the one staff saved (edited), or BillCycle's own (edited null); the variables it must write,
+// which a save is refused without; and every variable it can write, the custom fields with In emails ticked among them.
 export interface Template {
   kind: string;
   customer: boolean;
+  permission: Permission;
   language: string;
   subject: string;
   html: string;
@@ -103,7 +105,8 @@ export function previewTemplate(kind: string, language: string, draft: Draft, sa
   return call<Preview>("POST", `${path(kind)}/previews`, { language, ...draft, sample });
 }
 
-// A save, and a reset, answer with the template as the editor opens it again.
+// A save, and a reset, answer with the template as the editor opens it again. Changing the password reset's, or testing
+// it, needs the password typed lately (useRecent).
 export function saveTemplate(kind: string, language: string, draft: Draft): Promise<Template> {
   return call<Template>("PUT", `${path(kind)}/${encodeURIComponent(language)}`, draft);
 }

@@ -19,9 +19,10 @@
 // customer's contact is. They sign in with a link emailed to them, which
 // works once, within as long as Settings › Customer portal says, fifteen
 // minutes at first, and needs nothing remembered, or with a password, which
-// is theirs to choose. Asking for a link answers alike
-// whether one was sent or not, and a wrong password alike whoever it was
-// typed for, so that the sign-in page says nothing of who is a customer.
+// is theirs to choose. Asking for a link answers alike, and as long after it
+// was asked for, whether one was sent or not, and a wrong password alike
+// whoever it was typed for, so that the sign-in page says nothing of who is
+// a customer.
 // Five wrong passwords in a row lock the password for fifteen minutes, as
 // they lock staff's; a link still works. The password, its lock and the
 // devices signed in are the person's, whichever customer they sign in for.
@@ -59,6 +60,7 @@ import (
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The limits on sign-in links, sessions and passwords.
@@ -139,6 +141,9 @@ type Options struct {
 	// Settings are the business's rules for the portal. Nil keeps them as
 	// first start leaves them.
 	Settings Settings
+	// Wait is how asking for a link waits until it is answered (AskLink);
+	// nil goes by the clock.
+	Wait utils.Waiter
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
@@ -151,9 +156,11 @@ type Service struct {
 	hasher   *password.Hasher
 	mailer   Mailer
 	linkURL  string
+	wait     utils.Waiter
 	now      func() time.Time
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
+	tries    *password.Tries
 }
 
 // New returns the service.
@@ -174,9 +181,15 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if rules == nil {
 		rules = firstStart{}
 	}
+	wait := opts.Wait
+	if wait == nil {
+		wait = utils.Wait
+	}
 	return &Service{
-		db: gdb, settings: rules, limits: limits, hasher: hasher, mailer: opts.Mailer, linkURL: opts.LinkURL, now: now,
+		db: gdb, settings: rules, limits: limits, hasher: hasher, mailer: opts.Mailer, linkURL: opts.LinkURL,
+		wait: wait, now: now,
 		log: log.With("component", "portal"), unknown: password.NewUnknownLocks(),
+		tries: password.NewTries(limits, "portal-password", failuresPerNetwork, failureWindow),
 	}
 }
 

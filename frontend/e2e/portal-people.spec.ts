@@ -3,6 +3,7 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 
 import { inbox } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
+import { openSignInLink } from "./signin";
 
 // A customer's account owner chooses who signs in for the company, through the real server. Dana Whitlock, Harbor &
 // Pine Dental's contact, adds Jamie Cole on the portal's People by the address Jamie pays another customer's invoices
@@ -59,7 +60,7 @@ async function signIn(page: Page, email: string): Promise<void> {
     .toBeGreaterThan(seen);
   const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(links().at(-1)!.text);
   expect(link, "a sign-in link in the email").not.toBeNull();
-  await page.goto(link![0]);
+  await openSignInLink(page, link![0]);
 }
 
 // open goes to one of the account's own pages from the places down the left, and waits for its title.

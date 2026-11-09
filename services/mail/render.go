@@ -355,8 +355,7 @@ func (r *Renderer) use(lang, template string, t *compiled) {
 // compile reads a template staff wrote for kind template, its subject and
 // its HTML, for the variables the kind has and the custom fields named in
 // custom ({{invoice.po_number}}), refusing what it cannot write. It does not
-// hold it to what a template staff save must be (Check), which a template
-// saved once was held to then.
+// hold it to what a template staff save must be (Check), as Templates does.
 func (r *Renderer) compile(template, subject, html string, custom []string) (compiled, error) {
 	vocab := r.vocabulary(template, custom)
 	s, err := ParseSubject(subject, vocab)

@@ -14,7 +14,11 @@
 package v1_test
 
 import (
+	"bytes"
+	"compress/flate"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -44,14 +48,15 @@ type editedBody struct {
 }
 
 type templateBody struct {
-	Kind      string      `json:"kind"`
-	Customer  bool        `json:"customer"`
-	Language  string      `json:"language"`
-	Subject   string      `json:"subject"`
-	HTML      string      `json:"html"`
-	Edited    *editedBody `json:"edited"`
-	Required  []string    `json:"required"`
-	Variables []struct {
+	Kind       string      `json:"kind"`
+	Customer   bool        `json:"customer"`
+	Permission string      `json:"permission"`
+	Language   string      `json:"language"`
+	Subject    string      `json:"subject"`
+	HTML       string      `json:"html"`
+	Edited     *editedBody `json:"edited"`
+	Required   []string    `json:"required"`
+	Variables  []struct {
 		Name  string `json:"name"`
 		About string `json:"about"`
 		List  bool   `json:"list"`
@@ -110,7 +115,7 @@ func TestEmailTemplatesThroughTheAPI(t *testing.T) {
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/email-templates/overdue", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	own := decode[templateBody](t, rec)
-	if own.Kind != "overdue" || !own.Customer || own.Language != "en" || own.Edited != nil ||
+	if own.Kind != "overdue" || !own.Customer || own.Permission != "settings.billing" || own.Language != "en" || own.Edited != nil ||
 		own.Subject != "Overdue: invoice was due {{invoice.due_short}}" || !strings.HasPrefix(own.HTML, "<!DOCTYPE html>") ||
 		!slices.Equal(own.Required, []string{"invoice.pay_url", "brand.powered_by"}) ||
 		own.variable()[0] != "contact.name" || !slices.Contains(own.variable(), "invoice.po_number") {
@@ -276,6 +281,158 @@ func TestEmailTemplatesThroughTheAPI(t *testing.T) {
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/email-templates/statement/samples", cookie: sam}),
 		http.StatusNotFound, "not_found")
+}
+
+// goes is the HTML the mail worker sends of e, which waits, opened as the
+// worker opens it.
+func (a *api) goes(e models.Email) string {
+	a.t.Helper()
+	b, err := a.keys.OpenWritten(*e.Written)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	if b, err = io.ReadAll(flate.NewReader(bytes.NewReader(b))); err != nil {
+		a.t.Fatal(err)
+	}
+	var out struct{ HTML string }
+	if err := json.Unmarshal(b, &out); err != nil {
+		a.t.Fatal(err)
+	}
+	return out.HTML
+}
+
+// listed is Emails as whoever cookie is for reads it, as the API sends it.
+func (a *api) listed(cookie *http.Cookie) string {
+	a.t.Helper()
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails", cookie: cookie})
+	expect(a.t, rec, http.StatusOK, "")
+	return rec.Body.String()
+}
+
+// The password reset email lets whoever has its link in to a staff account,
+// so changing what it says takes what resetting a password does. Billing, who
+// changes every other template, reads this one, previews it and changes
+// nothing; an Admin types their password again first. Not even an Admin's
+// gives the link away: Emails lists none, and the email has it once, as the
+// address of the <a> that whoever it is to follows.
+func TestTheResetEmailsTemplateTakesAnAdmin(t *testing.T) {
+	a := newAPIFor(t, config.Config{App: config.AppConfig{PublicURL: "http://localhost:8080", MailSender: config.MailLog}})
+	admin := a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam, lee := a.signIn("sortiz", samPassword, computerUA), a.signIn("lchen", leePassword, computerUA)
+	// An address for email to be from, or no test could go.
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/general", cookie: sam,
+		body: map[string]any{"billing_email": "billing@fjord.example"}}), http.StatusOK, "")
+
+	const path = "/api/v1/admin/email-templates/password_reset"
+	written := map[string]any{"subject": "Choose a new password",
+		"html": `<html><body><a href="{{reset.url}}">Choose a new password</a></body></html>`}
+	changes := func(cookie *http.Cookie) []request {
+		return []request{
+			{method: http.MethodPut, path: path + "/en", cookie: cookie, body: written},
+			{method: http.MethodPost, path: path + "/tests", cookie: cookie, body: written},
+			{method: http.MethodDelete, path: path + "/en", cookie: cookie},
+		}
+	}
+	rec := a.do(request{method: http.MethodGet, path: path, cookie: lee})
+	expect(t, rec, http.StatusOK, "")
+	if own := decode[templateBody](t, rec); own.Permission != "staff.reset_passwords" || own.Customer {
+		t.Fatalf("opened %+v", own)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/previews", cookie: lee, body: written}), http.StatusOK, "")
+	for _, r := range changes(lee) {
+		rec := a.do(r)
+		expect(t, rec, http.StatusForbidden, "forbidden")
+		if e := decode[errorBody](t, rec); e.Details["permission"] != "staff.reset_passwords" {
+			t.Errorf("%s: refused %+v", r.method, e)
+		}
+	}
+
+	if err := a.db.Model(&models.StaffSession{}).Where("1 = 1").
+		Update("recent_auth_at", time.Now().Add(-16*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range changes(sam) {
+		expect(t, a.do(r), http.StatusForbidden, "recent_sign_in_required")
+	}
+	if n := a.rows(&models.EmailTemplate{}); n != 0 {
+		t.Fatalf("%d templates saved by nobody who may", n)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/sessions/current/confirmations", cookie: sam,
+		body: map[string]string{"password": samPassword}}), http.StatusCreated, "")
+
+	for _, tt := range []struct{ field, subject, html string }{
+		{"subject", "Choose a new password {{reset.url}}", `<a href="{{reset.url}}">Choose a new password</a>`},
+		{"html", "Choose a new password", `<a href="{{reset.url}}">Choose a new password</a>` +
+			`<img src="https://x.example/p.png?l={{reset.url}}" alt="">`},
+	} {
+		rec := a.do(request{method: http.MethodPut, path: path + "/en", cookie: sam,
+			body: map[string]any{"subject": tt.subject, "html": tt.html}})
+		expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+		if e := decode[errorBody](t, rec); e.Details["field"] != tt.field || e.Details["line"] != float64(1) {
+			t.Errorf("the link in the %s is refused as %+v", tt.field, e)
+		}
+	}
+	rec = a.do(changes(sam)[0])
+	expect(t, rec, http.StatusOK, "")
+	if saved := decode[templateBody](t, rec); saved.Edited == nil || saved.Edited.By != "Sam Ortiz" {
+		t.Fatalf("saved %+v", saved)
+	}
+
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/password-resets",
+		body: map[string]string{"username": "sortiz"}}), http.StatusOK, "")
+	link, e := a.resetLink(admin.ID)
+	_, token, _ := strings.Cut(link, "#")
+	if goes := a.goes(e); token == "" || strings.Count(goes, token) != 1 || !strings.Contains(goes, `<a href="`+link+`">`) {
+		t.Errorf("the email that goes: %s", goes)
+	}
+	if all := a.listed(lee); strings.Contains(all, token) || strings.Contains(all, "/admin/reset") {
+		t.Errorf("Emails lists the link: %s", all)
+	}
+	for _, r := range changes(sam)[1:] {
+		expect(t, a.do(r), http.StatusOK, "")
+	}
+}
+
+// Nor does Billing read a customer's link or code by what an email says: the
+// link that signs them in and their support code are refused in a subject,
+// and Emails lists neither once each has been emailed.
+func TestNoTemplateGivesACustomersLinkOrCodeAway(t *testing.T) {
+	a := standIn(t)
+	billing(t, a)
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	a.kestrelSavesACard(t)
+	for _, tt := range []struct{ kind, subject, html string }{
+		{"signin_link", "Sign in {{portal.signin_url}}", `<a href="{{portal.signin_url}}">Sign in</a>`},
+		{"support_code", "Code {{support.code}}", `<p>{{support.code}}</p>`},
+	} {
+		path := "/api/v1/admin/email-templates/" + tt.kind + "/en"
+		rec := a.do(request{method: http.MethodPut, path: path, cookie: lee,
+			body: map[string]any{"subject": tt.subject, "html": tt.html + "{{brand.powered_by}}"}})
+		expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+		if e := decode[errorBody](t, rec); e.Details["field"] != "subject" {
+			t.Errorf("%s refused as %+v", tt.kind, e)
+		}
+		expect(t, a.do(request{method: http.MethodPut, path: path, cookie: lee,
+			body: map[string]any{"subject": "Yours", "html": tt.html + "{{brand.powered_by}}"}}), http.StatusOK, "")
+	}
+
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: codePath, cookie: lee}), http.StatusOK, "")
+	token := a.askForLink(kestrel.ID, kestrel.Email)
+	all := a.listed(lee)
+	if strings.Count(all, `"subject":"Yours"`) != 2 {
+		t.Fatalf("Emails lists %s", all)
+	}
+	for _, held := range []string{token, a.supportCode(t)} {
+		if held == "" || strings.Contains(all, held) {
+			t.Errorf("Emails lists %q: %s", held, all)
+		}
+	}
 }
 
 // The templates that cannot be read are the server's failure, which it does

@@ -433,8 +433,8 @@ func runContext(ctx context.Context) error {
 
 	reg := metrics.NewRegistry(Version)
 
-	// Wrong passwords are counted by address in memory, shared by whatever
-	// takes a password, so that one address trying many places is counted
+	// Wrong passwords are counted by network in memory, shared by whatever
+	// takes a password, so that one network trying many places is counted
 	// once; the payments below count declined cards in it too. Passwords
 	// are hashed a few at a time, by one hasher for staff and customers
 	// alike, as each hash takes 64 MiB while it runs.
@@ -547,7 +547,7 @@ func runContext(ctx context.Context) error {
 	// provider above, numbered from a count of its own and shared between the
 	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
 	// headed with the brand's logo, and emailed with its links through the
-	// outbox. Cards declined are counted in the limits above, by address and by
+	// outbox. Cards declined are counted in the limits above, by network and by
 	// customer. Its workers apply the provider's payment events, and catch up
 	// on any that never arrived, and record their runs. The support codes
 	// customers read back to staff are kept under a key of their own, derived
