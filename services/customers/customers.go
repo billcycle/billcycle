@@ -143,8 +143,12 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 // the portal. A field required of them that holds nothing refuses the form
 // until it is filled in, as the form marks it. A contact renamed is renamed
 // among their people too, and a new address moves the contact to the person
-// who has it (people.SetContact).
-func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Customer, error) {
+// who has it (people.SetContact), who is an account owner from then on: once
+// there is something for them to own (ContactHeld), only a role that gives
+// sign-ins changes it (Who.SignIns). An address that reaches them no longer,
+// neither their people's nor one their invoices go to, is off the links it
+// was sent, and off what is still open of theirs (people.LetGo).
+func (s *Service) Change(ctx context.Context, by Who, slug string, in Input) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var err error
@@ -155,6 +159,16 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 		before.SendTo = slices.Clone(c.SendTo)
 		if err := s.fill(c, in, false); err != nil {
 			return err
+		}
+		if c.EmailKey != before.EmailKey && !by.SignIns {
+			held, err := contactHeld(ctx, tx, c.ID)
+			if err != nil {
+				return err
+			}
+			if held {
+				return notTheirs("email", "Only Admins and Billing can change %s's email now: "+
+					"whoever has the new address could sign in as an account owner.", before.Name)
+			}
 		}
 		now := s.now()
 		own, err := customfields.Set(ctx, tx, models.FieldOnCustomer, c.ID, in.Fields, now)
@@ -202,8 +216,11 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 				return err
 			}
 		}
+		if err := letGo(ctx, tx, c, before.SendTo, now); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
+			Actor: by.Actor, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
 			About: audit.Customer(c.ID),
 		})
 	})
@@ -213,13 +230,45 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 	return c, nil
 }
 
+// ContactHeld reports whether giving the customer with id another address
+// for their contact takes a role that gives sign-ins (Who.SignIns), as it
+// gives whoever has the address a sign-in with everything the customer has:
+// once the contact has signed in for them, an invoice or a quote has been
+// sent to them, or they have saved a way to pay. Until then there is nothing
+// there to be given, and whoever changes customers can put right an address
+// mistyped as the customer was added.
+func (s *Service) ContactHeld(ctx context.Context, id uint64) (bool, error) {
+	return contactHeld(ctx, s.db, id)
+}
+
+// contactHeld is ContactHeld, read through q.
+func contactHeld(ctx context.Context, q *gorm.DB, id uint64) (bool, error) {
+	for _, by := range []*gorm.DB{
+		q.Model(&models.Membership{}).Where("contact = ? AND visited_at IS NOT NULL", true),
+		q.Model(&models.Invoice{}).Where("number IS NOT NULL"),
+		q.Model(&models.Quote{}).Where("status <> ?", models.QuoteDraft),
+		q.Model(&models.PaymentMethod{}),
+	} {
+		var n int64
+		if err := by.WithContext(ctx).Where("customer_id = ?", id).Count(&n).Error; err != nil {
+			return false, fmt.Errorf("find whether the customer's contact is held: %w", err)
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Readdress puts to in place of from among the addresses the customer with
 // id's invoices go to, through tx, the transaction of what found from wrong:
 // a failed invoice email sent again to another address, with "Make it the
 // billing email" ticked. The trail says the invoice recipients changed, as
-// the form's save would. An address their invoices do not go to is refused,
-// as there is nothing to put in its place; one they go to already is not
-// added twice; and from itself, in any case, changes nothing.
+// the form's save would, and from is let go as it would let it go, with to in
+// its place on what is still open of theirs (people.LetGo). An address their
+// invoices do not go to is refused, as there is nothing to put in its place;
+// one they go to already is not added twice; and from itself, in any case,
+// changes nothing.
 func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint64, from, to string) error {
 	if strings.EqualFold(from, to) {
 		return nil
@@ -249,6 +298,9 @@ func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id
 	if err := tx.WithContext(ctx).Model(&c).Select("send_to", "updated_at").Updates(&c).Error; err != nil {
 		return fmt.Errorf("change where the customer's invoices go: %w", err)
 	}
+	if err := people.LetGo(ctx, tx, &c, from, to, now); err != nil {
+		return err
+	}
 	return audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": []string{"send_to"}},
 		About: audit.Customer(c.ID),
@@ -257,18 +309,20 @@ func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id
 
 // Archive takes a customer off the lists, keeping their invoices and
 // payments, and ends their subscriptions, in the same transaction: nobody
-// archived is billed. A customer archived already stays as they are.
-func (s *Service) Archive(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
+// archived is billed. A subscription ended stays ended, so a customer with
+// one that has not is only archived by a role that bills (Who.Bills), as
+// ending one takes. A customer archived already stays as they are.
+func (s *Service) Archive(ctx context.Context, by Who, slug string) (*models.Customer, error) {
 	return s.setArchived(ctx, by, slug, true)
 }
 
 // Restore puts an archived customer back on the lists. The subscriptions
 // archiving ended stay ended: billing them again is a new subscription.
 func (s *Service) Restore(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
-	return s.setArchived(ctx, by, slug, false)
+	return s.setArchived(ctx, Who{Actor: by}, slug, false)
 }
 
-func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, archived bool) (*models.Customer, error) {
+func (s *Service) setArchived(ctx context.Context, by Who, slug string, archived bool) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var err error
@@ -277,6 +331,17 @@ func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, 
 		}
 		if c.Archived() == archived {
 			return nil
+		}
+		if archived && !by.Bills {
+			var n int64
+			if err := tx.WithContext(ctx).Model(&models.Subscription{}).
+				Where("customer_id = ? AND status <> ?", c.ID, models.SubscriptionEnded).Count(&n).Error; err != nil {
+				return fmt.Errorf("find whether the customer has a subscription: %w", err)
+			}
+			if n > 0 {
+				return apierr.Forbidden("Only Admins and Billing can archive a customer with a subscription, " +
+					"as archiving ends it for good.")
+			}
 		}
 		now := s.now()
 		action, verb := ActionRestored, "restore"
@@ -289,7 +354,7 @@ func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, 
 			return fmt.Errorf("%s the customer: %w", verb, err)
 		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: action, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
+			Actor: by.Actor, Action: action, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
 		}); err != nil {
 			return err
 		}
@@ -298,7 +363,7 @@ func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, 
 		if !archived || s.subscriptions == nil {
 			return nil
 		}
-		return s.subscriptions.EndAll(ctx, tx, by, c.ID)
+		return s.subscriptions.EndAll(ctx, tx, by.Actor, c.ID)
 	})
 	if err != nil {
 		return nil, err

@@ -18,12 +18,14 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
 )
 
 // getEmail is an email the signed-in customer's company was sent, as it
 // landed, written again from what was kept of it, as staff's See the message
 // writes it: its links lead nowhere, as what opened anything was never kept.
-// Any other email is a 404, as one there is none of is.
+// Any other email, one that is not for the person signed in to read (reader)
+// among them, is a 404, as one there is none of is.
 //
 // The HTML is the email's own, as the mail templates write it, with every
 // value escaped; the page shows it in a sandboxed frame, where nothing in it
@@ -34,7 +36,8 @@ func (h *Handler) getEmail(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Customer(c)
-	m, err := h.mail.MessageTo(c.Request.Context(), p.Customer.ID, id)
+	m, err := h.mail.MessageTo(c.Request.Context(), reader(&p.Customer,
+		&models.Member{Person: p.Person, Membership: p.Member}), id)
 	if err != nil {
 		response.Fail(c, err)
 		return

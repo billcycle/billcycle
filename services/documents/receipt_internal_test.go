@@ -128,6 +128,27 @@ func TestReceiptsOfAccountCredit(t *testing.T) {
 	}
 }
 
+// The receipt opened by the link to one of the invoices a payment went to
+// names that one: what the payment paid of the others is one line, after it,
+// with its sum and nothing else, so that the receipt adds up, what was kept
+// as credit included.
+func TestReceiptOfOneInvoiceAmongOthers(t *testing.T) {
+	r := receipt()
+	r.Payment.Amount, r.Lines, r.Others = 300000, r.Lines[:1], 145000
+	got := saidOn(receiptPages(t, r, stamped))
+	want := []string{
+		"INV-2026-0358", "Fleet dashboard hosting", "$1,475.00", "$1,475.00", "$0.00",
+		"Other invoices", "$1,450.00",
+		"Paid to invoices", "$2,925.00", "Kept as account credit", "$75.00", "Fee", "None", "Total paid", "$3,000.00",
+	}
+	if i := slices.Index(got, want[0]); i < 0 || !slices.Equal(got[i:i+len(want)], want) {
+		t.Errorf("the receipt does not say %q, and nothing between, in\n%q", want, got)
+	}
+	if got := saidOn(receiptPages(t, receipt(), stamped)); slices.Contains(got, "Other invoices") {
+		t.Errorf("a receipt that names every invoice speaks of others: %q", got)
+	}
+}
+
 // What of a payment staff marked to give back as they recorded it is said
 // as that, in the totals and the note, in place of account credit; and so is
 // all of a payment that went to no invoice.

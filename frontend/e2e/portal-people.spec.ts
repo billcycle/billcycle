@@ -7,11 +7,12 @@ import { openSignInLink } from "./signin";
 
 // A customer's account owner chooses who signs in for the company, through the real server. Dana Whitlock, Harbor &
 // Pine Dental's contact, adds Jamie Cole on the portal's People by the address Jamie pays another customer's invoices
-// with already: Jamie is invited in Dana's name, and signing in chooses between the two customers. Company details
-// names the person at each address, and Emails what everyone else gets, which follows the addresses invoices go to:
-// taking Jamie's address off takes Jamie's invoices with it, and Edit sends them again. Dana then takes Jamie off, with
-// their address. One server serves every test in both browsers (e2e/global-setup.ts), so each test's customers have
-// names and addresses no other test uses.
+// with already: Jamie is invited in Dana's name, and Dana's list has Jamie by the name Dana typed until Jamie comes.
+// Signing in chooses between the two customers, and the list then says who Jamie is. Company details names the person
+// at each address, and Emails what everyone else gets, which follows the addresses invoices go to: taking Jamie's
+// address off takes Jamie's invoices with it, and Edit sends them again. Dana then takes Jamie off, with their address.
+// One server serves every test in both browsers (e2e/global-setup.ts), so each test's customers have names and
+// addresses no other test uses.
 
 // tag is this test's own, in either browser, on a retry included. It names this file as well, as a worker may run
 // another file naming its customers by the browser and the worker alone.
@@ -111,29 +112,25 @@ test("an account owner adds a bookkeeper who signs in for two customers, sees wh
   await expect(danasRow.getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "What each can do" })).toBeVisible();
 
-  // Dana adds Jamie by the address Jamie signs in with for Bluebird Bakery: Jamie is invited, and the list says Jamie
-  // signs in for other customers too, without naming them.
+  // Dana adds Jamie by the address Jamie signs in with for Bluebird Bakery. Jamie is invited, and the list has Jamie by
+  // the name Dana typed, with nothing of who else Jamie is, until Jamie comes.
   await people.getByRole("button", { name: "Add someone" }).click();
   const adding = page.getByRole("dialog", { name: "Add someone" });
-  await adding.getByRole("textbox", { name: "Name" }).fill("Jamie Cole");
+  await adding.getByRole("textbox", { name: "Name" }).fill("Jamie");
   await adding.getByRole("textbox", { name: "Email" }).fill(jamie);
   await expect(adding.getByRole("radio", { name: /^Pays invoices/ })).toBeChecked();
   await expect(adding.getByRole("checkbox", { name: "Quotes" })).not.toBeChecked();
   await adding.getByRole("button", { name: "Send invitation" }).click();
   await expect(adding).toBeHidden();
-  await expect(toast(`Added Jamie Cole. An invitation to sign in is on its way to ${jamie}.`)).toBeVisible();
+  await expect(toast(`Added Jamie. An invitation to sign in is on its way to ${jamie}.`)).toBeVisible();
   await expect(people.getByRole("heading", { level: 2 })).toHaveText(`2 people at ${harbor}`);
-  const jamiesRow = people.getByRole("row").filter({ hasText: "Jamie Cole" });
-  await expect(jamiesRow).toContainText("Cole Bookkeeping · one sign-in for every customer that adds them");
+  const jamiesRow = people.getByRole("row").filter({ hasText: jamie });
   await expect(jamiesRow).toContainText("Pays invoices");
   await expect(jamiesRow).toContainText("Invoices, receipts and reminders");
   await expect(jamiesRow).toContainText("Not yet");
-  await expect(people.locator(".card-footer")).toHaveText(
-    new RegExp(
-      `^Jamie Cole pays for other customers (of .+ )?too, and switches between them with the same sign-in\\. ` +
-        `${harbor.replaceAll(".", "\\.")} sees only its own account, and Jamie sees here only what Pays invoices allows\\.$`,
-    ),
-  );
+  await expect(jamiesRow).not.toContainText("Cole");
+  await expect(jamiesRow.getByTestId("one-sign-in")).toHaveCount(0);
+  await expect(people.locator(".card-footer")).toHaveCount(0);
   // The invitation, Jamie's second after Bluebird Bakery's, says who added Jamie, and for whom.
   const invitations = () => inbox(jamie).filter((m) => /^Welcome to .+ billing$/.test(m.subject));
   await expect.poll(() => invitations().length, { message: `an invitation to ${jamie}`, timeout: 15_000 }).toBe(2);
@@ -183,10 +180,20 @@ test("an account owner adds a bookkeeper who signs in for two customers, sees wh
   await expect(page).toHaveURL("/people");
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
 
-  // Jamie came, and gets receipts and reminders now. Edit sends Jamie's invoices again, Jamie's name staying the one
-  // Bluebird Bakery has for them too.
+  // Jamie came, and gets receipts and reminders now. The list says who Jamie is, and that Jamie signs in for other
+  // customers too, without naming them.
   await expect(jamiesRow).not.toContainText("Not yet");
   await expect(jamiesRow).toContainText("Receipts and reminders");
+  await expect(jamiesRow).toContainText("Jamie Cole");
+  await expect(jamiesRow).toContainText("Cole Bookkeeping · one sign-in for every customer that adds them");
+  await expect(people.locator(".card-footer")).toHaveText(
+    new RegExp(
+      `^Jamie Cole pays for other customers (of .+ )?too, and switches between them with the same sign-in\\. ` +
+        `${harbor.replaceAll(".", "\\.")} sees only its own account, and Jamie sees here only what Pays invoices allows\\.$`,
+    ),
+  );
+
+  // Edit sends Jamie's invoices again, Jamie's name staying the one Bluebird Bakery has for them too.
   await jamiesRow.getByRole("button", { name: "Edit Jamie Cole" }).click();
   const editing = page.getByRole("dialog", { name: "Edit Jamie Cole" });
   await expect(editing.getByRole("textbox", { name: "Name" })).toBeDisabled();

@@ -616,7 +616,9 @@ docker run -d --name billcycle --restart unless-stopped --stop-timeout 30 \
   machine, and to nothing else. Through Docker's port, every request
   comes from the gateway of the container's network (`172.17.0.1` on
   Docker's own bridge), and Docker gives its networks addresses in
-  `172.16.0.0/12` unless told otherwise: hence `TRUSTED_PROXIES`.
+  `172.16.0.0/12` unless told otherwise: hence `TRUSTED_PROXIES`. Publish
+  the port no wider: BillCycle believes the address the proxy passes on
+  for each visitor, so only the proxy may reach it.
 - **`-v /srv/billcycle:/data`** keeps the SQLite database on the machine,
   where [Backups](#backups) can reach it. A volume of Docker's own
   (`-v billcycle-data:/data`) does as well.
@@ -1553,7 +1555,9 @@ pay online until Stripe or PayPal is. Never change it on its own.
 
 **How often:** at least once a day, and before every upgrade and every
 import; keep a month of them, and a copy away from the server. A restore
-loses what was done since the backup it restores.
+loses what was done since the backup it restores. The links in the emails
+sent since then open nothing, whether or not the backup has the invoice,
+the receipt or the quote they were to: send it again.
 
 **A restore on another server** needs the backup, the copy of the
 settings, and the version of BillCycle that made the backup; and what the

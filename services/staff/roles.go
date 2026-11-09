@@ -32,6 +32,11 @@ const (
 	SeeCustomers Permission = "customers.read"
 	// EditCustomers is adding and changing customers.
 	EditCustomers Permission = "customers.edit"
+	// GiveSignIns is giving a customer's people a sign-in to the portal, or
+	// one that does more: who acts as the customer is the customer's own
+	// matter, and an account owner pays with its saved cards and turns
+	// autopay on.
+	GiveSignIns Permission = "customers.sign_ins"
 	// ViewAsCustomer is opening the portal as a customer sees it.
 	ViewAsCustomer Permission = "customers.view_as"
 
@@ -99,7 +104,7 @@ type Area struct {
 
 // Areas are the Roles page's rows, in its order. Every permission is in one.
 var Areas = []Area{
-	{"customers", []Permission{SeeCustomers, EditCustomers, ViewAsCustomer}},
+	{"customers", []Permission{SeeCustomers, EditCustomers, GiveSignIns, ViewAsCustomer}},
 	{"documents", []Permission{WriteDocuments, SendQuotes, SendInvoices, VoidInvoices}},
 	{"money", []Permission{RecordPayments, ChargeSaved, TurnOnAutopay, Refund}},
 	{"work", []Permission{LogTime, EditOthersTime, ManageProjects, InvoiceTime, EditProducts}},
@@ -120,7 +125,7 @@ var Roles = []string{models.RoleAdmin, models.RoleBilling, models.RoleStaff, mod
 var grants = map[string][]Permission{
 	models.RoleAdmin: allPermissions(),
 	models.RoleBilling: {
-		SeeCustomers, EditCustomers, ViewAsCustomer,
+		SeeCustomers, EditCustomers, GiveSignIns, ViewAsCustomer,
 		WriteDocuments, SendQuotes, SendInvoices, VoidInvoices,
 		RecordPayments, ChargeSaved, TurnOnAutopay, Refund,
 		LogTime, EditOthersTime, ManageProjects, InvoiceTime, EditProducts,
@@ -128,7 +133,8 @@ var grants = map[string][]Permission{
 		SeeSettings, BillingSettings, PaymentSettings,
 	},
 	// Staff send quotes, not invoices: what reaches a customer as a bill
-	// is Billing's.
+	// is Billing's, and so is giving somebody at a customer a sign-in, by
+	// which bills are paid with what the customer saved.
 	models.RoleStaff: {
 		SeeCustomers, EditCustomers, ViewAsCustomer, WriteDocuments, SendQuotes, LogTime, ManageProjects,
 	},

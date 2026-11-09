@@ -110,10 +110,12 @@ const listedColumns = "emails.*, COALESCE(customers.slug, '') AS customer_slug, 
 	"COALESCE(invoices.status, '') AS invoice_status, COALESCE(credit_notes.number, '') AS credit_note_number, " +
 	"COALESCE(quotes.number, '') AS quote_number"
 
-// find is the email with id, as listed.
-func (s *Service) find(ctx context.Context, id uint64) (Listed, error) {
+// find is the email with id, as listed, when it is among those the scopes
+// narrow the emails to.
+func (s *Service) find(ctx context.Context, id uint64, among ...func(*gorm.DB) *gorm.DB) (Listed, error) {
 	var found []Listed
-	if err := s.listed(ctx).Select(listedColumns).Where("emails.id = ?", id).Limit(1).Scan(&found).Error; err != nil {
+	if err := s.listed(ctx).Select(listedColumns).Where("emails.id = ?", id).Scopes(among...).Limit(1).
+		Scan(&found).Error; err != nil {
 		return Listed{}, fmt.Errorf("read email %d: %w", id, err)
 	}
 	if len(found) == 0 {

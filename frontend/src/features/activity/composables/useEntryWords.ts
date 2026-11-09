@@ -569,15 +569,18 @@ export function useEntryWords() {
         break;
       }
       // A quote its customer approved themselves says only the name they typed to sign it, as the drawing has it; one
-      // they declined, why, when they said.
+      // they declined, why, when they said. An answer given by the link staff copied, which was emailed to nobody, says
+      // so.
       case "quotes.approved":
+      case "quotes.declined":
         if (text(d.typed)) {
           parts.push(t("activity.detail.typedName", { name: text(d.typed) }));
         }
-        break;
-      case "quotes.declined":
         if (text(d.reason)) {
           parts.push(t("activity.detail.why", { why: text(d.reason) }));
+        }
+        if (d.staff_link === true) {
+          parts.push(t("activity.detail.staffLink"));
         }
         break;
       // What a quote is for, and what it comes to once and every month, or what it came to before the change, or the

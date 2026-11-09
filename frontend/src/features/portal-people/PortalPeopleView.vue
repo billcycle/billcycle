@@ -26,7 +26,8 @@ import { upperFirst } from "@/utils/words";
 // firm's line under their address, and the foot of the list says so of them, and that the customer sees only its own
 // account and they see here only what their role allows, as drawn: the server says only that there are others, as a
 // customer learns nothing of the business's other customers. The person signed in is left out of the foot, as it would
-// tell them of themselves.
+// tell them of themselves. Of somebody an owner added, the server says none of it until they come: the list has them by
+// the name the owner typed.
 //
 // Add someone opens the drawing's window, and everybody's Edit the same window, which changes or removes them, but the
 // person signed in, as drawn, whose own emails are on Emails and whose role is another owner's to change, and the

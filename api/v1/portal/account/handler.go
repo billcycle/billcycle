@@ -184,15 +184,18 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
 }
 
 // whose names the person of all, a customer's people, at each of the
-// addresses in to that is somebody's, in to's order.
+// addresses in to that is somebody's, in to's order, by what the portal's
+// People calls them (models.Member.Known).
 func whose(to []string, all []models.Member) []whoseResponse {
 	out := []whoseResponse{}
 	for _, a := range to {
 		i := slices.IndexFunc(all, func(m models.Member) bool { return strings.EqualFold(m.Person.Email, a) })
-		if i < 0 || all[i].Person.Named() == "" {
+		if i < 0 {
 			continue
 		}
-		out = append(out, whoseResponse{Email: a, Name: all[i].Person.Named(), Title: all[i].Membership.Title})
+		if who := all[i].Known(); who.Named() != "" {
+			out = append(out, whoseResponse{Email: a, Name: who.Named(), Title: all[i].Membership.Title})
+		}
 	}
 	return out
 }

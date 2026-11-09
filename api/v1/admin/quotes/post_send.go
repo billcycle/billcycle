@@ -18,21 +18,26 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/staff"
 )
 
 // postSend sends the quote numbered :number, each address emailed a link
 // that opens it: a draft for the first time; one waiting on its customer
 // again, changed as the editor has it or not; and one that ran out with a new
-// last day. It is the quote's page that answers, with the link staff copy
-// and Where it stands.
+// last day. Approving a quote bills its customer, so what the link emailed to
+// an address that is nobody's of theirs does depends on whether whoever sends
+// it may. It is the quote's page that answers, with the link staff copy and
+// Where it stands.
 func (h *Handler) postSend(c *gin.Context) {
 	var req emailRequest
 	if !response.Bind(c, &req) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
+	in := req.input()
+	in.Bills = p.Can(staff.SendInvoices)
 	ctx := c.Request.Context()
-	o, err := h.quotes.Send(ctx, p.Actor(), c.Param("number"), req.input())
+	o, err := h.quotes.Send(ctx, p.Actor(), c.Param("number"), in)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -42,5 +47,5 @@ func (h *Handler) postSend(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newPageResponse(c.Request.Context(), page, h.quotes.Today(), h.quotes.SentOn(page.Quote), h.logos))
+	h.page(c, page)
 }

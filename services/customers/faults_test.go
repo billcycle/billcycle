@@ -56,13 +56,13 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	rename := func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 		in := harbor()
 		in.Name = "Harbor and Pine Dental"
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		return err
 	}
 	readdress := func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 		in := harbor()
 		in.Email = "front@harborpine.example"
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		return err
 	}
 	add := func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
@@ -89,11 +89,11 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"change: the contact", testsupport.Fault{Op: testsupport.Create, Table: "people"}, readdress, "make the person"},
 
 		{"archive: reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
-			_, err := w.svc.Archive(t.Context(), sam, c.Slug)
+			_, err := w.svc.Archive(t.Context(), admin, c.Slug)
 			return err
 		}, "read the customer"},
 		{"archive: the customer", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
-			_, err := w.svc.Archive(t.Context(), sam, c.Slug)
+			_, err := w.svc.Archive(t.Context(), admin, c.Slug)
 			return err
 		}, "archive the customer"},
 		{"restore: the customer", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, func(w *world, _, other *models.Customer, _ *models.CustomerNote) error {
@@ -101,7 +101,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			return err
 		}, "restore the customer"},
 		{"archive: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
-			_, err := w.svc.Archive(t.Context(), sam, c.Slug)
+			_, err := w.svc.Archive(t.Context(), admin, c.Slug)
 			return err
 		}, "record customers.archived"},
 
@@ -253,7 +253,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			w := newWorld(t, oneCurrency())
 			c := w.add(t, harbor())
 			other := w.add(t, customers.Input{Name: "Juniper Ridge Veterinary", Email: "billing@juniper.example"})
-			if _, err := w.svc.Archive(t.Context(), sam, other.Slug); err != nil {
+			if _, err := w.svc.Archive(t.Context(), admin, other.Slug); err != nil {
 				t.Fatal(err)
 			}
 			note, err := w.svc.AddNote(t.Context(), sam, c.Slug, "The front desk closes at 4.")
@@ -337,7 +337,7 @@ func TestTheIndexHasTheLastWord(t *testing.T) {
 		race(t, w, "update", "Birchwood Books")
 		in := harbor()
 		in.Name = "Birchwood Books"
-		_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+		_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 		if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || e.Message != "Another customer was saved at the same moment. Save again." {
 			t.Fatalf("Change = %v, want to be asked to save again", err)
 		}

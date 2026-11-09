@@ -16,7 +16,8 @@
 // signed with a typed name, or declining it; and a fresh link in place of
 // one that has run out. A link opens one quote and nothing else of the
 // account, so it is safe to forward to whoever decides, who answers for the
-// customer.
+// customer. One emailed to an address that is nobody's of the customer's, by
+// somebody who may not bill them, opens the quote to read and no more.
 //
 // A token that opens nothing is a 404, and a link that has run out a 410,
 // which says which quote it opened, when it stopped and where a fresh one
@@ -27,6 +28,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/middlewares/response"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
 )
 
@@ -45,10 +47,20 @@ func NewHandler(s *qsvc.Service, logos sheet.Logos) *Handler {
 // linkResponse is the quote a link opens, as its customer reads it, with
 // what the page needs to answer it or says once it is answered, on today,
 // the business's day as 2026-12-31, which the page says how long it is valid
-// from.
+// from. Answers is whether the quote may be approved or declined by this
+// link, rather than only read; Settings › Customer portal has a say of its
+// own, over every link.
 type linkResponse struct {
 	sheet.TheirQuote
-	Today string `json:"today"`
+	Today   string `json:"today"`
+	Answers bool   `json:"answers"`
+}
+
+// page answers with the quote o as the page of its link shows it.
+func (h *Handler) page(c *gin.Context, o *qsvc.Shown) {
+	today := h.quotes.Today()
+	quote := sheet.NewTheirQuote(c.Request.Context(), o, today, h.quotes.SentOn(o.Quote), h.logos)
+	response.OK(c, linkResponse{TheirQuote: quote, Today: today, Answers: o.Answers})
 }
 
 // answerRequest is a customer's answer to the quote, as the page gives it:

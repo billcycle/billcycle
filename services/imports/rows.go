@@ -89,7 +89,8 @@ var carried = []table{
 }
 
 // importedLink is a document link an import made for its earlier links, as
-// undo reads it: every column but when it was revoked. Revoke every link
+// undo reads it: what it opens, for whom and until when, and whether
+// anybody has opened it. When it was revoked is left out: Revoke every link
 // (Settings › Customer portal) revokes it with the rest, which is nothing a
 // customer did, and leaves the import as undoable as it was; a customer
 // opening it is, which its views say (openedEarlier).

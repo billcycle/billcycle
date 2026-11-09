@@ -73,7 +73,7 @@ func (s *Service) Receipt(ctx context.Context, number string) (*documents.File, 
 	case models.PaymentFailed:
 		return nil, apierr.Conflict("The bank returned %s, so it has no receipt.", p.Number)
 	}
-	return s.drawReceipt(ctx, s.db, p)
+	return s.drawReceipt(ctx, s.db, p, 0)
 }
 
 // Attachment is the receipt of the payment with id, as the email carrying it
@@ -87,7 +87,7 @@ func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mail
 	if err := s.db.WithContext(ctx).Take(&p, id).Error; err != nil {
 		return nil, fmt.Errorf("find payment %d to draw: %w", id, err)
 	}
-	f, err := s.drawReceipt(ctx, s.db, p)
+	f, err := s.drawReceipt(ctx, s.db, p, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +114,7 @@ func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, e
 	if err != nil {
 		return nil, err
 	}
-	return s.drawReceipt(ctx, s.db, p)
+	return s.drawReceipt(ctx, s.db, p, 0)
 }
 
 // linked is the payment whose receipt the link token opens, while it opens
@@ -137,7 +137,7 @@ func (s *Service) linked(ctx context.Context, token string) (models.Payment, err
 	}
 	if !s.receipts.Links.Opens(l) {
 		return p, apierr.LinkExpired("This link to receipt %s has run out.", p.Receipt()).WithDetails(map[string]any{
-			"number": p.Receipt(), "stopped_at": s.receipts.Links.Stops(l), "sent_to": links.Mask(l.Email),
+			"number": p.Receipt(), "stopped_at": s.receipts.Links.Stops(l), "sent_to": links.SentTo(l),
 		})
 	}
 	return p, nil
@@ -269,7 +269,11 @@ func (s *Service) autopayNext(ctx context.Context, tx *gorm.DB, p models.Payment
 // when it was given, whatever was paid since; and for that reason, too, the
 // account credit p left, which it says was kept, is kept on it, whatever
 // invoices the credit paid since.
-func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment) (*documents.File, error) {
+//
+// It names each invoice p went to, or, given one with only, that one alone:
+// what p paid of the others is then one sum, which names none. An only of 0
+// is every one.
+func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, only uint64) (*documents.File, error) {
 	var c models.Customer
 	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the payment's customer: %w", err)
@@ -301,6 +305,10 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		Fields: fields, Site: s.site,
 	}
 	for _, x := range paid {
+		if only != 0 && x.Invoice.ID != only {
+			r.Others += x.Amount
+			continue
+		}
 		r.Lines = append(r.Lines, documents.ReceiptLine{
 			Number: numberOf(x.Invoice), Title: titles[x.Invoice.ID], Total: x.Invoice.Total, Paid: x.Amount,
 			Left: x.Invoice.Total - before[x.Invoice.ID],

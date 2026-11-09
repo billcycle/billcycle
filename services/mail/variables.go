@@ -37,12 +37,37 @@ type Variable struct {
 	Shape Shape
 }
 
+// Topic is what an email to a customer is about: the pages of the portal
+// that show the same, named as the capability a role opens them by
+// (services/portal's Capability), so that a person reads of the customer's
+// emails there what they read on its other pages.
+type Topic string
+
+// The topics.
+const (
+	TopicInvoices      Topic = "invoices"
+	TopicPayments      Topic = "payments"
+	TopicSubscriptions Topic = "subscriptions"
+	TopicQuotes        Topic = "quotes"
+	// TopicWayIn is a way in to the portal, or a code that stands for the
+	// customer's word. It is for whoever it was sent to alone, so it is
+	// named as no capability is, and no role reads it.
+	TopicWayIn Topic = "way in"
+)
+
+// Topics are the topics a role may read, in the order of the portal's table
+// of what each role allows.
+var Topics = []Topic{TopicInvoices, TopicPayments, TopicSubscriptions, TopicQuotes}
+
 // Kind is one kind of email, as its template sees it.
 type Kind struct {
 	Name string
 	// Customer is whether it goes to a customer's contact, rather than to
 	// staff.
 	Customer bool
+	// Topic is what one to a customer is about, which says who reads it in
+	// the portal; one to staff has none, as nobody does.
+	Topic Topic
 	// Records are the records whose custom fields, those with In emails
 	// ticked, it has as variables too ({{invoice.po_number}}): its
 	// customer's, and the document's it is about.
@@ -246,6 +271,8 @@ var (
 	quoteDeposits = v("quote.sends_deposit", "Yes when approving it sends the deposit invoice.")
 	quoteInvoices = v("quote.sends_invoice", "Yes when approving it sends one invoice for all it bills once.")
 	quoteReview   = opens("quote.review_url", "The link that opens the quote, to approve or decline it.")
+	quoteByLink   = v("quote.by_link", "Yes when the link approves or declines it, with no sign-in.")
+	quoteCopied   = v("quote.staff_link", "Yes when it was answered from the link staff copied, not the emailed one.")
 )
 
 // Kinds are every kind of email BillCycle sends to a customer or to staff
@@ -255,7 +282,8 @@ var (
 // Sending mail sends is not one: it says only that email works.
 var Kinds = []Kind{
 	{
-		Name: TemplateInvoice, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplateInvoice, Customer: true, Topic: TopicInvoices,
+		Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
 			invoiceNumber, invoiceTitle,
 			v("invoice.issued", "The day it is dated: Dec 8, 2026."),
@@ -268,7 +296,8 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateReminder, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplateReminder, Customer: true, Topic: TopicInvoices,
+		Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
 			invoiceNumber, invoiceTitle, invoiceDueDate, invoiceDueLong, invoiceBalance, invoicePayURL, reminderPaying,
 			v("reminder.when", "When it is due, from today: due today, due tomorrow, due in 3 days."),
@@ -278,7 +307,8 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateOverdue, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplateOverdue, Customer: true, Topic: TopicInvoices,
+		Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
 			invoiceNumber, invoiceTitle, invoiceDueDate, invoiceDueFull,
 			v("invoice.due_short", "The day it was due, as a subject writes it: Nov 24."),
@@ -294,7 +324,8 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateLateFee, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplateLateFee, Customer: true, Topic: TopicInvoices,
+		Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
 			invoiceNumber, invoiceTitle, invoiceDueFull, invoiceBalance, invoicePayURL, invoicePaying,
 			v("late_fee.amount", "The late fee, its tax with it: $25.00."),
@@ -303,7 +334,8 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateReceipt, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnPayment},
+		Name: TemplateReceipt, Customer: true, Topic: TopicPayments,
+		Records: []string{models.FieldOnCustomer, models.FieldOnPayment},
 		Variables: []Variable{
 			v("payment.receipt", "The receipt's number: RCT-2026-0017."),
 			paymentAmount, paymentMethod, paymentInvoice, paymentNumbers, paymentSeveral,
@@ -322,7 +354,8 @@ var Kinds = []Kind{
 		Required: []string{"payment.receipt_url"},
 	},
 	{
-		Name: TemplateBankStarted, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnPayment},
+		Name: TemplateBankStarted, Customer: true, Topic: TopicPayments,
+		Records: []string{models.FieldOnCustomer, models.FieldOnPayment},
 		Variables: []Variable{
 			paymentNumber, paymentAmount, paymentMethod, paymentInvoice, paymentNumbers, paymentSeveral, paymentStarted,
 			v("payment.clears", "The day it should clear by: Dec 14, 2026."),
@@ -330,7 +363,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateBankReturned, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnPayment},
+		Name: TemplateBankReturned, Customer: true, Topic: TopicPayments,
+		Records: []string{models.FieldOnCustomer, models.FieldOnPayment},
 		Variables: []Variable{
 			paymentNumber, paymentAmount, paymentMethod, paymentInvoice, paymentNumbers, paymentSeveral, paymentStarted,
 			v("payment.reason", "Why the bank returned it, in its words, or nothing."),
@@ -340,7 +374,8 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateAutopayBefore, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplateAutopayBefore, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
 			autopayMethod, autopayAmount, autopayFee, autopayTerms, autopayPayPal,
 			v("autopay.on", "The day it charges, as a letter writes it: Friday, December 11."),
@@ -355,7 +390,8 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateAutopayFailed, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplateAutopayFailed, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
 			autopayMethod, autopayAmount, autopayFee, autopayTerms, autopayPayPal, autopayReason, autopayWhat,
 			autopayNext, autopayTried,
@@ -374,7 +410,8 @@ var Kinds = []Kind{
 		Required: []string{"invoice.pay_url"},
 	},
 	{
-		Name: TemplateAutopayNewCard, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
+		Name: TemplateAutopayNewCard, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer, models.FieldOnInvoice},
 		Variables: []Variable{
 			autopayMethod, autopayReason, autopayWhat, autopayPayPal,
 			v("autopay.next", "The day of the next try, or nothing: Tuesday, December 15."),
@@ -386,7 +423,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateCardExpiring, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateCardExpiring, Customer: true, Topic: TopicPayments,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			v("card.method", "The card: Visa ••1881."),
 			v("card.ends", "The month it runs out: December 2026."),
@@ -396,7 +434,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateAutopayOn, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateAutopayOn, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			autopayMethod,
 			v("autopay.on_due", "Yes when it charges on each invoice's due date, rather than the day it is issued."),
@@ -409,7 +448,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateSupportCode, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateSupportCode, Customer: true, Topic: TopicWayIn,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			opens("support.code", "The code: 481 207."),
 			v("support.minutes", "How many minutes it works for: 10."),
@@ -420,7 +460,8 @@ var Kinds = []Kind{
 		Required: []string{"support.code"},
 	},
 	{
-		Name: TemplateAutopayLink, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateAutopayLink, Customer: true, Topic: TopicWayIn,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			staffName, subscriptionName,
 			opens("autopay.url", "The link that signs them in and opens the subscription, to turn autopay on."),
@@ -429,7 +470,8 @@ var Kinds = []Kind{
 		Required: []string{"autopay.url"},
 	},
 	{
-		Name: TemplateMethodRequest, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateMethodRequest, Customer: true, Topic: TopicPayments,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			v("methods.which", "What can be added: a card, bank account or PayPal account."),
 			v("methods.card", "Yes when a card can be added."),
@@ -437,7 +479,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateAutopayRemoved, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateAutopayRemoved, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			v("autopay.paypal_email", "The address of the PayPal account that was removed, or nothing."),
 			v("autopay.waiting", "What waits to be paid now, or nothing: “Until then, this invoice waits for you "+
@@ -448,7 +491,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateSubscriptionCancelled, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateSubscriptionCancelled, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			subscriptionName, subscriptionAmount,
 			v("subscription.cancelled", "The day it was cancelled: Dec 8, 2026."),
@@ -467,7 +511,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateSubscriptionSkipped, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateSubscriptionSkipped, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			subscriptionName,
 			v("subscription.month", "The month whose invoice is skipped: December."),
@@ -476,7 +521,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateSubscriptionEnded, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateSubscriptionEnded, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			subscriptionName,
 			v("subscription.last_invoice", "The day of its last invoice, when it ends after one, or nothing: Jan 1, 2027."),
@@ -484,7 +530,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateSubscriptionAmount, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateSubscriptionAmount, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			subscriptionName,
 			v("subscription.amount", "What each invoice bills from now on, before tax: $95.00 a month."),
@@ -493,35 +540,40 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplateQuote, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
+		Name: TemplateQuote, Customer: true, Topic: TopicQuotes,
+		Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
 		Variables: []Variable{
 			quoteNumber, quoteTitle, quoteAmount, quoteMonthly, quoteDeposit, quoteValid, quoteDeposits, quoteInvoices,
-			quoteReview,
+			quoteReview, quoteByLink,
 		},
 		Required: []string{"quote.review_url"},
 	},
 	{
-		Name: TemplateQuoteReminder, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
+		Name: TemplateQuoteReminder, Customer: true, Topic: TopicQuotes,
+		Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
 		Variables: []Variable{
 			quoteNumber, quoteTitle, quoteAmount, quoteMonthly, quoteDeposit, quoteValid, quoteDeposits, quoteInvoices,
-			quoteReview,
+			quoteReview, quoteByLink,
 			v("quote.valid_long", "Its last day, as a letter writes it: Thursday, December 31."),
 			v("quote.valid_short", "Its last day, as a subject writes it: Dec 31."),
 		},
 		Required: []string{"quote.review_url"},
 	},
 	{
-		Name: TemplateQuoteApproved, Customer: true, Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
+		Name: TemplateQuoteApproved, Customer: true, Topic: TopicQuotes,
+		Records: []string{models.FieldOnCustomer, models.FieldOnQuote},
 		Variables: []Variable{
 			quoteNumber, quoteTitle, quoteAmount, quoteMonthly, quoteDeposit, quoteDeposits, quoteInvoices,
 			v("quote.approved_by", "Who approved it: Dana Whitfield."),
 			v("quote.signed_as", "The name it was signed with: Dana Whitfield."),
 			v("quote.when", "When, where the business is: Dec 8, 2026, 10:42 AM."),
 			v("quote.in_portal", "Yes when it was approved in the portal, rather than from the emailed link."),
+			quoteCopied,
 		},
 	},
 	{
-		Name: TemplateCreditNote, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateCreditNote, Customer: true, Topic: TopicInvoices,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			v("credit_note.number", "The credit note's number: CN-2026-0003."),
 			v("credit_note.issued", "The day it is dated: Dec 8, 2026."),
@@ -532,7 +584,8 @@ var Kinds = []Kind{
 		},
 	},
 	{
-		Name: TemplatePortalInvite, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplatePortalInvite, Customer: true, Topic: TopicWayIn,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			opens("portal.signin_url", "The link that signs them in."),
 			v("portal.days", "How many days it works for: 7."),
@@ -543,7 +596,8 @@ var Kinds = []Kind{
 		Required: []string{"portal.signin_url"},
 	},
 	{
-		Name: TemplateSignInLink, Customer: true, Records: []string{models.FieldOnCustomer},
+		Name: TemplateSignInLink, Customer: true, Topic: TopicWayIn,
+		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{
 			opens("portal.signin_url", "The link that signs them in."),
 			v("portal.minutes", "How many minutes it works for: 15."),
@@ -558,6 +612,7 @@ var Kinds = []Kind{
 			v("quote.approved", "Yes when they approved it, rather than declined it."),
 			v("quote.by", "Who answered: Dana Whitfield."),
 			v("quote.in_portal", "Yes when they answered in the portal, rather than from the emailed link."),
+			quoteCopied,
 			v("quote.when", "When, where the business is: Dec 8, 2026, 10:42 AM."),
 			v("quote.signed_as", "The name an approval was signed with, or nothing."),
 			v("quote.reason", "Why a decline was given, or nothing."),

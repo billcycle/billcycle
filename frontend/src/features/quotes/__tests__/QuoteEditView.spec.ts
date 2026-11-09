@@ -1179,7 +1179,7 @@ describe("a draft quote", () => {
 
 describe("sending from the editor", () => {
   // Billing, who sends quotes too.
-  const sender: Staff = { ...biller, permissions: [...biller.permissions, "quotes.send"] };
+  const sender: Staff = { ...biller, permissions: [...biller.permissions, "quotes.send", "invoices.send"] };
   const email = {
     to: ["billing@harborpine.example"],
     subject: "Quote: Second office",

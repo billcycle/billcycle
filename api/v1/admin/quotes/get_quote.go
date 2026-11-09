@@ -27,5 +27,5 @@ func (h *Handler) getQuote(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newPageResponse(c.Request.Context(), p, h.quotes.Today(), h.quotes.SentOn(p.Quote), h.logos))
+	h.page(c, p)
 }

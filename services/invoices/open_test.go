@@ -112,9 +112,24 @@ func TestOpen(t *testing.T) {
 	}
 }
 
+// closedLink adds a link to the invoice with id, sent to somebody whose
+// address reaches its customer no longer: closed at at (links.Close).
+func (w *world) closedLink(t *testing.T, id uint64, at time.Time) models.DocumentLink {
+	t.Helper()
+	l, err := w.links.Make(t.Context(), w.db, models.LinkInvoice, id, "owen@marsh-books.example", "Owen Marsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.ClosedAt = &at
+	if err := w.db.Model(&l).Update("closed_at", at).Error; err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
 // A link that opens nothing is not found, whatever the reason; one that has
 // run out is refused as expired, saying which invoice it opened, when it
-// stopped, and where a fresh one would go, masked.
+// stopped, and where a fresh one would go, masked: nowhere, for one closed.
 func TestOpenRefuses(t *testing.T) {
 	w, c, ls := sentToKestrel(t)
 	another := w.make(t, redesign(c))
@@ -126,6 +141,7 @@ func TestOpenRefuses(t *testing.T) {
 	if err := w.db.Model(&models.DocumentLink{}).Where("id = ?", ls[1].ID).Update("revoked_at", revokedAt).Error; err != nil {
 		t.Fatal(err)
 	}
+	closed := w.closedLink(t, ls[0].DocumentID, revokedAt)
 
 	t.Run("not found", func(t *testing.T) {
 		for _, token := range []string{"", "nothing", "1-AAAAAAAAAAAAAAAAAAAAAA", w.links.Token(toDraft)} {
@@ -148,6 +164,7 @@ func TestOpenRefuses(t *testing.T) {
 			{"run out", ls[0], ls[0].ExpiresAt, "b•••g@kestrel.example"},
 			{"revoked", ls[1], revokedAt, "k•••w@example.com"},
 			{"staff's own", ls[2], ls[2].ExpiresAt, ""},
+			{"closed", closed, revokedAt, ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -249,6 +266,8 @@ func TestRenew(t *testing.T) {
 			{"a link that still opens", w.links.Token(fresh), apierr.CodeConflict, "This link still opens the invoice."},
 			{"staff's own", w.links.Token(ls[2]), apierr.CodeConflict,
 				"This link was copied from the invoice's page, so it was sent to nobody: ask for a fresh one."},
+			{"one closed", w.links.Token(w.closedLink(t, fresh.DocumentID, w.clock)), apierr.CodeConflict,
+				"This link has been closed, so no fresh one is emailed in its place: ask for one."},
 			{"no link", "nothing", apierr.CodeNotFound, "This link opens nothing. Check that it was copied whole from the email."},
 		}
 		for _, tt := range tests {

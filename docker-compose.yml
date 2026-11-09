@@ -21,7 +21,10 @@ services:
         VERSION: dev
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      # For the proxy on this machine alone, which is what the outside
+      # reaches: the address it passes on for each visitor is believed
+      # (TRUSTED_PROXIES, below).
+      - "127.0.0.1:8080:8080"
     environment:
       APP_ENV: production
       ADDR: 0.0.0.0:8080

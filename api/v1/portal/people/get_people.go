@@ -24,7 +24,7 @@ import (
 // then by name.
 func (h *Handler) getPeople(c *gin.Context) {
 	p, _ := middlewares.Customer(c)
-	_, all, err := h.customers.People(c.Request.Context(), p.Customer.Slug)
+	all, err := h.customers.OwnPeople(c.Request.Context(), p.Customer.Slug)
 	if err != nil {
 		response.Fail(c, err)
 		return

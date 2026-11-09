@@ -24,6 +24,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
@@ -33,6 +35,7 @@ import (
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 	portalsvc "github.com/billcycle/billcycle/services/portal"
+	"github.com/billcycle/billcycle/services/staff"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
@@ -58,6 +61,13 @@ func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *por
 	return &Handler{
 		customers: s, taxes: t, invoices: i, portal: p, subscriptions: subs, payments: pays, cookies: cookies,
 	}
+}
+
+// who is the member of staff changing a customer, as the service weighs what
+// their role lets them give the customer's people, and end of its billing.
+func who(c *gin.Context) custsvc.Who {
+	p, _ := middlewares.Staff(c)
+	return custsvc.Who{Actor: p.Actor(), SignIns: p.Can(staff.GiveSignIns), Bills: p.Can(staff.SendInvoices)}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a
@@ -177,6 +187,10 @@ type customerResponse struct {
 	// payments (customers.Fixed), on their own page only, as Tax is; left
 	// out too while nothing does.
 	Fixed string `json:"fixed,omitempty"`
+	// ContactHeld is whether their contact's email is changed only by a
+	// role that gives a customer's people a sign-in (customers.ContactHeld),
+	// on their own page only, as Tax is.
+	ContactHeld *bool `json:"contact_held,omitempty"`
 	// AddsFees is whether Settings › Late fees adds late fees now, on their
 	// own page only, as Tax is, which says LateFees only while it does.
 	AddsFees *bool `json:"adds_fees,omitempty"`

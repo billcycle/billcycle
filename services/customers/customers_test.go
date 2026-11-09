@@ -301,7 +301,7 @@ func TestChangeACustomer(t *testing.T) {
 	in.Name, in.Contact = "Harbor and Pine Dental", "Dana Whitfield"
 	in.Address = customers.Address{City: "Portland", Region: "ME", Country: "US"}
 	in.TermsDays = ptr(15)
-	got, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+	got, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ func TestChangeACustomer(t *testing.T) {
 	// The same form again, with the terms and currency left out: nothing
 	// changes, and nothing is written.
 	in.TermsDays, in.Currency, in.Language = nil, "", ""
-	if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+	if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(w.entries(t)); n != len(entries) {
@@ -360,7 +360,7 @@ func TestTheContactIsOneOfTheirPeople(t *testing.T) {
 		t.Run(step.name, func(t *testing.T) {
 			if i > 0 {
 				in.Contact, in.Email, in.SendTo = step.contact, step.email, nil
-				if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+				if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -396,7 +396,7 @@ func TestChangeNamesEachField(t *testing.T) {
 			c := w.add(t, harbor())
 			in := harbor()
 			tt.edit(&in)
-			if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+			if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil {
 				t.Fatal(err)
 			}
 			entries := w.entries(t)
@@ -421,19 +421,19 @@ func TestACustomerLeftOutOfReminders(t *testing.T) {
 	}
 	in := harbor()
 	in.Reminders = ptr(false)
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.RemindersOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || !got.RemindersOff {
 		t.Fatalf("left out = %+v, %v", got, err)
 	}
 	entries := len(w.entries(t))
 	in.Reminders = nil
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.RemindersOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || !got.RemindersOff {
 		t.Fatalf("saved saying nothing of it = %+v, %v; want them left out still", got, err)
 	}
 	if n := len(w.entries(t)); n != entries {
 		t.Errorf("%d entries after saving nothing new, want %d", n, entries)
 	}
 	in.Reminders = ptr(true)
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || got.RemindersOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || got.RemindersOff {
 		t.Fatalf("put back = %+v, %v", got, err)
 	}
 
@@ -458,7 +458,7 @@ func TestAnExemptCustomer(t *testing.T) {
 
 	r.v.Taxes.AskCertificate = true
 	in.Certificate, in.Expires = "  ST-5   0042 ", " 2027-06-30 "
-	got, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+	got, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 	if err != nil || got.ExemptionCertificate != "ST-5 0042" || got.ExemptionExpires != "2027-06-30" {
 		t.Fatalf("the certificate given = %+v, %v", got, err)
 	}
@@ -475,7 +475,7 @@ func TestAnExemptCustomer(t *testing.T) {
 		t.Errorf("fields %q, want the certificate alone", f)
 	}
 	in.Expires = ""
-	if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+	if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil {
 		t.Fatal(err)
 	}
 	if f := fieldsOf(); !slices.Equal(f, []string{"exemption_certificate"}) {
@@ -483,7 +483,7 @@ func TestAnExemptCustomer(t *testing.T) {
 	}
 
 	in.Exempt = false
-	got, err = w.svc.Change(t.Context(), sam, c.Slug, in)
+	got, err = w.svc.Change(t.Context(), admin, c.Slug, in)
 	if err != nil || got.TaxExempt || got.ExemptionCertificate != "" || got.ExemptionExpires != "" {
 		t.Fatalf("no longer exempt = %+v, %v; want the certificate gone with it", got, err)
 	}
@@ -517,7 +517,7 @@ func TestChangeRefuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			in := harbor()
 			tt.edit(&in)
-			_, err := w.svc.Change(t.Context(), sam, tt.slug, in)
+			_, err := w.svc.Change(t.Context(), admin, tt.slug, in)
 			e, field := refusal(t, err)
 			if e.Code != tt.code || field != tt.field || !strings.Contains(e.Message, tt.says) {
 				t.Fatalf("Change = %v (field %q), want %s over %q saying %q", err, field, tt.code, tt.field, tt.says)
@@ -542,7 +542,7 @@ func TestChangeKeepsACurrencyChosenBefore(t *testing.T) {
 	c := w.add(t, in)
 	st.v.General.CustomersChoose = false
 	in.Phone = "207-555-0148"
-	got, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+	got, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 	if err != nil || got.Currency != "CAD" {
 		t.Fatalf("Change = %+v, %v, want it in CAD still", got, err)
 	}
@@ -569,13 +569,13 @@ func TestChangeKeepsACurrencyOnceFixed(t *testing.T) {
 			tc.fix(w, c)
 			in := harbor()
 			in.Currency = "CAD"
-			_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+			_, err := w.svc.Change(t.Context(), admin, c.Slug, in)
 			if e, field := refusal(t, err); e.Code != apierr.CodeValidation || field != "currency" ||
 				e.Message != "Harbor & Pine Dental has invoices or payments in USD, so it stays: nothing is ever converted." {
 				t.Errorf("= %s %q under %q", e.Code, e.Message, field)
 			}
 			in.Currency, in.Phone = "USD", "207-555-0148"
-			if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || got.Currency != "USD" ||
+			if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || got.Currency != "USD" ||
 				got.Phone != "207-555-0148" {
 				t.Errorf("the same currency: %+v, %v", got, err)
 			}
@@ -600,7 +600,7 @@ func TestChangeKeepsACurrencyOnceFixed(t *testing.T) {
 			// afterwards can be read.
 			t.Run("failing", func(t *testing.T) {
 				testsupport.Fail(t, w.db, tc.fault)
-				if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); !errors.Is(err, testsupport.ErrInjected) ||
+				if _, err := w.svc.Change(t.Context(), admin, c.Slug, in); !errors.Is(err, testsupport.ErrInjected) ||
 					!strings.Contains(err.Error(), tc.says) {
 					t.Errorf("= %v, want the failure, saying %q", err, tc.says)
 				}
@@ -621,7 +621,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	w.clock = now.Add(time.Hour)
 
 	for range 2 {
-		got, err := w.svc.Archive(t.Context(), sam, c.Slug)
+		got, err := w.svc.Archive(t.Context(), admin, c.Slug)
 		if err != nil || got.ArchivedAt == nil || !got.ArchivedAt.Equal(w.clock) || !got.Archived() {
 			t.Fatalf("Archive = %+v, %v", got, err)
 		}
@@ -642,7 +642,7 @@ func TestArchiveAndRestore(t *testing.T) {
 	if want := []string{customers.ActionAdded, customers.ActionArchived, customers.ActionRestored}; !slices.Equal(actions, want) {
 		t.Errorf("actions %q, want %q", actions, want)
 	}
-	if _, err := w.svc.Archive(t.Context(), sam, "nobody"); err == nil {
+	if _, err := w.svc.Archive(t.Context(), admin, "nobody"); err == nil {
 		t.Error("archived a customer nobody has")
 	}
 }
@@ -679,7 +679,7 @@ func TestArchivingEndsTheSubscriptions(t *testing.T) {
 	subs := &ending{fail: testsupport.ErrInjected}
 	w.svc.ArchiveWith(subs)
 
-	if _, err := w.svc.Archive(t.Context(), sam, c.Slug); !errors.Is(err, testsupport.ErrInjected) {
+	if _, err := w.svc.Archive(t.Context(), admin, c.Slug); !errors.Is(err, testsupport.ErrInjected) {
 		t.Fatalf("got %v, want the subscriptions' failure", err)
 	}
 	if got := w.stored(t, c.ID); got.ArchivedAt != nil || len(w.entries(t)) != 1 {
@@ -687,7 +687,7 @@ func TestArchivingEndsTheSubscriptions(t *testing.T) {
 	}
 
 	subs.fail = nil
-	if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
+	if _, err := w.svc.Archive(t.Context(), admin, c.Slug); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.svc.Restore(t.Context(), sam, c.Slug); err != nil {
@@ -697,4 +697,81 @@ func TestArchivingEndsTheSubscriptions(t *testing.T) {
 	if want := []string{asked, asked}; !slices.Equal(subs.asked, want) {
 		t.Errorf("the subscriptions were asked %q, want %q", subs.asked, want)
 	}
+}
+
+// Archiving ends a customer's subscriptions for good, which takes a role that
+// bills. So a customer with one that has not ended, whatever it is doing, is
+// archived by such a role alone, and stays as they are otherwise; with none
+// left, they are archived by whoever changes customers. Bringing them back
+// starts nothing, and is anybody's of those.
+func TestWhoArchivesACustomerWithASubscription(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		// theirs are how the customer's subscriptions stand, and others
+		// how another customer's do.
+		theirs, others []string
+		held           bool
+	}{
+		{"none", nil, nil, false},
+		{"another customer's", nil, []string{models.SubscriptionActive}, false},
+		{"active", []string{models.SubscriptionActive}, nil, true},
+		{"scheduled", []string{models.SubscriptionScheduled}, nil, true},
+		{"paused", []string{models.SubscriptionPaused}, nil, true},
+		{"ended", []string{models.SubscriptionEnded, models.SubscriptionEnded}, nil, false},
+		{"one ended and one active", []string{models.SubscriptionEnded, models.SubscriptionActive}, nil, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, oneCurrency())
+			subs := &ending{}
+			w.svc.ArchiveWith(subs)
+			c := w.add(t, harbor())
+			other := w.add(t, customers.Input{Name: "Kestrel Law", Email: "billing@kestrel.example"})
+			for id, all := range map[uint64][]string{c.ID: tt.theirs, other.ID: tt.others} {
+				for _, status := range all {
+					if err := w.db.Create(&models.Subscription{CustomerID: id, Name: "Managed IT", Status: status,
+						CreatedAt: now, UpdatedAt: now}).Error; err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			before := w.snapshot(t)
+			_, err := w.svc.Archive(t.Context(), pat, c.Slug)
+			if tt.held {
+				var ae *apierr.Error
+				if !errors.As(err, &ae) || ae.Code != apierr.CodeForbidden || ae.Message != "Only Admins and Billing can "+
+					"archive a customer with a subscription, as archiving ends it for good." {
+					t.Fatalf("= %v, want it refused", err)
+				}
+				if w.snapshot(t) != before || len(subs.asked) != 0 {
+					t.Fatalf("a refused archive changed something, or ended %q", subs.asked)
+				}
+				_, err = w.svc.Archive(t.Context(), admin, c.Slug)
+			}
+			if err != nil || w.stored(t, c.ID).ArchivedAt == nil || len(subs.asked) != 1 {
+				t.Fatalf("archived with %v, ending %q", err, subs.asked)
+			}
+			// Archived already, there is nothing to refuse.
+			if _, err := w.svc.Archive(t.Context(), pat, c.Slug); err != nil {
+				t.Fatalf("again: %v", err)
+			}
+			if _, err := w.svc.Restore(t.Context(), pat.Actor, c.Slug); err != nil {
+				t.Fatalf("bringing them back: %v", err)
+			}
+		})
+	}
+
+	t.Run("not read", func(t *testing.T) {
+		w := newWorld(t, oneCurrency())
+		c := w.add(t, harbor())
+		t.Run("failing", func(t *testing.T) {
+			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"})
+			if _, err := w.svc.Archive(t.Context(), pat, c.Slug); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), "find whether the customer has a subscription") {
+				t.Fatalf("= %v, want the failure", err)
+			}
+		})
+		if w.stored(t, c.ID).ArchivedAt != nil {
+			t.Fatal("the failure archived the customer")
+		}
+	})
 }

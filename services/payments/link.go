@@ -47,7 +47,9 @@ func (s *Service) ToPayInvoice(inv models.Invoice, c models.Customer) *ToPay {
 // only one whose money came in that paid that invoice as it came in. Any
 // other is not found, whoever's it is, so that the link tells nothing of the
 // customer's other payments; one whose account credit paid the invoice later
-// has a receipt that says nothing of it.
+// has a receipt that says nothing of it. Nor does it tell of their other
+// invoices: of those the same payment paid, the receipt says what they were
+// paid in one sum, and names none.
 func (s *Service) InvoiceReceipt(ctx context.Context, c models.Customer, invoice uint64, number string) (*documents.File, error) {
 	towards := s.db.WithContext(ctx).Model(&models.PaymentAllocation{}).Select("payment_id").
 		Where("invoice_id = ? AND from_credit = ?", invoice, false)
@@ -55,5 +57,5 @@ func (s *Service) InvoiceReceipt(ctx context.Context, c models.Customer, invoice
 	if err != nil {
 		return nil, err
 	}
-	return s.drawReceipt(ctx, s.db, p)
+	return s.drawReceipt(ctx, s.db, p, invoice)
 }

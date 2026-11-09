@@ -30,7 +30,7 @@ below.
 
 ```bash
 openssl rand -base64 32   # once: the SECRET_KEY, kept off the server, apart from your backups
-docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data \
+docker run -d --name billcycle -p 127.0.0.1:8080:8080 -v billcycle-data:/data \
   -e PUBLIC_URL=https://billing.example.com -e SECRET_KEY=<the key> \
   billcycle/billcycle:latest
 ```

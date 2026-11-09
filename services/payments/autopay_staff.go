@@ -48,8 +48,9 @@ type StaffAutopay struct {
 // clearing, or declined. One that moved no money failed: declined by the
 // bank, or by the payment provider, or returned by the bank once it had
 // started to clear. A try given up unanswered is no charge, as it is no try,
-// and one still waiting for the provider's answer, a card the provider is
-// still working on among them, is none until it has one.
+// until the provider says it went through after all (collectLate); and one
+// still waiting for the provider's answer, a card the provider is still
+// working on among them, is none until it has one.
 type AutopayYear struct {
 	Charges, Failed int64
 }
@@ -97,7 +98,8 @@ func (s *Service) autopayYear(ctx context.Context, id uint64) (AutopayYear, erro
 		N      int64
 	}
 	if err := s.db.WithContext(ctx).Model(&models.PaymentTry{}).Select("status, COUNT(*) AS n").
-		Where("customer_id = ? AND autopay = ? AND failure_code <> ?", id, true, codeUnanswered).
+		Where("customer_id = ? AND autopay = ?", id, true).
+		Where("(failure_code <> ? OR status = ?)", codeUnanswered, models.TrySucceeded).
 		Where("(status IN ? OR (status = ? AND payment_id IS NOT NULL))", chargesMade, models.TryProcessing).
 		Where("created_at >= ? AND created_at < ?", from.UTC(), from.AddDate(1, 0, 0).UTC()).
 		Group("status").Scan(&rows).Error; err != nil {

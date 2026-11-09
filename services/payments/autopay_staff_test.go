@@ -501,11 +501,11 @@ type tried struct {
 // year, where the business is, and how many of them failed: its tries that
 // have had their outcome, gone through, a bank payment clearing, or
 // declined, and of them those that moved no money, declined by the bank or
-// by the payment provider. A try given up unanswered, one waiting for its
-// answer, a card the provider is still working on among them, one the
-// customer or staff made, another customer's, and one made before the year
-// began where the business is, are none of them. They are said while
-// autopay is off, as it is here.
+// by the payment provider. A try given up unanswered is one of them only once
+// it turns out to have gone through. One waiting for its answer, a card the
+// provider is still working on among them, one the customer or staff made,
+// another customer's, and one made before the year began where the business
+// is, are none of them. They are said while autopay is off, as it is here.
 func TestAutopayThisYear(t *testing.T) {
 	// The business is in New York, whose year begins five hours after
 	// UTC's in winter.
@@ -523,6 +523,10 @@ func TestAutopayThisYear(t *testing.T) {
 			{at: now, status: models.TryFailed, code: "card_declined", autopay: true},
 			{at: now, status: models.TryCanceled, code: "canceled", autopay: true},
 		}, want: payments.AutopayYear{Charges: 4, Failed: 2}},
+		{name: "one given up that went through after all", tries: []tried{
+			{at: now, status: models.TrySucceeded, code: "unanswered", autopay: true},
+			{at: now, status: models.TrySucceeded, autopay: true},
+		}, want: payments.AutopayYear{Charges: 2}},
 		{name: "all through the year", tries: []tried{
 			{at: newYear, status: models.TrySucceeded, autopay: true},
 			{at: newYear.AddDate(0, 6, 0), status: models.TryFailed, code: "insufficient_funds", autopay: true},

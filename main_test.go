@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -53,6 +54,34 @@ import (
 )
 
 func init() { gin.SetMode(gin.TestMode) }
+
+// In Docker, BillCycle believes the address its proxy passes on for each
+// visitor, so only the proxy may reach the port it publishes. Every port the
+// Compose file publishes, the test databases' too, and every one the guide
+// and the README say to, is for the machine it is on alone.
+func TestPortsArePublishedToTheirOwnMachineAlone(t *testing.T) {
+	published := regexp.MustCompile(`(?:-p |^ +- ")([0-9.]+:)?[0-9]+:[0-9]+\b`)
+	for _, file := range []string{"docker-compose.yml", "docs/deploying.md", "README.md"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for i, line := range strings.Split(string(data), "\n") {
+			m := published.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			found++
+			if m[1] != "127.0.0.1:" {
+				t.Errorf("%s:%d publishes a port to more than its own machine: %s", file, i+1, strings.TrimSpace(line))
+			}
+		}
+		if found == 0 {
+			t.Errorf("%s publishes no port that this test finds", file)
+		}
+	}
+}
 
 func TestDialableAddr(t *testing.T) {
 	for in, want := range map[string]string{

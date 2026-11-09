@@ -40,11 +40,12 @@ import (
 // waiting can be answered too, "" to say only its link; Decision is the
 // answer one approved or declined was given, its DecidedAt in the
 // business's time, nil for any other, and for one answered before answers
-// were kept; Started is what approving one started, nil for any other.
-// Fields are what the quote holds in the business's own fields on quotes,
-// and CustomerFields what its customer holds in theirs, as they are today
-// for a draft and as they were kept when it was last sent for any other;
-// those that show on the PDF are printed.
+// were kept, and StaffLink whether it came by the link staff copied from the
+// quote's page, rather than by one emailed; Started is what approving one
+// started, nil for any other. Fields are what the quote holds in the
+// business's own fields on quotes, and CustomerFields what its customer holds
+// in theirs, as they are today for a draft and as they were kept when it was
+// last sent for any other; those that show on the PDF are printed.
 type Quote struct {
 	Business       models.SentBusiness
 	Customer       models.SentCustomer
@@ -56,6 +57,7 @@ type Quote struct {
 	Standing       string
 	Site           string
 	Decision       *models.QuoteDecision
+	StaffLink      bool
 	Started        *QuoteStarted
 	Fields         []models.SentField
 	CustomerFields []models.SentField
@@ -225,8 +227,11 @@ func (s *quoteSheet) approved() []note {
 		says := s.w.t("quote.approvedOn", "by", d.ByName, "day", utils.FullDay(d.GivenOn))
 		if s.signed() != nil {
 			key := "quote.approvedLink"
-			if d.Through == models.QuoteThroughPortal {
+			switch {
+			case d.Through == models.QuoteThroughPortal:
 				key = "quote.approvedPortal"
+			case s.q.StaffLink:
+				key = "quote.approvedCopied"
 			}
 			// Approved before the business had a name, it was the
 			// terms shown with the quote that were agreed to, said

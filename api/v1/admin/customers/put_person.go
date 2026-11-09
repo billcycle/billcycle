@@ -16,7 +16,6 @@ package customers
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
@@ -32,8 +31,7 @@ func (h *Handler) putPerson(c *gin.Context) {
 	if !response.Bind(c, &req) {
 		return
 	}
-	p, _ := middlewares.Staff(c)
-	changed, err := h.customers.ChangePerson(c.Request.Context(), p.Actor(), c.Param("slug"), id, req.input())
+	changed, err := h.customers.ChangePerson(c.Request.Context(), who(c), c.Param("slug"), id, req.input())
 	if err != nil {
 		response.Fail(c, err)
 		return

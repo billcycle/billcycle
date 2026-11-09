@@ -93,3 +93,55 @@ func TestReceipt(t *testing.T) {
 		t.Errorf("the receipt of no payment is %v, want not found", err)
 	}
 }
+
+// The receipt opened from the link to one invoice names that one alone of
+// those the payment paid, with what it paid of the others in one sum,
+// whichever the invoice is; what of the payment became account credit is
+// part of neither. The same payment's own receipt, and the one in the
+// portal, name each.
+func TestTheReceiptFromAnInvoicesLink(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Copperline Logistics", "USD")
+	fleet := w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
+	routes := w.invoice(t, c, "INV-2026-0402", 290000, "2026-12-20")
+	depot := w.invoice(t, c, "INV-2026-0410", 4000, "2026-12-20")
+	paid := w.record(t, payments.Input{
+		Customer: c.Slug, Amount: 300000, ReceivedOn: "2026-12-06", Method: models.MethodCheck, Reference: "10482",
+		Invoices: []payments.Apply{{Number: "INV-2026-0358", Amount: 147500}, {Number: "INV-2026-0402", Amount: 145000},
+			{Number: "INV-2026-0410", Amount: 4000}},
+		LeftOver: payments.LeftCredit,
+	}).Payment
+
+	drawn := func(f *documents.File, err error) documents.Receipt {
+		t.Helper()
+		if err != nil || f == nil {
+			t.Fatal(err)
+		}
+		return w.paper.drawn[len(w.paper.drawn)-1]
+	}
+	for _, tt := range []struct {
+		inv    models.Invoice
+		line   documents.ReceiptLine
+		others int64
+	}{
+		{fleet, documents.ReceiptLine{Number: "INV-2026-0358", Title: "Work for INV-2026-0358", Total: 147500, Paid: 147500}, 149000},
+		{routes, documents.ReceiptLine{Number: "INV-2026-0402", Title: "Work for INV-2026-0402", Total: 290000, Paid: 145000,
+			Left: 145000}, 151500},
+		{depot, documents.ReceiptLine{Number: "INV-2026-0410", Title: "Work for INV-2026-0410", Total: 4000, Paid: 4000}, 292500},
+	} {
+		t.Run(tt.line.Number, func(t *testing.T) {
+			r := drawn(w.svc.InvoiceReceipt(t.Context(), c, tt.inv.ID, paid.Number))
+			if len(r.Lines) != 1 || r.Lines[0] != tt.line || r.Others != tt.others || r.Payment.Amount != 300000 {
+				t.Errorf("the receipt names %+v, with %d for others, of %d", r.Lines, r.Others, r.Payment.Amount)
+			}
+		})
+	}
+	for name, r := range map[string]documents.Receipt{
+		"its own":      drawn(w.svc.Receipt(t.Context(), paid.Number)),
+		"the portal's": drawn(w.svc.PortalReceipt(t.Context(), c, paid.Number)),
+	} {
+		if len(r.Lines) != 3 || r.Others != 0 {
+			t.Errorf("%s receipt names %+v, with %d for others", name, r.Lines, r.Others)
+		}
+	}
+}

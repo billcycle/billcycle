@@ -263,15 +263,17 @@ func (c *Customer) Sent() SentCustomer {
 
 // NameAt is who an email to address reaches at the customer, by name: the
 // contact at the customer's own address, as its form names them; any other
-// of its people, members, at theirs (Person.Named); and nobody named at an
-// address no person has, where who reads it is not known.
+// of its people, members, at theirs, as the customer knows them
+// (Member.Known), since it reads what it was sent in the portal; and nobody
+// named at an address no person has, where who reads it is not known.
 func (c *Customer) NameAt(address string, members []Member) string {
 	if strings.EqualFold(address, c.Email) {
 		return c.Contact
 	}
 	for _, m := range members {
 		if strings.EqualFold(address, m.Person.Email) {
-			return m.Person.Named()
+			who := m.Known()
+			return who.Named()
 		}
 	}
 	return ""
@@ -304,7 +306,7 @@ func (c *Customer) withOwn(members []Member, off func(Membership) bool) []string
 	for _, m := range members {
 		mine := func(a string) bool { return strings.EqualFold(a, m.Person.Email) }
 		if !off(m.Membership) && m.Person.Email != "" && !slices.ContainsFunc(c.SendTo, mine) {
-			out = append(out, m.Person.Email)
+			out = append(out, m.Known().Email)
 		}
 	}
 	for _, a := range c.SendTo {

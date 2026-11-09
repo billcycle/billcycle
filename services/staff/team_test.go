@@ -38,7 +38,7 @@ import (
 func TestTheRolesPage(t *testing.T) {
 	const a, b, s, v = models.RoleAdmin, models.RoleBilling, models.RoleStaff, models.RoleViewer
 	want := map[Permission][]string{
-		SeeCustomers: {a, b, s, v}, EditCustomers: {a, b, s}, ViewAsCustomer: {a, b, s},
+		SeeCustomers: {a, b, s, v}, EditCustomers: {a, b, s}, GiveSignIns: {a, b}, ViewAsCustomer: {a, b, s},
 		WriteDocuments: {a, b, s}, SendQuotes: {a, b, s}, SendInvoices: {a, b}, VoidInvoices: {a, b},
 		RecordPayments: {a, b}, ChargeSaved: {a, b}, TurnOnAutopay: {a, b}, Refund: {a, b},
 		LogTime: {a, b, s}, EditOthersTime: {a, b}, ManageProjects: {a, b, s}, InvoiceTime: {a, b}, EditProducts: {a, b},

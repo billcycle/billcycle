@@ -15,6 +15,7 @@ import {
   type PersonForm,
 } from "@/features/customers/api";
 import { usePortalLengths } from "@/composables/usePortalLengths";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
 // Add a person, and Edit, one window (the drawing's Add someone, as staff have it): their name and address side by
@@ -28,11 +29,16 @@ import { useToastsStore } from "@/stores/toasts";
 // them off the customer's people, which signs them out of it; and Send a sign-in link emails somebody who can sign in a
 // way in, as the row of the contact has it. Their name and firm are theirs wherever they sign in, which the server says
 // when it refuses one. A field the server refuses is marked, with why; anything else is said over the buttons.
+//
+// Whoever signs in for a customer acts as it, and an account owner pays with what it saved, so a sign-in, or one that
+// does more than theirs, is given by the roles that give them. For anybody else those choices are greyed out, with why
+// under them, and a new person only gets copies.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ slug: string; customer: string; person: Person | null }>();
 const emit = defineEmits<{ saved: [person: Person]; removed: [] }>();
 const { t } = useI18n();
 const lengths = usePortalLengths();
+const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const ids = {
   name: useId(),
@@ -41,6 +47,7 @@ const ids = {
   title: useId(),
   firm: useId(),
   can: useId(),
+  held: useId(),
   gets: useId(),
 };
 const first = useTemplateRef<HTMLInputElement>("first");
@@ -49,12 +56,20 @@ const first = useTemplateRef<HTMLInputElement>("first");
 const ROLES: MemberRole[] = ["pays", "quotes", "owner", "email"];
 const EMAILS = ["invoices", "receipts", "quotes", "reminders"] as const;
 
+// The choices held back from whoever is signed in, whose role gives no sign-ins: those that let the person do anything
+// they cannot do now, as a new person can do nothing yet. An owner can do everything there is, and the two roles
+// between an owner and Email only each do what the other does not.
+const held = (role: MemberRole): boolean => {
+  const now = props.person?.role ?? "email";
+  return !session.can("customers.sign_ins") && now !== "owner" && role !== now && role !== "email";
+};
+
 const blank = (): PersonForm => ({
   name: "",
   email: "",
   title: "",
   firm: "",
-  role: "pays",
+  role: held("pays") ? "email" : "pays",
   invoices: true,
   receipts: true,
   quotes: false,
@@ -98,6 +113,14 @@ const named = (p: Person): string => p.name || p.email;
 const title = computed(() =>
   props.person ? t("customers.people.editTitle", { name: named(props.person) }) : t("customers.people.addTitle"),
 );
+const heldWhy = computed(() => {
+  if (!ROLES.some(held)) {
+    return "";
+  }
+  return props.person
+    ? t("customers.people.raisesHeld", { name: named(props.person) })
+    : t("customers.people.signInsHeld");
+});
 // Somebody added who can sign in is sent an invitation as they are added.
 const invites = computed(() => !editing.value && form.role !== "email");
 
@@ -230,6 +253,8 @@ const FIELDS = ["name", "email", "title", "firm", "role"];
             type="radio"
             :name="ids.can"
             :value="r"
+            :disabled="held(r)"
+            :aria-describedby="held(r) ? ids.held : undefined"
           />
           <label class="form-check-label" :for="`${ids.can}-${r}`"
             ><span class="fw-semibold">{{ t(`people.can.${r}.title`) }}</span
@@ -237,6 +262,9 @@ const FIELDS = ["name", "email", "title", "firm", "role"];
           >
         </div>
       </div>
+      <p v-if="heldWhy" :id="ids.held" class="small text-body-secondary mt-2 mb-0">
+        <i class="bi bi-lock me-1" aria-hidden="true"></i>{{ heldWhy }}
+      </p>
       <div v-if="error.field === 'role'" class="invalid-feedback d-block">{{ error.message }}</div>
     </fieldset>
     <fieldset>

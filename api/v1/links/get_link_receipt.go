@@ -20,8 +20,8 @@ import (
 )
 
 // getLinkReceipt is the receipt of the payment numbered :number, as its PDF,
-// when it paid the invoice the link token opens; any other is not found.
-// ?download=1 saves it rather than opening it.
+// when it paid the invoice the link token opens, which is the one invoice it
+// names; any other is not found. ?download=1 saves it rather than opening it.
 func (h *Handler) getLinkReceipt(c *gin.Context) {
 	ctx := c.Request.Context()
 	p, err := h.invoices.Payer(ctx, c.Param("token"))

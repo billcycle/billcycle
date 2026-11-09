@@ -696,6 +696,35 @@ describe("the form for a customer being changed", () => {
     expect(field("Currency").element.disabled).toBe(false);
   });
 
+  it("greys out the email once it is held, for a role that gives no sign-ins, saying whose it is to change", async () => {
+    const held = { [`GET ${HARBOR}`]: { ...harbor, contact_held: true }, [`PUT ${HARBOR}`]: harbor };
+    await open("/customers/harbor-pine-dental/edit", staff, held);
+    expect(field("Email").element.disabled).toBe(true);
+    expect(under("Email")).toBe(
+      "Only Admins and Billing can change it now: whoever has the new address could sign in as an account owner.",
+    );
+    expect(field("Email").attributes("aria-describedby")).toBeDefined();
+    // The rest of the form is theirs, and sends the email as it is.
+    await field("Phone").setValue("(207) 555-0100");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({
+      email: "billing@harborpine.example",
+      phone: "(207) 555-0100",
+    });
+
+    for (const [me, contact_held] of [
+      [{ ...staff, permissions: [...staff.permissions, "customers.sign_ins"] }, true],
+      [staff, false],
+      [staff, undefined],
+    ] as [Staff, boolean | undefined][]) {
+      wrapper!.unmount();
+      await open("/customers/harbor-pine-dental/edit", me, { [`GET ${HARBOR}`]: { ...harbor, contact_held } });
+      expect(field("Email").element.disabled).toBe(false);
+      expect(under("Email")).toBe("The contact's address: sign-in links and notices go here.");
+    }
+  });
+
   it("offers a customer's own currency and language even when the settings no longer do", async () => {
     await open("/customers/harbor-pine-dental/edit", admin, {
       [`GET ${HARBOR}`]: { ...harbor, currency: "CAD", language: "fr" },
@@ -1605,6 +1634,32 @@ describe("the side card's subscription", () => {
     wrapper = null;
     await open(EDIT, admin, { [ACCOUNT]: () => json({ error: "Something went wrong.", code: "internal" }, 500) });
     expect(line().exists()).toBe(false);
+  });
+
+  it("greys out archiving a customer with a subscription for a role that does not bill, saying why", async () => {
+    const button = () => wrapper!.findAll("button").find((b) => b.text() === "Archive customer")!;
+    const why = "Only Admins and Billing can archive a customer with a subscription, as archiving ends it for good.";
+    const biller: Staff = { ...staff, role: "billing", permissions: [...staff.permissions, "invoices.send"] };
+    const theirs = (status: ListedSubscription["status"]) => ({
+      ...harborAccount,
+      subscription: { ...care, status },
+    });
+    for (const [me, account, held] of [
+      [staff, theirs("active"), true],
+      [staff, theirs("scheduled"), true],
+      [staff, theirs("paused"), true],
+      [staff, theirs("ended"), false],
+      [staff, { ...harborAccount, subscription: null }, false],
+      [biller, theirs("active"), false],
+    ] as [Staff, Account, boolean][]) {
+      await open(EDIT, me, { [ACCOUNT]: account });
+      const said = wrapper!.find('[data-test="archive-held"]');
+      expect([button().attributes("disabled"), button().attributes("title"), said.exists() && said.text()]).toEqual(
+        held ? ["", why, why] : [undefined, undefined, false],
+      );
+      expect(said.exists() && said.find(".bi-lock").exists()).toBe(held);
+      wrapper!.unmount();
+    }
   });
 
   it("says the next customer's when the form moves to them", async () => {

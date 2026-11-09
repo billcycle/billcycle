@@ -40,7 +40,8 @@ type ScheduledSend struct {
 	// SendAt is when it goes, which the worker looks for every minute.
 	SendAt time.Time `gorm:"column:send_at;not null;index:idx_scheduled_sends_send_at"`
 	// SendTo, Subject and Message are the email, as the send window had
-	// them, and WrittenFor the number it was written for.
+	// them, less any address let go since (people.LetGo), and WrittenFor
+	// the number it was written for.
 	SendTo     []string `gorm:"column:send_to;type:text;not null;serializer:json"`
 	Subject    string   `gorm:"column:subject;size:255;not null"`
 	Message    string   `gorm:"column:message;type:text;not null"`

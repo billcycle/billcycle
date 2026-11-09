@@ -49,7 +49,7 @@ export interface Opened {
 
 // Stopped is what a link that has run out says of itself, in its refusal's details (link_expired): which invoice it
 // opened, when it stopped, and the address a fresh link would go to, masked, which is "" for a link staff copied and
-// sent to nobody.
+// sent to nobody, and for one sent to somebody since taken off the customer.
 export interface Stopped {
   number: string;
   stopped_at: string;
@@ -207,6 +207,9 @@ export interface QuoteInvoice {
 // or made; while it waits, the terms approving it agrees to, the name the box to sign it starts with, and the currency
 // the customer is billed in now, which must be the quote's. Once answered, the answer, and for an approval the invoices
 // it started and the days its parts are billed from.
+//
+// Opened by a link, it says whether that link may answer it (answers), rather than only open it to read; the portal,
+// whose routes are for those who may, leaves it out.
 export interface OpenedQuote {
   number: string;
   status: Exclude<QuoteStanding, "draft">;
@@ -236,6 +239,7 @@ export interface OpenedQuote {
   decision: QuoteAnswer | null;
   started: QuoteInvoice[];
   billed_from: BilledFrom;
+  answers?: boolean;
 }
 
 // Answer is the customer's answer to a quote, as the page sends it (answerRequest): the version it showed; for an

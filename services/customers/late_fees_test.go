@@ -32,7 +32,7 @@ func TestACustomerLeftOutOfLateFees(t *testing.T) {
 	}
 	in := harbor()
 	in.LateFees = ptr(false)
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.LateFeesOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || !got.LateFeesOff {
 		t.Fatalf("left out = %+v, %v", got, err)
 	}
 	entries := w.entries(t)
@@ -44,14 +44,14 @@ func TestACustomerLeftOutOfLateFees(t *testing.T) {
 		t.Errorf("fields %q, want late_fees", d.Fields)
 	}
 	in.LateFees = nil
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.LateFeesOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || !got.LateFeesOff {
 		t.Fatalf("saved saying nothing of it = %+v, %v; want them left out still", got, err)
 	}
 	if n := len(w.entries(t)); n != len(entries) {
 		t.Errorf("%d entries after saving nothing new, want %d", n, len(entries))
 	}
 	in.LateFees = ptr(true)
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || got.LateFeesOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || got.LateFeesOff {
 		t.Fatalf("put back = %+v, %v", got, err)
 	}
 

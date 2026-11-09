@@ -16,6 +16,7 @@ package people_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,13 +229,14 @@ func TestChangingWhatAPersonIs(t *testing.T) {
 	harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
 	m := join(t, gdb, harbor, newPerson(t, gdb, "Jamie Cole", "jamie.cole@bookkeeping.example"), models.MemberPays, false)
 	m.Role, m.Title, m.Contact = models.MemberOwner, "Outside bookkeeper", true
-	m.ReceiptsOff, m.QuotesOff, m.RemindersOff = true, true, true
+	m.ReceiptsOff, m.QuotesOff, m.RemindersOff, m.KnownAs = true, true, true, "Our bookkeeper"
 	if err := people.Change(t.Context(), gdb, m, later); err != nil {
 		t.Fatal(err)
 	}
 	got, err := people.MembershipOf(t.Context(), gdb, harbor.ID, m.PersonID, false)
 	if err != nil || got.Role != models.MemberOwner || got.Title != "Outside bookkeeper" || !got.Contact ||
-		!got.ReceiptsOff || !got.QuotesOff || !got.RemindersOff || !got.UpdatedAt.Equal(later) || !got.CreatedAt.Equal(now) {
+		!got.ReceiptsOff || !got.QuotesOff || !got.RemindersOff || got.KnownAs != "Our bookkeeper" ||
+		!got.UpdatedAt.Equal(later) || !got.CreatedAt.Equal(now) {
 		t.Fatalf("saved %+v, %v", got, err)
 	}
 	// Each turned off again is saved as off, which is a column's zero.
@@ -299,6 +301,42 @@ func TestACustomersPeople(t *testing.T) {
 			t.Fatalf("OfCustomers() = %v, %v, want nothing, unasked", got, err)
 		}
 	})
+}
+
+// The portal lists a customer's people as the customer knows them, in the
+// order of those names: somebody an account owner added is where the name
+// typed puts them, until they come.
+func TestACustomersPeopleAsItKnowsThem(t *testing.T) {
+	member := func(id uint64, name, email string, at models.Membership) models.Member {
+		at.ID, at.PersonID = id, id
+		return models.Member{Person: models.Person{ID: id, Name: name, Email: email, EmailKey: utils.FoldEmail(email)}, Membership: at}
+	}
+	all := []models.Member{
+		member(1, "Dana Whitlock", "office@harborpine.example", models.Membership{Contact: true}),
+		member(2, "Aaron Abel", "Aaron@abel.example", models.Membership{KnownAs: "Zed at the bank"}),
+		member(3, "Jamie Cole", "jamie.cole@bookkeeping.example", models.Membership{}),
+		member(4, "Bea Lund", "Bea@lund.example", models.Membership{KnownAs: "Yusuf", VisitedAt: &later}),
+		member(5, "Aaron Adler", "zoe@adler.example", models.Membership{KnownAs: "zoe@adler.example"}),
+	}
+	said := func(all []models.Member) string {
+		var out []string
+		for _, m := range all {
+			out = append(out, fmt.Sprintf("%d %s <%s>", m.Membership.ID, m.Person.Named(), m.Person.Email))
+		}
+		return strings.Join(out, "; ")
+	}
+	want := "1 Dana Whitlock <office@harborpine.example>; 4 Bea Lund <Bea@lund.example>; " +
+		"3 Jamie Cole <jamie.cole@bookkeeping.example>; 2 Zed at the bank <aaron@abel.example>; 5  <zoe@adler.example>"
+	before := said(all)
+	if got := said(people.Known(all)); got != want {
+		t.Errorf("the customer knows them as %s\nwant %s", got, want)
+	}
+	if said(all) != before {
+		t.Errorf("the people read were changed: %s", said(all))
+	}
+	if got := people.Known(nil); len(got) != 0 {
+		t.Errorf("nobody is known as %v", got)
+	}
 }
 
 // The contact is the customer's form's: made, or found, at its address,
@@ -399,6 +437,236 @@ func TestTheContactMoves(t *testing.T) {
 	}
 }
 
+// linkTo adds an invoice of customer c's and a link to it sent to email, and
+// answers with the link's ID.
+func linkTo(t *testing.T, gdb *gorm.DB, c *models.Customer, email string) uint64 {
+	t.Helper()
+	inv := models.Invoice{CustomerID: c.ID, SendTo: []string{email}, CreatedAt: now, UpdatedAt: now}
+	if err := gdb.Create(&inv).Error; err != nil {
+		t.Fatal(err)
+	}
+	l := models.DocumentLink{Kind: models.LinkInvoice, DocumentID: inv.ID, Email: email, CreatedAt: now,
+		ExpiresAt: now.AddDate(0, 0, 90)}
+	if err := gdb.Create(&l).Error; err != nil {
+		t.Fatal(err)
+	}
+	return l.ID
+}
+
+// closedAt is when the link with id was closed, nil while it was not.
+func closedAt(t *testing.T, gdb *gorm.DB, id uint64) *time.Time {
+	t.Helper()
+	var l models.DocumentLink
+	if err := gdb.Take(&l, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	return l.ClosedAt
+}
+
+// The links the contact before was sent stop with them once the address
+// reaches the customer no longer: not while the customer's invoices still go
+// there, and not at another customer they belong to.
+func TestTheLinksOfTheContactBefore(t *testing.T) {
+	tests := []struct {
+		name   string
+		sendTo []string
+		closed bool
+	}{
+		{"the invoices go to the new contact", []string{"nora@harborpine.example"}, true},
+		{"the invoices still go to the one before", []string{"Office@HarborPine.example"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
+			bluebird := addCustomer(t, gdb, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+			setContact(t, gdb, harbor, now)
+			danas, elsewhere := linkTo(t, gdb, harbor, "Office@harborpine.example"), linkTo(t, gdb, bluebird, "office@harborpine.example")
+
+			harbor.Contact, harbor.Email, harbor.EmailKey = "Nora Fields", "nora@harborpine.example", "nora@harborpine.example"
+			harbor.SendTo = tt.sendTo
+			setContact(t, gdb, harbor, later)
+			switch at := closedAt(t, gdb, danas); {
+			case tt.closed && (at == nil || !at.Equal(later)):
+				t.Errorf("the link the contact before was sent is closed at %v, want %v", at, later)
+			case !tt.closed && at != nil:
+				t.Errorf("the link was closed at %v, though the invoices still go to it", at)
+			}
+			if at := closedAt(t, gdb, elsewhere); at != nil {
+				t.Errorf("the link to another customer's invoice was closed at %v", at)
+			}
+		})
+	}
+}
+
+// An address is let go once it is neither one of the customer's people's nor
+// one their invoices go to, however it is written; while it is either, what
+// it was sent goes on opening.
+func TestLettingAnAddressGo(t *testing.T) {
+	gdb := openDB(t)
+	harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
+	setContact(t, gdb, harbor, now)
+	jamie := newPerson(t, gdb, "Jamie Cole", "jamie@cole-books.example")
+	join(t, gdb, harbor, jamie, models.MemberEmail, false)
+	id := linkTo(t, gdb, harbor, "jamie@cole-books.example")
+	letGo := func() *time.Time {
+		t.Helper()
+		if err := people.LetGo(t.Context(), gdb, harbor, "Jamie@Cole-Books.example", "", later); err != nil {
+			t.Fatal(err)
+		}
+		return closedAt(t, gdb, id)
+	}
+	if at := letGo(); at != nil {
+		t.Fatalf("closed at %v, though Jamie is one of the customer's people", at)
+	}
+	if err := people.Leave(t.Context(), gdb, harbor.ID, jamie.ID); err != nil {
+		t.Fatal(err)
+	}
+	harbor.SendTo = append(harbor.SendTo, "JAMIE@cole-books.example")
+	if at := letGo(); at != nil {
+		t.Fatalf("closed at %v, though the invoices go to Jamie", at)
+	}
+	harbor.SendTo = harbor.SendTo[:1]
+	if at := letGo(); at == nil || !at.Equal(later) {
+		t.Fatalf("closed at %v, want %v, as the address reaches the customer no longer", at, later)
+	}
+}
+
+// document adds a document of customer c's, an invoice or a quote, which
+// stands at status and goes to sendTo.
+func document(t *testing.T, gdb *gorm.DB, c *models.Customer, row any, status string, sendTo ...string) {
+	t.Helper()
+	switch d := row.(type) {
+	case *models.Invoice:
+		d.CustomerID, d.Status, d.SendTo, d.CreatedAt, d.UpdatedAt = c.ID, status, sendTo, now, now
+	case *models.Quote:
+		n := count(t, gdb, &models.Quote{}, "1 = 1") + 1
+		d.Number, d.CustomerID, d.Status, d.SendTo = fmt.Sprintf("QUO-%d", n), c.ID, status, sendTo
+		d.CreatedAt, d.UpdatedAt = now, now
+	}
+	if err := gdb.Create(row).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Letting an address go takes it off what is still open of the customer's:
+// their due invoices, their scheduled drafts and their quotes waiting for an
+// answer. The address that took its place takes it there, once; and what is
+// left with nobody goes where the customer's do. What was paid, voided or
+// answered keeps its list, as a draft nobody scheduled does, and as the
+// documents of another customer do.
+func TestWhereOpenDocumentsGo(t *testing.T) {
+	const office, jamie, nora, desk = "office@harborpine.example", "jamie@cole-books.example", "nora@harborpine.example",
+		"ap@harborpine.example"
+	tests := []struct {
+		name     string
+		to       string
+		had, has []string
+	}{
+		{"taken off", "", []string{office, "Jamie@Cole-Books.example", desk}, []string{office, desk}},
+		{"another in its place", nora, []string{office, jamie, desk}, []string{office, nora, desk}},
+		{"another, who has it already", nora, []string{jamie, "Nora@HarborPine.example"}, []string{"Nora@HarborPine.example"}},
+		{"nobody left", "", []string{jamie}, []string{office}},
+		{"another when nobody is left", nora, []string{jamie}, []string{nora}},
+		{"never there", nora, []string{desk}, []string{desk}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", office)
+			setContact(t, gdb, harbor, now)
+			bluebird := addCustomer(t, gdb, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+			var due, scheduled, draft, paid, void, theirs models.Invoice
+			document(t, gdb, harbor, &due, models.InvoiceDue, tt.had...)
+			document(t, gdb, harbor, &scheduled, models.InvoiceDraft, tt.had...)
+			send := models.ScheduledSend{InvoiceID: scheduled.ID, SendAt: later, SendTo: tt.had, CreatedAt: now}
+			if err := gdb.Create(&send).Error; err != nil {
+				t.Fatal(err)
+			}
+			document(t, gdb, harbor, &draft, models.InvoiceDraft, tt.had...)
+			document(t, gdb, harbor, &paid, models.InvoicePaid, tt.had...)
+			document(t, gdb, harbor, &void, models.InvoiceVoid, tt.had...)
+			document(t, gdb, bluebird, &theirs, models.InvoiceDue, tt.had...)
+			var pending, approved, declined models.Quote
+			document(t, gdb, harbor, &pending, models.QuotePending, tt.had...)
+			document(t, gdb, harbor, &approved, models.QuoteApproved, tt.had...)
+			document(t, gdb, harbor, &declined, models.QuoteDeclined, tt.had...)
+
+			if err := people.LetGo(t.Context(), gdb, harbor, jamie, tt.to, later); err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range []struct {
+				name   string
+				row    any
+				sendTo *[]string
+				want   []string
+			}{
+				{"the due invoice", &due, &due.SendTo, tt.has},
+				{"the scheduled draft", &scheduled, &scheduled.SendTo, tt.has},
+				{"its send", &send, &send.SendTo, tt.has},
+				{"the quote waiting", &pending, &pending.SendTo, tt.has},
+				{"the draft", &draft, &draft.SendTo, tt.had},
+				{"the paid invoice", &paid, &paid.SendTo, tt.had},
+				{"the void one", &void, &void.SendTo, tt.had},
+				{"the quote approved", &approved, &approved.SendTo, tt.had},
+				{"the one declined", &declined, &declined.SendTo, tt.had},
+				{"another customer's invoice", &theirs, &theirs.SendTo, tt.had},
+			} {
+				if err := gdb.Take(d.row).Error; err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(*d.sendTo, d.want) {
+					t.Errorf("%s goes to %q, want %q", d.name, *d.sendTo, d.want)
+				}
+			}
+		})
+	}
+}
+
+// A database that fails at any step of letting an address go fails it,
+// naming the step.
+func TestLettingAnAddressGoWhenTheDatabaseFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		said  string
+	}{
+		{"finding whether it still reaches them", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			"find whether the address is still one"},
+		{"finding their invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find the customer's open invoices"},
+		{"finding their sends", testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"},
+			"find the customer's scheduled sends"},
+		{"finding their quotes", testsupport.Fault{Op: testsupport.Query, Table: "quotes"}, "find the customer's open quotes"},
+		{"changing an invoice", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}, "change where an open document goes"},
+		{"changing a send", testsupport.Fault{Op: testsupport.Update, Table: "scheduled_sends"},
+			"change where an open document goes"},
+		{"finding who their quotes go to", testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 1},
+			"read the customers' people"},
+		{"changing a quote", testsupport.Fault{Op: testsupport.Update, Table: "quotes"}, "change where an open document goes"},
+		{"closing their links", testsupport.Fault{Op: testsupport.Query, Table: "document_links"},
+			"find the links sent to the address"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
+			const jamie = "jamie@cole-books.example"
+			var scheduled models.Invoice
+			document(t, gdb, harbor, &models.Quote{}, models.QuotePending, jamie)
+			document(t, gdb, harbor, &scheduled, models.InvoiceDraft, jamie)
+			if err := gdb.Create(&models.ScheduledSend{InvoiceID: scheduled.ID, SendAt: later, SendTo: []string{jamie},
+				CreatedAt: now}).Error; err != nil {
+				t.Fatal(err)
+			}
+			testsupport.Fail(t, gdb, tt.fault)
+			err := people.LetGo(t.Context(), gdb, harbor, jamie, "", later)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("LetGo = %v, want the failure to %s", err, tt.said)
+			}
+		})
+	}
+}
+
 // Saving a contact that is so already writes nothing.
 func TestTheContactAsItIs(t *testing.T) {
 	gdb := openDB(t)
@@ -436,6 +704,12 @@ func TestTheContactWhenTheDatabaseFails(t *testing.T) {
 			"take the person out"},
 		{"signing them out", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"},
 			"sign the person out"},
+		{"reading who they were", testsupport.Fault{Op: testsupport.Query, Table: "people", After: 1},
+			"read the customer's contact before"},
+		{"finding whether they are still here", testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 2},
+			"find whether the address is still one"},
+		{"closing their links", testsupport.Fault{Op: testsupport.Query, Table: "document_links"},
+			"find the links sent to the address"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -452,6 +726,7 @@ func TestTheContactWhenTheDatabaseFails(t *testing.T) {
 			} else {
 				c.Contact, c.Email, c.EmailKey = "Dr. Nora Fields", "nora@harborpine.example", "nora@harborpine.example"
 			}
+			c.SendTo = []string{c.Email}
 			if tt.name == "joining" {
 				if err := people.Leave(t.Context(), gdb, c.ID, nora.ID); err != nil {
 					t.Fatal(err)

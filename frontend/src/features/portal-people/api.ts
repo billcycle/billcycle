@@ -16,6 +16,9 @@ export type Elsewhere = "" | "pays" | "signs_in";
 // all; what they get by email; and when they last came, null for never. elsewhere is whether they sign in for other
 // customers too, and name_fixed a name that is not the customer's to change: the contact's, or that of somebody who
 // belongs to another customer too.
+//
+// Somebody an account owner added is what the owner typed until they come (visited_at): the name given them, or none,
+// with no firm, no other customers and a name that can be changed, whoever they turn out to be.
 export interface PortalPerson {
   id: number;
   name: string;

@@ -21,7 +21,8 @@
 // one rather than make a second. Customers are archived, never deleted.
 //
 // Who may do what is the route groups' to say (api/v1/routes.go); the
-// service takes who did it, for the trail.
+// service takes who did it, for the trail. What a role may do only to some
+// customers, or with some of what is sent, it is told with them (Who).
 package customers
 
 import (
@@ -57,6 +58,17 @@ const (
 // for new customers. A customer brought in with other terms keeps them, and
 // the form shows them beside these.
 func TermsOffered() []int { return slices.Clone(settings.PaymentTermsDays) }
+
+// Who is the member of staff changing a customer, as their session says:
+// whom the trail names, whether their role lets them give its people a
+// sign-in to the portal, or one that does more (SignIns), and whether it lets
+// them bill it, and so end its subscriptions (Bills), as archiving it does.
+// Whoever changes customers changes the rest without either: their details,
+// what each of their people gets by email, and those who only get copies.
+type Who struct {
+	audit.Actor
+	SignIns, Bills bool
+}
 
 // Settings is where the service reads the business's rules: the currency or
 // currencies its customers are billed in, the languages it writes in, and its

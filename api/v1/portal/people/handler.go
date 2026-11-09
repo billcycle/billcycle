@@ -20,7 +20,9 @@
 // Activity, which is how the business is told of it. The owner signed in
 // has no Edit of their own, nor of the contact; and the page says nothing of
 // the other customers a person signs in for but that there are some, as a
-// customer learns nothing of the business's other customers.
+// customer learns nothing of the business's other customers. Of somebody an
+// owner added, who has not come to the portal for this customer yet, it says
+// only what the owner typed (customers.OwnPeople).
 package people
 
 import (
@@ -85,7 +87,9 @@ const (
 // at each, elsewhereSignsIn when they do anything else at one, and
 // elsewhereNone when they sign in here alone. NameFixed is a name that is
 // not this customer's to change: the contact's, which the customer's form
-// keeps, or that of somebody who belongs to another customer too.
+// keeps, or that of somebody who belongs to another customer too. Neither
+// is said of somebody the owner added until they come, whose name is what
+// the owner typed.
 type personResponse struct {
 	ID        uint64     `json:"id"`
 	Name      string     `json:"name"`

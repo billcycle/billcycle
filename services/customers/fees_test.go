@@ -33,7 +33,7 @@ func TestWaivingACustomersProcessingFees(t *testing.T) {
 	}
 	in := harbor()
 	in.Fees = ptr(false)
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.FeesOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || !got.FeesOff {
 		t.Fatalf("waived = %+v, %v", got, err)
 	}
 	entries := w.entries(t)
@@ -45,14 +45,14 @@ func TestWaivingACustomersProcessingFees(t *testing.T) {
 		t.Errorf("fields %q, want fees", d.Fields)
 	}
 	in.Fees = nil
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.FeesOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || !got.FeesOff {
 		t.Fatalf("saved saying nothing of them = %+v, %v; want them waived still", got, err)
 	}
 	if n := len(w.entries(t)); n != len(entries) {
 		t.Errorf("%d entries after saving nothing new, want %d", n, len(entries))
 	}
 	in.Fees = ptr(true)
-	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || got.FeesOff {
+	if got, err := w.svc.Change(t.Context(), admin, c.Slug, in); err != nil || got.FeesOff {
 		t.Fatalf("put back = %+v, %v", got, err)
 	}
 

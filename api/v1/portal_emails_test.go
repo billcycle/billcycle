@@ -17,10 +17,14 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -274,6 +278,125 @@ func TestThePortalsEmailsWhenTheDatabaseFails(t *testing.T) {
 			testsupport.Fail(t, a.db, tc.fault)
 			failed(t, a.do(tc.req))
 		})
+	}
+}
+
+// Each person's Emails lists and opens, of what their company was sent, what
+// their role's own pages show, and what came to their own address: somebody
+// who approves quotes reads no receipt, and nobody the link another signed
+// in with. None of it is what staff were sent about the company: a quote it
+// declined, a subscription it cancelled or asks to have changed, and autopay
+// that stopped.
+func TestEachRoleReadsTheEmailsOfItsPages(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	var kestrel models.Customer
+	if err := a.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
+		t.Fatal(err)
+	}
+	do := func(method, path string, cookie *http.Cookie, body any, status int) {
+		t.Helper()
+		expect(t, a.do(request{method: method, path: path, cookie: cookie, body: body}), status, "")
+	}
+	// To where its invoices go, an email about what each page shows.
+	sent := sentDraft(t, a, sam)
+	paid := checkBody(sent.Total, sent.Number, sent.Total)
+	paid["email_receipt"] = true
+	do(http.MethodPost, "/api/v1/admin/payments", sam, paid, http.StatusCreated)
+	quote := strings.TrimPrefix(a.sentQuote(sam, a.quoteToday(sam)), "/api/v1/admin/quotes/")
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(1))})
+	expect(t, rec, http.StatusCreated, "")
+	care := decode[subscriptionBody](t, rec).ID
+	do(http.MethodPost, fmt.Sprintf("/api/v1/admin/subscriptions/%d/run-now", care), sam, nil, http.StatusOK)
+	do(http.MethodPost, fmt.Sprintf("/api/v1/admin/subscriptions/%d/skip", care), sam, map[string]any{"email": true},
+		http.StatusOK)
+	// To staff, what Maya, its contact, does.
+	do(http.MethodPatch, "/api/v1/admin/settings/portal", sam,
+		map[string]any{"tell_staff_at": "cancellations@fjordworks.example"}, http.StatusOK)
+	maya := a.kestrelSignedIn()
+	do(http.MethodPost, "/api/v1/portal/quotes/"+quote+"/decline", maya,
+		map[string]any{"version": 1, "reason": "Too dear."}, http.StatusOK)
+	theirs := fmt.Sprintf("/api/v1/portal/subscriptions/%d", care)
+	do(http.MethodPost, theirs+"/change", maya, map[string]any{"what": "add", "more": "Two more seats"}, http.StatusNoContent)
+	do(http.MethodPost, theirs+"/cancel", maya, map[string]any{}, http.StatusOK)
+	staff := uint64(1)
+	stopped := models.Email{Template: "autopay_stopped", ToName: "Sam Ortiz", ToAddress: "sortiz@harborpine.example",
+		StaffID: &staff, CustomerID: &kestrel.ID, Subject: "Autopay stopped for Kestrel Law", Status: models.EmailSent,
+		Language: "en", Kept: map[string]any{}, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	if err := a.db.Create(&stopped).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, template := range []string{"quote_decided", "subscription_change", "subscription_cancelled_staff"} {
+		if a.rows(&models.Email{}, "template = ? AND customer_id = ?", template, kestrel.ID) == 0 {
+			t.Fatalf("no %s email was sent", template)
+		}
+	}
+
+	pages := map[string][]string{
+		"/api/v1/portal/invoices":      {"invoice"},
+		"/api/v1/portal/payments":      {"receipt"},
+		"/api/v1/portal/subscriptions": {"subscription_cancelled", "subscription_skipped"},
+		"/api/v1/portal/quotes":        {"quote"},
+	}
+	for _, tt := range []struct{ role, name, email string }{
+		{models.MemberOwner, "Omar Haddad", "omar@kestrel.example"},
+		{models.MemberPays, "Jamie Cole", "jamie@colebookkeeping.example"},
+		{models.MemberQuotes, "Nora Fields", "nora@kestrel.example"},
+	} {
+		t.Run(tt.role, func(t *testing.T) {
+			a.joins(kestrel, tt.name, tt.email, tt.role)
+			cookie := a.personSignIn(kestrel.ID, tt.email)
+			var reads []string
+			for path, about := range pages {
+				if a.do(request{method: http.MethodGet, path: path, cookie: cookie}).Code == http.StatusOK {
+					reads = append(reads, about...)
+				}
+			}
+			rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/emails", cookie: cookie})
+			expect(t, rec, http.StatusOK, "")
+			var listed []string
+			for _, s := range decode[portalEmailsBody](t, rec).Sent {
+				listed = append(listed, s.Template)
+			}
+			// Its first run emailed an invoice of its own.
+			slices.Sort(listed)
+			listed = slices.Compact(listed)
+			// The link they signed in with came to their own address.
+			if want := slices.Sorted(slices.Values(append(slices.Clone(reads), "signin_link"))); !slices.Equal(listed, want) {
+				t.Errorf("lists %v, want %v", listed, want)
+			}
+			var all []models.Email
+			if err := a.db.Where("customer_id = ?", kestrel.ID).Order("id").Find(&all).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range all {
+				status, code := http.StatusNotFound, "not_found"
+				if e.ToAddress == tt.email || slices.Contains(reads, e.Template) {
+					status, code = http.StatusOK, ""
+				}
+				rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/portal/emails/%d", e.ID), cookie: cookie})
+				if rec.Code != status || code != "" && decode[errorBody](t, rec).Error != fmt.Sprintf("There is no email %d.", e.ID) {
+					t.Errorf("the %s email to %s: %d %s", e.Template, e.ToAddress, rec.Code, rec.Body)
+				}
+			}
+		})
+	}
+}
+
+// Each topic of an email to a customer is one of the capabilities a role
+// has, so that each is read by some of those who sign in, and an account
+// owner reads them all; a way in to the portal is no capability, so that no
+// role reads one.
+func TestTheTopicsAreWhatARoleOpens(t *testing.T) {
+	owners := portal.Capabilities(models.MemberOwner)
+	for _, topic := range mail.Topics {
+		if !slices.Contains(owners, portal.Capability(topic)) {
+			t.Errorf("no role opens %q", topic)
+		}
+	}
+	if slices.Contains(owners, portal.Capability(mail.TopicWayIn)) {
+		t.Errorf("a role opens %q", mail.TopicWayIn)
 	}
 }
 

@@ -141,8 +141,12 @@ func (s *Service) RefundNote(ctx context.Context, tx *gorm.DB, by audit.Actor, n
 	if err := canGoBack(p); err != nil {
 		return models.Refund{}, p, err
 	}
+	// The refunds are read locked, as the payment is: tx has read the credit
+	// note's customer already, and on MySQL and MariaDB a plain read goes on
+	// seeing the database as it stood then, without a refund recorded while
+	// this one waited for the payment.
 	var before []models.Refund
-	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Find(&before).Error; err != nil {
+	if err := db.LockForUpdate(tx.WithContext(ctx)).Where("payment_id = ?", p.ID).Find(&before).Error; err != nil {
 		return models.Refund{}, p, fmt.Errorf("read the payment's refunds so far: %w", err)
 	}
 	if room := noteRoom(p, before); amount > room || p.Currency != n.Currency {

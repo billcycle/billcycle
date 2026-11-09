@@ -36,6 +36,7 @@ const areas = ["customers", "documents", "money", "work", "records", "settings"]
 const permissions = [
   "customers.read",
   "customers.edit",
+  "customers.sign_ins",
   "customers.view_as",
   "documents.write",
   "quotes.send",

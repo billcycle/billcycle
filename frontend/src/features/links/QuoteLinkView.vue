@@ -47,12 +47,13 @@ import { calendarDay, fromToday, localDay, longDay, timeOfDay } from "@/utils/da
 //
 // A link that has run out (links last 90 days) is the expired page instead, as an invoice's is: which quote it opened
 // and when it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a
-// link staff copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead. A link
-// that opens nothing is the not-found page, at the address asked for.
+// link staff copied, or one sent to somebody since taken off the customer, says to ask for one. Either way a customer
+// can sign in instead. A link that opens nothing is the not-found page, at the address asked for.
 //
 // While Settings › Customer portal keeps links from answering, as the drawing's note says it can, Approve and Decline
 // are Sign in to approve, which opens the quote in the portal once signed in, while the portal takes answers; and while
-// it does not either, the box says to write to the business, which records the answer.
+// it does not either, the box says to write to the business, which records the answer. A link that only opens the quote
+// to read, emailed to somebody who does not approve quotes for the customer, shows the same.
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
@@ -60,6 +61,8 @@ const router = useRouter();
 const words = useQuoteWords();
 const { starts } = useQuoteStarts();
 const portal = computed(() => useBusinessStore().portal);
+// Whether the quote can be approved and declined here, by its link.
+const answers = computed(() => portal.value.approve_from_link && opened.value?.answers === true);
 
 const token = computed(() => String(route.params.token ?? ""));
 const opened = ref<OpenedQuote | null>(null);
@@ -374,7 +377,7 @@ const renewing = useAction(async () => {
                     {{ otherCurrency }}
                   </p>
                   <div class="d-grid gap-2 mt-3">
-                    <template v-if="portal.approve_from_link">
+                    <template v-if="answers">
                       <button v-if="!otherCurrency" type="button" class="btn btn-primary" @click="approve">
                         {{ t("quoteAnswer.approve") }}
                       </button>
@@ -395,11 +398,7 @@ const renewing = useAction(async () => {
                       <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
                     </a>
                   </div>
-                  <PortalTurnedOff
-                    v-if="!portal.approve_from_link && !portal.approve"
-                    what="approve_from_link"
-                    class="mt-3"
-                  />
+                  <PortalTurnedOff v-if="!answers && !portal.approve" what="approve_from_link" class="mt-3" />
                   <p class="small text-body-secondary mt-3 mb-0">{{ questions }}</p>
                   <hr />
                   <p class="small text-body-secondary mb-0">

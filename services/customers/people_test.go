@@ -65,6 +65,11 @@ func listOf(t *testing.T, w *world, slug string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return saidOf(all)
+}
+
+// saidOf is each of all as listOf says them.
+func saidOf(all []customers.Person) []string {
 	var out []string
 	for _, p := range all {
 		s := p.Person.Name + " <" + p.Person.Email + "> " + p.Membership.Role
@@ -100,7 +105,7 @@ func TestAddingPeople(t *testing.T) {
 	inv := &inviter{}
 	w, hp, kestrel := peopleWorld(t, inv)
 
-	got, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie())
+	got, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,10 +124,10 @@ func TestAddingPeople(t *testing.T) {
 
 	again := jamie()
 	again.Name, again.Firm, again.Role, again.Invoices = "J. Cole", "Somebody Else", models.MemberOwner, false
-	if _, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, again); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, again); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, frontDesk()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, frontDesk()); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -144,7 +149,7 @@ func TestAddingPeople(t *testing.T) {
 		t.Fatalf("Jamie is %+v, %v", p, err)
 	}
 	// Only somebody who signs in for Kestrel counts as signing in there.
-	if _, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, frontDesk()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, frontDesk()); err != nil {
 		t.Fatal(err)
 	}
 	if list := listOf(t, w, hp.Slug); list[1] != want[1] {
@@ -156,10 +161,10 @@ func TestAddingPeople(t *testing.T) {
 // customer, or nobody at all, takes nobody.
 func TestAPersonStaffCannotAdd(t *testing.T) {
 	w, hp, kestrel := peopleWorld(t, &inviter{})
-	if _, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.svc.Archive(t.Context(), sam, kestrel.Slug); err != nil {
+	if _, err := w.svc.Archive(t.Context(), admin, kestrel.Slug); err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
@@ -195,7 +200,7 @@ func TestAPersonStaffCannotAdd(t *testing.T) {
 			in := jamie()
 			tt.edit(&in)
 			before := w.snapshot(t)
-			_, err := w.svc.AddPerson(t.Context(), sam, tt.slug, in)
+			_, err := w.svc.AddPerson(t.Context(), admin, tt.slug, in)
 			var ae *apierr.Error
 			if !errors.As(err, &ae) || ae.Code != tt.code || !strings.Contains(ae.Message, tt.says) ||
 				(tt.field != "" && ae.Details["field"] != tt.field) {
@@ -211,10 +216,10 @@ func TestAPersonStaffCannotAdd(t *testing.T) {
 	// invite them; somebody who only gets copies can.
 	quiet := newInvitingWorld(t, nil)
 	c := quiet.add(t, harbor())
-	if _, err := quiet.svc.AddPerson(t.Context(), sam, c.Slug, jamie()); err == nil || errors.As(err, new(*apierr.Error)) {
+	if _, err := quiet.svc.AddPerson(t.Context(), admin, c.Slug, jamie()); err == nil || errors.As(err, new(*apierr.Error)) {
 		t.Fatalf("AddPerson with no inviter = %v, want a failure of its own", err)
 	}
-	if _, err := quiet.svc.AddPerson(t.Context(), sam, c.Slug, frontDesk()); err != nil {
+	if _, err := quiet.svc.AddPerson(t.Context(), admin, c.Slug, frontDesk()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -227,12 +232,12 @@ func TestAPersonStaffCannotAdd(t *testing.T) {
 // twenty addresses at most.
 func TestChangingAPerson(t *testing.T) {
 	w, hp, kestrel := peopleWorld(t, &inviter{})
-	added, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie())
+	added, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie())
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := added.Person.ID
-	if _, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, jamie()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, jamie()); err != nil {
 		t.Fatal(err)
 	}
 	atHarbor, atKestrel := portalSession(t, w, hp.ID, id), portalSession(t, w, kestrel.ID, id)
@@ -240,7 +245,7 @@ func TestChangingAPerson(t *testing.T) {
 	in := jamie()
 	in.Role, in.Title, in.Invoices, in.Quotes = models.MemberQuotes, "Bookkeeper", false, true
 	w.clock = now.Add(time.Hour)
-	got, err := w.svc.ChangePerson(t.Context(), sam, hp.Slug, id, in)
+	got, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, id, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,12 +262,12 @@ func TestChangingAPerson(t *testing.T) {
 		t.Fatalf("the trail: %+v", e)
 	}
 	n := len(w.entries(t))
-	if _, err := w.svc.ChangePerson(t.Context(), sam, hp.Slug, id, in); err != nil || len(w.entries(t)) != n {
+	if _, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, id, in); err != nil || len(w.entries(t)) != n {
 		t.Fatalf("changing nothing = %v, and %d entries, want %d", err, len(w.entries(t)), n)
 	}
 
 	in.Name, in.Firm = "Jamie Cole-Park", "Cole & Park"
-	if _, err := w.svc.ChangePerson(t.Context(), sam, hp.Slug, id, in); err != nil {
+	if _, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, id, in); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := people.Find(t.Context(), w.db, utils.FoldEmail(in.Email)); p.Name != "Jamie Cole-Park" || p.Firm != "Cole & Park" {
@@ -273,7 +278,7 @@ func TestChangingAPerson(t *testing.T) {
 	}
 
 	in.Role = models.MemberEmail
-	if _, err := w.svc.ChangePerson(t.Context(), sam, hp.Slug, id, in); err != nil {
+	if _, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, id, in); err != nil {
 		t.Fatal(err)
 	}
 	if sessionCount(t, w, atHarbor) != 0 || sessionCount(t, w, atKestrel) != 1 {
@@ -308,7 +313,7 @@ func TestChangingAPerson(t *testing.T) {
 			in := jamie()
 			tt.edit(&in)
 			before := w.snapshot(t)
-			_, err := w.svc.ChangePerson(t.Context(), sam, hp.Slug, tt.personID, in)
+			_, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, tt.personID, in)
 			var ae *apierr.Error
 			if !errors.As(err, &ae) || ae.Code != tt.code || !strings.Contains(ae.Message, tt.says) {
 				t.Fatalf("ChangePerson = %v, want %q saying %q", err, tt.code, tt.says)
@@ -319,7 +324,7 @@ func TestChangingAPerson(t *testing.T) {
 		})
 	}
 
-	if _, err := w.svc.ChangePerson(t.Context(), sam, "nobody", id, jamie()); !isCode(err, apierr.CodeNotFound) {
+	if _, err := w.svc.ChangePerson(t.Context(), admin, "nobody", id, jamie()); !isCode(err, apierr.CodeNotFound) {
 		t.Fatalf("changing nobody's person = %v", err)
 	}
 	if err := w.svc.RemovePerson(t.Context(), sam, "nobody", id); !isCode(err, apierr.CodeNotFound) {
@@ -329,7 +334,7 @@ func TestChangingAPerson(t *testing.T) {
 	// One more address than an invoice goes to is refused.
 	out := jamie()
 	out.Invoices = false
-	if _, err := w.svc.ChangePerson(t.Context(), sam, kestrel.Slug, id, out); err != nil {
+	if _, err := w.svc.ChangePerson(t.Context(), admin, kestrel.Slug, id, out); err != nil {
 		t.Fatal(err)
 	}
 	full := w.stored(t, kestrel.ID)
@@ -339,7 +344,7 @@ func TestChangingAPerson(t *testing.T) {
 	if err := w.db.Model(&full).Select("send_to").Updates(&full).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.svc.ChangePerson(t.Context(), sam, kestrel.Slug, id, jamie())
+	_, err = w.svc.ChangePerson(t.Context(), admin, kestrel.Slug, id, jamie())
 	if ae := new(apierr.Error); !errors.As(err, &ae) || ae.Details["field"] != "invoices" {
 		t.Fatalf("a twenty-first address = %v", err)
 	}
@@ -350,12 +355,12 @@ func TestChangingAPerson(t *testing.T) {
 // theirs alone, and they stay at their other customers. The contact stays.
 func TestRemovingAPerson(t *testing.T) {
 	w, hp, kestrel := peopleWorld(t, &inviter{})
-	added, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie())
+	added, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie())
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := added.Person.ID
-	if _, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, jamie()); err != nil {
+	if _, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, jamie()); err != nil {
 		t.Fatal(err)
 	}
 	// Harbor & Pine's invoices go to Jamie alone.
@@ -382,7 +387,7 @@ func TestRemovingAPerson(t *testing.T) {
 		t.Fatalf("Kestrel's people: %v", list)
 	}
 	// One whose address invoices do not go to leaves them as they are.
-	desk, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, customers.PersonInput{Email: "desk@harborpine.example",
+	desk, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, customers.PersonInput{Email: "desk@harborpine.example",
 		Role: models.MemberEmail})
 	if err != nil {
 		t.Fatal(err)
@@ -428,13 +433,13 @@ func TestPeopleWhenTheDatabaseFails(t *testing.T) {
 	add := func(w *world, hp *models.Customer, _ uint64) error {
 		in := jamie()
 		in.Email = "nora@harborpine.example"
-		_, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, in)
+		_, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, in)
 		return err
 	}
 	change := func(w *world, hp *models.Customer, id uint64) error {
 		in := jamie()
 		in.Name, in.Role, in.Invoices = "Jamie Cole-Park", models.MemberEmail, false
-		_, err := w.svc.ChangePerson(t.Context(), sam, hp.Slug, id, in)
+		_, err := w.svc.ChangePerson(t.Context(), admin, hp.Slug, id, in)
 		return err
 	}
 	remove := func(w *world, hp *models.Customer, id uint64) error {
@@ -462,7 +467,7 @@ func TestPeopleWhenTheDatabaseFails(t *testing.T) {
 				if err := w.db.Where("slug = ?", "kestrel-law").Take(&kestrel).Error; err != nil {
 					return err
 				}
-				_, err := w.svc.AddPerson(t.Context(), sam, kestrel.Slug, jamie())
+				_, err := w.svc.AddPerson(t.Context(), admin, kestrel.Slug, jamie())
 				return err
 			}, "read"},
 		{"add: the person", testsupport.Fault{Op: testsupport.Create, Table: "people"}, add, "make the person"},
@@ -488,7 +493,7 @@ func TestPeopleWhenTheDatabaseFails(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w, hp, _ := peopleWorld(t, &inviter{})
-			added, err := w.svc.AddPerson(t.Context(), sam, hp.Slug, jamie())
+			added, err := w.svc.AddPerson(t.Context(), admin, hp.Slug, jamie())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -512,7 +517,7 @@ func TestPeopleWhenTheDatabaseFails(t *testing.T) {
 		failing := customers.New(w.db, oneCurrency(), customers.Options{Inviter: inv, Now: func() time.Time { return now }},
 			testsupport.Logger())
 		before := w.snapshot(t)
-		if _, err := failing.AddPerson(t.Context(), sam, hp.Slug, jamie()); err == nil {
+		if _, err := failing.AddPerson(t.Context(), admin, hp.Slug, jamie()); err == nil {
 			t.Fatal("added somebody whose invitation failed")
 		}
 		if w.snapshot(t) != before {

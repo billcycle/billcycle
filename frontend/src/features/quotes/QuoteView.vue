@@ -24,6 +24,7 @@ import {
   quotePDF,
   remindQuote,
   sendQuote,
+  type Decision,
   type Quote,
 } from "@/features/quotes/api";
 import QuoteApproveModal from "@/features/quotes/components/QuoteApproveModal.vue";
@@ -46,11 +47,12 @@ import { savedName } from "@/utils/methodNames";
 //
 // One waiting on its customer (pending) can be sent a reminder at once, opened in the editor to be changed and sent
 // again (Edit and resend), and viewed as its customer does in the portal; the summary says how soon it runs out, and
-// gives the link staff copy, which opens it as the customer's own links do, and When it is approved says what approving
-// it sets going, as the editor chose: the deposit invoice, or an invoice for all it bills once, or neither; its monthly
-// lines added to the subscription they join, or one of their own. One run out (expired) cannot be approved,
-// which the notice over it says: Extend and resend sends it again with a new last day, and Copy into a new quote starts
-// another from it. Sending is for the roles that send quotes, and changing or copying one for those that write them.
+// gives the link staff copy, which opens it as the customer's own links do and answers it, so it is given to the roles
+// that send invoices and greyed out for the others, with why; and When it is approved says what approving it sets
+// going, as the editor chose: the deposit invoice, or an invoice for all it bills once, or neither; its monthly lines
+// added to the subscription they join, or one of their own. One run out (expired) cannot be approved, which the notice
+// over it says: Extend and resend sends it again with a new last day, and Copy into a new quote starts another from it.
+// Sending is for the roles that send quotes, and changing or copying one for those that write them.
 //
 // Approve for them records a yes the customer gave staff, which starts what approving it does, as approving it online
 // does; it is for the roles that send invoices, as it sends one and sets up a subscription. One approved says over it
@@ -199,17 +201,22 @@ const validLine = computed(() =>
 );
 
 // The link as the drawing shows it: without its scheme, which a browser adds by itself, and free to break after the
-// site's address, so that a long one breaks where it reads well.
+// site's address, so that a long one breaks where it reads well. For a role that is not given it, where it would be.
 const shownLink = computed(() => {
-  const bare = (q.value?.link ?? "").replace(/^https?:\/\//, "");
+  const bare = (q.value?.link || `${business.facts?.site ?? ""}/q/…`).replace(/^https?:\/\//, "");
   const cut = bare.indexOf("/") + 1 || bare.length;
   return { site: bare.slice(0, cut), rest: bare.slice(cut) };
 });
 // What the link does, under it: as the drawing words it while Settings › Customer portal lets a quote's link approve
-// and decline it, and otherwise that it opens the quote without signing in, as approving it then needs a sign-in.
-const linkAbout = computed(() =>
-  business.portal.approve_from_link ? t("quotes.view.linkAnswers") : t("quotes.view.linkAbout"),
-);
+// and decline it, and otherwise that it opens the quote without signing in, as approving it then needs a sign-in. A
+// role that is not given it reads whose it is to copy, and why.
+const linkAbout = computed(() => {
+  const answers = business.portal.approve_from_link;
+  if (!q.value?.link) {
+    return t(answers ? "quotes.view.linkBills" : "quotes.view.linkOthers");
+  }
+  return t(answers ? "quotes.view.linkAnswers" : "quotes.view.linkAbout");
+});
 // The link, copied, all of it: the clipboard is there only on a page served over HTTPS or from the computer it is
 // opened on, so without it there is no Copy, and the link is there to select, with one click. Copied says so on the
 // button for a moment.
@@ -294,6 +301,9 @@ const decision = computed(() => q.value?.decision ?? null);
 const approval = computed(() => (decision.value?.answer === "approved" ? decision.value : null));
 const refusal = computed(() => (decision.value?.answer === "declined" ? decision.value : null));
 const online = computed(() => decision.value !== null && decision.value.through !== "staff");
+// How an answer given online came, by its words: in the portal, or by a link, the one emailed or the one staff copied.
+const came = (d: Decision): "link" | "copied" | "portal" =>
+  d.through === "portal" ? "portal" : d.staff_link ? "copied" : "link";
 // A quote approved online has a signed copy: its PDF, which prints the approval as it was given.
 const signedCopy = computed(() => approval.value !== null && online.value);
 const approvalRows = computed(() => {
@@ -318,7 +328,7 @@ const approvalRows = computed(() => {
     { label: t("quotes.view.approvalBy"), value: d.by },
     { label: t("quotes.view.approvalTyped"), value: t("quotes.view.quoted", { words: d.typed_name }) },
     { label: t("quotes.view.approvalWhen"), value: dayYearAndTime(d.decided_at) },
-    { label: t("quotes.view.approvalFrom"), value: t(`quotes.view.through.${d.through}`) },
+    { label: t("quotes.view.approvalFrom"), value: t(`quotes.view.through.${came(d)}`) },
     ...(d.ip_address ? [{ label: t("quotes.view.approvalAddress"), value: d.ip_address, mono: true }] : []),
     ...(d.device
       ? [{ label: t("quotes.view.approvalDevice"), value: security.deviceName({ ...d, device: d.device }) }]
@@ -340,7 +350,7 @@ const declineRows = computed(() => {
     { label: t("quotes.view.declineBy"), value: d.by },
     { label: t("quotes.view.approvalWhen"), value: dayYearAndTime(d.decided_at) },
     ...(d.through !== "staff"
-      ? [{ label: t("quotes.view.approvalFrom"), value: t(`quotes.view.through.${d.through}`) }]
+      ? [{ label: t("quotes.view.approvalFrom"), value: t(`quotes.view.through.${came(d)}`) }]
       : []),
     ...(d.reason
       ? [{ label: t("quotes.view.declineReason"), value: t("quotes.view.quoted", { words: d.reason }) }]
@@ -568,7 +578,7 @@ const startedItems = computed(() => {
             ><b>{{ t("quotes.view.approvedBy", { by: approval.by }) }}</b></template
           >
           <template #date>{{ longDay(approval.given_on) }}</template>
-          <template #from>{{ t(`quotes.view.from.${approval.through}`) }}</template>
+          <template #from>{{ t(`quotes.view.from.${came(approval)}`) }}</template>
         </I18nT>
         <I18nT v-else keypath="quotes.view.approvedAlert" scope="global">
           <template #approvedBy
@@ -652,24 +662,27 @@ const startedItems = computed(() => {
                 </RouterLink>
               </div>
               <p class="small text-body-secondary mb-0" :class="{ 'mt-2': canSend || canApprove }">{{ validLine }}</p>
-              <template v-if="q.link">
+              <template v-if="q.link || !canApprove">
                 <hr />
                 <div class="small text-body-secondary mb-1">{{ t("quotes.view.theLink") }}</div>
-                <div class="bc-code">
-                  <span class="user-select-all">{{ shownLink.site }}<wbr />{{ shownLink.rest }}</span>
+                <div class="bc-code" :class="{ 'text-body-secondary': !q.link }">
+                  <span :class="{ 'user-select-all': q.link }">{{ shownLink.site }}<wbr />{{ shownLink.rest }}</span>
                   <button
                     v-if="canCopy"
                     type="button"
                     class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
-                    :title="t('quotes.view.copyLink')"
+                    :title="q.link ? t('quotes.view.copyLink') : linkAbout"
                     :aria-label="t('quotes.view.copyLink')"
+                    :disabled="!q.link"
                     @click="copy"
                   >
                     <i class="bi" :class="copied ? 'bi-check-lg' : 'bi-copy'" aria-hidden="true"></i>
                     <span v-if="copied">{{ t("quotes.view.copied") }}</span>
                   </button>
                 </div>
-                <p class="small text-body-secondary mt-2 mb-0">{{ linkAbout }}</p>
+                <p class="small text-body-secondary mt-2 mb-0" data-test="link-about">
+                  <i v-if="!q.link" class="bi bi-lock me-1" aria-hidden="true"></i>{{ linkAbout }}
+                </p>
               </template>
             </template>
             <div v-else-if="expired && (canSend || canWrite)" class="d-grid gap-2">

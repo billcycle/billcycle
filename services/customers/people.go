@@ -167,28 +167,42 @@ func listPeople(ctx context.Context, q *gorm.DB, c *models.Customer, all []model
 // who is among the customer's people already is refused, naming them.
 //
 // Somebody who can sign in is invited, in the same transaction, by the
-// invitation that names the customer and opens it; one who only gets copies
-// is sent nothing. An archived customer takes nobody, as nobody signs in for
-// it.
-func (s *Service) AddPerson(ctx context.Context, by audit.Actor, slug string, in PersonInput) (*Person, error) {
-	return s.addPerson(ctx, by, slug, in, adding{
+// invitation that names the customer and opens it, and is only added by a
+// role that gives sign-ins (Who.SignIns); one who only gets copies is sent
+// nothing, and is added by whoever changes customers. An archived customer
+// takes nobody, as nobody signs in for it.
+func (s *Service) AddPerson(ctx context.Context, by Who, slug string, in PersonInput) (*Person, error) {
+	if !by.SignIns && portalsvc.CanSignIn(in.Role) {
+		return nil, notTheirs("role", "Only Admins and Billing can give somebody a sign-in to the portal.")
+	}
+	return s.addPerson(ctx, by.Actor, slug, in, adding{
 		open: s.openFor,
-		already: func(p *models.Person, c *models.Customer) error {
-			return invalid("email", "%s is one of %s's people already.", named(p), c.Name)
+		already: func(m models.Member, c *models.Customer) error {
+			return invalid("email", "%s is one of %s's people already.", named(&m.Person), c.Name)
 		},
 	})
+}
+
+// notTheirs is the refusal of a change that takes a role to make the member of
+// staff making it does not have, naming the field that asks for it, which
+// the form shows it under.
+func notTheirs(field, format string, args ...any) error {
+	return apierr.Forbidden(format, args...).WithDetails(map[string]any{"field": field})
 }
 
 // adding is what adding a person differs in, between staff's People tab and
 // the portal's People: open reads and locks the customer they are added to,
 // refusing one that takes nobody; already refuses an address that is one of
-// its people already; and allow, when there is one, is asked last, once
-// everything else has gone through, so that an add refused for anything
-// else does not count against it, and its refusal undoes the rest. It is
-// asked as often as the transaction is tried.
+// its people already; owners is whether one of its account owners adds them,
+// and so knows them by the name typed (models.Membership.KnownAs); and
+// allow, when there is one, is asked last, once everything else has gone
+// through, so that an add refused for anything else does not count against
+// it, and its refusal undoes the rest. It is asked as often as the
+// transaction is tried.
 type adding struct {
 	open    func(ctx context.Context, tx *gorm.DB, slug string) (*models.Customer, error)
-	already func(p *models.Person, c *models.Customer) error
+	already func(m models.Member, c *models.Customer) error
+	owners  bool
 	allow   func(c *models.Customer) error
 }
 
@@ -228,7 +242,7 @@ func (s *Service) addPerson(ctx context.Context, by audit.Actor, slug string, in
 				return err
 			}
 			if there != nil {
-				return how.already(p, c)
+				return how.already(models.Member{Person: *p, Membership: *there}, c)
 			}
 		}
 		if p == nil {
@@ -242,11 +256,14 @@ func (s *Service) addPerson(ctx context.Context, by audit.Actor, slug string, in
 		}
 		m := &models.Member{Person: *p, Membership: *place}
 		place.Title, place.ReceiptsOff, place.QuotesOff, place.RemindersOff = v.title, !in.Receipts, !in.Quotes, !in.Reminders
+		if how.owners {
+			place.KnownAs = cmp.Or(v.name, p.EmailKey)
+		}
 		if err := people.Change(ctx, tx, place, now); err != nil {
 			return err
 		}
 		m.Membership = *place
-		if _, err := s.sendInvoices(ctx, tx, c, p.Email, in.Invoices, now); err != nil {
+		if _, err := s.sendInvoices(ctx, tx, c, m.Known().Email, in.Invoices, now); err != nil {
 			return err
 		}
 		if portalsvc.CanSignIn(v.role) {
@@ -302,8 +319,9 @@ func (s *Service) makePerson(ctx context.Context, tx *gorm.DB, v placeInput, ema
 // form gives them, and is changed there. Their address is who they are, and
 // stays. The contact stays an account owner, as somebody is always in
 // charge of a customer; one made Email only is signed out of it, as they can
-// no longer sign in for it.
-func (s *Service) ChangePerson(ctx context.Context, by audit.Actor, slug string, personID uint64, in PersonInput,
+// no longer sign in for it. A role there that allows anything theirs does
+// not is only given by a role that gives sign-ins (Who.SignIns).
+func (s *Service) ChangePerson(ctx context.Context, by Who, slug string, personID uint64, in PersonInput,
 ) (*Person, error) {
 	v, err := in.read()
 	if err != nil {
@@ -322,18 +340,42 @@ func (s *Service) ChangePerson(ctx context.Context, by audit.Actor, slug string,
 		if m.Membership.Contact && v.role != models.MemberOwner {
 			return invalid("role", "%s is the contact, so stays an account owner.", named(&m.Person))
 		}
+		if !by.SignIns && portalsvc.Raises(m.Membership.Role, v.role) {
+			return notTheirs("role", "Only Admins and Billing can let %s do more in the portal than now.", named(&m.Person))
+		}
 		now := s.now()
 		fields, err := s.renamed(ctx, tx, m, v, now)
 		if err != nil {
 			return err
 		}
-		out, err = s.placed(ctx, tx, by, c, m, v, in, fields, now)
+		if slices.Contains(fields, "name") && m.Membership.KnownAs != "" {
+			if err := s.knownAs(ctx, tx, m); err != nil {
+				return err
+			}
+		}
+		out, err = s.placed(ctx, tx, by.Actor, c, m, v, in, fields, now)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// knownAs has the customer know m, whom an account owner of theirs added and
+// staff have just given another name, by that name too, read through tx,
+// while they belong to this customer alone: the one name is then theirs and
+// the customer's. The name of one who belongs to another customer as well
+// is not told to this one by changing it here.
+func (s *Service) knownAs(ctx context.Context, tx *gorm.DB, m *models.Member) error {
+	shared, err := sharedPeople(ctx, tx, m.Membership.CustomerID, []uint64{m.Person.ID})
+	if err != nil {
+		return err
+	}
+	if !shared[m.Person.ID] {
+		m.Membership.KnownAs = m.Person.Name
+	}
+	return nil
 }
 
 // placed makes m, one of customer c's people, what v and in say they are
@@ -354,7 +396,7 @@ func (s *Service) placed(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 	if place.Title != before.Title {
 		fields = append(fields, "title")
 	}
-	sent, err := s.sendInvoices(ctx, tx, c, m.Person.Email, in.Invoices, now)
+	sent, err := s.sendInvoices(ctx, tx, c, m.Known().Email, in.Invoices, now)
 	if err != nil {
 		return nil, err
 	}
@@ -431,9 +473,11 @@ func (s *Service) renamed(ctx context.Context, tx *gorm.DB, m *models.Member, v 
 // customer whose address name is slug, as staff, by, remove them in Edit:
 // they are signed out of it, and its invoices stop going to their address,
 // though the last address left goes back to the contact's, as invoices go
-// somewhere. The person stays, with their sign-in, for any other customer
-// they belong to. The contact is not removed: changing the address on the
-// customer's form moves it.
+// somewhere. The links to its documents emailed to them stop opening them,
+// and what is still open of its goes to them no longer (people.LetGo), so no
+// fresh ones are sent. The person stays, with their sign-in, for any other
+// customer they belong to. The contact is not removed: changing the address
+// on the customer's form moves it.
 func (s *Service) RemovePerson(ctx context.Context, by audit.Actor, slug string, personID uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		c, err := s.openFor(ctx, tx, slug)
@@ -454,7 +498,7 @@ func (s *Service) RemovePerson(ctx context.Context, by audit.Actor, slug string,
 
 // takeOff takes m off customer c's people through tx, as by takes them off,
 // as RemovePerson says: signed out of it, its invoices no longer going to
-// their address, and recorded.
+// their address, the links they were sent closed, and recorded.
 func (s *Service) takeOff(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, m *models.Member,
 ) error {
 	if err := people.Leave(ctx, tx, c.ID, m.Person.ID); err != nil {
@@ -469,6 +513,9 @@ func (s *Service) takeOff(ctx context.Context, tx *gorm.DB, by audit.Actor, c *m
 		if err := saveSendTo(ctx, tx, c, now); err != nil {
 			return err
 		}
+	}
+	if err := people.LetGo(ctx, tx, c, m.Person.Email, "", now); err != nil {
+		return err
 	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: ActionPersonRemoved, About: audit.Customer(c.ID),
@@ -533,6 +580,19 @@ func saveSendTo(ctx context.Context, tx *gorm.DB, c *models.Customer, now time.T
 	c.UpdatedAt = now
 	if err := tx.WithContext(ctx).Model(c).Select("send_to", "updated_at").Updates(c).Error; err != nil {
 		return fmt.Errorf("change where the invoices go: %w", err)
+	}
+	return nil
+}
+
+// letGo lets each address in before go, where customer c's invoices went
+// until the change just saved through tx, at now, that no longer reaches c
+// (people.LetGo): one of c's people stays. Nothing takes its place; where a
+// new contact's address took the one before's, SetContact has let that go.
+func letGo(ctx context.Context, tx *gorm.DB, c *models.Customer, before []string, now time.Time) error {
+	for _, address := range before {
+		if err := people.LetGo(ctx, tx, c, address, "", now); err != nil {
+			return err
+		}
 	}
 	return nil
 }

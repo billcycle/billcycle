@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/people"
 )
 
 // What a customer's account owner does with its people in the portal's
@@ -50,24 +51,64 @@ const PeoplePerHour = 10
 // peopleWindow is the hour PeoplePerHour counts over.
 const peopleWindow = time.Hour
 
+// OwnPeople is the people of the customer whose address name is slug as the
+// portal's People lists them to its account owners: as the customer knows
+// each (models.Member.Known), the contact first and then by those names.
+//
+// Somebody an owner added is therefore what the owner called them until
+// they come to the portal for this customer, and nothing is said of any
+// other customer of theirs: an address the business knew already is
+// answered for as one it did not, on adding them, on this list and on
+// changing them. Once they come, they are who they say they are.
+func (s *Service) OwnPeople(ctx context.Context, slug string) ([]Person, error) {
+	c, err := find(ctx, s.db, slug, false)
+	if err != nil {
+		return nil, err
+	}
+	all, err := people.Of(ctx, s.db, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := listPeople(ctx, s.db, c, people.Known(all))
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i] = toOwners(out[i])
+	}
+	return out, nil
+}
+
+// toOwners is p as the portal's People tells their customer's account owners
+// of them (OwnPeople).
+func toOwners(p Person) Person {
+	if p.Membership.KnownByName() {
+		p.Person, p.Also, p.Shared = p.Known(), nil, false
+	}
+	return p
+}
+
 // AddOwnPerson adds the person at in's address to the people of the customer
 // whose address name is slug, as their account owner, by, adds them on the
-// portal's People, and answers with them as it lists them. It is AddPerson
-// as the portal has it: in's title and firm are not read; an address that is
-// somebody's already joins them as they are, as Add someone says; and
-// somebody who can sign in is invited by an invitation that names by as the
-// one who added them. Past PeoplePerHour in the last hour an add is refused;
-// one refused for anything else does not count.
+// portal's People, and answers with them as OwnPeople lists them. It is
+// AddPerson as the portal has it: in's title and firm are not read; an
+// address that is somebody's already joins them as they are, as Add someone
+// says, though the owner is told of them by the name typed; and somebody
+// who can sign in is invited by an invitation that names by as the one who
+// added them. Past PeoplePerHour in the last hour an add is refused; one
+// refused for anything else does not count.
 func (s *Service) AddOwnPerson(ctx context.Context, by audit.Actor, slug string, in PersonInput) (*Person, error) {
 	in.Title, in.Firm = "", ""
 	// The add is counted once, however many times the transaction is
 	// tried, so that a retry does not spend the customer's allowance.
 	taken := false
-	return s.addPerson(ctx, by, slug, in, adding{
+	out, err := s.addPerson(ctx, by, slug, in, adding{
 		open: s.ownFor,
-		already: func(p *models.Person, _ *models.Customer) error {
-			return invalid("email", "%s is one of your people already.", named(p))
+		already: func(m models.Member, _ *models.Customer) error {
+			known := m.Known()
+			return invalid("email", "%s is one of your people already.", named(&known))
 		},
+		owners: true,
 		allow: func(c *models.Customer) error {
 			if taken {
 				return nil
@@ -80,18 +121,20 @@ func (s *Service) AddOwnPerson(ctx context.Context, by audit.Actor, slug string,
 			return nil
 		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	told := toOwners(*out)
+	return &told, nil
 }
 
 // ChangeOwnPerson changes what the person with personID is at the customer
 // whose address name is slug, as their account owner, by, signed in as the
 // person with self, saves Edit on the portal's People, and answers with them
-// as it lists them. It is ChangePerson as the portal has it: what they can
-// do, whether the invoices go to them, and their own switches; their title
-// and firm stay as staff wrote them, and their address, as ever.
-//
-// Their name is changed only while they belong to this customer alone: one
-// who belongs to another customer too, as a bookkeeper may, keeps the name
-// they have there, which is not this customer's to change.
+// as OwnPeople lists them. It is ChangePerson as the portal has it: what they
+// can do, whether the invoices go to them, and their own switches; their
+// title and firm stay as staff wrote them, and their address, as ever.
+// renamedByOwner says what becomes of their name.
 func (s *Service) ChangeOwnPerson(ctx context.Context, by audit.Actor, slug string, self, personID uint64,
 	in PersonInput) (*Person, error) {
 	in.Title, in.Firm = "", ""
@@ -110,18 +153,8 @@ func (s *Service) ChangeOwnPerson(ctx context.Context, by audit.Actor, slug stri
 			return err
 		}
 		v.title, v.firm = m.Membership.Title, m.Person.Firm
-		if cmp.Or(v.name, m.Person.Email) != m.Person.Name {
-			shared, err := sharedPeople(ctx, tx, c.ID, []uint64{m.Person.ID})
-			if err != nil {
-				return err
-			}
-			if shared[m.Person.ID] {
-				return invalid("name", "%s belongs to other customers of %s too, so keeps the name they have there.",
-					named(&m.Person), s.settings.Current().General.BusinessName)
-			}
-		}
 		now := s.now()
-		fields, err := s.renamed(ctx, tx, m, v, now)
+		fields, err := s.renamedByOwner(ctx, tx, m, v, now)
 		if err != nil {
 			return err
 		}
@@ -131,15 +164,53 @@ func (s *Service) ChangeOwnPerson(ctx context.Context, by audit.Actor, slug stri
 	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	told := toOwners(*out)
+	return &told, nil
+}
+
+// renamedByOwner gives m the name v says, through tx, at now, as an account
+// owner of their customer types it, and names what changed.
+//
+// Their own name is changed only while they belong to this customer alone:
+// one who belongs to another customer too, as a bookkeeper may, keeps the
+// name they have there, which is not this customer's to change, and the
+// owner is told so. Of one the customer knows by a name alone
+// (models.Membership.KnownByName) that would say they are known elsewhere:
+// what the customer calls them is always the owner's to change, and their
+// own name changes with it when they belong here alone.
+func (s *Service) renamedByOwner(ctx context.Context, tx *gorm.DB, m *models.Member, v placeInput, now time.Time,
+) ([]string, error) {
+	known := m.Known()
+	name := cmp.Or(v.name, known.Email)
+	if name == known.Name {
+		return nil, nil
+	}
+	shared, err := sharedPeople(ctx, tx, m.Membership.CustomerID, []uint64{m.Person.ID})
+	if err != nil {
+		return nil, err
+	}
+	switch byName := m.Membership.KnownByName(); {
+	case byName:
+		m.Membership.KnownAs = name
+		if shared[m.Person.ID] {
+			return []string{"name"}, nil
+		}
+	case shared[m.Person.ID]:
+		return nil, invalid("name", "%s belongs to other customers of %s too, so keeps the name they have there.",
+			named(&m.Person), s.settings.Current().General.BusinessName)
+	}
+	if _, err := s.renamed(ctx, tx, m, v, now); err != nil {
+		return nil, err
+	}
+	return []string{"name"}, nil
 }
 
 // RemoveOwnPerson takes the person with personID off the people of the
 // customer whose address name is slug, as their account owner, by, signed
 // in as the person with self, removes them in the portal's Edit: as
-// RemovePerson does, which signs them out of it, and stops its invoices
-// going to their address. Their sign-in stays theirs, for any other
-// customer they belong to.
+// RemovePerson does, which signs them out of it, stops its invoices going to
+// their address, and closes the links they were sent. Their sign-in stays
+// theirs, for any other customer they belong to.
 func (s *Service) RemoveOwnPerson(ctx context.Context, by audit.Actor, slug string, self, personID uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		c, err := s.ownFor(ctx, tx, slug)

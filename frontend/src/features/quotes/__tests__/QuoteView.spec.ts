@@ -202,10 +202,49 @@ describe("a quote waiting on its customer", () => {
     expect(summary().findAll("p")[2]!.text()).toBe("Opens this quote only, without signing in. Safe to forward.");
   });
 
+  it("greys the link out for a role that may not send invoices, which is not given it, and says why", async () => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: vi.fn() }, configurable: true });
+    const facts = {
+      name: "Fjord Works",
+      email: "",
+      phone: "",
+      version: "",
+      site: "billing.fjordworks.example",
+      time_zone: "America/New_York",
+      brand: null,
+      portal: firstStart,
+      notice: "",
+      can_pay: false,
+    };
+    useBusinessStore().facts = facts;
+    await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: sentQuote({ link: "" }) }, viewer);
+    expect(summary().findAll("p")[1]!.text()).toBe("Valid until Dec 30, in 3 weeks.");
+    expect(summary().get("hr + div").text()).toBe("The customer’s link");
+    const box = summary().get(".bc-code");
+    expect(box.classes()).toContain("text-body-secondary");
+    expect(box.text()).toBe("billing.fjordworks.example/q/…");
+    expect(box.get("span").classes()).not.toContain("user-select-all");
+    const why = "Admins and Billing can copy it: approving the quote with it bills the customer.";
+    const button = box.get<HTMLButtonElement>("button");
+    expect(button.element.disabled).toBe(true);
+    expect(button.attributes("title")).toBe(why);
+    expect(button.attributes("aria-label")).toBe("Copy link");
+    const about = summary().get('[data-test="link-about"]');
+    expect(about.text()).toBe(why);
+    expect(about.find(".bi-lock").exists()).toBe(true);
+
+    // While a quote's link answers nothing, it is still theirs to copy.
+    useBusinessStore().facts = { ...facts, portal: { ...firstStart, approve_from_link: false } };
+    await flushPromises();
+    expect(about.text()).toBe("Admins and Billing can copy it.");
+  });
+
   it("says when it bills nothing monthly, and leaves the link out while none opens it", async () => {
-    await open("/quotes/QUO-2026-0090", {
-      [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, link: "", title: "" }),
-    });
+    await open(
+      "/quotes/QUO-2026-0090",
+      { [`GET ${QUOTE}`]: sentQuote({ monthly_total: 0, link: "", title: "" }) },
+      approver,
+    );
     expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental");
     expect(summary().findAll("p")[0]!.text()).toBe("Nothing monthly");
     expect(summary().find("hr").exists()).toBe(false);
@@ -503,6 +542,7 @@ describe("a quote approved for its customer", () => {
         version: 1,
         by: "Dana Whitfield",
         through: "staff",
+        staff_link: false,
         given_as: "phone",
         given_on: "2026-12-07",
         decided_at: new Date(2026, 11, 8, 15, 4).toISOString(),
@@ -1185,6 +1225,19 @@ describe("a quote approved for its customer", () => {
     wrapper!.unmount();
     wrapper = null;
 
+    // One given from the link staff copied says so, as it was emailed to nobody.
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: decided({
+        decision: { ...online, through: "link", staff_link: true, recorded_by: "", typed_name: "Dana Whitfield" },
+      }),
+    });
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Approved by Dana Whitfield on December 7, 2026, from the link staff copied. It started what is listed on the right.",
+    );
+    expect(approval()).toContain("From: The link staff copied");
+    wrapper!.unmount();
+    wrapper = null;
+
     // One given in the portal says so; an address and a device that were not known are left out.
     await open("/quotes/QUO-2026-0090", {
       [`GET ${QUOTE}`]: decided({
@@ -1225,6 +1278,7 @@ describe("a quote declined", () => {
         version: 1,
         by: "Dr. Ian Murray",
         through: "portal",
+        staff_link: false,
         given_as: "",
         given_on: "2026-11-19",
         decided_at: new Date(2026, 10, 19, 15, 12).toISOString(),
@@ -1279,6 +1333,13 @@ describe("a quote declined", () => {
     ]);
     expect(summary().find(".d-grid").exists()).toBe(false);
     expect(summary().get("p").classes()).toContain("mb-0");
+    wrapper!.unmount();
+    wrapper = null;
+
+    await open("/quotes/QUO-2026-0090", {
+      [`GET ${QUOTE}`]: refused({ reason: "", through: "link", staff_link: true }),
+    });
+    expect(declineRows()).toContain("From: The link staff copied");
   });
 });
 

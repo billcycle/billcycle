@@ -163,6 +163,44 @@ func TestOpeningALinkRefused(t *testing.T) {
 	}
 }
 
+// A link closed, as the address it was sent to reaches the customer no
+// longer, opens the quote no more, nor its PDF, and says so with no address
+// to send a fresh one to; asked for one all the same, it is refused, and
+// nothing is emailed.
+func TestAClosedLinkOpensNothing(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
+	w.create(t, w.as("sam"), store(c))
+	o := w.sent(t, "QUO-2026-0001", "northwind-cycles@example.com")
+	l := w.linksOf(t, o.Quote.ID)[0]
+	w.clock = now.Add(time.Hour)
+	if err := w.db.Model(&l).Update("closed_at", w.clock).Error; err != nil {
+		t.Fatal(err)
+	}
+	token := w.links.Token(l)
+	for name, do := range map[string]func() error{
+		"opened":  func() error { _, err := w.svc.Open(t.Context(), token); return err },
+		"its PDF": func() error { _, err := w.svc.LinkPDF(t.Context(), token); return err },
+	} {
+		err := do()
+		e, ok := apierr.As(err)
+		if !ok || e.Code != apierr.CodeLinkExpired || e.Details["sent_to"] != "" {
+			t.Errorf("%s: %v %+v", name, err, e)
+			continue
+		}
+		if stopped, _ := e.Details["stopped_at"].(time.Time); !stopped.Equal(w.clock) {
+			t.Errorf("%s: stopped at %v, want %v", name, stopped, w.clock)
+		}
+	}
+	if _, err := w.svc.Renew(t.Context(), token); !isCode(err, apierr.CodeConflict) ||
+		!strings.Contains(err.Error(), "This link has been closed") {
+		t.Errorf("renewed: %v", err)
+	}
+	if n := len(w.outbox(t)); n != 1 {
+		t.Errorf("%d emails, want the send's alone", n)
+	}
+}
+
 // A link that ran out is renewed by email to the address it was sent to, in
 // the quote's email as its template writes it, once in a while however
 // often it is asked; one that still opens, or staff's own, is not.

@@ -34,6 +34,13 @@ func TestWhenTheDatabaseFailsSending(t *testing.T) {
 		_, err := w.svc.Send(ctx, w.as("sam"), "QUO-2026-0001", letter("owner@northwind-cycles.example"))
 		return err
 	}
+	// By somebody who may not bill the customer, to an address of nobody's.
+	sendToRead := func(ctx context.Context, w *world, _ made) error {
+		in := letter("owner@northwind-cycles.example")
+		in.Bills = false
+		_, err := w.svc.Send(ctx, w.as("lee"), "QUO-2026-0001", in)
+		return err
+	}
 	resend := func(ctx context.Context, w *world, _ made) error {
 		in := store(models.Customer{Slug: "northwind-cycles"})
 		in.Lines = in.Lines[:1]
@@ -79,6 +86,9 @@ func TestWhenTheDatabaseFailsSending(t *testing.T) {
 		{"the trail of sending it", on(testsupport.Create, "activity", 0), send, "record quotes.sent"},
 		{"naming its addresses", q("customer_people", 0), send, "read the customers' people"},
 		{"making its link", on(testsupport.Create, "document_links", 0), send, "make a link to quote"},
+		{"making a link to read it", on(testsupport.Create, "document_links", 0), sendToRead, "make a link to quote"},
+		{"keeping the link from answering", on(testsupport.Update, "document_links", 0), sendToRead,
+			"keep a link to quote"},
 		{"queuing its email", on(testsupport.Create, "emails", 0), send, "queue the quote email"},
 		{"finding staff's link", q("document_links", 0), send, "list the links to quote"},
 		{"making staff's link", on(testsupport.Create, "document_links", 1), send, "make a link to quote"},

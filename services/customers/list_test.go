@@ -37,7 +37,7 @@ func several(t *testing.T, w *world, names ...string) {
 		}
 		c := w.add(t, in)
 		if strings.HasPrefix(name, "Old") {
-			if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
+			if _, err := w.svc.Archive(t.Context(), admin, c.Slug); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -306,7 +306,7 @@ func TestInUse(t *testing.T) {
 		}
 		c := w.add(t, in)
 		if i == 3 {
-			if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
+			if _, err := w.svc.Archive(t.Context(), admin, c.Slug); err != nil {
 				t.Fatal(err)
 			}
 		}

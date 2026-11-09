@@ -16,9 +16,14 @@ package payments_test
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -77,6 +82,72 @@ func TestRefundNoteGoesBackToTheCard(t *testing.T) {
 	}
 	if got := givenBack(t, prov, p); got != soonerPaid+soonerFee {
 		t.Errorf("the card was given back %d, want all of it", got)
+	}
+}
+
+// A credit note's refund that waits for the payment, while a refund of the
+// payment itself is at the provider, reads what has gone back once it has it,
+// though its own transaction read the database before that refund was
+// recorded: the provider is asked for a second refund, not for the first
+// again, and each is recorded, with all the money that went back.
+func TestRefundNoteWhileThePaymentIsRefunded(t *testing.T) {
+	w := newWorld(t)
+	// The payment's refund is held at the provider until the credit note's
+	// transaction has read, which on SQLite begins only once the other ends.
+	asked, read := make(chan struct{}), make(chan struct{})
+	reached := func(c <-chan struct{}, what string) {
+		select {
+		case <-c:
+		case <-time.After(20 * time.Second):
+			t.Errorf("waited for %s", what)
+		}
+	}
+	var asking, reading sync.Once
+	prov := stand()
+	prov.refunding = func() {
+		asking.Do(func() {
+			close(asked)
+			if !db.SingleWriter(w.db) {
+				reached(read, "the credit note's refund to read")
+			}
+		})
+	}
+	svc, harbor, _, p := paidOnline(t, w, prov)
+	n := w.note(t, harbor, "CN-2026-0001", 50000, "2026-12-08", now)
+
+	var own error
+	var refunding sync.WaitGroup
+	refunding.Go(func() {
+		_, own = svc.Refund(t.Context(), sam, p.Number, payments.RefundInput{
+			Amount: 50000, Reason: models.RefundCustomerAsked,
+		})
+	})
+	reached(asked, "the payment's refund to be asked for")
+	err := db.WithTx(t.Context(), w.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var c models.Customer
+		err := tx.Take(&c, n.CustomerID).Error
+		reading.Do(func() { close(read) })
+		if err != nil {
+			return err
+		}
+		_, _, err = svc.RefundNote(t.Context(), tx, sam, n, p.Number, 50000)
+		return err
+	})
+	refunding.Wait()
+	if own != nil || err != nil {
+		t.Fatalf("the payment's refund: %v; the credit note's: %v", own, err)
+	}
+
+	var rs []models.Refund
+	if err := w.db.Order("id").Find(&rs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 2 || rs[0].CreditNoteID != nil || rs[1].CreditNoteID == nil || rs[0].ProviderRefund == "" ||
+		rs[1].ProviderRefund == "" || rs[0].ProviderRefund == rs[1].ProviderRefund {
+		t.Errorf("recorded %+v, want the payment's own refund and the credit note's, each the provider's own", rs)
+	}
+	if got := givenBack(t, prov, p); got != 100000 {
+		t.Errorf("the card was given back %d, want both refunds", got)
 	}
 }
 

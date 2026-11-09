@@ -478,6 +478,29 @@ func TestASendThatCannotBeMadeIsKeptWithWhy(t *testing.T) {
 	}
 }
 
+// A send that everybody it went to has been taken off is not made, as it
+// would tell nobody: its draft says to add who it goes to.
+func TestASendWithNobodyLeftIsNotMade(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	d := w.make(t, redesign(w.fields(t)))
+	w.schedule(t, d, "2026-12-09T08:00", "billing@kestrel.example")
+	send := w.scheduled(t)[0]
+	send.SendTo = []string{}
+	if err := w.db.Model(&send).Select("send_to").Updates(&send).Error; err != nil {
+		t.Fatal(err)
+	}
+	w.clock = tomorrow
+	made := w.sendDue(t)
+	kept := w.scheduled(t)
+	if made != 1 || len(kept) != 1 || kept[0].Problem != "Add who the invoice goes to." || len(w.outbox(t)) != 0 {
+		t.Fatalf("made %d, keeping %+v", made, kept)
+	}
+	if inv := w.invoice(t, d.Invoice.ID); inv.Status != models.InvoiceDraft || inv.Number != nil {
+		t.Errorf("the invoice is %s, numbered %v, want a draft", inv.Status, inv.Number)
+	}
+}
+
 // A send that could not be made is let go with no entry on the trail: what
 // is let go is what the draft said of it. A draft deleted takes it with it.
 func TestASendThatCouldNotBeMadeIsLetGo(t *testing.T) {

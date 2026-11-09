@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The portal's Emails (api/v1/portal/emails): what the signed-in customer's contact gets by email, which they turn on
-// and off themselves, and the emails sent to their company, each of which opens as it landed. Each switch answers with
-// the page as it then stands.
+// and off themselves, and the emails sent to their company that are theirs to read, each of which opens as it landed:
+// those about what their role opens in the portal, and those sent to their own address. Each switch answers with the
+// page as it then stands.
 
 import { call } from "@/api/http";
 
@@ -23,8 +24,8 @@ export interface Sending {
 // only address they go to, which keeps them coming; whether new quotes, receipts and reminders go to it, each the
 // person's own choice; how many days before each autopay charge the account owner is emailed, 0 while they are not, and
 // whether they are emailed when a charge fails, as Settings has it; how many minutes a support code works; and the
-// last emails sent, the newest first. others are the customer's other people, for an account owner, who changes what
-// they get on People, and null for anybody else.
+// last emails sent that they read, the newest first. others are the customer's other people, for an account owner, who
+// changes what they get on People, and null for anybody else.
 export interface PortalEmails {
   email: string;
   invoices: boolean;

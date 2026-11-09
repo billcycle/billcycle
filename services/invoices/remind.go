@@ -215,7 +215,7 @@ func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, erro
 // after it was sent, so that a reminder never arrives with the invoice. Nor is
 // one marked uncollectible after autopay's last try, which is no longer
 // chased, nor those Settings › Late fees leaves out (remindable). Each goes to
-// the addresses the invoice went to but those of the customer's people who
+// the addresses the invoice goes to but those of the customer's people who
 // left themselves out of reminders (models.Invoice.RemindersTo), and one with
 // none of its addresses left is not reminded. Each is its own transaction
 // (remind). One that meets trouble, such as the database, is left to the
