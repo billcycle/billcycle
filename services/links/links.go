@@ -35,6 +35,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -307,6 +308,29 @@ func Close(ctx context.Context, tx *gorm.DB, customerID uint64, address, to stri
 		}
 	}
 	return nil
+}
+
+// ClosedTo is the addresses whose links to a document Close closed, folded as
+// addresses are compared (utils.FoldEmail) and read through tx: whoever was
+// let go since the document was sent to them. One sent another link to it
+// since, which is open, is not among them, as whoever sent that meant them to
+// have it.
+func ClosedTo(ctx context.Context, tx *gorm.DB, kind string, documentID uint64) (map[string]bool, error) {
+	var sent []models.DocumentLink
+	if err := tx.WithContext(ctx).Select("email", "closed_at").
+		Where("kind = ? AND document_id = ? AND email <> ?", kind, documentID, "").Find(&sent).Error; err != nil {
+		return nil, fmt.Errorf("find the closed links to %s %d: %w", kind, documentID, err)
+	}
+	closed, open := map[string]bool{}, map[string]bool{}
+	for _, l := range sent {
+		if l.ClosedAt == nil {
+			open[utils.FoldEmail(l.Email)] = true
+			continue
+		}
+		closed[utils.FoldEmail(l.Email)] = true
+	}
+	maps.DeleteFunc(closed, func(address string, _ bool) bool { return open[address] })
+	return closed, nil
 }
 
 // closedAtOnce is how many links Close names in one statement: well within

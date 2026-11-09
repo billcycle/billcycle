@@ -139,22 +139,70 @@ func Leave(ctx context.Context, tx *gorm.DB, customerID, personID uint64) error 
 // have let go.
 func LetGo(ctx context.Context, tx *gorm.DB, c *models.Customer, address, to string, now time.Time) error {
 	key := utils.FoldEmail(address)
-	if slices.ContainsFunc(c.SendTo, func(a string) bool { return utils.FoldEmail(a) == key }) {
-		return nil
-	}
-	var n int64
-	who := tx.Model(&models.Person{}).Select("id").Where("email_key = ?", key)
-	if err := tx.WithContext(ctx).Model(&models.Membership{}).Where("customer_id = ? AND person_id IN (?)", c.ID, who).
-		Count(&n).Error; err != nil {
-		return fmt.Errorf("find whether the address is still one of the customer's people's: %w", err)
-	}
-	if n > 0 {
-		return nil
+	if still, err := reaches(ctx, tx, c, key); err != nil || still {
+		return err
 	}
 	if err := redirect(ctx, tx, c, key, to); err != nil {
 		return err
 	}
 	return links.Close(ctx, tx, c.ID, address, cmp.Or(to, c.Email), now)
+}
+
+// Reopened takes whoever was let go while inv was paid off where it goes, and
+// saves it, both through tx. LetGo leaves a paid invoice's list as it is; one
+// whose money went back to its payer is due again, and its reminders would go
+// to them. Whoever was let go no longer reaches inv's customer and had their
+// link to it closed (links.ClosedTo): another address staff sent it to stays.
+// An invoice that is left with nobody goes where the customer's invoices go
+// now.
+func Reopened(ctx context.Context, tx *gorm.DB, inv *models.Invoice) error {
+	gone, err := links.ClosedTo(ctx, tx, models.LinkInvoice, inv.ID)
+	if err != nil || len(gone) == 0 {
+		return err
+	}
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
+		return fmt.Errorf("read whose invoice is due again: %w", err)
+	}
+	sendTo := make([]string, 0, len(inv.SendTo))
+	for _, address := range inv.SendTo {
+		key := utils.FoldEmail(address)
+		still := !gone[key]
+		if !still {
+			if still, err = reaches(ctx, tx, &c, key); err != nil {
+				return err
+			}
+		}
+		if still {
+			sendTo = append(sendTo, address)
+		}
+	}
+	if len(sendTo) == len(inv.SendTo) {
+		return nil
+	}
+	if len(sendTo) == 0 {
+		sendTo = c.SendTo
+	}
+	inv.SendTo = sendTo
+	if err := tx.WithContext(ctx).Model(inv).Select("send_to").Updates(inv).Error; err != nil {
+		return fmt.Errorf("change where the invoice due again goes: %w", err)
+	}
+	return nil
+}
+
+// reaches is whether the address that folds to key reaches customer c, as
+// LetGo says, read through tx.
+func reaches(ctx context.Context, tx *gorm.DB, c *models.Customer, key string) (bool, error) {
+	if slices.ContainsFunc(c.SendTo, func(a string) bool { return utils.FoldEmail(a) == key }) {
+		return true, nil
+	}
+	var n int64
+	who := tx.Model(&models.Person{}).Select("id").Where("email_key = ?", key)
+	if err := tx.WithContext(ctx).Model(&models.Membership{}).Where("customer_id = ? AND person_id IN (?)", c.ID, who).
+		Count(&n).Error; err != nil {
+		return false, fmt.Errorf("find whether the address is still one of the customer's people's: %w", err)
+	}
+	return n > 0, nil
 }
 
 // redirect takes the address that folds to key off where customer c's open
@@ -164,8 +212,8 @@ func LetGo(ctx context.Context, tx *gorm.DB, c *models.Customer, address, to str
 // The address to takes its place, once, unless it is blank; and one left with
 // nobody goes where c's invoices go now, or for a quote where c's quotes do.
 // A document paid, void or answered keeps its list, the record of where it
-// went, and so does a draft nobody scheduled, as whoever sends it sees where
-// it goes.
+// went, until a paid invoice is due again (Reopened); and so does a draft
+// nobody scheduled, as whoever sends it sees where it goes.
 func redirect(ctx context.Context, tx *gorm.DB, c *models.Customer, key, to string) error {
 	var (
 		invoices []models.Invoice
