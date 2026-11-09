@@ -616,7 +616,9 @@ docker run -d --name billcycle --restart unless-stopped --stop-timeout 30 \
   machine, and to nothing else. Through Docker's port, every request
   comes from the gateway of the container's network (`172.17.0.1` on
   Docker's own bridge), and Docker gives its networks addresses in
-  `172.16.0.0/12` unless told otherwise: hence `TRUSTED_PROXIES`.
+  `172.16.0.0/12` unless told otherwise: hence `TRUSTED_PROXIES`. Publish
+  the port no wider: BillCycle believes the address the proxy passes on
+  for each visitor, so only the proxy may reach it.
 - **`-v /srv/billcycle:/data`** keeps the SQLite database on the machine,
   where [Backups](#backups) can reach it. A volume of Docker's own
   (`-v billcycle-data:/data`) does as well.
