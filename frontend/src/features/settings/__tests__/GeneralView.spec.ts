@@ -8,6 +8,7 @@ import type { Setting, Settings, Value } from "@/features/settings/api";
 import GeneralView from "@/features/settings/GeneralView.vue";
 import { i18n } from "@/i18n";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { type Business, firstStart, useBusinessStore } from "@/stores/business";
 
 const fetchMock = vi.fn<typeof fetch>();
 // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
@@ -297,6 +298,51 @@ describe("Settings › General", () => {
     expect(sent().body).toEqual({ time_zone: "America/Chicago" });
     await hidden;
     expect(source(w, "Time zone")).toBe("Set by Sam Ortiz, Dec 7");
+  });
+
+  it("writes its own times, and the dates' examples, in the zone just saved, without being read again", async () => {
+    // Half past ten at night on the 7th in New York, and the afternoon of the 8th in Auckland.
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    const business = useBusinessStore();
+    business.init("/admin/business");
+    const facts = (time_zone: string): Business => ({
+      name: "Harbor & Pine",
+      email: "billing@harborpine.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.harborpine.example",
+      time_zone,
+      brand: null,
+      portal: firstStart,
+      notice: "",
+      can_pay: false,
+    });
+    business.facts = facts("America/New_York");
+    const by = { at: "2026-12-07T20:15:00Z", by: "Sam Ortiz" };
+    const w = await open(undefined, view({ phone: { changed: by } }));
+    const formats = () => row(w, "Dates").findAll("option")[0]!.text();
+    expect(source(w, "Phone")).toBe("Set by Sam Ortiz, Dec 7");
+    expect(formats()).toBe("Dec 7, 2026");
+
+    await row(w, "Time zone").get("select").setValue("Pacific/Auckland");
+    const dialog = await asking(w);
+    fetchMock
+      .mockResolvedValueOnce(
+        json({
+          changed: ["time_zone"],
+          cleared: [],
+          settings: view({ time_zone: { value: "Pacific/Auckland", changed: by }, phone: { changed: by } }),
+        }),
+      )
+      .mockResolvedValueOnce(json(facts("Pacific/Auckland")));
+    const hidden = new Promise((resolve) => dialog.addEventListener("hidden.bs.modal", resolve, { once: true }));
+    dialog.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    await hidden;
+    expect(JSON.parse(fetchMock.mock.calls.at(-2)![1]!.body as string)).toEqual({ time_zone: "Pacific/Auckland" });
+    expect(String(fetchMock.mock.calls.at(-1)![0])).toBe("/api/v1/admin/business");
+    expect(source(w, "Phone")).toBe("Set by Sam Ortiz, Dec 8");
+    expect(formats()).toBe("Dec 8, 2026");
   });
 
   it("leaves the time zone as it was when the window is put aside", async () => {

@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import type { HistoryEntry } from "@/features/invoices/api";
 import type { Standing } from "@/features/quotes/api";
-import { calendarDay, dayAndTime, daysApart, localDay } from "@/utils/dates";
+import { businessDay, calendarDay, dayAndTime, daysApart } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // Where it stands, as the drawing's timeline: what was done with a quote, the latest first. It was written by somebody;
@@ -27,14 +27,14 @@ function to(e: HistoryEntry): string {
     : (all[0] ?? "");
 }
 
-// left is how long a quote had when it was reminded of it: from the day the reminder went, where the browser is, to
-// its last day.
+// left is how long a quote had when it was reminded of it: from the day the reminder went, where the business is, as its
+// last day is a day there, to that day.
 function left(e: HistoryEntry): string {
   const until = text(e.details.valid_until);
   if (!until) {
     return "";
   }
-  const n = daysApart(localDay(e.occurred_at), until);
+  const n = daysApart(businessDay(e.occurred_at), until);
   return n === 7 ? t("quotes.stands.week") : t("quotes.stands.left", { n: Math.max(n, 0) }, Math.max(n, 0));
 }
 

@@ -184,7 +184,8 @@ export function useSettingsForm(section: SectionName): SettingsForm {
       cleared.value = saved.cleared;
       answered.value = saved.answered ?? [];
       fill();
-      // The business's name and how to reach it are General's, and the feet of pages show them.
+      // The business's name, how to reach it and its time zone are General's: the feet of pages say the first two, and
+      // every time is written in the last.
       if (section === "general") {
         void business.refresh();
       }

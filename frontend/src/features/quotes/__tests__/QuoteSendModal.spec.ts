@@ -129,6 +129,7 @@ describe("the quote's send window", () => {
       phone: "",
       version: "",
       site: "",
+      time_zone: "",
       brand: null,
       portal: { ...firstStart, approve_from_link: fromLink },
       notice: "",

@@ -14,10 +14,10 @@ import { startSentence } from "@/utils/words";
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
 // staff or BillCycle itself and plainly for the customer, and what they did, with a dot coloured as every timeline of
 // entries colours it (entryTone). A draft invoice is said by what it comes to, and a sent one by its number; each by
-// what it is for when it says. A quote is said by its number, which it has from its first save. A number is kept
-// whole on its line, as drawn. A send later is said by when it goes, as a day and a time where the business is; an
-// invitation or a sign-in link by the address it went to; a payment by its number, what it came to and how it came, as
-// Activity says it; a subscription by its name, and the day the action names; a credit note by its number.
+// what it is for when it says. A quote is said by its number, which it has from its first save. A number is kept whole
+// on its line, as drawn. A send later is said by the day and time it goes; an invitation or a sign-in link by the
+// address it went to; a payment by its number, what it came to and how it came, as Activity says it; a subscription by
+// its name, and the day the action names; a credit note by its number.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
 const projectWords = useProjectWords();

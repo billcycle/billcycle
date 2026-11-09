@@ -70,9 +70,10 @@ type Upcoming struct {
 	Customer models.Customer
 }
 
-// Local is t as a day and a time where the business is (LocalTime): how the
-// pages write when a send goes, which is chosen in the business's time
-// whatever the browser's.
+// Local is t as a day and a time where the business is (LocalTime), as when
+// a send goes is chosen, whoever chooses it. The pages write it in the zone
+// they show times in, which is the business's unless whoever is signed in
+// chose another.
 func (s *Service) Local(t time.Time) string { return t.In(s.zone()).Format(LocalTime) }
 
 // Schedule sets the draft with id to be sent at in.At, with the email in, and

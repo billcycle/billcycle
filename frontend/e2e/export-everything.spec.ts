@@ -62,7 +62,7 @@ function unzip(zip: Buffer): Map<string, Buffer> {
 }
 
 // listed is the line under an export's name in its place under Earlier exports: the day it was made, who started it,
-// and until when it is kept, which is this time tomorrow (or tonight, on the day the clocks go back).
+// and until when it is kept, which is this time tomorrow, and later today once midnight has passed since.
 function listed(place: Locator): Locator {
   return place.locator("div.text-body-secondary");
 }

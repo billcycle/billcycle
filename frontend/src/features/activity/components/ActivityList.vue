@@ -30,7 +30,7 @@ interface Shown {
   to: RouteLocationRaw;
 }
 
-// Each day the entries fall on in the browser's zone, with its entries in the order they came.
+// Each day the entries fall on in the zone shown, with its entries in the order they came.
 const days = computed(() => {
   const out: { day: string; heading: string; entries: Shown[] }[] = [];
   for (const e of props.entries) {

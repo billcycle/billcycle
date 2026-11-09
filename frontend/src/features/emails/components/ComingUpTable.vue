@@ -8,8 +8,8 @@ import { calendarDay, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // What BillCycle will send in the next 14 days, as the drawing's Coming up lists it: when each goes, what it is, who
-// it is to and what for, and how many emails it sends. That is the invoices scheduled to be sent, each at a day and a
-// time where the business is; the reminders that go out on their own, a row for each day's step: the reminder before
+// it is to and what for, and how many emails it sends. That is the invoices scheduled to be sent, each at the day and
+// time chosen for it; the reminders that go out on their own, a row for each day's step: the reminder before
 // the due date, or the overdue email after it, naming the invoice when there is one ("Reminder", "Copperline
 // Logistics, INV-2026-0402, due Dec 15") and counting them when there are several ("Reminders", "10 invoices due
 // Dec 16"); and the subscriptions' runs that email their invoices, a row for each day, naming the customer and what the

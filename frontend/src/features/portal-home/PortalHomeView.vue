@@ -120,12 +120,12 @@ function subLine(s: Sub): string {
     amount: subWords.amount(s.amount, s.currency),
     every: subWords.everyAfter({ every_count: s.every_count, every_unit: s.every_unit, on_day: 0 }),
   };
-  const year = new Date(Number(account.billing!.today.slice(0, 4)), 0, 1);
+  const today = account.billing!.today;
   if (s.cancelled) {
-    return t("portalHome.subEnds", { ...said, day: calendarDay(s.cancelled.ends_on, year) });
+    return t("portalHome.subEnds", { ...said, day: calendarDay(s.cancelled.ends_on, today) });
   }
   if (s.next) {
-    const day = calendarDay(s.next.on, year);
+    const day = calendarDay(s.next.on, today);
     return s.status === "scheduled"
       ? t("portalHome.subFirst", { ...said, day })
       : t("portalHome.subNext", { ...said, day });
@@ -152,7 +152,6 @@ watch(
   },
   { immediate: true },
 );
-const thisYear = (): Date => new Date(Number((account.billing?.today ?? "").slice(0, 4)), 0, 1);
 type Coming = NonNullable<typeof coming.value>;
 // each is what each invoice bills before tax, for how long: "$79.00 a month".
 const each = (s: Coming): string => subWords.amountPer(s.amount, s.currency, { ...s, on_day: 0 });
@@ -171,7 +170,7 @@ const firstBills = computed(() => {
     ),
   };
   return s.quote
-    ? t("portalHome.firstBillsQuote", { ...said, day: calendarDay(s.quote.approved_on, thisYear()) })
+    ? t("portalHome.firstBillsQuote", { ...said, day: calendarDay(s.quote.approved_on, account.billing?.today) })
     : t("portalHome.firstBillsSetup", said);
 });
 interface Step {
@@ -535,7 +534,7 @@ const outlook = computed(() => {
                   {{
                     t("portalHome.quoteApproved", {
                       number: q.number,
-                      day: calendarDay(q.approved_on, thisYear()),
+                      day: calendarDay(q.approved_on, account.billing?.today),
                       name: q.approved_by,
                     })
                   }}

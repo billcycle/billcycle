@@ -41,10 +41,10 @@ function addDays(day: string, n: number): string {
   return new Date(Date.UTC(year!, month! - 1, date! + n)).toISOString().slice(0, 10);
 }
 
-// thisDay is today where the browser is, as it names a file it saves: 2026-12-07.
+// thisDay is today where the business is, as the page names a file it saves by it: 2026-12-07. The shared server's
+// business is in UTC, wherever the browser is.
 function thisDay(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return new Date().toISOString().slice(0, 10);
 }
 
 // customer adds a customer of the test's own, called after mine, with more of their details, and answers their slug,

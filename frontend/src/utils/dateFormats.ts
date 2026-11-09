@@ -5,20 +5,20 @@
 export const DATE_FORMATS = ["month_day_year", "day_month_year", "numeric", "iso"] as const;
 export type DateFormat = (typeof DATE_FORMATS)[number];
 
-// writeDate is a day written the way given: "Dec 7, 2026", "7 Dec 2026", "12/07/2026" or "2026-12-07". The day is the
-// one d falls on in the browser's time zone. The month's short name is America's in both the first two ways ("Sep",
-// where Britain now writes "Sept"), so the two differ only in their order.
-export function writeDate(format: string, d: Date): string {
-  const month = new Intl.DateTimeFormat("en-US", { month: "short" }).format(d);
-  const two = (n: number) => String(n).padStart(2, "0");
+// writeDate is a day the server sends as a date alone ("2026-12-07") written the way given: "Dec 7, 2026", "7 Dec 2026",
+// "12/07/2026" or "2026-12-07". The month's short name is America's in both the first two ways ("Sep", where Britain now
+// writes "Sept"), so the two differ only in their order.
+export function writeDate(format: string, day: string): string {
+  const [year = "", month = "", date = ""] = day.split("-");
+  const name = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" }).format(new Date(`${day}T00:00Z`));
   switch (format) {
     case "day_month_year":
-      return `${d.getDate()} ${month} ${d.getFullYear()}`;
+      return `${Number(date)} ${name} ${year}`;
     case "numeric":
-      return `${two(d.getMonth() + 1)}/${two(d.getDate())}/${d.getFullYear()}`;
+      return `${month}/${date}/${year}`;
     case "iso":
-      return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+      return day;
     default:
-      return `${month} ${d.getDate()}, ${d.getFullYear()}`;
+      return `${name} ${Number(date)}, ${year}`;
   }
 }

@@ -16,6 +16,7 @@ import type {
 } from "@/features/settings/api";
 import ServerView from "@/features/settings/ServerView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { setBusinessZone } from "@/utils/dates";
 
 // The tests run at 5 PM on Dec 7 wherever they run, so that the times read the same in every time zone. The page's
 // look every minute runs on the same clock.
@@ -883,6 +884,74 @@ describe("Settings › Server", () => {
       log_level: "info",
       debug_for: "1h",
     });
+  });
+
+  it("tells today from yesterday and tomorrow by the day where the business is, wherever the browser is", async () => {
+    // Half past ten at night on the 7th in New York, and nine in the morning of the 8th in Kolkata.
+    vi.setSystemTime(new Date("2026-12-08T03:30:00Z"));
+    const stamp = { at: "2026-12-07T14:40:00Z", by: "Sam Ortiz" };
+    const late = worker("cleanup", {
+      state: "danger",
+      last_run_at: "2026-12-08T03:00:00Z",
+      failing_since: "2026-12-07T14:40:00Z",
+      problem: "delete ended sessions: database is locked",
+    });
+    const w = await open(
+      admin,
+      report({ workers: [late], health: { mail: "ok", server: "danger" } }),
+      view(
+        { log_level: { value: "debug", changed: stamp }, debug_for: { value: "24h", changed: stamp } },
+        "2026-12-08T14:40:00Z",
+      ),
+    );
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    const said = () => [
+      items(w, "Workers")[0]!.split(" | ").slice(2, 4).join(" | "),
+      row(w, "Log level").get(".form-text").text(),
+    ];
+    expect(said()).toEqual([
+      "Last run today, 10:00 PM | Failing since 9:40 AM",
+      "Goes back to info on Dec 8 at 9:40 AM.",
+    ]);
+    setBusinessZone("Asia/Kolkata");
+    await flushPromises();
+    expect(said()).toEqual([
+      "Last run today, 8:30 AM | Failing since yesterday, 8:10 PM",
+      "Goes back to info at 8:10 PM.",
+    ]);
+  });
+
+  it("says when each daily worker runs in the zone somebody chose to see times in, beside when it last did", async () => {
+    vi.setSystemTime(new Date("2026-12-08T15:00:00Z"));
+    const ran = (name: string, last_run_at: string) => worker(name, { last_run_at, count: 0 });
+    const daily = [
+      ran("subscriptions", "2026-12-08T11:00:00Z"),
+      ran("milestones", "2026-12-08T11:00:00Z"),
+      ran("domain_check", "2026-12-08T11:00:00Z"),
+      ran("autopay", "2026-12-08T12:00:00Z"),
+      ran("reminders", "2026-12-08T12:00:00Z"),
+      ran("card_expiry", "2026-12-08T14:00:00Z"),
+    ];
+    const w = await open({ ...admin, time_zone: "America/Chicago" }, report({ workers: daily }));
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    const said = () =>
+      items(w, "Workers").map((line) => {
+        const [name, what, last] = line.split(" | ");
+        return [name, what!.slice(what!.indexOf("Daily at")), last];
+      });
+    expect(said()).toEqual([
+      ["Subscriptions", "Daily at 5:00 AM.", "Last run today, 5:00 AM"],
+      ["Milestones", "Daily at 5:00 AM.", "Last run today, 5:00 AM"],
+      ["Domain check", "Daily at 5:00 AM.", "Last run today, 5:00 AM"],
+      ["Autopay", "Daily at 6:00 AM.", "Last run today, 6:00 AM"],
+      ["Reminders and late fees", "Daily at 6:00 AM.", "Last run today, 6:00 AM"],
+      ["Card expiry", "Daily at 8:00 AM.", "Last run today, 8:00 AM"],
+    ]);
+    useAdminSessionStore().changed({ time_zone: "" });
+    await flushPromises();
+    expect(said()[0]).toEqual(["Subscriptions", "Daily at 6:00 AM.", "Last run today, 6:00 AM"]);
   });
 
   it("says debug that lasts a day ends tomorrow, and how long it lasted once changed", async () => {

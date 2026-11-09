@@ -134,12 +134,13 @@ function addDays(day: string, n: number): string {
   return new Date(Date.UTC(year!, month! - 1, date! + n)).toISOString().slice(0, 10);
 }
 
-// shown is a day as a page writes it beside others: "Dec 29", with its year when that is not this year's.
+// shown is a day as a page writes it beside others: "Dec 29", with its year when that is not this year's where the
+// business is, which is in UTC.
 const shown = (day: string): string =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
-    year: Number(day.slice(0, 4)) === new Date().getFullYear() ? undefined : "numeric",
+    year: Number(day.slice(0, 4)) === new Date().getUTCFullYear() ? undefined : "numeric",
     timeZone: "UTC",
   });
 // monthDay is a day as the line of an entry writes it, never with its year: "Dec 29".

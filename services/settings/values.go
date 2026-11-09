@@ -123,7 +123,8 @@ type General struct {
 
 	// TimeZone is the zone every time of day follows, by its IANA name: a
 	// due date ends at its midnight, the morning's work runs at its hours,
-	// and every time BillCycle shows is in it.
+	// and every time BillCycle shows is in it, but to staff who chose to see
+	// them in another (models.Staff.TimeZone).
 	TimeZone string `setting:"time_zone,required"`
 	// DateFormat is how dates are written in English, one of DateFormats.
 	// Each other language writes them its own way.
@@ -1458,7 +1459,7 @@ func checkGeneral(g General) error {
 	if g.Website != "" && !isWebsite(g.Website) {
 		return invalid(SectionGeneral, "website", "%s must be an address, such as example.com.")
 	}
-	if !isZone(g.TimeZone) {
+	if !IsZone(g.TimeZone) {
 		return invalid(SectionGeneral, "time_zone", "%s must be one by its name, such as America/New_York.")
 	}
 	// In the order the page shows them, so an edit with two mistakes is
@@ -2227,9 +2228,11 @@ func isLabels(s string) bool {
 	return true
 }
 
-// isZone reports whether name is a time zone by its IANA name. Go loads an
-// empty name and "Local" as zones of their own, which are not a business's.
-func isZone(name string) bool {
+// IsZone reports whether name is a time zone by its IANA name, as the
+// business's must be and as the one somebody on staff chooses for themselves
+// must. Go loads an empty name and "Local" as zones of their own, which are
+// the server's and nobody's choice.
+func IsZone(name string) bool {
 	if name == "" || name == "Local" {
 		return false
 	}

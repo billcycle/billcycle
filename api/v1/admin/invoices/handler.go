@@ -259,11 +259,10 @@ type draftResponse struct {
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
-// as a day and time where the business is (2026-12-09T08:00), which is how
-// the pages write it, whatever the browser's time; who scheduled it, and the
-// addresses its email goes to. A send that could not be made says when it
-// found so, FailedAt, and why, in the words the send was refused with; both
-// are empty on a send still waiting.
+// as a day and time where the business is (2026-12-09T08:00), as it was
+// chosen; who scheduled it, and the addresses its email goes to. A send that
+// could not be made says when it found so, FailedAt, and why, in the words
+// the send was refused with; both are empty on a send still waiting.
 type scheduleResponse struct {
 	SendAt      time.Time  `json:"send_at"`
 	Local       string     `json:"local"`

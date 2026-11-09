@@ -10,6 +10,7 @@ const facts = {
   phone: "",
   version: "1.0.0",
   site: "billing.fjord.example",
+  time_zone: "",
   brand: null,
   portal: firstStart,
   notice: "",

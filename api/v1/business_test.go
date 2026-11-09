@@ -30,18 +30,19 @@ import (
 )
 
 type businessBody struct {
-	Name    string `json:"name"`
-	Email   string `json:"email"`
-	Phone   string `json:"phone"`
-	Version string `json:"version"`
-	Site    string `json:"site"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Phone    string `json:"phone"`
+	Version  string `json:"version"`
+	Site     string `json:"site"`
+	TimeZone string `json:"time_zone"`
 }
 
-// The foot of every page asks for the business's name and how to reach it,
-// and the version running, with no credential: the site's pages ask the
-// site's API and admin's pages admin's, and both say the same. Before setup
-// names the business there is only the version to show, and the address
-// customers sign in at.
+// Every page asks for the business's name and how to reach it, the time zone
+// it writes its times in, and the version running, with no credential: the
+// site's pages ask the site's API and admin's pages admin's, and both say the
+// same. Before setup names the business there is only the version to show, and
+// the address customers sign in at, and the zone is UTC.
 func TestBusiness(t *testing.T) {
 	a := newAPIFor(t, config.Config{App: config.AppConfig{
 		PublicURL: "http://localhost:8080", MailSender: config.MailLog, Version: "0.1.0",
@@ -54,7 +55,8 @@ func TestBusiness(t *testing.T) {
 	}
 
 	for _, path := range []string{"/api/v1/business", "/api/v1/admin/business"} {
-		if got, want := facts(path), (businessBody{Version: "0.1.0", Site: "localhost:8080"}); got != want {
+		want := businessBody{Version: "0.1.0", Site: "localhost:8080", TimeZone: "UTC"}
+		if got := facts(path); got != want {
 			t.Fatalf("GET %s before setup = %+v, want %+v", path, got, want)
 		}
 	}
@@ -68,7 +70,7 @@ func TestBusiness(t *testing.T) {
 		}}), http.StatusOK, "")
 	want := businessBody{
 		Name: "Larkspur Studio", Email: "accounts@larkspur.example", Phone: "(802) 555-0188", Version: "0.1.0",
-		Site: "localhost:8080",
+		Site: "localhost:8080", TimeZone: "America/New_York",
 	}
 	for _, path := range []string{"/api/v1/business", "/api/v1/admin/business"} {
 		if got := facts(path); got != want {

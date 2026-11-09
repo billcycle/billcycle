@@ -34,12 +34,12 @@ import { mailDate, wallMailDate } from "@/utils/dates";
 // PDF.
 //
 // A reminder, a scheduled invoice, a subscription's run or a quote's reminder Coming up lists opens here too, as it
-// will be sent, with today's figures: dated when it goes where the business is, and badged Scheduled, as the drawing
-// heads it. Its link is made only when it goes, one for each address it goes to, so its button leads nowhere either,
-// and the head says so, and how many addresses it goes to past the one it names. A scheduled invoice, and a run's
-// invoice, take their number when they go, so the email names the number it would take now, and the head says that too.
-// A scheduled invoice leads to its draft, for a role that may change one, a run to its subscription, a reminder to its
-// invoice, and a quote's reminder to its quote.
+// will be sent, with today's figures: dated when it goes, and badged Scheduled, as the drawing heads it. Its link is
+// made only when it goes, one for each address it goes to, so its button leads nowhere either, and the head says so,
+// and how many addresses it goes to past the one it names. A scheduled invoice, and a run's invoice, take their number
+// when they go, so the email names the number it would take now, and the head says that too. A scheduled invoice leads
+// to its draft, for a role that may change one, a run to its subscription, a reminder to its invoice, and a quote's
+// reminder to its quote.
 const { t } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();

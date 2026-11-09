@@ -157,6 +157,10 @@ type StaffResponse struct {
 	// profile to say; null for a local account.
 	Source         string  `json:"source"`
 	DirectoryGroup *string `json:"directory_group"`
+	// TimeZone is the zone they chose to see times in, by its IANA name, ""
+	// for the business's (businessResponse): the interface writes every time
+	// in admin in it.
+	TimeZone string `json:"time_zone"`
 	// PasswordChangedAt is when they last chose a password, for the
 	// profile; null before they have.
 	PasswordChangedAt *time.Time `json:"password_changed_at"`
@@ -225,7 +229,8 @@ func newSessionResponse(p *staff.Principal, two staff.TwoStep, rules staff.Rules
 	out := StaffResponse{
 		ID: p.Staff.ID, Username: p.Staff.Username, Name: p.Staff.Name, Email: p.Staff.Email, Role: p.Staff.Role,
 		Permissions: make([]string, 0, len(perms)), Source: p.Staff.Source, DirectoryGroup: p.Staff.DirectoryGroup,
-		PasswordChangedAt: p.Staff.PasswordChangedAt, MustChoosePassword: p.Staff.MustChoosePassword(),
+		TimeZone: p.Staff.TimeZone, PasswordChangedAt: p.Staff.PasswordChangedAt,
+		MustChoosePassword: p.Staff.MustChoosePassword(),
 		TwoStep: twoStepResponse{
 			On: two.On, By: two.By, SetUp: two.SetUp, BackupCodesLeft: two.BackupCodesLeft, Needs: p.Needs(),
 		},

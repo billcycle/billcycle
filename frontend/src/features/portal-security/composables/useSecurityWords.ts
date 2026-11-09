@@ -2,7 +2,7 @@
 import { useI18n } from "vue-i18n";
 
 import type { PortalDevice } from "@/features/portal-security/api";
-import { dayAndTime, timeOfDay } from "@/utils/dates";
+import { dayAndTime, daysAgo, timeOfDay } from "@/utils/dates";
 
 // The words Signing in writes of when and of devices.
 export function useSecurityWords() {
@@ -11,8 +11,7 @@ export function useSecurityWords() {
   // moment is a moment as a sentence puts it after "signed in" or "set": "today at 9:02 AM", "yesterday at 4:05 PM", and
   // before that the day and time, "Dec 4, 7:12 PM".
   function moment(iso: string, now = new Date()): string {
-    const d = new Date(iso);
-    const days = Math.round((dayOf(now) - dayOf(d)) / 86_400_000);
+    const days = daysAgo(iso, now);
     if (days === 0) {
       return t("portalSecurity.todayAt", { time: timeOfDay(iso) });
     }
@@ -42,9 +41,4 @@ export function useSecurityWords() {
   }
 
   return { moment, deviceName, deviceIcon };
-}
-
-// dayOf is the start of a moment's day, where the browser is.
-function dayOf(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/api/http";
 import type { Draft, Email, Later, Outgoing, Sent } from "@/features/invoices/api";
 import SendModal from "@/features/invoices/components/SendModal.vue";
+import { setBusinessZone, setChosenZone } from "@/utils/dates";
 
 import { draft, schedule, sentInvoice } from "./invoices";
 
@@ -412,6 +413,25 @@ describe("sending later", () => {
       "Choose a day and time…",
     ]);
     expect(win().findAll(".dropdown-divider")).toHaveLength(1);
+  });
+
+  it("writes its times in the zone somebody chose to see them in, and chooses them where the business is", async () => {
+    setBusinessZone("America/New_York");
+    setChosenZone("America/Chicago");
+    const { schedules } = await open({ later: { sendsAt: "2026-12-11T09:30" } });
+    expect(menu()).toEqual([
+      "Tomorrow morning · Wed, Dec 9, 7:00 AM",
+      "Monday morning · Mon, Dec 14, 7:00 AM",
+      "Choose a day and time…",
+    ]);
+    expect(win().get(".alert-info").text()).toContain("Scheduled to be sent Fri, Dec 11, 8:30 AM.");
+    // The fields are the business's day and time, which the line under them says.
+    await item("Choose a day and time").trigger("click");
+    await flushPromises();
+    expect([day().element.value, time().element.value]).toEqual(["2026-12-11", "09:30"]);
+    expect(win().get("fieldset .form-text").text()).toBe("Eastern time, where the business is.");
+    await submit();
+    expect(schedules).toHaveBeenCalledWith(expect.objectContaining({ at: "2026-12-11T09:30" }));
   });
 
   it("schedules the email as it was changed from the menu, and says so once the window has closed", async () => {

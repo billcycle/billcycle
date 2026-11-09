@@ -166,7 +166,7 @@ const palNext = computed(() => {
   const said = {
     pays: pays.value,
     amount: money(total + fee, next.x.currency, locale.value),
-    day: calendarDay(next.day, new Date(Number(today.value.slice(0, 4)), 0, 1)),
+    day: calendarDay(next.day, today.value),
   };
   return fee > 0
     ? t("portalMethods.payPalPaysFee", { ...said, fee: feeTerms(percent, fixed, next.x.currency, locale.value) })

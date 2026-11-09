@@ -52,10 +52,7 @@ export function useInvoiceWords() {
 
   // day is a day the server sends as 2026-12-31, as documents in English write it, the way Settings › General has
   // chosen: "Dec 31, 2026".
-  const day = (d: string, format: string): string => {
-    const [y, m, n] = d.split("-").map(Number);
-    return y && m && n ? writeDate(format, new Date(y, m - 1, n)) : d;
-  };
+  const day = (d: string, format: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? writeDate(format, d) : d);
 
   // amount is an amount in minor units of the invoice's currency: "$1,156.25".
   const amount = (minor: number, currency: string): string => money(minor, currency, locale.value);

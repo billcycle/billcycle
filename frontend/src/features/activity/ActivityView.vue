@@ -24,7 +24,7 @@ import ActivityList from "@/features/activity/components/ActivityList.vue";
 import EntryPanel from "@/features/activity/components/EntryPanel.vue";
 import { useEntryWords } from "@/features/activity/composables/useEntryWords";
 import { csv, download } from "@/utils/csv";
-import { localDay, localTime } from "@/utils/dates";
+import { localDay, localTime, periodStart } from "@/utils/dates";
 import { upperFirst } from "@/utils/words";
 
 // Activity: who did what and when, staff, customers and BillCycle itself, the newest first, so that anybody asking why
@@ -35,7 +35,8 @@ import { upperFirst } from "@/utils/words";
 // The filters are in the page's address (?who=sortiz&what=settings&when=last7&q=…), so that a filtered list can be
 // sent as a link, and so can a customer's whole trail, which their page leads to (?customer=…&when=any) and which the
 // line over the list names. When is the last 30 days unless it says otherwise, as the drawing has it, and "any" is any
-// time, as Emails offers it. An entry opened beside the list is in the address too (?entry=), so that Back closes it.
+// time, as Emails offers it; each period is of whole days, as the list is under theirs (periodStart). An entry opened
+// beside the list is in the address too (?entry=), so that Back closes it.
 //
 // Export CSV gives every entry the filters choose, in the page's words, read a few hundred at a time.
 const { t, te, locale } = useI18n();
@@ -98,25 +99,12 @@ watch(q, (now) => {
 });
 onBeforeUnmount(() => clearTimeout(typing));
 
-function since(w: When, now = new Date()): string | undefined {
-  const day = 86_400_000;
-  switch (w) {
-    case "last7":
-      return new Date(now.getTime() - 7 * day).toISOString();
-    case "last30":
-      return new Date(now.getTime() - 30 * day).toISOString();
-    case "thisYear":
-      return new Date(now.getFullYear(), 0, 1).toISOString();
-    default:
-      return undefined;
-  }
-}
 const filter = (): Filter => ({
   who: who.value,
   area: what.value,
   customer: customer.value,
   q: q.value,
-  since: since(when.value),
+  since: periodStart(when.value),
 });
 
 const offset = ref(0);
@@ -127,8 +115,9 @@ onMounted(() => {
   void list.load();
   void choices.load();
 });
-// A new filter starts at the first page, which is read once, whether or not the page changed.
-watch([who, what, customer, q, when], () => {
+// A new filter starts at the first page, which is read once, whether or not the page changed; and so does a period that
+// begins at another moment, as it does once the page is told the time zone its days are in.
+watch([who, what, customer, q, when, () => periodStart(when.value)], () => {
   if (offset.value === 0) {
     void list.load();
   } else {

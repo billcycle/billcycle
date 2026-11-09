@@ -13,6 +13,7 @@ import SetupMail from "@/features/setup/components/SetupMail.vue";
 import SetupPayments from "@/features/setup/components/SetupPayments.vue";
 import SetupView from "@/features/setup/SetupView.vue";
 import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
+import { setBusinessZone } from "@/utils/dates";
 
 // The server, as each test has it answer: a call is answered by the next answer given for its method and path, and a
 // call nothing answers fails the test. The password is checked once typing pauses, on a clock the tests keep.
@@ -532,6 +533,16 @@ describe("setting BillCycle up", () => {
     expect(router.currentRoute.value.name).toBe("admin-sign-in");
   });
 
+  it.each(["UTC", "Asia/Kolkata"])(
+    "says until when it is open by the browser's clock, whatever zone the server says before one is chosen (%s)",
+    async (zone) => {
+      const w = await open();
+      setBusinessZone(zone);
+      await flushPromises();
+      expect(said(w.get(".badge").text())).toBe("Open until 10:42 AM");
+    },
+  );
+
   it("names a database in a file without a server", async () => {
     const w = await open(empty({ database: { engine: "sqlite", name: "billcycle.db", host: "" } }));
     expect(database(w)).toEqual([
@@ -747,6 +758,22 @@ describe("sending mail, as setup asks for it", () => {
     expect(said(w.get(".alert-success").text())).toMatch(
       /^Written to the server's log at .+, as MAIL_SENDER=log is set/,
     );
+  });
+
+  it("says when by the business's clock, now that it keeps a time zone, wherever the browser is", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: new Date("2026-12-07T15:42:00Z") });
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupMail);
+    setBusinessZone("Asia/Kolkata");
+    for (const [test, says] of [
+      [tested({ log: true }), "Written to the server's log at 9:12 PM, "],
+      [tested({ server: "smtp.harborpine.example:587" }), "The mail server took the test at 9:12 PM. "],
+    ] as const) {
+      answer("POST /admin/settings/mail/tests", test);
+      await button(w, "Send test").trigger("click");
+      await flushPromises();
+      expect(said(w.get(".alert-success").text())).toContain(says);
+    }
   });
 
   it("leaves whichever half of Send as is the business's own to follow the business", async () => {

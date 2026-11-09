@@ -26,7 +26,7 @@ import { useToastsStore } from "@/stores/toasts";
 // (/profile/two-step), as the drawing has it: the address opens it, and closing it goes back to the profile's. While
 // two-step sign-in is off there is nothing to set up, and the address is the profile's.
 //
-// The drawing's language and time zone join with the choice of them.
+// The drawing's language joins with the choice of one.
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const route = useRoute();

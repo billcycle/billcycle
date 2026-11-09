@@ -37,16 +37,7 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
-import {
-  calendarDay,
-  daysApart,
-  fromToday,
-  localDay,
-  longDay,
-  monthAndYear,
-  monthName,
-  timeOfDay,
-} from "@/utils/dates";
+import { calendarDay, daysAgo, fromToday, longDay, monthAndYear, monthName, shortDay, timeOfDay } from "@/utils/dates";
 
 // One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
 // the subscriptions; its name with where it stands, and what it bills before tax and how often, since when; the
@@ -162,7 +153,7 @@ const charges = computed(() => {
     amount: amount(next.total + fee),
     method: autopayWords.method(a.method),
     fee: terms,
-    day: calendarDay(next.due_on, new Date(Number(one.today.slice(0, 4)), 0, 1)),
+    day: calendarDay(next.due_on, one.today),
   };
   if (fee <= 0) {
     return t(`portalAutopay.willCharge.${a.charge_on}`, said);
@@ -201,21 +192,21 @@ const owed = computed(() =>
 const cancelling = ref(false);
 const changing = ref(false);
 const keeping = ref(false);
-// cancelledNotice is what the notice over a cancelled one says: when it was cancelled, by the day as the person's own
-// clock has it; the day it runs to; and that nothing more comes, with the business told.
+// cancelledNotice is what the notice over a cancelled one says: when it was cancelled, by the day where the business is;
+// the day it runs to; and that nothing more comes, with the business told.
 const cancelledNotice = computed(() => {
   const x = cancelled.value;
   if (!x) {
     return { head: "", body: "" };
   }
   const time = timeOfDay(x.at);
-  const ago = daysApart(localDay(x.at), localDay(new Date().toISOString()));
+  const ago = daysAgo(x.at);
   const head =
     ago === 0
       ? t("portalSubscriptions.cancelledToday", { time })
       : ago === 1
         ? t("portalSubscriptions.cancelledYesterday", { time })
-        : t("portalSubscriptions.cancelledOn", { day: calendarDay(localDay(x.at)), time });
+        : t("portalSubscriptions.cancelledOn", { day: shortDay(x.at), time });
   const runs = { ends: longDay(x.ends_on), period: period.value };
   const told = owed.value ? "portalSubscriptions.toldOwed" : "portalSubscriptions.told";
   return {

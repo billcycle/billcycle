@@ -16,6 +16,7 @@ import { firstStart, useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
+import { setBusinessZone } from "@/utils/dates";
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -80,6 +81,7 @@ async function open(answers: Answers, at = "/subscriptions/7", me: PortalSession
     phone: "",
     version: "1.0.0",
     site: "billing.fjord.example",
+    time_zone: "",
     brand: null,
     portal: firstStart,
     notice: "",
@@ -748,6 +750,24 @@ describe("cancelling a subscription in the portal", () => {
     expect(wrapper!.get("[data-test=next] .card-body").text()).toBe(
       "Ends December 31, 2026No more invoicesThe January invoice of $950.00 is not sent.",
     );
+  });
+
+  it("says when it was cancelled by the business's clock, wherever whoever reads it is", async () => {
+    // Nine in the evening of the 13th in New York, and half past seven in the morning of the 14th in Kolkata.
+    vi.setSystemTime(new Date("2026-12-14T02:00:00Z"));
+    const cancelled = { at: "2026-12-13T13:40:00Z", ends_on: "2026-12-31" };
+    await open({ "GET /portal/subscriptions/7": { ...cancelledPage, cancelled } });
+    const head = () => wrapper!.get(".alert-warning b").text();
+    setBusinessZone("America/New_York");
+    await flushPromises();
+    expect(head()).toBe("You cancelled this subscription today at 8:40 AM.");
+    setBusinessZone("Asia/Kolkata");
+    await flushPromises();
+    expect(head()).toBe("You cancelled this subscription yesterday at 7:10 PM.");
+    vi.setSystemTime(new Date("2026-12-16T02:00:00Z"));
+    setBusinessZone("Pacific/Auckland");
+    await flushPromises();
+    expect(head()).toBe("You cancelled this subscription on Dec 14 at 2:40 AM.");
   });
 
   it("keeps it, once cancelled, and says so; and says why it could not", async () => {

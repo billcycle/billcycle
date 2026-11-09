@@ -16,6 +16,7 @@ package v1_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -130,6 +131,74 @@ func TestAnotherEmailAddressAsksForThePasswordAgain(t *testing.T) {
 	}
 	if n := a.rows(&models.Email{}); n != emails {
 		t.Fatalf("%d emails, want the %d there were: nobody is written to about it", n, emails)
+	}
+}
+
+// Somebody sees admin's times in the business's zone until they choose
+// another, whatever their role: the session says which, wherever they are
+// signed in, and a change that says nothing of it leaves it. What the server
+// does not know is refused under its name, and the business's own zone, which
+// everybody else sees times in, stays what it is.
+func TestTheTimeZoneSomebodySeesTimesIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("lchen", "Lee Chen", models.RoleViewer, leePassword)
+	elsewhere := a.signIn("lchen", leePassword, phoneUA)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	type zoned struct {
+		TimeZone *string `json:"time_zone"`
+	}
+	said := func(rec *httptest.ResponseRecorder, z *string) string {
+		t.Helper()
+		expect(t, rec, http.StatusOK, "")
+		if z == nil {
+			t.Fatalf("no time zone in %s", rec.Body)
+		}
+		return *z
+	}
+	session := func(cookie *http.Cookie) string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: cookie})
+		return said(rec, decode[struct {
+			Staff zoned `json:"staff"`
+		}](t, rec).Staff.TimeZone)
+	}
+	if got := session(lee); got != "" {
+		t.Fatalf("a new account sees times in %q, want the business's", got)
+	}
+
+	const name, email = "Lee Chen", "lchen@harborpine.example"
+	tests := []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"another", map[string]any{"name": name, "email": email, "time_zone": "America/Chicago"}, "America/Chicago"},
+		{"left out", map[string]any{"name": name, "email": email}, "America/Chicago"},
+		{"null, which says nothing either", map[string]any{"name": name, "email": email, "time_zone": nil}, "America/Chicago"},
+		{"the business's", map[string]any{"name": name, "email": email, "time_zone": ""}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: lee, body: tt.body})
+			if got := said(rec, decode[zoned](t, rec).TimeZone); got != tt.want {
+				t.Fatalf("the profile says %q, want %q", got, tt.want)
+			}
+			if here, there := session(lee), session(elsewhere); here != tt.want || there != tt.want {
+				t.Fatalf("the sessions say %q and %q, want %q", here, there, tt.want)
+			}
+			rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/business", cookie: lee})
+			if got := said(rec, decode[zoned](t, rec).TimeZone); got != "UTC" {
+				t.Fatalf("the business's is %q", got)
+			}
+		})
+	}
+
+	rec := a.do(request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: lee,
+		body: map[string]string{"name": name, "email": email, "time_zone": "Central"}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec); got.Details["field"] != "time_zone" ||
+		got.Error != "The time zone must be one by its name, such as America/New_York." {
+		t.Fatalf("a zone nobody keeps: %+v", got)
 	}
 }
 

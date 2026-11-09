@@ -15,6 +15,7 @@ package staff
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -108,11 +109,85 @@ func TestAnotherEmailAddressNeedsThePasswordTypedLately(t *testing.T) {
 	}
 }
 
+// The zone somebody sees times in is the business's, kept as "", until they
+// choose another, and again once they choose the business's. A change that
+// says nothing of it leaves it as it is, and one to what it is already is no
+// change; any other is on the trail with what it was before.
+func TestChoosingTheTimeZoneToSeeTimesIn(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	if got := reload(t, gdb, lee.ID).TimeZone; got != "" {
+		t.Fatalf("a new account sees times in %q, want the business's", got)
+	}
+
+	tests := []struct {
+		name    string
+		zone    *string
+		want    string
+		changed bool
+	}{
+		{"nothing said of it", nil, "", false},
+		{"the business's, as it is", ptr(""), "", false},
+		{"Central", ptr("America/Chicago"), "America/Chicago", true},
+		{"nothing said of it once one is chosen", nil, "America/Chicago", false},
+		{"the one it is", ptr("America/Chicago"), "America/Chicago", false},
+		{"another, with a space after its name", ptr("Asia/Kolkata "), "Asia/Kolkata", true},
+		{"the business's again", ptr(""), "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c.advance(time.Minute)
+			was, trail, before := reload(t, gdb, lee.ID), actions(t, gdb), footprint(t, gdb, lee.ID)
+			got, err := s.UpdateProfile(t.Context(), &in.Principal, Profile{Name: was.Name, Email: was.Email, TimeZone: tt.zone})
+			if err != nil || got.TimeZone != tt.want {
+				t.Fatalf("UpdateProfile = %+v, %v; want times in %q", got, err, tt.want)
+			}
+			if !tt.changed {
+				unchanged(t, gdb, lee.ID, before)
+				return
+			}
+			if a := reload(t, gdb, lee.ID); a.TimeZone != tt.want || !a.UpdatedAt.Equal(c.now()) || !got.UpdatedAt.Equal(c.now()) {
+				t.Fatalf("kept %q at %s", a.TimeZone, a.UpdatedAt)
+			}
+			again := actions(t, gdb)
+			if len(again) != len(trail)+1 {
+				t.Fatalf("%d entries, want one more than %d", len(again), len(trail))
+			}
+			last := again[len(again)-1]
+			want := []any{map[string]any{"field": "time_zone", "before": was.TimeZone, "after": tt.want}}
+			if last.Action != ActionProfileChanged || !reflect.DeepEqual(details(t, last)["changes"], want) {
+				t.Fatalf("the trail ends %+v, want %v", last, want)
+			}
+		})
+	}
+
+	// Changed with the name, it is one entry, which says both.
+	if _, err := s.UpdateProfile(t.Context(), &in.Principal, Profile{
+		Name: "Lee Chen-Park", Email: "lchen@harborpine.example", TimeZone: ptr("Europe/London"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	trail := actions(t, gdb)
+	want := []any{
+		map[string]any{"field": "name", "before": "Lee Chen", "after": "Lee Chen-Park"},
+		map[string]any{"field": "time_zone", "before": "", "after": "Europe/London"},
+	}
+	if got := details(t, trail[len(trail)-1])["changes"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the trail ends with %v, want %v", got, want)
+	}
+}
+
 func TestProfilesThatAreRefused(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c)
 	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
 	in := signIn(t, s, "lchen", leePassword, laptop)
+	before := footprint(t, gdb, in.Staff.ID)
+	seenIn := func(zone string) Profile {
+		return Profile{Name: "Lee Chen", Email: "lchen@harborpine.example", TimeZone: &zone}
+	}
 
 	tests := []struct {
 		name  string
@@ -129,6 +204,10 @@ func TestProfilesThatAreRefused(t *testing.T) {
 		// 255 bytes: one more than an address can have and still be delivered
 		// to, which is all the outbox will send to.
 		{"an address too long to deliver to", Profile{Name: "Lee Chen", Email: strings.Repeat("l", 64) + "@" + strings.Repeat("h", 186) + ".com"}, "email"},
+		{"a time zone nobody keeps", seenIn("Mars/Olympus_Mons"), "time_zone"},
+		{"a time zone by its everyday name", seenIn("Central"), "time_zone"},
+		{"the server's own time zone", seenIn("Local"), "time_zone"},
+		{"a file for a time zone", seenIn("../../etc/passwd"), "time_zone"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -136,6 +215,7 @@ func TestProfilesThatAreRefused(t *testing.T) {
 			if codeOf(err) != apierr.CodeValidation || detail(err, "field") != tt.field {
 				t.Fatalf("UpdateProfile = %v, want a problem with %s", err, tt.field)
 			}
+			unchanged(t, gdb, in.Staff.ID, before)
 		})
 	}
 }
@@ -161,7 +241,9 @@ func TestAProfileThatCannotBeSaved(t *testing.T) {
 			before := footprint(t, gdb, lee.ID)
 
 			err := whileFailing(t, gdb, tt.fault, func() error {
-				_, err := s.UpdateProfile(t.Context(), &in.Principal, Profile{Name: "Lee Chen-Park", Email: "lee@harborpine.example"})
+				_, err := s.UpdateProfile(t.Context(), &in.Principal, Profile{
+					Name: "Lee Chen-Park", Email: "lee@harborpine.example", TimeZone: ptr("America/Chicago"),
+				})
 				return err
 			})
 			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {

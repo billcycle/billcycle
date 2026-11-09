@@ -9,7 +9,7 @@ import type { FailedTry } from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useTriesWords } from "@/features/payments/composables/useTriesWords";
-import { calendarDay, localDay } from "@/utils/dates";
+import { shortDay } from "@/utils/dates";
 import { upperFirst } from "@/utils/words";
 
 // Autopay's tries the bank declined, as the drawing's Failed tab lists them, in Payments' columns: each one's number at
@@ -70,7 +70,7 @@ function open(tr: FailedTry, event: MouseEvent): void {
             </span>
           </td>
           <td class="d-none d-md-table-cell">
-            <span class="bc-num">{{ calendarDay(localDay(tr.at)) }}</span>
+            <span class="bc-num">{{ shortDay(tr.at) }}</span>
           </td>
           <td class="d-none d-lg-table-cell"><MethodLine :way="way(tr)" /></td>
           <td class="bc-money">{{ payWords.amount(tr.amount - tr.fee, tr.currency) }}</td>

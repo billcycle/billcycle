@@ -8,7 +8,7 @@ import BaseChip from "@/components/BaseChip.vue";
 import type { EventRecord, Try } from "@/features/payment-events/api";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { dayAndTime, shortDay, timeOfDay } from "@/utils/dates";
+import { dayAndTime, daysAgo, shortDay, timeOfDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // A payment event as its panel shows it, as the drawing has it. One that ran out of tries, which nobody has dealt with,
@@ -44,9 +44,8 @@ const triesLine = computed(() => {
   if (!last) {
     return "";
   }
-  const today = new Date().toDateString() === new Date(last.tried_at).toDateString();
   const n = tries.length;
-  return today
+  return daysAgo(last.tried_at) === 0
     ? t("paymentEvents.panel.triesAt", { n, time: timeOfDay(last.tried_at) }, n)
     : t("paymentEvents.panel.triesOn", { n, day: shortDay(last.tried_at), time: timeOfDay(last.tried_at) }, n);
 });

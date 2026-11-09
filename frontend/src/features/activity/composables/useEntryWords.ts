@@ -15,7 +15,7 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { SIGNAL_BLUE } from "@/utils/contrast";
 import { writeDate } from "@/utils/dateFormats";
-import { calendarDay, dayAndYear, monthName, timeOfDay, wallTime } from "@/utils/dates";
+import { businessToday, calendarDay, dayAndYear, monthName, timeOfDay, wallTime } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
 import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
@@ -646,8 +646,8 @@ export function useEntryWords() {
         }
         break;
       }
-      // A send later: what the invoice is for and what it comes to; when it goes, or was to go, as a day and a time
-      // where the business is; to whom, and why it could not be made.
+      // A send later: what the invoice is for and what it comes to; the day and time it goes, or was to go; to whom,
+      // and why it could not be made.
       case "invoices.scheduled":
       case "invoices.unscheduled":
       case "invoices.not_sent": {
@@ -1153,7 +1153,7 @@ export function useEntryWords() {
   const hoursAtMost = useLengthWords("hours");
   const said: Record<string, (code: string) => string> = {
     time_zone: (zone) => (namedZone(zone) ? known(`zones.${namedZone(zone)}`, zone) : zone),
-    date_format: (format) => writeDate(format, new Date()),
+    date_format: (format) => writeDate(format, businessToday()),
     week_start: (day) => known(`weekdays.${day}`, day),
     language: (language) => known(`languages.${language}`, language),
     currency,
@@ -1221,6 +1221,12 @@ export function useEntryWords() {
     return say && text(v) ? say(text(v)) : shown(v);
   }
 
+  // profileValue is something about somebody as Your profile says it: the time zone they see times in by its name, and
+  // the business's while they have chosen none.
+  function profileValue(field: string, v: unknown): string {
+    return field === "time_zone" && v === "" ? t("profile.businessZone") : settingValue(field, v);
+  }
+
   // changes are each value an entry changed, before and after, for an entry that changed settings, a profile, a role
   // or a tax rate; none for any other. A secret the change took away with its server (cleared) is a row of its own.
   function changes(e: Entry): Change[] {
@@ -1244,8 +1250,8 @@ export function useEntryWords() {
       case "staff.profile_changed":
         return objects(e.details.changes).map((c) => ({
           what: upperFirst(known(`activity.profile.${text(c.field)}`, text(c.field))),
-          before: shown(c.before),
-          after: shown(c.after),
+          before: profileValue(text(c.field), c.before),
+          after: profileValue(text(c.field), c.after),
         }));
       case "staff.role_changed":
       case "staff.role_from_groups":

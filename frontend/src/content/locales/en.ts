@@ -6953,6 +6953,10 @@ export const en = {
     usernameHelpDirectory: "Your directory username, which you sign in with",
     email: "Email",
     emailHelp: "Where notices and password resets go",
+    // The zone admin shows its times in: the business's, by its name once the page knows it, or one chosen here.
+    timeZone: "Show times in",
+    businessZone: "The business's time zone",
+    businessZoneNamed: "The business's time zone ({zone})",
     fromDirectory: "From the directory",
     setInDirectory: "Name and email are set in the directory. A change there shows here at your next sign-in.",
     // A directory account's password card.
@@ -9757,8 +9761,7 @@ export const en = {
       fromTimer: "From a timer",
       // Autopay turned on by staff with the support code the customer read back, by who read it.
       byCode: "with the support code {who} read back",
-      // When a scheduled send goes, or was to go, as a day and time where the business is; and who scheduled one
-      // that BillCycle sent.
+      // When a scheduled send goes, or was to go, by its day and time; and who scheduled one that BillCycle sent.
       sends: "Sends {when}",
       wasToSend: "Was to be sent {when}",
       scheduledBy: "Scheduled by {name}",
@@ -9844,10 +9847,12 @@ export const en = {
       lead: "lead",
       milestones: "milestones",
     },
-    // A change to somebody's own profile names what changed: "changed their name and email".
+    // A change to somebody's own profile names what changed: "changed their name and email". The time zone is the one
+    // they see times in.
     profile: {
       name: "name",
       email: "email",
+      time_zone: "time zone",
     },
     // Each setting, after "the": "changed the time zone and date format". By the setting's name in services/settings.
     settings: {
@@ -10507,16 +10512,17 @@ export const en = {
     checkFailed: "Could not check again: {problem}",
     workers: "Workers",
     workersAbout: "The jobs that run on their own. Each records when it last ran and what it did.",
-    // Each worker, by the name the server gives it: what it does, and how often.
+    // Each worker, by the name the server gives it: what it does, and how often. {at} is the time a daily one runs at,
+    // which it keeps where the business is, written in the zone that times are shown in: "Daily at 6:00 AM."
     jobs: {
       mail: {
         name: "Mail",
         what: "Sends what is in the outbox, and tries again when the server is down. Every 10 seconds.",
       },
-      // The check of the domain email is from, not drawn. The time is where the business is.
+      // The check of the domain email is from, not drawn.
       domain_check: {
         name: "Domain check",
-        what: "Checks that your domain lets the mail server send for it: SPF, DKIM and DMARC. Daily at 6:00 AM.",
+        what: "Checks that your domain lets the mail server send for it: SPF, DKIM and DMARC. Daily at {at}.",
         // What its last check found, by how many of SPF, DKIM and DMARC need a look on Sending mail.
         result: "Nothing needs a look | {n} record needs a look | {n} records need a look",
       },
@@ -10537,35 +10543,34 @@ export const en = {
       },
       subscriptions: {
         name: "Subscriptions",
-        what: "Issues the day’s subscription invoices and emails them, and ends cancelled subscriptions when the period paid for runs out. Daily at 6:00 AM.",
+        what: "Issues the day’s subscription invoices and emails them, and ends cancelled subscriptions when the period paid for runs out. Daily at {at}.",
         // What its last run did, by how many invoices it made.
         result: "None due | {n} invoice issued | {n} invoices issued",
       },
       // The run that makes each dated milestone of a fixed price a draft invoice on its day, not drawn.
       milestones: {
         name: "Milestones",
-        what: "Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM.",
+        what: "Drafts the invoices of the day’s milestones, for staff to send. Daily at {at}.",
         // What its last run did, by how many drafts it made.
         result: "None due | {n} invoice drafted | {n} invoices drafted",
       },
       autopay: {
         name: "Autopay",
-        what: "Charges invoices on autopay, and tries again on the days set. Daily at 7:00 AM.",
+        what: "Charges invoices on autopay, and tries again on the days set. Daily at {at}.",
         // What its last run did, by how many tries it made.
         result: "No tries due | {n} try made | {n} tries made",
         // Said after it, the day it next tries a charge, when one is to come.
         next: "next {day}",
       },
-      // The time is where the business is, as Settings › General sets it.
       reminders: {
         name: "Reminders and late fees",
-        what: "Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM.",
+        what: "Sends reminders and adds late fees, as Late fees sets them. Daily at {at}.",
         // What its last run did, by how many invoices it reminded.
         result: "No reminders due | {n} reminder sent | {n} reminders sent",
       },
       card_expiry: {
         name: "Card expiry",
-        what: "Reminds customers whose saved card is about to expire. Daily at 9:00 AM.",
+        what: "Reminds customers whose saved card is about to expire. Daily at {at}.",
         // What its last run found: the saved cards that end this month, where the business is.
         result: "No card ends this month | {n} card ending this month | {n} cards ending this month",
       },

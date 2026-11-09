@@ -7,7 +7,7 @@ import { RouterLink } from "vue-router";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
-import { calendarDay, localDay } from "@/utils/dates";
+import { calendarDay, shortDay } from "@/utils/dates";
 
 // The Overview's quote waiting on the customer, as the drawing's card has it: what it is for; its number and what it
 // comes to once, then every month, and the deposit it asks for; whether they have viewed it since it was last sent,
@@ -33,7 +33,7 @@ const amounts = computed(() => {
 const seen = computed(() => {
   const until = calendarDay(q.value.valid_until);
   return q.value.viewed_at
-    ? t("customers.waitingViewed", { date: calendarDay(localDay(q.value.viewed_at)), until })
+    ? t("customers.waitingViewed", { date: shortDay(q.value.viewed_at), until })
     : t("customers.waitingUnseen", { until });
 });
 </script>

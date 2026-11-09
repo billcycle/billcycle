@@ -1518,7 +1518,8 @@ set), and it decides:
   milestones that fall due, at 06:00; the reminders of invoices and
   quotes, the late fees and autopay's charges at 07:00; and the reminders
   of saved cards about to run out at 09:00;
-- the times admin and the portal show.
+- the times admin and the portal show. Staff can choose another zone to
+  see admin's in, under Show times in on Your profile.
 
 A server that was stopped through a morning does that morning's work as
 it starts again.
