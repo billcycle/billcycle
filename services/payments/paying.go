@@ -317,7 +317,8 @@ func describe(numbers []string) string {
 // a payment at once, clearing (begin), and clears or comes back once the bank
 // answers (settleBank); one the bank wants approved waits for that, and is
 // refused with what the browser approves it with; one the bank declined, or
-// that was called off, keeps why, and is refused.
+// that was called off, keeps why, and is refused. One that had ended so, and
+// that the provider then says went through, is collected late (collectLate).
 func (s *Service) land(ctx context.Context, by audit.Actor, id uint64, res provider.Result) (*Outcome, error) {
 	var out *Outcome
 	var refusal error
@@ -374,7 +375,8 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 	if try.Status == models.TryProcessing && try.PaymentID != nil {
 		return s.settleBank(ctx, tx, try, res)
 	}
-	if try.Settled() {
+	late := try.Settled() && try.PaymentID == nil && res.Status == provider.Succeeded
+	if try.Settled() && !late {
 		out, err := s.settled(ctx, tx, try)
 		if _, ok := apierr.As(err); ok {
 			return nil, err, nil
@@ -387,6 +389,10 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 		// Whose account it was, once the provider says: the payment the try
 		// becomes keeps it (made), and a try that fails still says it.
 		try.PayerEmail = utils.Truncate(res.PayerEmail, 255)
+	}
+	if late {
+		out, err := s.collectLate(ctx, tx, by, try, res)
+		return out, nil, err
 	}
 	switch res.Status {
 	case provider.Succeeded:
@@ -582,6 +588,39 @@ func (s *Service) collect(ctx context.Context, tx *gorm.DB, by audit.Actor, try 
 		return nil, err
 	}
 	return s.readBack(ctx, tx, m.p.ID)
+}
+
+// collectLate is collect of try, which had ended without a payment, and which
+// the provider now says went through, with what it said of it kept: one
+// declined, which its customer then paid at the provider all the same, or one
+// autopay gave up on when the provider never answered it (readyTry), though it
+// had taken the money. The money is the customer's whatever BillCycle was
+// told first, so it pays what the invoices the try was for still owe, and what
+// they do not, all of it when another payment paid them meanwhile, is kept as
+// the customer's account credit, with the receipt. It is logged as a warning,
+// by the reference the provider knows the try by, for staff to look into: the
+// customer may have paid twice.
+//
+// The try has become the payment, and says nothing more of a decline. One
+// given up is still none of the tries autopay counts at its invoice, as the
+// one made in its place has its number, and keeps the mark of that
+// (codeUnanswered); and autopay's bookkeeping is left as it was, whichever
+// try it is: the invoice, once it is paid, is tried no more.
+func (s *Service) collectLate(ctx context.Context, tx *gorm.DB, by audit.Actor, try models.PaymentTry,
+	res provider.Result,
+) (*Outcome, error) {
+	ended, code := try.Status, try.FailureCode
+	if code != codeUnanswered {
+		try.FailureCode = ""
+	}
+	try.FailureMessage = ""
+	f, err := s.collect(ctx, tx, by, &try, res)
+	if err != nil {
+		return nil, err
+	}
+	s.log.Warn("a try that had ended went through at the payment provider all the same, and is collected",
+		"try", try.ID, "reference", try.Reference, "ended", ended, "code", code, "payment", f.Payment.Number)
+	return &Outcome{Try: try, Payment: f}, nil
 }
 
 // making is a payment online as it is made of a try (made): whose it is, the

@@ -76,7 +76,9 @@ const (
 )
 
 // codeUnanswered is the failure a try keeps when the provider never answered
-// it and it was given up, which counts as no try.
+// it and it was given up, which counts as no try: another is made in its
+// place, under its number. It keeps it should its money turn out to have been
+// taken after all (collectLate).
 const codeUnanswered = "unanswered"
 
 // AutopayPass is what a pass of autopay came to: the tries made, and of them
