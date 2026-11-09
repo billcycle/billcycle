@@ -15,6 +15,7 @@ package invoices
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -136,6 +137,16 @@ func TestASendNoLongerDueIsLeftAlone(t *testing.T) {
 			}
 		})
 	}
+
+	// Where one still due goes is read again: an address let go meanwhile
+	// is off it.
+	t.Run("another address in its place", func(t *testing.T) {
+		look := *dueSend
+		look.SendTo = []string{"owen@marsh-books.example"}
+		if err := stillDue(t.Context(), gdb, &look, eight); err != nil || !slices.Equal(look.SendTo, dueSend.SendTo) {
+			t.Fatalf("stillDue = %v, going to %q; want %q", err, look.SendTo, dueSend.SendTo)
+		}
+	})
 
 	t.Run("made", func(t *testing.T) {
 		gone := &models.ScheduledSend{ID: 9999, InvoiceID: due.ID}

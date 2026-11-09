@@ -474,9 +474,10 @@ func (s *Service) renamed(ctx context.Context, tx *gorm.DB, m *models.Member, v 
 // they are signed out of it, and its invoices stop going to their address,
 // though the last address left goes back to the contact's, as invoices go
 // somewhere. The links to its documents emailed to them stop opening them,
-// and no fresh ones are sent (people.LetGo). The person stays, with their
-// sign-in, for any other customer they belong to. The contact is not
-// removed: changing the address on the customer's form moves it.
+// and what is still open of its goes to them no longer (people.LetGo), so no
+// fresh ones are sent. The person stays, with their sign-in, for any other
+// customer they belong to. The contact is not removed: changing the address
+// on the customer's form moves it.
 func (s *Service) RemovePerson(ctx context.Context, by audit.Actor, slug string, personID uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		c, err := s.openFor(ctx, tx, slug)
@@ -513,7 +514,7 @@ func (s *Service) takeOff(ctx context.Context, tx *gorm.DB, by audit.Actor, c *m
 			return err
 		}
 	}
-	if err := people.LetGo(ctx, tx, c, m.Person.Email, now); err != nil {
+	if err := people.LetGo(ctx, tx, c, m.Person.Email, "", now); err != nil {
 		return err
 	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
@@ -583,12 +584,13 @@ func saveSendTo(ctx context.Context, tx *gorm.DB, c *models.Customer, now time.T
 	return nil
 }
 
-// letGo closes the links sent to each address in before, where customer c's
-// invoices went until the change just saved through tx, at now, that no
-// longer reaches c (people.LetGo): one of c's people keeps theirs.
+// letGo lets each address in before go, where customer c's invoices went
+// until the change just saved through tx, at now, that no longer reaches c
+// (people.LetGo): one of c's people stays. Nothing takes its place; where a
+// new contact's address took the one before's, SetContact has let that go.
 func letGo(ctx context.Context, tx *gorm.DB, c *models.Customer, before []string, now time.Time) error {
 	for _, address := range before {
-		if err := people.LetGo(ctx, tx, c, address, now); err != nil {
+		if err := people.LetGo(ctx, tx, c, address, "", now); err != nil {
 			return err
 		}
 	}

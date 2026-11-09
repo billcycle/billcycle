@@ -124,9 +124,9 @@ func (s *Service) AddRecipient(ctx context.Context, by audit.Actor, slug, email 
 
 // RemoveRecipient takes email off the addresses the invoices of the customer
 // whose address name is slug go to, as their contact, by, takes it off, and
-// closes the links it was sent, unless it is one of their people's
-// (people.LetGo). An address they do not go to is not found, and the last one
-// stays, as invoices go somewhere.
+// lets it go, unless it is one of their people's (people.LetGo). An address
+// they do not go to is not found, and the last one stays, as invoices go
+// somewhere.
 func (s *Service) RemoveRecipient(ctx context.Context, by audit.Actor, slug, email string) (*models.Customer, error) {
 	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
 		e := strings.TrimSpace(email)

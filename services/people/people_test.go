@@ -16,6 +16,7 @@ package people_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -510,7 +511,7 @@ func TestLettingAnAddressGo(t *testing.T) {
 	id := linkTo(t, gdb, harbor, "jamie@cole-books.example")
 	letGo := func() *time.Time {
 		t.Helper()
-		if err := people.LetGo(t.Context(), gdb, harbor, "Jamie@Cole-Books.example", later); err != nil {
+		if err := people.LetGo(t.Context(), gdb, harbor, "Jamie@Cole-Books.example", "", later); err != nil {
 			t.Fatal(err)
 		}
 		return closedAt(t, gdb, id)
@@ -528,6 +529,141 @@ func TestLettingAnAddressGo(t *testing.T) {
 	harbor.SendTo = harbor.SendTo[:1]
 	if at := letGo(); at == nil || !at.Equal(later) {
 		t.Fatalf("closed at %v, want %v, as the address reaches the customer no longer", at, later)
+	}
+}
+
+// document adds a document of customer c's, an invoice or a quote, which
+// stands at status and goes to sendTo.
+func document(t *testing.T, gdb *gorm.DB, c *models.Customer, row any, status string, sendTo ...string) {
+	t.Helper()
+	switch d := row.(type) {
+	case *models.Invoice:
+		d.CustomerID, d.Status, d.SendTo, d.CreatedAt, d.UpdatedAt = c.ID, status, sendTo, now, now
+	case *models.Quote:
+		n := count(t, gdb, &models.Quote{}, "1 = 1") + 1
+		d.Number, d.CustomerID, d.Status, d.SendTo = fmt.Sprintf("QUO-%d", n), c.ID, status, sendTo
+		d.CreatedAt, d.UpdatedAt = now, now
+	}
+	if err := gdb.Create(row).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Letting an address go takes it off what is still open of the customer's:
+// their due invoices, their scheduled drafts and their quotes waiting for an
+// answer. The address that took its place takes it there, once; and what is
+// left with nobody goes where the customer's do. What was paid, voided or
+// answered keeps its list, as a draft nobody scheduled does, and as the
+// documents of another customer do.
+func TestWhereOpenDocumentsGo(t *testing.T) {
+	const office, jamie, nora, desk = "office@harborpine.example", "jamie@cole-books.example", "nora@harborpine.example",
+		"ap@harborpine.example"
+	tests := []struct {
+		name     string
+		to       string
+		had, has []string
+	}{
+		{"taken off", "", []string{office, "Jamie@Cole-Books.example", desk}, []string{office, desk}},
+		{"another in its place", nora, []string{office, jamie, desk}, []string{office, nora, desk}},
+		{"another, who has it already", nora, []string{jamie, "Nora@HarborPine.example"}, []string{"Nora@HarborPine.example"}},
+		{"nobody left", "", []string{jamie}, []string{office}},
+		{"another when nobody is left", nora, []string{jamie}, []string{nora}},
+		{"never there", nora, []string{desk}, []string{desk}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", office)
+			setContact(t, gdb, harbor, now)
+			bluebird := addCustomer(t, gdb, "Bluebird Bakery", "Ana Ruiz", "ana@bluebird.example")
+			var due, scheduled, draft, paid, void, theirs models.Invoice
+			document(t, gdb, harbor, &due, models.InvoiceDue, tt.had...)
+			document(t, gdb, harbor, &scheduled, models.InvoiceDraft, tt.had...)
+			send := models.ScheduledSend{InvoiceID: scheduled.ID, SendAt: later, SendTo: tt.had, CreatedAt: now}
+			if err := gdb.Create(&send).Error; err != nil {
+				t.Fatal(err)
+			}
+			document(t, gdb, harbor, &draft, models.InvoiceDraft, tt.had...)
+			document(t, gdb, harbor, &paid, models.InvoicePaid, tt.had...)
+			document(t, gdb, harbor, &void, models.InvoiceVoid, tt.had...)
+			document(t, gdb, bluebird, &theirs, models.InvoiceDue, tt.had...)
+			var pending, approved, declined models.Quote
+			document(t, gdb, harbor, &pending, models.QuotePending, tt.had...)
+			document(t, gdb, harbor, &approved, models.QuoteApproved, tt.had...)
+			document(t, gdb, harbor, &declined, models.QuoteDeclined, tt.had...)
+
+			if err := people.LetGo(t.Context(), gdb, harbor, jamie, tt.to, later); err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range []struct {
+				name   string
+				row    any
+				sendTo *[]string
+				want   []string
+			}{
+				{"the due invoice", &due, &due.SendTo, tt.has},
+				{"the scheduled draft", &scheduled, &scheduled.SendTo, tt.has},
+				{"its send", &send, &send.SendTo, tt.has},
+				{"the quote waiting", &pending, &pending.SendTo, tt.has},
+				{"the draft", &draft, &draft.SendTo, tt.had},
+				{"the paid invoice", &paid, &paid.SendTo, tt.had},
+				{"the void one", &void, &void.SendTo, tt.had},
+				{"the quote approved", &approved, &approved.SendTo, tt.had},
+				{"the one declined", &declined, &declined.SendTo, tt.had},
+				{"another customer's invoice", &theirs, &theirs.SendTo, tt.had},
+			} {
+				if err := gdb.Take(d.row).Error; err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Equal(*d.sendTo, d.want) {
+					t.Errorf("%s goes to %q, want %q", d.name, *d.sendTo, d.want)
+				}
+			}
+		})
+	}
+}
+
+// A database that fails at any step of letting an address go fails it,
+// naming the step.
+func TestLettingAnAddressGoWhenTheDatabaseFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		said  string
+	}{
+		{"finding whether it still reaches them", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"},
+			"find whether the address is still one"},
+		{"finding their invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find the customer's open invoices"},
+		{"finding their sends", testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"},
+			"find the customer's scheduled sends"},
+		{"finding their quotes", testsupport.Fault{Op: testsupport.Query, Table: "quotes"}, "find the customer's open quotes"},
+		{"changing an invoice", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}, "change where an open document goes"},
+		{"changing a send", testsupport.Fault{Op: testsupport.Update, Table: "scheduled_sends"},
+			"change where an open document goes"},
+		{"finding who their quotes go to", testsupport.Fault{Op: testsupport.Query, Table: "customer_people", After: 1},
+			"read the customers' people"},
+		{"changing a quote", testsupport.Fault{Op: testsupport.Update, Table: "quotes"}, "change where an open document goes"},
+		{"closing their links", testsupport.Fault{Op: testsupport.Query, Table: "document_links"},
+			"find the links sent to the address"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			harbor := addCustomer(t, gdb, "Harbor & Pine Dental", "Dana Whitlock", "office@harborpine.example")
+			const jamie = "jamie@cole-books.example"
+			var scheduled models.Invoice
+			document(t, gdb, harbor, &models.Quote{}, models.QuotePending, jamie)
+			document(t, gdb, harbor, &scheduled, models.InvoiceDraft, jamie)
+			if err := gdb.Create(&models.ScheduledSend{InvoiceID: scheduled.ID, SendAt: later, SendTo: []string{jamie},
+				CreatedAt: now}).Error; err != nil {
+				t.Fatal(err)
+			}
+			testsupport.Fail(t, gdb, tt.fault)
+			err := people.LetGo(t.Context(), gdb, harbor, jamie, "", later)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("LetGo = %v, want the failure to %s", err, tt.said)
+			}
+		})
 	}
 }
 

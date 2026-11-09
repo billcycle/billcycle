@@ -36,7 +36,7 @@ const remindHour = 7
 
 // Remind reminds the customer of the quote numbered number now, as by asks
 // from its page: the reminder its last week brings, sent to each address it
-// was last sent to, each with a link of its own. Only a quote waiting on its
+// goes to, each with a link of its own. Only a quote waiting on its
 // customer that has not run out is reminded of, and only while the customer
 // is on the lists. The morning's pass does not remind of it again until it is
 // sent again.
@@ -70,8 +70,8 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*O
 // RemindDue sends the reminders of the quotes in their last week, as the
 // reminders worker's morning pass: for each quote waiting on its customer,
 // on the lists, whose last day is a week away or less, and which nobody
-// reminded them of since it was last sent, an email to each address it was
-// sent to. A quote is reminded of only when its reminder's day came after the
+// reminded them of since it was last sent, an email to each address it goes
+// to. A quote is reminded of only when its reminder's day came after the
 // day it was last sent, so that a quote sent in its last week is not chased
 // at once; a day the pass did not run is caught up by the next, while the
 // quote has not run out. It says how many quotes it reminded of.
@@ -154,8 +154,8 @@ func ReminderDue(q models.Quote, today string, loc *time.Location) bool {
 // day.
 func remindOn(q models.Quote) string { return addDays(q.ValidUntil, -models.QuoteRemindDays) }
 
-// remind queues q's reminder to c through tx, to each address q was last sent
-// to with a link of its own, which keys its email and answers q as the last
+// remind queues q's reminder to c through tx, to each address q goes to,
+// with a link of its own, which keys its email and answers q as the last
 // one sent there does, and keeps that by reminded them.
 func (s *Service) remind(ctx context.Context, tx *gorm.DB, by audit.Actor, q *models.Quote, c *models.Customer) error {
 	now := s.now()
@@ -240,7 +240,7 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 
 // ComingReminder is the reminder of the quote numbered number that Coming up
 // lists within the time given from now, written as it will go to the first
-// address the quote was sent to. Its link is made when it goes, so the
+// address the quote goes to. Its link is made when it goes, so the
 // message has none. A quote Coming up does not list is not found.
 func (s *Service) ComingReminder(ctx context.Context, number string, within time.Duration) (Coming, mailer.Message, error) {
 	coming, err := s.RemindersComing(ctx, within)

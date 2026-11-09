@@ -150,11 +150,24 @@ func TestAnEmailSaysNoLinkAnswers(t *testing.T) {
 
 // A reminder's link, and a fresh one in place of one that ran out, answer
 // the quote as the last one sent to the same address does, whoever asks for
-// them, and as Coming up says before the reminder goes.
+// them, and as Coming up says before the reminder goes. One to an address
+// that took the place of another answers when its person's role does.
 func TestFreshLinksAnswerAsTheLastDid(t *testing.T) {
 	const nobodys, theirs = "owner@northwind-cycles.example", "northwind-cycles@example.com"
 	lee := func(t *testing.T, w *world) { w.lees(t, "QUO-2026-0001", nobodys, theirs) }
 	sam := func(t *testing.T, w *world) { w.sent(t, "QUO-2026-0001", nobodys, theirs) }
+	// letGo has the address take the place of one the quote was sent to by
+	// who may bill, which no longer reaches the customer.
+	letGo := func(t *testing.T, w *world) {
+		w.sent(t, "QUO-2026-0001", "desk@northwind.example", theirs)
+		var c models.Customer
+		if err := w.db.Take(&c).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := people.LetGo(t.Context(), w.db, &c, "desk@northwind.example", nobodys, now); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tests := []struct {
 		name string
 		send []func(t *testing.T, w *world)
@@ -170,6 +183,14 @@ func TestFreshLinksAnswerAsTheLastDid(t *testing.T) {
 			if err := w.db.Where("1 = 1").Delete(&models.DocumentLink{}).Error; err != nil {
 				t.Fatal(err)
 			}
+		}}, true},
+		{"in the place of one let go", []func(t *testing.T, w *world){letGo}, false},
+		{"in the place of one let go, who may answer", []func(t *testing.T, w *world){letGo, func(t *testing.T, w *world) {
+			var c models.Customer
+			if err := w.db.Take(&c).Error; err != nil {
+				t.Fatal(err)
+			}
+			w.joins(t, c, "Olive Marsh", nobodys, models.MemberOwner)
 		}}, true},
 	}
 	for _, tt := range tests {

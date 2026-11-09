@@ -301,7 +301,6 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 // waited is kept as one that could not be made, with why. One no longer due
 // is left alone.
 func (s *Service) sendScheduled(ctx context.Context, send *models.ScheduledSend) (bool, error) {
-	written := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}
 	// The invoice says who sent it: whoever scheduled it, or BillCycle for
 	// a run's, which nobody did (scheduleRun).
 	sentBy := send.ScheduledBy
@@ -310,7 +309,15 @@ func (s *Service) sendScheduled(ctx context.Context, send *models.ScheduledSend)
 	}
 	sent, err := s.send(ctx, send.InvoiceID, sendJob{
 		by: audit.System, sentBy: sentBy, scheduled: send,
-		write: func(number string) (email, error) { return written.renumbered(send.WrittenFor, number), nil },
+		// Written from the send as it is once its draft is locked (stillDue):
+		// a customer with no address of their own may have nobody left there.
+		write: func(number string) (email, error) {
+			if len(send.SendTo) == 0 {
+				return email{}, invalid("to", "Add who the invoice goes to.")
+			}
+			written := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}
+			return written.renumbered(send.WrittenFor, number), nil
+		},
 	})
 	if errors.Is(err, errNotDue) {
 		return false, nil
@@ -360,9 +367,10 @@ func (s *Service) notSent(ctx context.Context, send *models.ScheduledSend, why s
 }
 
 // stillDue refuses (errNotDue) a scheduled send that is no longer the one to
-// make. The draft is locked first, as everything that changes a draft's
-// scheduled send locks the draft first, so that what is found stands until
-// the send is made.
+// make, and reads into send where it goes now, as an address let go since the
+// look read it is off it (people.LetGo). The draft is locked first, as
+// everything that changes a draft's scheduled send locks the draft first, so
+// that what is found stands until the send is made.
 func stillDue(ctx context.Context, tx *gorm.DB, send *models.ScheduledSend, now time.Time) error {
 	var inv models.Invoice
 	if err := db.LockForUpdate(tx.WithContext(ctx)).Select("id").Take(&inv, send.InvoiceID).Error; err != nil {
@@ -371,14 +379,15 @@ func stillDue(ctx context.Context, tx *gorm.DB, send *models.ScheduledSend, now 
 		}
 		return fmt.Errorf("find the scheduled draft: %w", err)
 	}
-	var n int64
-	if err := tx.WithContext(ctx).Model(&models.ScheduledSend{}).
-		Where("id = ? AND failed_at IS NULL AND send_at <= ?", send.ID, now).Count(&n).Error; err != nil {
+	var due []models.ScheduledSend
+	if err := tx.WithContext(ctx).Where("id = ? AND failed_at IS NULL AND send_at <= ?", send.ID, now).
+		Find(&due).Error; err != nil {
 		return fmt.Errorf("find the scheduled send: %w", err)
 	}
-	if n == 0 {
+	if len(due) == 0 {
 		return errNotDue
 	}
+	send.SendTo = due[0].SendTo
 	return nil
 }
 

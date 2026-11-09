@@ -128,14 +128,16 @@ func Leave(ctx context.Context, tx *gorm.DB, customerID, personID uint64) error 
 	return SignOut(ctx, tx, customerID, personID)
 }
 
-// LetGo closes, through tx, at now, the links to customer c's documents that
-// were emailed to address, once address no longer reaches c: whoever is taken
-// off c's people is off what c was sent too, as they are signed out of it
+// LetGo lets address go, through tx, at now, once it no longer reaches
+// customer c: whoever is taken off c's people is off what c was sent too, as
+// they are signed out of it. What is still open of c's stops going to it, and
+// goes to the address to in its place, unless to is blank, as nothing took it
+// (redirect); and the links to c's documents it was emailed are closed
 // (links.Close). An address reaches c while it is one of c's people's, or one
-// c's invoices go to, as c has them now, and then its links are left as they
-// are. Whoever changes either calls it once the change is saved, for each
-// address it may have let go.
-func LetGo(ctx context.Context, tx *gorm.DB, c *models.Customer, address string, now time.Time) error {
+// c's invoices go to, as c has them now, and then nothing changes. Whoever
+// changes either calls it once the change is saved, for each address it may
+// have let go.
+func LetGo(ctx context.Context, tx *gorm.DB, c *models.Customer, address, to string, now time.Time) error {
 	key := utils.FoldEmail(address)
 	if slices.ContainsFunc(c.SendTo, func(a string) bool { return utils.FoldEmail(a) == key }) {
 		return nil
@@ -149,7 +151,86 @@ func LetGo(ctx context.Context, tx *gorm.DB, c *models.Customer, address string,
 	if n > 0 {
 		return nil
 	}
-	return links.Close(ctx, tx, c.ID, address, now)
+	if err := redirect(ctx, tx, c, key, to); err != nil {
+		return err
+	}
+	return links.Close(ctx, tx, c.ID, address, cmp.Or(to, c.Email), now)
+}
+
+// redirect takes the address that folds to key off where customer c's open
+// documents go, through tx: their invoices that are due, their drafts
+// scheduled to be sent and their quotes waiting for an answer, as that is
+// where BillCycle sends what it sends of them by itself, such as a reminder.
+// The address to takes its place, once, unless it is blank; and one left with
+// nobody goes where c's invoices go now, or for a quote where c's quotes do.
+// A document paid, void or answered keeps its list, the record of where it
+// went, and so does a draft nobody scheduled, as whoever sends it sees where
+// it goes.
+func redirect(ctx context.Context, tx *gorm.DB, c *models.Customer, key, to string) error {
+	var (
+		invoices []models.Invoice
+		sends    []models.ScheduledSend
+		quotes   []models.Quote
+	)
+	locked := func() *gorm.DB { return db.LockForUpdate(tx.WithContext(ctx)).Select("id", "send_to").Order("id") }
+	scheduled := tx.Model(&models.ScheduledSend{}).Select("invoice_id")
+	if err := locked().Where("customer_id = ? AND (status = ? OR id IN (?))", c.ID, models.InvoiceDue, scheduled).
+		Find(&invoices).Error; err != nil {
+		return fmt.Errorf("find the customer's open invoices: %w", err)
+	}
+	theirs := tx.Model(&models.Invoice{}).Select("id").Where("customer_id = ?", c.ID)
+	if err := locked().Where("invoice_id IN (?)", theirs).Find(&sends).Error; err != nil {
+		return fmt.Errorf("find the customer's scheduled sends: %w", err)
+	}
+	if err := locked().Where("customer_id = ? AND status = ?", c.ID, models.QuotePending).Find(&quotes).Error; err != nil {
+		return fmt.Errorf("find the customer's open quotes: %w", err)
+	}
+	is := func(key string) func(string) bool {
+		return func(a string) bool { return utils.FoldEmail(a) == key }
+	}
+	// change saves row's list, sendTo, without the address when it is in
+	// it, or as orElse says when that leaves nobody there.
+	change := func(row any, sendTo *[]string, orElse func() ([]string, error)) error {
+		at := slices.IndexFunc(*sendTo, is(key))
+		if at < 0 {
+			return nil
+		}
+		if to != "" && !slices.ContainsFunc(*sendTo, is(utils.FoldEmail(to))) {
+			(*sendTo)[at] = to
+		}
+		*sendTo = slices.DeleteFunc(*sendTo, is(key))
+		if len(*sendTo) == 0 {
+			var err error
+			if *sendTo, err = orElse(); err != nil {
+				return err
+			}
+		}
+		if err := tx.WithContext(ctx).Model(row).Select("send_to").Updates(row).Error; err != nil {
+			return fmt.Errorf("change where an open document goes: %w", err)
+		}
+		return nil
+	}
+	whereInvoicesGo := func() ([]string, error) { return c.SendTo, nil }
+	whereQuotesGo := func() ([]string, error) {
+		members, err := Of(ctx, tx, c.ID)
+		return c.QuotesTo(members), err
+	}
+	for i := range invoices {
+		if err := change(&invoices[i], &invoices[i].SendTo, whereInvoicesGo); err != nil {
+			return err
+		}
+	}
+	for i := range sends {
+		if err := change(&sends[i], &sends[i].SendTo, whereInvoicesGo); err != nil {
+			return err
+		}
+	}
+	for i := range quotes {
+		if err := change(&quotes[i], &quotes[i].SendTo, whereQuotesGo); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SignOut signs the person with personID out of every session they have
@@ -376,8 +457,8 @@ func inOrder(a, b models.Member) int {
 //   - A contact c had at another address is taken out of c, and signed out
 //     of every session they had open on it: changing the address moves the
 //     contact, and the old address stops reaching the customer, as it always
-//     has. The links it was sent stop with it, unless c's invoices still go
-//     to it (LetGo).
+//     has. The links it was sent stop with it, and what is still open goes to
+//     the new one instead, unless c's invoices still go to it (LetGo).
 //
 // What is so already is left as it is, so saving a form that changed nothing
 // of the contact writes nothing.
@@ -424,7 +505,7 @@ func SetContact(ctx context.Context, tx *gorm.DB, c *models.Customer, by string,
 		if err := tx.WithContext(ctx).Take(&gone, id).Error; err != nil {
 			return fmt.Errorf("read the customer's contact before: %w", err)
 		}
-		if err := LetGo(ctx, tx, c, gone.Email, now); err != nil {
+		if err := LetGo(ctx, tx, c, gone.Email, c.Email, now); err != nil {
 			return err
 		}
 	}

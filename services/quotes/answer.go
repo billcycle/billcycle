@@ -367,7 +367,7 @@ func (s *Service) approveOnline(ctx context.Context, tx *gorm.DB, by audit.Actor
 
 // sendSignedCopy queues, through tx, the email that carries the signed copy
 // of q, approved online by its customer c as d keeps it, which came by from,
-// to each address q was sent to, when q's editor asked for it (SignedCopy):
+// to each address q goes to, when q's editor asked for it (SignedCopy):
 // the quote's PDF, drawn when the email goes, which prints the approval, and
 // who signed it, how and when.
 func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quote, c models.Customer,

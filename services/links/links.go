@@ -269,10 +269,12 @@ func RevokeAll(ctx context.Context, tx *gorm.DB, at time.Time) (int64, error) {
 // link that ran out or was revoked is closed with the rest, as a fresh one
 // would be sent in its place otherwise.
 //
-// One an earlier link leads to is left as it is: an earlier link belongs to
-// its document, whoever it was sent to, and works until every link is revoked
-// (RevokeAll). Staff's own links were sent to nobody, and are left too.
-func Close(ctx context.Context, tx *gorm.DB, customerID uint64, address string, at time.Time) error {
+// One an earlier link leads to goes on opening its document: an earlier link
+// belongs to the document, whoever it was sent to, and works until every link
+// is revoked (RevokeAll). It counts as sent to the address to from then on,
+// which does reach the customer, as a fresh one is offered there once it is
+// revoked. Staff's own links were sent to nobody, and are left as they are.
+func Close(ctx context.Context, tx *gorm.DB, customerID uint64, address, to string, at time.Time) error {
 	of := func(document any) *gorm.DB {
 		return tx.Model(document).Select("id").Where("customer_id = ?", customerID)
 	}
@@ -282,8 +284,7 @@ func Close(ctx context.Context, tx *gorm.DB, customerID uint64, address string, 
 	led := tx.Model(&models.EarlierLink{}).Select("link_id")
 	var sent []models.DocumentLink
 	if err := tx.WithContext(ctx).Select("id", "email").
-		Where("closed_at IS NULL AND email <> ? AND id NOT IN (?)", "", led).Where(theirs).
-		Find(&sent).Error; err != nil {
+		Where("closed_at IS NULL AND email <> ?", "").Where(theirs).Find(&sent).Error; err != nil {
 		return fmt.Errorf("find the links sent to the address: %w", err)
 	}
 	// The addresses are compared here rather than by the database, as each
@@ -296,9 +297,13 @@ func Close(ctx context.Context, tx *gorm.DB, customerID uint64, address string, 
 		}
 	}
 	for some := range slices.Chunk(ids, closedAtOnce) {
-		if err := tx.WithContext(ctx).Model(&models.DocumentLink{}).Where("id IN ?", some).
+		if err := tx.WithContext(ctx).Model(&models.DocumentLink{}).Where("id IN ? AND id NOT IN (?)", some, led).
 			Update("closed_at", at.UTC()).Error; err != nil {
 			return fmt.Errorf("close the links sent to the address: %w", err)
+		}
+		if err := tx.WithContext(ctx).Model(&models.DocumentLink{}).Where("id IN ? AND id IN (?)", some, led).
+			Updates(map[string]any{"email": to, "name": ""}).Error; err != nil {
+			return fmt.Errorf("give the links earlier ones lead to another address: %w", err)
 		}
 	}
 	return nil

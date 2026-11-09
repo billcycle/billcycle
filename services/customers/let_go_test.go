@@ -15,6 +15,7 @@ package customers_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,11 +25,11 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
-// linkTo adds an invoice of the customer with id and a link to it sent to
+// linkTo adds a due invoice of the customer with id and a link to it sent to
 // email, and answers with the link's ID.
 func (w *world) linkTo(t *testing.T, id uint64, email string) uint64 {
 	t.Helper()
-	inv := models.Invoice{CustomerID: id, SendTo: []string{email}, CreatedAt: now, UpdatedAt: now}
+	inv := models.Invoice{CustomerID: id, Status: models.InvoiceDue, SendTo: []string{email}, CreatedAt: now, UpdatedAt: now}
 	if err := w.db.Create(&inv).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +55,22 @@ func (w *world) closed(t *testing.T, id uint64) bool {
 	return l.ClosedAt != nil
 }
 
+// goes is where the invoice the link with id opens goes.
+func (w *world) goes(t *testing.T, id uint64) []string {
+	t.Helper()
+	var inv models.Invoice
+	if err := w.db.Where("id = (?)", w.db.Model(&models.DocumentLink{}).Select("document_id").Where("id = ?", id)).
+		Take(&inv).Error; err != nil {
+		t.Fatal(err)
+	}
+	return inv.SendTo
+}
+
 // The links an address was sent open a customer's documents only while the
 // address reaches the customer, as one of their people's or one their
 // invoices go to. Whichever change takes the last of the two away closes
-// them, whoever makes it; and any other leaves them open.
+// them, whoever makes it, and sends what is still open to the address that
+// took its place, or where their invoices go; and any other leaves them open.
 func TestAnAddressLetGoIsOffItsLinks(t *testing.T) {
 	const danas, jamies, desk = "office@harborpine.example", "jamie.cole@bookkeeping.example", "ap@harborpine.example"
 	// form is Harbor & Pine's form as it was last saved, its invoices going
@@ -87,55 +100,56 @@ func TestAnAddressLetGoIsOffItsLinks(t *testing.T) {
 	tests := []struct {
 		name string
 		do   []step
-		// closed are the addresses whose links the last step closes.
-		closed []string
+		// closed are the addresses whose links the last step closes, and
+		// goes is where the invoices they were sent go from then on.
+		closed, goes []string
 	}{
 		{"staff take somebody off", []step{func(w *world, hp *models.Customer, id uint64) error {
 			return w.svc.RemovePerson(t.Context(), sam, hp.Slug, id)
-		}}, []string{jamies}},
+		}}, []string{jamies}, []string{danas, desk}},
 		{"an owner takes somebody off", []step{func(w *world, hp *models.Customer, id uint64) error {
 			dana, self := w.owner(t, hp.ID)
 			return w.svc.RemoveOwnPerson(t.Context(), dana, hp.Slug, self, id)
-		}}, []string{jamies}},
+		}}, []string{jamies}, []string{danas, desk}},
 		{"the contact moves", []step{save(func(in *customers.Input) {
 			in.Email, in.SendTo = "front@harborpine.example", []string{jamies, desk}
-		})}, []string{danas}},
+		})}, []string{danas}, []string{"front@harborpine.example"}},
 		{"the contact, who gets no invoices, moves", []step{save(func(in *customers.Input) {
 			in.SendTo = []string{jamies, desk}
 		}), save(func(in *customers.Input) {
 			in.Email, in.SendTo = "front@harborpine.example", []string{jamies, desk}
-		})}, []string{danas}},
+		})}, []string{danas}, []string{"front@harborpine.example"}},
 		{"the contact moves, and the invoices still go to the address before", []step{save(func(in *customers.Input) {
 			in.Email = "front@harborpine.example"
-		})}, nil},
+		})}, nil, nil},
 		{"they go there no longer either", []step{save(func(in *customers.Input) {
 			in.Email = "front@harborpine.example"
 		}), save(func(in *customers.Input) {
 			in.Email, in.SendTo = "front@harborpine.example", []string{jamies, desk}
-		})}, []string{danas}},
+		})}, []string{danas}, []string{jamies, desk}},
 		{"the form takes an address off", []step{save(func(in *customers.Input) {
 			in.SendTo = []string{danas, jamies}
-		})}, []string{desk}},
+		})}, []string{desk}, []string{danas, jamies}},
 		{"the form takes one of their people's off", []step{save(func(in *customers.Input) {
 			in.SendTo = []string{danas, desk}
-		})}, nil},
+		})}, nil, nil},
 		{"the portal takes an address off", []step{func(w *world, hp *models.Customer, _ uint64) error {
 			dana, _ := w.owner(t, hp.ID)
 			_, err := w.svc.RemoveRecipient(t.Context(), dana, hp.Slug, "AP@harborpine.example")
 			return err
-		}}, []string{desk}},
+		}}, []string{desk}, []string{danas, jamies}},
 		{"another address takes its place", []step{func(w *world, hp *models.Customer, _ uint64) error {
 			return w.readdress(t, hp.ID, desk, "accounts@harborpine.example")
-		}}, []string{desk}},
+		}}, []string{desk}, []string{"accounts@harborpine.example"}},
 		{"somebody gets no invoices from now on", []step{edit(func(in *customers.PersonInput) {
 			in.Invoices = false
-		})}, nil},
+		})}, nil, nil},
 		{"somebody only gets copies from now on", []step{edit(func(in *customers.PersonInput) {
 			in.Role = models.MemberEmail
-		})}, nil},
+		})}, nil, nil},
 		{"the contact is renamed", []step{save(func(in *customers.Input) {
 			in.Contact = "Dana Whitfield"
-		})}, nil},
+		})}, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -170,6 +184,13 @@ func TestAnAddressLetGoIsOffItsLinks(t *testing.T) {
 				}
 				if got := w.closed(t, id); got != want {
 					t.Errorf("the link to %s is closed: %v, want %v", address, got, want)
+				}
+				goes := []string{address}
+				if want {
+					goes = tt.goes
+				}
+				if got := w.goes(t, id); !slices.Equal(got, goes) {
+					t.Errorf("the invoice sent to %s goes to %q, want %q", address, got, goes)
 				}
 			}
 			if w.closed(t, elsewhere) {

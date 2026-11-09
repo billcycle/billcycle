@@ -78,7 +78,8 @@ type Invoice struct {
 	DueOn     string `gorm:"column:due_on;size:10;not null;index:idx_invoices_customer_id,priority:3"`
 	Currency  string `gorm:"column:currency;size:3;not null"`
 	// SendTo is every address the invoice goes to: its customer's to start
-	// with, and any taken off or added for this invoice alone.
+	// with, and any taken off or added for this invoice alone. One let go
+	// is off it while the invoice is due or scheduled (people.LetGo).
 	SendTo []string `gorm:"column:send_to;type:text;not null;serializer:json"`
 	// Note is printed under the lines, and TermsText at the foot. An empty
 	// TermsText prints the terms in words, as the invoice's terms have them.

@@ -36,7 +36,9 @@ type DocumentLink struct {
 	Kind       string `gorm:"column:kind;size:16;not null;index:idx_document_links_document,priority:1"`
 	DocumentID uint64 `gorm:"column:document_id;not null;index:idx_document_links_document,priority:2"`
 	// Email is the address the link was sent to, and Name who it was sent
-	// to there, when that is known. Both are empty on staff's own link.
+	// to there, when that is known. Both are empty on staff's own link. One
+	// an earlier link leads to has another address once that one is let go
+	// (links.Close).
 	Email string `gorm:"column:email;size:254;not null"`
 	Name  string `gorm:"column:name;size:200;not null"`
 	// CreatedAt is when the link was made, and ExpiresAt when it stops

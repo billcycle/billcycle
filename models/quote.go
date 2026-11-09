@@ -54,7 +54,8 @@ type Quote struct {
 	ValidUntil string `gorm:"column:valid_until;size:10;not null"`
 	Currency   string `gorm:"column:currency;size:3;not null"`
 	// SendTo is every address the quote goes to: its customer's to start
-	// with, and any taken off or added for this quote alone.
+	// with, and any taken off or added for this quote alone. One let go is
+	// off it while the quote waits for an answer (people.LetGo).
 	SendTo []string `gorm:"column:send_to;type:text;not null;serializer:json"`
 	// Note is the note to the customer, printed under the lines.
 	Note string `gorm:"column:note;size:1000;not null"`

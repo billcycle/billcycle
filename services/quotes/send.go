@@ -160,17 +160,20 @@ func sentBy(bills bool) answering {
 
 // asBefore says which fresh links to a quote answer it, a reminder's, and one
 // in place of one that ran out: as the last to the same address did, among
-// all, the links to the quote, the oldest first. A quote an import brought
-// may have been sent to somebody without a link of BillCycle's: theirs
-// answers.
+// all, the links to the quote, the oldest first. An address sent none took
+// the place of one let go, whose links are closed (people.LetGo), and answers
+// only as one of the customer's people whose role does (sentBy); or a quote
+// an import brought went to it without a link of BillCycle's, and answers.
 func asBefore(all []models.DocumentLink) answering {
-	return func(address string, _ []models.Member) bool {
+	return func(address string, members []models.Member) bool {
+		letGo := false
 		for _, l := range slices.Backward(all) {
 			if utils.FoldEmail(l.Email) == utils.FoldEmail(address) {
 				return l.Answers
 			}
+			letGo = letGo || l.ClosedAt != nil
 		}
-		return true
+		return !letGo || sentBy(false)(address, members)
 	}
 }
 
