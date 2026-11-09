@@ -141,9 +141,12 @@ type online struct {
 	// refundErr is what asking for a refund fails with, where a test says,
 	// and refund what it answers in place of the stand-in; backs, when a
 	// test gives one, keeps what the provider was asked to give back.
+	// refunding is done as a refund is asked for, before it is answered:
+	// what happens meanwhile.
 	refundErr error
 	refund    *provider.Refund
 	backs     *[]provider.RefundRequest
+	refunding func()
 	// verify and parse check and read an event in place of the stand-in,
 	// where a test says: an event the stand-in would never sign.
 	verify func(header http.Header, body []byte) error
@@ -218,6 +221,9 @@ func (o online) Complete(ctx context.Context, id string) (provider.Result, error
 func (o online) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {
 	if o.backs != nil {
 		*o.backs = append(*o.backs, req)
+	}
+	if o.refunding != nil {
+		o.refunding()
 	}
 	switch {
 	case o.refundErr != nil:
