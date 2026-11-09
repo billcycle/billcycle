@@ -58,7 +58,7 @@ func TestUpDownUp(t *testing.T) {
 	// runs every table the code expects is missing. Rolling everything back
 	// must return to exactly that, so a Rollback that leaves even one table
 	// behind fails here.
-	empty := migrations.MissingTables(gdb)
+	empty, _ := missing(t, gdb)
 
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatalf("migrate: %v", err)
@@ -75,9 +75,9 @@ func TestUpDownUp(t *testing.T) {
 			t.Fatalf("rollback: %v", err)
 		}
 	}
-	if missing := migrations.MissingTables(gdb); len(missing) != len(empty) {
+	if gone, _ := missing(t, gdb); len(gone) != len(empty) {
 		t.Fatalf("after rolling everything back %d of %d tables are gone; the rest are still there",
-			len(missing), len(empty))
+			len(gone), len(empty))
 	}
 
 	if err := migrations.Run(gdb); err != nil {
@@ -170,8 +170,9 @@ func TestRollbackFinishesWithATableGoneAlready(t *testing.T) {
 	if err := migrations.Rollback(gdb); err != nil {
 		t.Fatalf("Rollback = %v", err)
 	}
-	if missing := migrations.MissingTables(gdb); len(missing) != len(migrations.MissingTables(testsupport.OpenDB(t))) {
-		t.Fatalf("after the rollback %q are gone; the rest are still there", missing)
+	gone, _ := missing(t, gdb)
+	if all, _ := missing(t, testsupport.OpenDB(t)); len(gone) != len(all) {
+		t.Fatalf("after the rollback %q are gone; the rest are still there", gone)
 	}
 }
 
@@ -196,6 +197,25 @@ func TestPendingReadsTheRecord(t *testing.T) {
 			t.Fatalf("Pending = %q, %v, want the failure, naming the record", ids, err)
 		}
 	})
+}
+
+// missing is what gdb lacks of what the code expects.
+func missing(t *testing.T, gdb *gorm.DB) (tables, columns []string) {
+	t.Helper()
+	tables, columns, err := migrations.Missing(gdb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tables, columns
+}
+
+// A database that cannot say what it holds is not told it lacks it all.
+func TestVerifySaysWhenItCannotLook(t *testing.T) {
+	gdb := migrated(t)
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Row})
+	if err := migrations.Verify(gdb); err == nil || !strings.Contains(err.Error(), "read the database's tables") {
+		t.Fatalf("Verify = %v, want that the tables could not be read", err)
+	}
 }
 
 // A database with none of the tables the code needs is refused, naming every
@@ -228,7 +248,7 @@ func TestVerifyNamesAColumnTheBaselineGainedSince(t *testing.T) {
 	if err := gdb.Migrator().DropColumn(&models.Person{}, "SignedInAt"); err != nil {
 		t.Fatal(err)
 	}
-	if got := migrations.MissingColumns(gdb); !slices.Equal(got, []string{"people.signed_in_at"}) {
+	if _, got := missing(t, gdb); !slices.Equal(got, []string{"people.signed_in_at"}) {
 		t.Fatalf("missing columns = %q, want people.signed_in_at alone", got)
 	}
 	err := migrations.Verify(gdb)
@@ -274,8 +294,7 @@ func TestVerifyNamesWhatPeopleNeed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tables, columns := migrations.MissingTables(gdb), migrations.MissingColumns(gdb)
-	slices.Sort(tables)
+	tables, columns := missing(t, gdb)
 	if !slices.Equal(tables, []string{"customer_people", "people"}) {
 		t.Errorf("missing tables = %q, want customer_people and people", tables)
 	}

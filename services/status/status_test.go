@@ -655,6 +655,20 @@ func TestADatabaseMissingATable(t *testing.T) {
 	}
 }
 
+// A database that answers, but cannot say which tables it holds, is failing
+// for that, and is not said to lack them all.
+func TestADatabaseThatCannotSayWhatItHolds(t *testing.T) {
+	gdb := openDB(t)
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Row, SQL: "AS t,"})
+	r, err := newService(gdb, false, started).Report(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := r.Database; d.State != Danger || !strings.Contains(d.Problem, "read the database's tables") || d.Missing != nil {
+		t.Fatalf("database: %+v", d)
+	}
+}
+
 // A database that does not answer is a state the page reports, with why.
 func TestADatabaseThatDoesNotAnswer(t *testing.T) {
 	gdb := openDB(t)

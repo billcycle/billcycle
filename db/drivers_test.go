@@ -112,6 +112,14 @@ func TestDriverErrorsLeaveValuesOut(t *testing.T) {
 			"Error 1762: Fremdschlüssel für '…'", &mysql.MySQLError{Number: 1762},
 		},
 		{
+			"a statement MySQL cannot read, its values in it", onMySQL,
+			&mysql.MySQLError{Number: 1064, SQLState: [5]byte{'4', '2', '0', '0', '0'},
+				Message: "You have an error in your SQL syntax; check the manual that corresponds to your MariaDB server " +
+					"version for the right syntax to use near 'WHEN name = '" + secret + "' LIMIT 1' at line 1"},
+			"Error 1064 (42000): You have an error in your SQL syntax; check the manual that corresponds to your MariaDB " +
+				"server version for the right syntax to use near '…' at line 1", &mysql.MySQLError{Number: 1064},
+		},
+		{
 			"a sum out of its type's range on MySQL", onMySQL,
 			&mysql.MySQLError{Number: 1690,
 				Message: "BIGINT UNSIGNED value is out of range in '(`billcycle`.`widgets`.`stock` - " + secret + ")'"},

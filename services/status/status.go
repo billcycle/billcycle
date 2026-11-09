@@ -510,7 +510,12 @@ func (s *Service) Database(ctx context.Context) Database {
 		return d
 	}
 	gdb := s.db.WithContext(ctx)
-	d.Missing = append(migrations.MissingTables(gdb), migrations.MissingColumns(gdb)...)
+	tables, columns, err := migrations.Missing(gdb)
+	if err != nil {
+		d.State, d.Problem = Danger, err.Error()
+		return d
+	}
+	d.Missing = append(tables, columns...)
 	if len(d.Missing) > 0 {
 		d.State = Danger
 	}
@@ -523,7 +528,7 @@ func (s *Service) mailReport(ctx context.Context, run models.JobRun) (Mail, erro
 	m := Mail{Held: s.mail.Held(), FailingSince: run.FailingSince, Problem: run.Problem}
 	m.State = mailState(m.Held, run)
 	var last []models.Email
-	if err := s.db.WithContext(ctx).Where("status = ?", models.EmailSent).
+	if err := s.db.WithContext(ctx).Where("sent_at IS NOT NULL").
 		Order("sent_at DESC").Order("id DESC").Limit(1).Find(&last).Error; err != nil {
 		return Mail{}, fmt.Errorf("find the last email sent: %w", err)
 	}

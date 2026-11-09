@@ -16,6 +16,7 @@ package initializers_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -57,13 +58,18 @@ func TestInitDatabaseSQLite(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = pool.Close() })
 
-	if err := pool.Ping(); err != nil {
+	if err := pool.PingContext(t.Context()); err != nil {
 		t.Fatalf("ping: %v", err)
 	}
 	// One writer at a time regardless of pool size, so a large pool buys
 	// nothing and costs file descriptors.
 	if got := pool.Stats().MaxOpenConnections; got != 8 {
 		t.Errorf("MaxOpenConnections = %d, want the SQLite cap of 8", got)
+	}
+	// Nothing is prepared ahead: a transaction would hold every statement it
+	// had run until its end, which a large import's memory cannot.
+	if _, itself := gdb.ConnPool.(*sql.DB); !itself {
+		t.Errorf("statements go through %T, want the pool itself", gdb.ConnPool)
 	}
 }
 

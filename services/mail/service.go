@@ -229,7 +229,7 @@ type Counts struct {
 // List is a page of the emails options describe, the newest first, each with
 // what it is about, and how many there are in all.
 func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, error) {
-	q := s.listed(ctx)
+	q := s.db.WithContext(ctx).Table("emails")
 	switch o.Status {
 	case "":
 	case models.EmailQueued, models.EmailSent:
@@ -242,7 +242,8 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	if len(o.Templates) > 0 {
 		q = q.Where("emails.template IN ?", o.Templates)
 	}
-	if text := strings.TrimSpace(o.Query); text != "" {
+	text := strings.TrimSpace(o.Query)
+	if text != "" {
 		q = db.Search(q, text, "emails.subject", "emails.to_address", "emails.to_name", "customers.name")
 	}
 	if !o.Since.IsZero() {
@@ -251,12 +252,19 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	// A session from here, so the count and the page each start from the
 	// conditions rather than one from what the other left.
 	q = q.Session(&gorm.Session{})
+	// Only a search needs the customers to count by. What an email is about
+	// changes no count, and not every engine leaves out a join that cannot:
+	// with years of emails, joining it all would be most of the page's time.
+	counted := q
+	if text != "" {
+		counted = q.Joins(joinCustomer)
+	}
 	var total int64
-	if err := q.Count(&total).Error; err != nil {
+	if err := counted.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count the emails: %w", err)
 	}
 	out := []Listed{}
-	if err := q.Select(listedColumns).Order("emails.created_at DESC").Order("emails.id DESC").
+	if err := listedFrom(q).Select(listedColumns).Order("emails.created_at DESC").Order("emails.id DESC").
 		Limit(o.Limit).Offset(o.Offset).Scan(&out).Error; err != nil {
 		return nil, 0, fmt.Errorf("list the emails: %w", err)
 	}

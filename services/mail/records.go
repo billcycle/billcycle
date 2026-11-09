@@ -88,11 +88,14 @@ func (s *Service) listed(ctx context.Context) *gorm.DB {
 	return listedFrom(s.db.WithContext(ctx))
 }
 
+// joinCustomer joins the emails to the customers they are about.
+const joinCustomer = "LEFT JOIN customers ON customers.id = emails.customer_id"
+
 // listedFrom is the emails of gdb joined to what they are about, for
 // listedColumns to read.
 func listedFrom(gdb *gorm.DB) *gorm.DB {
 	return gdb.Table("emails").
-		Joins("LEFT JOIN customers ON customers.id = emails.customer_id").
+		Joins(joinCustomer).
 		Joins("LEFT JOIN invoices ON invoices.id = emails.document_id AND emails.document_kind = ?", models.LinkInvoice).
 		Joins("LEFT JOIN credit_notes ON credit_notes.id = emails.document_id AND emails.document_kind = ?",
 			models.DocumentCreditNote).

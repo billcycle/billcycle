@@ -167,7 +167,7 @@ func (s *Service) withSchedules(ctx context.Context, listed []Listed) error {
 // leave, whatever its status, as a session: each statement made from it
 // starts from these conditions rather than from what another left.
 func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error) {
-	q := s.joined(ctx)
+	q := s.db.WithContext(ctx).Model(&models.Invoice{})
 	from, to, err := s.period(o.When)
 	if err != nil {
 		return nil, err
@@ -187,19 +187,25 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 		q = q.Where("invoices.issued_on <= ?", to)
 	}
 	if o.Customer != "" {
-		q = q.Where("customers.slug = ?", o.Customer)
+		q = q.Where("invoices.customer_id = (?)",
+			s.db.Model(&models.Customer{}).Select("id").Where("slug = ?", o.Customer))
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
-		q = q.Where(s.matching(text))
+		// Only a search needs the customers joined, for their names. A join
+		// for every list would be most of the time its counts take.
+		q = q.Joins(joinCustomer).Where(s.matching(text))
 	}
 	return q.Session(&gorm.Session{}), nil
 }
 
-// joined is every invoice, joined to its customer for the customer's name and
-// slug to be searched and filtered by. Each invoice meets one customer, by its
-// key, so the join adds no rows.
+// joinCustomer joins each invoice to its customer: one, by its key, so the
+// join adds no rows.
+const joinCustomer = "JOIN customers ON customers.id = invoices.customer_id"
+
+// joined is every invoice, joined to its customer for the customer's name to
+// be searched and read by.
 func (s *Service) joined(ctx context.Context) *gorm.DB {
-	return s.db.WithContext(ctx).Model(&models.Invoice{}).Joins("JOIN customers ON customers.id = invoices.customer_id")
+	return s.db.WithContext(ctx).Model(&models.Invoice{}).Joins(joinCustomer)
 }
 
 // matching is the search for text: in the number, what the invoice is for
@@ -328,16 +334,29 @@ func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 	if err != nil {
 		return Counts{}, err
 	}
-	var c Counts
-	if err := q.Count(&c.All).Error; err != nil {
+	// One statement counts every tab, so that they agree with each other
+	// however invoices are being sent and paid, and so that the invoices are
+	// read once rather than once a tab.
+	var rows []struct {
+		Status    string
+		N, Behind int64
+	}
+	if err := q.Select("invoices.status, COUNT(*) AS n, COUNT(CASE WHEN invoices.due_on < ? THEN 1 END) AS behind", s.Today()).
+		Group("invoices.status").Scan(&rows).Error; err != nil {
 		return Counts{}, fmt.Errorf("count the invoices: %w", err)
 	}
-	for _, tab := range []struct {
-		status string
-		n      *int64
-	}{{StatusDraft, &c.Draft}, {StatusDue, &c.Due}, {StatusOverdue, &c.Overdue}, {StatusPaid, &c.Paid}, {StatusVoid, &c.Void}} {
-		if err := s.ofStatus(q, tab.status).Count(tab.n).Error; err != nil {
-			return Counts{}, fmt.Errorf("count the %s invoices: %w", tab.status, err)
+	var c Counts
+	for _, r := range rows {
+		c.All += r.N
+		switch r.Status {
+		case models.InvoiceDraft:
+			c.Draft = r.N
+		case models.InvoiceDue:
+			c.Due, c.Overdue = r.N-r.Behind, r.Behind
+		case models.InvoicePaid:
+			c.Paid = r.N
+		case models.InvoiceVoid:
+			c.Void = r.N
 		}
 	}
 	from, to, _ := s.period(WhenThisYear)

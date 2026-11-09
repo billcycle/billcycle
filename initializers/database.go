@@ -59,7 +59,15 @@ func InitDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*go
 		// without every model needing quoting rules.
 		NamingStrategy: schema.NamingStrategy{SingularTable: false},
 
-		PrepareStmt: true,
+		// PrepareStmt stays off. With it GORM keeps every statement prepared, to
+		// run it again; but in a transaction database/sql prepares such a
+		// statement anew each time it runs, and closes none of them before the
+		// transaction ends. An import of a business's years held gigabytes of
+		// them on SQLite, and on MySQL and MariaDB it met
+		// max_prepared_stmt_count, 16,382 unless raised, which every program on
+		// the server shares. Little is lost: SQLite is no trip away,
+		// PostgreSQL's driver keeps the few it runs most for each connection
+		// itself, and MySQL's is given each statement whole (db.OpenMySQL).
 
 		// Whether the database is there is asked by the loop below, which can be
 		// cancelled and gives up after five seconds. GORM's own asking, as it opens,
