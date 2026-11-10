@@ -138,8 +138,20 @@ const stamp = computed(() =>
 );
 
 const seller = computed(() => props.business.name);
-const site = computed(() => useBusinessStore().facts?.site ?? "");
+const store = useBusinessStore();
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
+// How a quote waiting can be answered, as Settings › Customer portal has it now: with the link in its email, in the
+// customer's account, or else by writing to the business.
+const answering = computed(() => {
+  const site = store.portal.approve ? (store.facts?.site ?? "") : "";
+  if (store.portal.approve_from_link) {
+    return site ? t("quotes.sheet.approvingHow", { site }) : t("quotes.sheet.approvingLink");
+  }
+  if (site) {
+    return t("quotes.sheet.approvingAccount", { site });
+  }
+  return props.business.email ? t("quotes.sheet.approvingAsk", { email: props.business.email }) : "";
+});
 // A quote waiting: "Approve or decline online with the link in your email, or in your account at billing.fjord.example.
 // Approving starts the work and sends the deposit invoice."
 const approving = computed(() => {
@@ -147,11 +159,13 @@ const approving = computed(() => {
   if (x.status !== "pending" && x.status !== "draft") {
     return "";
   }
-  const how = site.value ? t("quotes.sheet.approvingHow", { site: site.value }) : t("quotes.sheet.approvingLink");
-  if (x.one_time_as === "deposit" && x.deposit > 0) {
-    return `${how} ${t("quotes.sheet.startsDeposit")}`;
-  }
-  return `${how} ${x.one_time_as === "invoice" && x.total > 0 ? t("quotes.sheet.startsInvoice") : t("quotes.sheet.starts")}`;
+  const starts =
+    x.one_time_as === "deposit" && x.deposit > 0
+      ? t("quotes.sheet.startsDeposit")
+      : x.one_time_as === "invoice" && x.total > 0
+        ? t("quotes.sheet.startsInvoice")
+        : t("quotes.sheet.starts");
+  return [answering.value, starts].filter(Boolean).join(" ");
 });
 // A quote that ran out, or was declined: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
 const asked = (day: string): string => {

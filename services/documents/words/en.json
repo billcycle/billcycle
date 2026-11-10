@@ -608,6 +608,8 @@
     "approving": "Approving",
     "approvingHow": "Approve or decline online with the link in your email, or in your account at {site}.",
     "approvingLink": "Approve or decline online with the link in your email.",
+    "approvingAccount": "Approve or decline online in your account at {site}.",
+    "approvingAsk": "To approve or decline, write to {email}.",
     "startsDeposit": "Approving starts the work and sends the deposit invoice.",
     "startsInvoice": "Approving starts the work and sends the invoice.",
     "starts": "Approving starts the work.",

@@ -37,8 +37,9 @@ import (
 // tax (Settings › Taxes); and where it stands today (models.Quote.Standing),
 // which a quote sent is stamped with, and which says how it can be answered,
 // or when one ran out. Site is the address customers sign in at, where one
-// waiting can be answered too, "" to say only its link; Decision is the
-// answer one approved or declined was given, its DecidedAt in the
+// waiting can be answered too, "" when it cannot be answered there, and
+// LinkReads whether the link in its email only opens it, as Settings ›
+// Customer portal can have it; Decision is the answer one approved or declined was given, its DecidedAt in the
 // business's time, nil for any other, and for one answered before answers
 // were kept, and StaffLink whether it came by the link staff copied from the
 // quote's page, rather than by one emailed; Started is what approving one
@@ -56,6 +57,7 @@ type Quote struct {
 	ShowRates      bool
 	Standing       string
 	Site           string
+	LinkReads      bool
 	Decision       *models.QuoteDecision
 	StaffLink      bool
 	Started        *QuoteStarted
@@ -172,14 +174,9 @@ func (s *quoteSheet) facts() [][2]string {
 }
 
 // approving is the note a quote waiting on its customer carries, as the
-// drawing's: how to answer it, by the link in the email or in their account
-// at the address customers sign in at, and what approving it sets going
+// drawing's: how to answer it (answering), and what approving it sets going
 // first, as the quote chose.
 func (s *quoteSheet) approving() note {
-	how := s.w.t("quote.approvingLink")
-	if site := s.q.Site; site != "" {
-		how = s.w.t("quote.approvingHow", "site", site)
-	}
 	q := s.q.Quote
 	starts := s.w.t("quote.starts")
 	switch {
@@ -188,7 +185,26 @@ func (s *quoteSheet) approving() note {
 	case q.OneTimeAs == models.QuoteOnceInvoice && q.Total > 0:
 		starts = s.w.t("quote.startsInvoice")
 	}
-	return note{s.w.t("quote.approving"), how + " " + starts}
+	return note{s.w.t("quote.approving"), strings.TrimSpace(s.answering() + " " + starts)}
+}
+
+// answering is how a quote waiting can be answered: by the link in the email,
+// in their account at the address customers sign in at, or, where Settings ›
+// Customer portal has turned both off, by writing to the business, which
+// records the answer; "" when it has no address to write to either.
+func (s *quoteSheet) answering() string {
+	site, email := s.q.Site, s.business.Email
+	switch {
+	case !s.q.LinkReads && site != "":
+		return s.w.t("quote.approvingHow", "site", site)
+	case !s.q.LinkReads:
+		return s.w.t("quote.approvingLink")
+	case site != "":
+		return s.w.t("quote.approvingAccount", "site", site)
+	case email != "":
+		return s.w.t("quote.approvingAsk", "email", email)
+	}
+	return ""
 }
 
 // ended is the note a quote that can no longer be approved carries, under

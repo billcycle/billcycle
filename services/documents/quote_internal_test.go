@@ -224,6 +224,17 @@ func TestQuoteStamped(t *testing.T) {
 			stamped, 1, []string{"Approving", "Approve or decline online with the link in your email,",
 				"or in your account at billing.fjord.example. Approving", "starts the work."}},
 		{"unstamped", models.QuotePending, "billing@fjord.example", nil, Options{}, 0, nil},
+		{"waiting, its link only to read", models.QuotePending, "billing@fjord.example", func(q *Quote) {
+			q.Site, q.LinkReads = "billing.fjord.example", true
+		}, stamped, 1, []string{"Approving", "Approve or decline online in your account at",
+			"billing.fjord.example. Approving starts the work."}},
+		{"waiting, answered nowhere online", models.QuotePending, "billing@fjord.example", func(q *Quote) {
+			q.LinkReads = true
+		}, stamped, 1, []string{"Approving", "To approve or decline, write to billing@fjord.example.",
+			"Approving starts the work."}},
+		{"waiting, answered nowhere, with nowhere to write", models.QuotePending, "", func(q *Quote) {
+			q.LinkReads = true
+		}, stamped, 1, []string{"Approving", "Approving starts the work."}},
 		{"waiting for a deposit", models.QuotePending, "", func(q *Quote) {
 			q.Quote.OneTimeAs, q.Quote.Deposit = models.QuoteOnceDeposit, 228474
 		}, stamped, 1, []string{"Approving", "Approve or decline online with the link in your email.",
