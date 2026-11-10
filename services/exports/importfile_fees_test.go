@@ -186,7 +186,7 @@ func TestLateFeesComeWhole(t *testing.T) {
 	create(models.LateFee{InvoiceID: harbor, FeeNo: 1, AddedOn: "2026-12-04", AddedAt: at("2026-12-04"),
 		Base: 160410, Smallest: 2500, Amount: 2370, Tax: 130, Taxes: maine, Total: 2500})
 	create(models.LateFee{InvoiceID: harbor, FeeNo: 2, AddedOn: "2026-12-07", AddedAt: at("2026-12-07"),
-		Base: 160410, Smallest: 2500, Amount: 2500, Tax: 130, Taxes: maine, Total: 2500})
+		Base: 160410, Smallest: 2500, Amount: 2370, Tax: 130, Taxes: maine, Total: 2500})
 	// Late fees are added, so that the statements say the next to come.
 	w.rules.v.LateFees.AddFees = true
 

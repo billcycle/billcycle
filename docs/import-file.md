@@ -526,10 +526,10 @@ invoice from then on. No more than 12 stand on an invoice.
 | `base` | money | no | what `rate` was a percent of, from 0: what the invoice owed that day, less the late fees standing then |
 | `rate` | pct | no | the percent of `base` it was worked out by, as the rule said it |
 | `smallest` | money | no | the smallest fee it was worked out by, from 0, as the rule said it |
-| `amount` | money | yes | the fee, above 0 |
+| `amount` | money | yes | the fee before the tax on it, above 0: where prices include the tax, the fee less that tax |
 | `tax` | money | no | the tax on it, from 0: what its `taxes` come to |
 | `taxes` | list | no | the rates it was taxed at, below |
-| `total` | money | yes | what it added to the invoice: `amount` and `tax`, or `amount` alone where the prices included the tax, `tax` within it |
+| `total` | money | yes | what it added to the invoice: `amount` and `tax` together |
 | `removed_at` | instant | no | when staff removed it, after which it adds nothing to the invoice |
 | `removed_by` | user | no | who removed it: given with `removed_at` alone |
 
