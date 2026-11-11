@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { depositSlip, drawn, poNumber } from "@/features/custom-fields/__tests__/fields";
 import type { Account, Clash, Customer, ListedSubscription, Saving } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
@@ -81,7 +82,8 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: a new customer's form, and each customer's, is a page of its own.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
@@ -985,7 +987,6 @@ describe("the form for a customer being changed", () => {
     expect(wrapper!.find("h1").text()).toBe("New customer");
     expect(field("Company name").element.value).toBe("");
     expect(wrapper!.findAll(".bc-admin-to .badge")).toHaveLength(0);
-    expect(asked(fetchMock).filter((a) => a === "GET /admin/customers/choices")).toHaveLength(1);
     await router.push("/customers/harbor-pine-dental/edit");
     await flushPromises();
     expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
@@ -1524,21 +1525,9 @@ describe("the side card's balance", () => {
     expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
   });
 
-  it("reads none for a new customer, and the next customer's when the form moves to them", async () => {
-    const router = await open("/customers/new", admin, {
-      "GET /admin/customers/juniper-ridge-veterinary": juniper,
-    });
+  it("reads none for a new customer", async () => {
+    await open("/customers/new");
     expect(asked(fetchMock).filter((a) => a.endsWith("/account"))).toEqual([]);
-    await router.push(EDIT);
-    await flushPromises();
-    expect(amounts()).toEqual(["$3,607.50"]);
-    await router.push("/customers/juniper-ridge-veterinary/edit");
-    await flushPromises();
-    expect(amounts()).toEqual(["$0.00"]);
-    expect(asked(fetchMock).filter((a) => a.endsWith("/account"))).toEqual([
-      ACCOUNT,
-      "GET /admin/customers/juniper-ridge-veterinary/account",
-    ]);
   });
 });
 
@@ -1660,17 +1649,6 @@ describe("the side card's subscription", () => {
       expect(said.exists() && said.find(".bi-lock").exists()).toBe(held);
       wrapper!.unmount();
     }
-  });
-
-  it("says the next customer's when the form moves to them", async () => {
-    const router = await open(EDIT, admin, {
-      [ACCOUNT]: { ...harborAccount, subscription: care },
-      "GET /admin/customers/juniper-ridge-veterinary": juniper,
-    });
-    expect(line().text()).toBe("Subscription$950.00 a month");
-    await router.push("/customers/juniper-ridge-veterinary/edit");
-    await flushPromises();
-    expect(line().exists()).toBe(false);
   });
 });
 

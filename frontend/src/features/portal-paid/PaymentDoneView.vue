@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -40,19 +40,11 @@ const words = usePaymentWords();
 const route = useRoute();
 const router = usePageRouter();
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 
-const load = useLoad(() => router.orNotFound(getPaid(number.value)));
+const load = useLoad(() => router.orNotFound(getPaid(number)));
 const p = computed(() => load.data.value);
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void load.load();
-    }
-  },
-  { immediate: true },
-);
+void load.load();
 const byBank = computed(() => p.value?.method === "bank_account");
 const payPal = computed(() => p.value?.method === "paypal");
 const clearing = computed(() => byBank.value && p.value?.status === "pending");

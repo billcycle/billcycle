@@ -1382,13 +1382,6 @@ describe("the quote's address", () => {
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
     expect(wrapper!.find(".bc-head").exists()).toBe(false);
   });
-
-  it("reads the quote again when the address names another", async () => {
-    const router = await open();
-    await router.push("/quotes/QUO-2026-0086");
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("QUO-2026-0086Expired");
-  });
 });
 
 // noted is what the search box lists as opened lately.

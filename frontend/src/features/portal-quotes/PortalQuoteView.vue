@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -54,20 +54,12 @@ const waiting = usePortalQuotesStore();
 const toasts = useToastsStore();
 const viewing = computed(() => session.me?.viewing != null);
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 
-const quote = useLoad(() => router.orNotFound(getQuote(number.value)));
+const quote = useLoad(() => router.orNotFound(getQuote(number)));
 const q = computed(() => quote.data.value);
 
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void quote.load();
-    }
-  },
-  { immediate: true },
-);
+void quote.load();
 
 usePageTitle(() => (q.value ? t("portalQuote.title", { number: q.value.number }) : ""));
 
@@ -122,7 +114,7 @@ const approvingOpen = ref(false);
 const declining = ref(false);
 const approving = useApproving(
   () => q.value,
-  (a) => approveQuote(number.value, a),
+  (a) => approveQuote(number, a),
   (now) => {
     quote.data.value = now;
     approvingOpen.value = false;
@@ -161,7 +153,7 @@ function decline(): void {
   declining.value = true;
 }
 const sendDecline = (reason: string): Promise<OpenedQuote> =>
-  declineQuote(number.value, { version: q.value?.version ?? 0, reason });
+  declineQuote(number, { version: q.value?.version ?? 0, reason });
 async function declined(now: OpenedQuote): Promise<void> {
   toasts.success(
     business.value

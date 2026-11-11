@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { errorMessage } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { usePageCrumb } from "@/composables/usePageCrumb";
@@ -81,7 +81,7 @@ const paymentWords = usePaymentWords();
 const triesWords = useTriesWords();
 const viewing = useViewAsCustomer();
 
-const id = computed(() => Number(route.params.id));
+const id = Number(route.params.id);
 const sub = ref<SubscriptionPage | null>(null);
 const customer = ref<Customer | null>(null);
 const loadError = ref("");
@@ -99,7 +99,7 @@ const canEdit = computed(() => sends.value && !cancelled.value);
 const canAct = canEdit;
 const canViewAs = computed(() => session.can("customers.view_as"));
 const canReadEmails = computed(() => session.can("records.read"));
-const editTo = computed(() => ({ name: "admin-subscription-edit", params: { id: String(id.value) } }));
+const editTo = { name: "admin-subscription-edit", params: { id: String(id) } };
 
 const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 
@@ -231,12 +231,9 @@ const skipping = ref(false);
 const ending = ref(false);
 const resuming = ref(false);
 
-// acted shows the page as an action left it, and says what it did. An action on one whose address has been left since
-// is said too, but the page is another's by then.
+// acted shows the page as an action left it, and says what it did.
 function acted(page: SubscriptionPage, said: string): void {
-  if (page.id === id.value) {
-    sub.value = page;
-  }
+  sub.value = page;
   toasts.success(said);
 }
 function ranNow(page: SubscriptionPage): void {
@@ -347,7 +344,7 @@ const toMessage = (m: Told) => ({ name: "admin-email-message", params: { id: Str
 // ---- autopay waiting for another method
 // While autopay paused it for want of a method, the customer's autopay is read for the ways they can save one, which
 // name a PayPal account only while they can save one; not read yet, or not at all, the ways are the card and the bank
-// account. A read of a customer the page no longer waits on is let go.
+// account.
 const waitsOn = computed(() =>
   sub.value?.status === "paused" && !sub.value.paused_until ? sub.value.customer.slug : "",
 );
@@ -355,15 +352,11 @@ const payPalToo = ref(false);
 watch(
   waitsOn,
   async (slug) => {
-    payPalToo.value = false;
     if (!slug) {
       return;
     }
     try {
-      const a = await getAutopay(slug);
-      if (waitsOn.value === slug) {
-        payPalToo.value = a.kinds.includes("paypal");
-      }
+      payPalToo.value = (await getAutopay(slug)).kinds.includes("paypal");
     } catch {
       // The card and the bank account are named, as they always can be saved.
     }
@@ -406,11 +399,7 @@ const tried = computed(() => (autopay.value?.invoice === retryingOf.value ? auto
 // A try counts whichever way it goes, so the page and the tries are read again after either, as they are after the
 // customer was asked for a new card.
 async function reread(): Promise<void> {
-  const asked = id.value;
-  const s = await getSubscription(asked);
-  if (id.value === asked) {
-    sub.value = s;
-  }
+  sub.value = await getSubscription(id);
   await readTries();
 }
 const { trying, asking } = useAutopayActions(() => retryingOf.value, reread);
@@ -698,47 +687,25 @@ const history = computed(() =>
 );
 
 // ---- reading it
-watch(
-  id,
-  async (now) => {
-    sub.value = null;
-    customer.value = null;
-    loadError.value = "";
-    // A window left open belongs to the one whose address has been left: it would open again by itself over this one.
-    for (const open of [running, pausing, skipping, ending, keeping, endingNow]) {
-      open.value = false;
-    }
-    try {
-      const s = await getSubscription(now);
-      if (id.value !== now) {
-        return;
-      }
+async function read(): Promise<void> {
+  try {
+    // A subscription nobody has is the not-found page, at the address asked for.
+    const s = await router.orNotFound(getSubscription(id));
+    if (s) {
       sub.value = s;
-      void readCustomer(s.customer.slug, now);
-    } catch (e) {
-      // What became of one whose address has been left is not said of the one here now.
-      if (id.value !== now) {
-        return;
-      }
-      if (!isRefusal(e, "not_found")) {
-        loadError.value = errorMessage(e);
-        return;
-      }
-      // A subscription nobody has is the not-found page, at the address asked for.
-      await router.notFound();
+      void readCustomer(s.customer.slug);
     }
-  },
-  { immediate: true },
-);
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+void read();
 
 // readCustomer reads who each invoice goes to. A customer that cannot be read leaves the page naming them instead, as
 // what it is about is the subscription.
-async function readCustomer(slug: string, asked: number): Promise<void> {
+async function readCustomer(slug: string): Promise<void> {
   try {
-    const c = await getCustomer(slug);
-    if (id.value === asked) {
-      customer.value = c;
-    }
+    customer.value = await getCustomer(slug);
   } catch {
     // The page names the customer in place of their addresses.
   }

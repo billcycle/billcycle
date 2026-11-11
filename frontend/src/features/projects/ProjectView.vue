@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import CustomFieldList from "@/components/CustomFieldList.vue";
 import KpiTile from "@/components/KpiTile.vue";
@@ -81,7 +81,6 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const words = useProjectWords();
 
-const id = computed(() => Number(route.params.id));
 const project = ref<Opened | null>(null);
 // The business's own fields on projects, for Details: read once, as every project has the same.
 const customFields = useLoad(() => getCustomFields());
@@ -96,32 +95,15 @@ const heading = computed(() => project.value?.name ?? "");
 usePageTitle(heading);
 usePageCrumb(heading);
 
-watch(
-  id,
-  async (now) => {
-    project.value = null;
-    loadError.value = "";
-    actError.value = "";
-    try {
-      const p = await getProject(now);
-      if (id.value === now) {
-        project.value = p;
-      }
-    } catch (e) {
-      // What became of one whose address has been left is not said of the one here now.
-      if (id.value !== now) {
-        return;
-      }
-      if (!isRefusal(e, "not_found")) {
-        loadError.value = errorMessage(e);
-        return;
-      }
-      // A project nobody has is the not-found page, at the address asked for.
-      await router.notFound();
-    }
-  },
-  { immediate: true },
-);
+async function read(): Promise<void> {
+  try {
+    // A project nobody has is the not-found page, at the address asked for.
+    project.value = await router.orNotFound(getProject(Number(route.params.id)));
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+void read();
 
 const internal = computed(() => project.value?.billing === "internal");
 const fixed = computed(() => project.value?.billing === "fixed");
@@ -401,24 +383,14 @@ const invoicing = computed({
     void router.replace({ query });
   },
 });
-// The draft made opens in the editor, the window closing as the page is left; not from another project's page, for
-// somebody who has gone there since.
-async function openDraft(project: number, draft: number): Promise<void> {
-  if (id.value === project) {
-    await router.push({ name: "admin-invoice-draft", params: { id: String(draft) } });
-  }
+// The draft made opens in the editor, the window closing as the page is left.
+async function openDraft(draft: number): Promise<void> {
+  await router.push({ name: "admin-invoice-draft", params: { id: String(draft) } });
 }
 async function sendTime(project: number, chosen: TimeChosen): Promise<void> {
   const made = await invoiceTime(project, chosen);
   toasts.success(t("projects.page.drafted"));
-  await openDraft(project, made.id);
-}
-// refused says why something was, over the project it was asked of: not over another whose address has been gone to
-// since.
-function refused(project: number, e: unknown): void {
-  if (id.value === project) {
-    actError.value = errorMessage(e);
-  }
+  await openDraft(made.id);
 }
 // Invoice now and Invoice a milestone draft the milestone's invoice, which the editor then opens.
 const drafting = ref(0);
@@ -432,9 +404,9 @@ async function draftMilestone(m: Milestone): Promise<void> {
   try {
     const made = await invoiceMilestone(p.id, m.id);
     toasts.success(t("projects.page.milestoneDrafted", { name: m.name }));
-    await openDraft(p.id, made.id);
+    await openDraft(made.id);
   } catch (e) {
-    refused(p.id, e);
+    actError.value = errorMessage(e);
   } finally {
     drafting.value = 0;
   }
@@ -477,12 +449,6 @@ function taskRemoved(task: Task): void {
   toasts.success(t("projects.page.taskRemoved", { name: task.name }));
 }
 
-// A window left open belongs to the project whose address has been left: it would open again by itself over the next.
-watch(id, () => {
-  editing.value = false;
-  taskOpen.value = false;
-});
-
 // Ticking a task off, or not, is kept at once; the mark shows what was kept.
 const ticking = ref(0);
 async function tick(task: Task): Promise<void> {
@@ -496,7 +462,7 @@ async function tick(task: Task): Promise<void> {
     const got = await changeTask(p.id, task.id, { done: !task.done });
     p.tasks = p.tasks.map((x) => (x.id === got.id ? got : x));
   } catch (e) {
-    refused(p.id, e);
+    actError.value = errorMessage(e);
   } finally {
     ticking.value = 0;
   }

@@ -136,8 +136,8 @@ const ids = {
   inviteHelp: useId(),
 };
 
-const slug = computed(() => String(route.params.slug ?? ""));
-const editing = computed(() => slug.value !== "");
+const slug = String(route.params.slug ?? "");
+const editing = slug !== "";
 
 const blank = () => ({
   name: "",
@@ -197,12 +197,12 @@ const fieldHelp = computed(() =>
   ),
 );
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
-const customer = useLoad(() => router.orNotFound(getCustomer(slug.value)));
+const customer = useLoad(() => router.orNotFound(getCustomer(slug)));
 const c = computed(() => customer.data.value);
 // The form is drawn once what it offers has been read, with the custom fields, and, for a customer being changed, the
 // customer.
 const ready = computed(
-  () => choices.data.value !== null && customFields.data.value !== null && (!editing.value || c.value !== null),
+  () => choices.data.value !== null && customFields.data.value !== null && (!editing || c.value !== null),
 );
 const loadError = computed(() => choices.error.value || customFields.error.value || customer.error.value);
 
@@ -211,7 +211,7 @@ const loadError = computed(() => choices.error.value || customFields.error.value
 const { clashes } = useClashCheck(() => ({
   name: form.name,
   email: form.email,
-  except: editing.value ? slug.value : undefined,
+  except: editing ? slug : undefined,
 }));
 const error = reactive({ field: "", message: "" });
 const busy = ref(false);
@@ -244,7 +244,6 @@ function fill(x: Customer): void {
     fees: x.fees,
   });
   copy.value = x.exemption_copy ?? null;
-  copyError.value = "";
   values.value = { ...x.fields };
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
   // is asked for, as a new customer's is.
@@ -252,8 +251,6 @@ function fill(x: Customer): void {
     place.value = x.tax;
     asked = placeKey();
   } else {
-    place.value = null;
-    asked = "";
     askPlace();
   }
 }
@@ -262,18 +259,13 @@ function fill(x: Customer): void {
 // the browser is set for, which is where most of the business's customers are likely to be.
 function startNew(): void {
   const o = choices.data.value!;
-  Object.assign(form, blank(), {
+  Object.assign(form, {
     terms: o.terms_days,
     currency: o.currency,
     language: o.language,
     invite: o.invite,
     country: o.countries.includes(browserCountry()) ? browserCountry() : "",
   });
-  copy.value = null;
-  copyError.value = "";
-  values.value = {};
-  place.value = null;
-  asked = "";
   askPlace();
 }
 
@@ -287,66 +279,36 @@ function browserCountry(): string {
 
 // Their autopay, for Billing and the side card. It is read beside the customer and not waited for, as the form is
 // whole without it.
-const autopay = useLoad(() => getAutopay(slug.value));
+const autopay = useLoad(() => getAutopay(slug));
 // Where they stand, for the side card's balance, read beside the customer and not waited for, as autopay is.
-const account = useLoad(() => getAccount(slug.value));
+const account = useLoad(() => getAccount(slug));
 
-// The form starts again whenever the address names another customer, or a new one, as New › Customer does from a
-// customer's form: what was typed, what was refused and who clashed are the last customer's, not this one's.
-watch(
-  slug,
-  async (now) => {
-    customer.data.value = null;
-    autopay.data.value = null;
-    autopay.error.value = "";
-    account.data.value = null;
-    account.error.value = "";
-    clashes.value = [];
-    Object.assign(error, { field: "", message: "" });
-    if (now) {
-      void autopay.load();
-      void account.load();
-    }
-    await Promise.all([
-      choices.data.value ? undefined : choices.load(),
-      customFields.data.value ? undefined : customFields.load(),
-      now ? customer.load() : undefined,
-    ]);
-    if (slug.value !== now) {
-      return;
-    }
-    if (now && c.value) {
-      fill(c.value);
-    } else if (!now && choices.data.value) {
-      startNew();
-    }
-  },
-  { immediate: true },
-);
+// The form is filled once what it offers has been read, with the customer when it changes one.
+async function start(): Promise<void> {
+  if (editing) {
+    void autopay.load();
+    void account.load();
+  }
+  await Promise.all([choices.load(), customFields.load(), editing ? customer.load() : undefined]);
+  if (c.value) {
+    fill(c.value);
+  } else if (!editing && choices.data.value) {
+    startNew();
+  }
+}
+void start();
 
 // ---- what the page says of itself
-usePageTitle(() =>
-  editing.value ? (c.value ? t("customers.editTitle", { name: c.value.name }) : "") : t("customers.new"),
-);
-usePageCrumb(() => (editing.value ? t("customers.edit") : ""));
+usePageTitle(() => (editing ? (c.value ? t("customers.editTitle", { name: c.value.name }) : "") : t("customers.new")));
+usePageCrumb(() => (editing ? t("customers.edit") : ""));
 usePageTrail(() =>
-  editing.value && c.value
-    ? [{ words: c.value.name, to: { name: "admin-customer", params: { slug: c.value.slug } } }]
-    : [],
+  editing && c.value ? [{ words: c.value.name, to: { name: "admin-customer", params: { slug: c.value.slug } } }] : [],
 );
-const title = computed(() =>
-  editing.value ? t("customers.editTitle", { name: c.value?.name ?? "" }) : t("customers.new"),
-);
+const title = computed(() => (editing ? t("customers.editTitle", { name: c.value?.name ?? "" }) : t("customers.new")));
 const sub = computed(() =>
-  editing.value
-    ? c.value
-      ? t("customers.editSub", { date: monthAndYear(c.value.since) })
-      : ""
-    : t("customers.newSub"),
+  editing ? (c.value ? t("customers.editSub", { date: monthAndYear(c.value.since) }) : "") : t("customers.newSub"),
 );
-const cancelTo = computed(() =>
-  editing.value ? { name: "admin-customer", params: { slug: slug.value } } : { name: "admin-customers" },
-);
+const cancelTo = computed(() => (editing ? { name: "admin-customer", params: { slug } } : { name: "admin-customers" }));
 
 const nameClash = computed(() => clashes.value.find((x) => x.field === "name"));
 const emailClash = computed(() => clashes.value.find((x) => x.field === "email"));
@@ -380,7 +342,7 @@ const currencyFixed = computed(() => !o.value?.choose);
 // says fix it, or "" while nothing does. The field then shows it as it is, as the drawing has it, since nothing billed or
 // paid is converted.
 const currencyKept = computed(() => {
-  const by = editing.value ? c.value?.fixed : undefined;
+  const by = editing ? c.value?.fixed : undefined;
   if (!by) {
     return "";
   }
@@ -579,7 +541,7 @@ function sent(): CustomerForm {
     late_fees: form.lateFees,
     fees: form.fees,
     // Only a new customer's contact is invited by saving; one saved already is sent a link from the portal's card.
-    invite: editing.value ? undefined : form.invite,
+    invite: editing ? undefined : form.invite,
     // Every field, an empty one as nothing, which empties it.
     fields: Object.fromEntries(
       ownFields.value.map((f) => [f.var, values.value[f.var] ?? (f.kind === "several_of" ? [] : "")]),
@@ -591,8 +553,8 @@ async function save(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    const saved = editing.value ? await saveCustomer(slug.value, sent()) : await addCustomer(sent());
-    toasts.success(t(editing.value ? "customers.saved" : "customers.added", { name: saved.name }));
+    const saved = editing ? await saveCustomer(slug, sent()) : await addCustomer(sent());
+    toasts.success(t(editing ? "customers.saved" : "customers.added", { name: saved.name }));
     await router.push({ name: "admin-customer", params: { slug: saved.slug } });
   } catch (e) {
     if (isRefusal(e, "conflict") && Array.isArray(e.details.clashes)) {
@@ -607,12 +569,12 @@ async function save(): Promise<void> {
 
 // ---- archiving, and bringing back
 const archiving = useAction(async () => {
-  const archived = await archiveCustomer(slug.value);
+  const archived = await archiveCustomer(slug);
   toasts.success(t("customers.archivedToast", { name: archived.name }), t("customers.archivedToastMore"));
   await router.push({ name: "admin-customer", params: { slug: archived.slug } });
 });
 const restoring = useAction(async () => {
-  const restored = await restoreCustomer(slug.value);
+  const restored = await restoreCustomer(slug);
   customer.data.value = restored;
   toasts.success(t("customers.restored", { name: restored.name }));
 });
@@ -674,7 +636,7 @@ const portalLine = computed(() => {
   return [x.contact.trim() ? x.email : "", how, standing].filter(Boolean).join(" · ");
 });
 const linking = useAction(async () => {
-  const updated = await sendSignInLink(slug.value);
+  const updated = await sendSignInLink(slug);
   customer.data.value = updated;
   toasts.success(t("customers.portal.sent", { email: updated.email, length: lengths.linkFor.value }));
 });
@@ -719,7 +681,7 @@ const autopayBody = computed(() => {
 const autopayOff = computed(() => {
   const a = autopay.data.value;
   const pal = a?.kinds.includes("paypal") ? "PayPal" : "";
-  return t((a?.codes ?? !editing.value) ? `customers.autopay.formOffCode${pal}` : `customers.autopay.formOff${pal}`);
+  return t((a?.codes ?? !editing) ? `customers.autopay.formOffCode${pal}` : `customers.autopay.formOff${pal}`);
 });
 const autopaySide = computed(() => {
   const a = autopay.data.value!;

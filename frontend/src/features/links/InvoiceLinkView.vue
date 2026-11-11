@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -70,7 +70,7 @@ const words = useInvoiceWords();
 const payWords = usePaymentWords();
 const business = useBusinessStore();
 
-const token = computed(() => String(route.params.token ?? ""));
+const token = String(route.params.token);
 const opened = ref<Linked | null>(null);
 const stopped = ref<Stopped | null>(null);
 const loadError = ref("");
@@ -90,47 +90,30 @@ const from = ref<PayWay>("card");
 const left = ref(false);
 const paid = ref<LinkTried | null>(null);
 
-watch(
-  token,
-  async (now) => {
-    if (!now) {
-      return;
+async function open(): Promise<void> {
+  const back = route.query.paying;
+  if (typeof back === "string" && back) {
+    // PayPal adds a query of its own to the address the server gave it (its token), and cancelled=1 is the server's
+    // own, on the address for giving up.
+    returning.value = back;
+    from.value = typeof route.query.token === "string" ? "paypal" : "card";
+    left.value = route.query.cancelled === "1";
+    paying.value = true;
+    await router.replace({ query: {} });
+  }
+  try {
+    opened.value = await getLink(token);
+  } catch (e) {
+    if (isRefusal(e, "link_expired")) {
+      stopped.value = stoppedOf(e);
+    } else if (isRefusal(e, "not_found")) {
+      await router.notFound();
+    } else {
+      loadError.value = errorMessage(e);
     }
-    opened.value = null;
-    stopped.value = null;
-    loadError.value = "";
-    paying.value = false;
-    paid.value = null;
-    const back = route.query.paying;
-    if (typeof back === "string" && back) {
-      // PayPal adds a query of its own to the address the server gave it (its token), and cancelled=1 is the
-      // server's own, on the address for giving up.
-      returning.value = back;
-      from.value = typeof route.query.token === "string" ? "paypal" : "card";
-      left.value = route.query.cancelled === "1";
-      paying.value = true;
-      await router.replace({ query: {} });
-    }
-    try {
-      const o = await getLink(now);
-      if (token.value === now) {
-        opened.value = o;
-      }
-    } catch (e) {
-      if (token.value !== now) {
-        return;
-      }
-      if (isRefusal(e, "link_expired")) {
-        stopped.value = stoppedOf(e);
-      } else if (isRefusal(e, "not_found")) {
-        await router.notFound();
-      } else {
-        loadError.value = errorMessage(e);
-      }
-    }
-  },
-  { immediate: true },
-);
+  }
+}
+void open();
 
 usePageTitle(() =>
   opened.value ? t("links.title", { number: opened.value.number }) : stopped.value ? t("links.expired") : "",
@@ -177,13 +160,9 @@ async function madePayment(tried: LinkTried): Promise<void> {
   await reread();
 }
 async function reread(): Promise<void> {
-  const now = token.value;
   loadError.value = "";
   try {
-    const o = await getLink(now);
-    if (token.value === now) {
-      opened.value = o;
-    }
+    opened.value = await getLink(token);
   } catch (e) {
     loadError.value = errorMessage(e);
   }
@@ -293,7 +272,7 @@ const payOff = computed(() => {
 // Email me a new link sends one, once; the page then says where it went.
 const sentTo = ref("");
 const renewing = useAction(async () => {
-  sentTo.value = (await renewLink(token.value)).sent_to;
+  sentTo.value = (await renewLink(token)).sent_to;
 });
 </script>
 

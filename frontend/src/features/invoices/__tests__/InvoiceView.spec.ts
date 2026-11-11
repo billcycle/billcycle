@@ -23,7 +23,7 @@ import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
-import { harborRef, kestrelRef, paidBy, sentInvoice } from "./invoices";
+import { harborRef, paidBy, sentInvoice } from "./invoices";
 
 // Opening the portal is a new page, which a test cannot make: it is watched instead.
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
@@ -244,6 +244,25 @@ const labelled = (w: DOMWrapper<Element>, label: string) =>
       .find((l) => l.text().startsWith(label))!
       .attributes("for")}"]`,
   );
+
+// payInFull records Check 3134 for all that is owed, from its window, after which the server has the invoice as paid.
+async function payInFull(): Promise<void> {
+  answer(fetchMock, {
+    [`GET ${INVOICE}`]: paidInFull,
+    "GET /admin/invoices/overdue": { count: 0 },
+    "POST /admin/payments": () =>
+      json({ ...payment, amount: 103869, paid: [{ ...payment.paid[0]!, amount: 103869 }] }, 201),
+  });
+  const at = recordAt();
+  const shown = once("shown.bs.modal", at);
+  await owedButtons()[0]!.trigger("click");
+  await shown;
+  const hidden = once("hidden.bs.modal", at);
+  await windows()[at]!.get("form").trigger("submit");
+  await flushPromises();
+  await hidden;
+  await flushPromises();
+}
 
 describe("an invoice sent", () => {
   it("is the sheet the customer sees, with what is owed, the link and what has happened, as the drawing has it", async () => {
@@ -607,13 +626,11 @@ describe("an invoice sent", () => {
     expect(wrapper!.find("h1").exists()).toBe(false);
   });
 
-  it("reads the invoice the address names when it names another, written as it is", async () => {
-    const router = await open("/invoices/INV-2026-0004", {
+  it("reads the invoice the address names, written as it is", async () => {
+    await open("/invoices/INV%202026%2F5", {
       "GET /admin/invoices/INV%202026%2F5": sentInvoice({ number: "INV 2026/5" }),
     });
-    await router.push({ name: "admin-invoice", params: { number: "INV 2026/5" } });
-    await flushPromises();
-    expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices/INV%202026%2F5");
+    expect(asked(fetchMock)[0]).toBe("GET /admin/invoices/INV%202026%2F5");
     expect(wrapper!.get("h1").text()).toBe("INV 2026/5Due");
   });
 
@@ -1826,21 +1843,15 @@ describe("charging a saved card or bank account for an invoice", () => {
     expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
   });
 
-  it("lets go of what it read of one customer's saved cards once another invoice is opened", async () => {
+  it("offers no saved card that was read only once the invoice had been paid", async () => {
     let give: (r: Response) => void = () => {};
     const late = new Promise<Response>((resolve) => (give = resolve));
-    const router = await open("/invoices/INV-2026-0004", { [KEPT]: () => late as unknown as Response }, charger);
-    answer(fetchMock, {
-      "GET /admin/invoices/INV-2026-0005": sentInvoice({ number: "INV-2026-0005", customer: kestrelRef }),
-      "GET /admin/payments/methods/kestrel-law": kept({ saved: [] }),
-      "GET /admin/invoices/overdue": { count: 0 },
-    });
-    await router.push("/invoices/INV-2026-0005");
-    await flushPromises();
+    await open("/invoices/INV-2026-0004", { [KEPT]: () => late as unknown as Response }, charger);
+    await payInFull();
     give(json(kept()));
     await flushPromises();
-    expect(wrapper!.get("h1").text()).toContain("INV-2026-0005");
-    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
+    expect(owedButtons().map((b) => b.text())).toEqual([]);
+    expect(chargeAt()).toBe(-1);
   });
 });
 
@@ -2017,20 +2028,14 @@ describe("account credit on an invoice", () => {
     expect(again.currentRoute.value.query).toEqual({ apply: "credit" });
   });
 
-  it("lets go of what it read of one customer's credit once another invoice is opened", async () => {
+  it("shows no credit that was read only once the invoice had been paid", async () => {
     let give: (r: Response) => void = () => {};
     const late = new Promise<Response>((resolve) => (give = resolve));
-    const router = await open("/invoices/INV-2026-0004", { [CREDIT]: () => late as unknown as Response }, recorder);
-    answer(fetchMock, {
-      "GET /admin/invoices/INV-2026-0005": sentInvoice({ number: "INV-2026-0005", customer: kestrelRef }),
-      "GET /admin/payments/credit/kestrel-law": { amount: 0, currency: "USD", from: [] },
-      "GET /admin/invoices/overdue": { count: 0 },
-    });
-    await router.push("/invoices/INV-2026-0005");
-    await flushPromises();
+    await open("/invoices/INV-2026-0004", { [CREDIT]: () => late as unknown as Response }, recorder);
+    await payInFull();
     give(json(held));
     await flushPromises();
-    expect(wrapper!.get("h1").text()).toContain("INV-2026-0005");
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Paid");
     expect(creditCard()).toBeUndefined();
   });
 
@@ -2229,30 +2234,16 @@ describe("an invoice autopay could not charge", () => {
     expect(wrapper!.get(".alert-success").text()).toMatch(/ The receipt went to office@harborpine\.example\.$/);
   });
 
-  it("lets go of what it read of one invoice's tries once another is opened", async () => {
+  it("shows no tries that were read only once the invoice had been paid", async () => {
     let give: (r: Response) => void = () => {};
     const late = new Promise<Response>((resolve) => (give = resolve));
-    const router = await open(
-      "/invoices/INV-2026-0004",
-      answers({ [TRIES]: () => late as unknown as Response }),
-      billing,
-    );
-    answer(
-      fetchMock,
-      answers({
-        "GET /admin/invoices/INV-2026-0005": sentInvoice({ number: "INV-2026-0005", autopay: "retrying" }),
-        "GET /admin/payments/tries/INV-2026-0005": retryingAutopay({
-          invoice: "INV-2026-0005",
-          tries: [declinedTry(1, 7)],
-        }),
-      }),
-    );
-    await router.push("/invoices/INV-2026-0005");
-    await flushPromises();
+    await open("/invoices/INV-2026-0004", answers({ [TRIES]: () => late as unknown as Response }), recorder);
+    await payInFull();
     give(json(retryingAutopay()));
     await flushPromises();
-    expect(notice().get("b").text()).toBe("Autopay was declined once:");
-    expect(autopayCard().findAll(".bc-tl li")).toHaveLength(2);
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Paid");
+    expect(wrapper!.find('[data-test="autopay-notice"]').exists()).toBe(false);
+    expect(wrapper!.find('[data-test="autopay-card"]').exists()).toBe(false);
   });
 
   it("asks the customer for a new card, and says whom it emailed", async () => {

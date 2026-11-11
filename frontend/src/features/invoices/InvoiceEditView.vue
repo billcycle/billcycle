@@ -153,7 +153,9 @@ const ids = {
   autopayHelp: useId(),
 };
 
-const id = computed(() => (route.name === "admin-invoice-draft" ? Number(route.params.id) : 0));
+// id is the draft's, and 0 for a new invoice until it is first saved, which gives it the draft's, and the page the
+// draft's address.
+const id = ref(route.name === "admin-invoice-draft" ? Number(route.params.id) : 0);
 const editing = computed(() => id.value > 0);
 // In Preview the form is hidden rather than taken away, so that Save draft still reads its rows. It is hidden with
 // d-none, as the fieldset its fields are laid out in (which keeps a scheduled draft's from being changed) is shown with
@@ -255,24 +257,8 @@ const termsShown = computed(() => form.termsText || termsFollow.value);
 // A new invoice is dated today, on the terms new customers start with, with one empty line to type on.
 function startNew(): void {
   const c = choices.data.value!;
-  Object.assign(form, {
-    customer: "",
-    sendTo: [],
-    title: "",
-    issuedOn: c.today,
-    termsDays: c.terms_days,
-    dueOn: "",
-    note: "",
-    termsText: "",
-    reminders: true,
-    lateFees: true,
-    autopay: false,
-  });
-  values.value = {};
+  Object.assign(form, { issuedOn: c.today, termsDays: c.terms_days });
   rows.value = [blankRow(locale.value)];
-  chosen.value = null;
-  autopay.value = null;
-  worked.value = null;
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (asked && c.customers.some((x) => x.slug === asked)) {
     void choose(asked);
@@ -787,7 +773,7 @@ async function save(quiet = false): Promise<boolean> {
       draft.value = kept;
     }
     if (!editing.value) {
-      justMade = kept.id;
+      id.value = kept.id;
       recent.note(`invoice:${kept.id}`);
       await router.become({
         name: "admin-invoice-draft",
@@ -1048,61 +1034,30 @@ const sheetFields = computed(() =>
 
 // ---- reading what the page needs
 // This runs as the page is set up, so it comes after everything it touches.
-// The draft just made is in the form already: its address changing to the draft's reads nothing.
-let justMade = 0;
-watch(
-  id,
-  async (now) => {
-    if (now !== 0 && now === justMade) {
-      justMade = 0;
-      return;
+async function start(): Promise<void> {
+  await Promise.all([choices.load(), customFields.load()]);
+  if (!editing.value) {
+    if (choices.data.value) {
+      startNew();
     }
-    draft.value = null;
-    worked.value = null;
-    loadError.value = "";
-    saveRefusal.value = null;
-    workRefusal.value = null;
-    await Promise.all([
-      choices.data.value ? undefined : choices.load(),
-      customFields.data.value ? undefined : customFields.load(),
-    ]);
-    if (id.value !== now) {
-      return;
-    }
-    if (now === 0) {
-      if (choices.data.value) {
-        startNew();
-      }
-      return;
-    }
-    try {
-      const d = await getDraft(now);
-      if (id.value !== now) {
-        return;
-      }
-      // The deposit a quote holds is changed with the quote, whose page it opens in its place, at the draft's address
-      // replaced, from wherever it was linked.
-      if (d.held_by) {
-        await router.replace({ name: "admin-quote", params: { number: d.held_by } });
-        return;
-      }
+    return;
+  }
+  try {
+    // A draft nobody has, or one sent since, is the not-found page, at the address asked for.
+    const d = await router.orNotFound(getDraft(id.value));
+    // The deposit a quote holds is changed with the quote, whose page it opens in its place, at the draft's address
+    // replaced, from wherever it was linked.
+    if (d?.held_by) {
+      await router.replace({ name: "admin-quote", params: { number: d.held_by } });
+    } else if (d) {
       fill(d);
       recent.note(`invoice:${d.id}`);
-    } catch (e) {
-      // What became of one whose address has been left is not said of the one here now.
-      if (id.value !== now) {
-        return;
-      }
-      if (!isRefusal(e, "not_found")) {
-        loadError.value = errorMessage(e);
-        return;
-      }
-      // A draft nobody has, or one sent since, is the not-found page, at the address asked for.
-      await router.notFound();
     }
-  },
-  { immediate: true },
-);
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+void start();
 </script>
 
 <template>

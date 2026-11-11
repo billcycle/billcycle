@@ -4,7 +4,7 @@ import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch 
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
-import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
@@ -124,7 +124,9 @@ const ids = {
   signedCopy: useId(),
 };
 
-const number = computed(() => (route.name === "admin-quote-edit" ? String(route.params.number) : ""));
+// number is the quote's, and "" for a new one until it is first saved, which gives it one, and the page the quote's
+// address.
+const number = ref(route.name === "admin-quote-edit" ? String(route.params.number) : "");
 const editing = computed(() => number.value !== "");
 const canSend = computed(() => session.can("quotes.send"));
 // In Preview the form is hidden rather than taken away, so that Save draft still reads its rows. It is hidden with
@@ -189,25 +191,12 @@ const me = (): number => {
 function startNew(): void {
   const c = choices.data.value!;
   Object.assign(form, {
-    customer: "",
-    sendTo: [],
-    title: "",
     issuedOn: c.today,
-    validUntil: "",
-    note: "",
     preparedBy: me(),
     oneTimeAs: c.deposit > 0 ? "deposit" : "invoice",
     depositPercent: c.deposit > 0 ? String(c.deposit) : "",
-    monthlyAs: "own",
-    subscription: 0,
-    signedCopy: true,
   });
-  values.value = {};
   rows.value = [blankRow(locale.value)];
-  chosen.value = null;
-  offered.value = [];
-  worked.value = null;
-  workedKeys.value = [];
   const from = typeof route.query.from === "string" ? route.query.from : "";
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (from) {
@@ -707,8 +696,8 @@ async function save(): Promise<boolean> {
       kept.value = q;
     }
     if (!editing.value) {
+      number.value = q.number;
       recent.note(`quote:${q.number}`);
-      justMade = q.number;
       await router.become({
         name: "admin-quote-edit",
         params: { number: q.number },
@@ -838,59 +827,28 @@ const checks = computed(() => {
 
 // ---- reading what the page needs
 // This runs as the page is set up, so it comes after everything it touches.
-// The quote just made is in the form already: its address changing to the draft's reads nothing.
-let justMade = "";
-watch(
-  number,
-  async (now) => {
-    if (now !== "" && now === justMade) {
-      justMade = "";
-      return;
+async function start(): Promise<void> {
+  await Promise.all([choices.load(), customFields.load()]);
+  if (!editing.value) {
+    if (choices.data.value) {
+      startNew();
     }
-    kept.value = null;
-    worked.value = null;
-    loadError.value = "";
-    saveRefusal.value = null;
-    workRefusal.value = null;
-    await Promise.all([
-      choices.data.value ? undefined : choices.load(),
-      customFields.data.value ? undefined : customFields.load(),
-    ]);
-    if (number.value !== now) {
-      return;
-    }
-    if (now === "") {
-      if (choices.data.value) {
-        startNew();
-      }
-      return;
-    }
-    try {
-      const q = await getQuote(now);
-      if (number.value !== now) {
-        return;
-      }
-      if (q.status !== "draft" && q.status !== "pending") {
-        await router.replace({ name: "admin-quote", params: { number: q.number } });
-        return;
-      }
+    return;
+  }
+  try {
+    // A quote nobody has is the not-found page, at the address asked for, and one that is changed no more has its page.
+    const q = await router.orNotFound(getQuote(number.value));
+    if (q && q.status !== "draft" && q.status !== "pending") {
+      await router.replace({ name: "admin-quote", params: { number: q.number } });
+    } else if (q) {
       recent.note(`quote:${q.number}`);
       fill(q);
-    } catch (e) {
-      // What became of one whose address has been left is not said of the one here now.
-      if (number.value !== now) {
-        return;
-      }
-      if (!isRefusal(e, "not_found")) {
-        loadError.value = errorMessage(e);
-        return;
-      }
-      // A quote nobody has is the not-found page, at the address asked for.
-      await router.notFound();
     }
-  },
-  { immediate: true },
-);
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+void start();
 </script>
 
 <template>

@@ -5,7 +5,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import { harbor, juniper } from "@/features/customers/__tests__/customers";
+import PageView from "@/components/PageView.vue";
+import { harbor } from "@/features/customers/__tests__/customers";
 import {
   autopayOff,
   bankKept,
@@ -68,7 +69,7 @@ async function open(at = "/subscriptions/7", more: Answers = {}, me: Staff = sen
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
@@ -620,73 +621,6 @@ describe("a subscription", () => {
     );
     expect(wrapper!.get(".alert-warning").classes()).not.toContain("bc-alert-acts");
     expect(wrapper!.find(".alert-warning button").exists()).toBe(false);
-  });
-
-  it("reads another when the address names it, keeping no customer read for the one before", async () => {
-    const router = await open();
-    answer(fetchMock, {
-      [ONE]: subscription(),
-      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
-      [HARBOR]: harbor,
-    });
-    await router.push("/subscriptions/8");
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("Managed hostingScheduled");
-    expect(asked(fetchMock).slice(-2)).toEqual(["GET /admin/subscriptions/8", HARBOR]);
-  });
-
-  // What comes of a subscription whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json(subscription())],
-    ["not found", () => json({ error: "There is no subscription 7.", code: "not_found" }, 404)],
-    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
-  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
-    let before: (r: Response) => void = () => {};
-    const router = await open("/subscriptions/7", {
-      [ONE]: () => new Promise<Response>((resolve) => (before = resolve)),
-      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
-    });
-    await router.push("/subscriptions/8");
-    await flushPromises();
-    before(late());
-    await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/8");
-    expect(wrapper!.get("h1").text()).toBe("Managed hostingScheduled");
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
-  });
-
-  it("keeps to the customer of the one its address names when the one before's is read late", async () => {
-    let before: (r: Response) => void = () => {};
-    const router = await open("/subscriptions/7", {
-      [HARBOR]: () => new Promise<Response>((resolve) => (before = resolve)),
-      "GET /admin/subscriptions/8": subscription({
-        id: 8,
-        customer: { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
-      }),
-      "GET /admin/customers/juniper-ridge-veterinary": { ...juniper, send_to: ["office@juniper.example"] },
-    });
-    await router.push("/subscriptions/8");
-    await flushPromises();
-    before(json(harbor));
-    await flushPromises();
-    expect(next().get(".small").text()).toBe(
-      "In 3 weeks · an invoice issued and emailed to office@juniper.example to pay",
-    );
-  });
-
-  // A window belongs to the subscription it was opened on: left open as the address changes, as the browser's Back
-  // does, it would open again by itself over the next, to end that one.
-  it("does not open a window of the one left over the one gone to", async () => {
-    const router = await open("/subscriptions/7", {
-      [ONE]: running(),
-      "GET /admin/subscriptions/8": running({ id: 8, name: "Managed hosting" }),
-    });
-    await opens(action("End"), "End this subscription?");
-    await router.push("/subscriptions/8");
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
-    expect((await opens(action("Pause"), "Pause this subscription?")).classes()).toContain("show");
-    expect(dialog("End this subscription?").classes()).not.toContain("show");
   });
 
   it("keeps to the one its address names when the one before it is resumed late, and says it was", async () => {
@@ -1673,25 +1607,6 @@ describe("a subscription autopay paused after its last try", () => {
     expect(asked(fetchMock)).not.toContain(AUTOPAY);
   });
 
-  it("keeps to the ways of the customer it shows when the one before's are read late", async () => {
-    let before: (r: Response) => void = () => {};
-    const other = { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" };
-    const router = await open("/subscriptions/7", {
-      [ONE]: pausedForGood(),
-      "GET /admin/payments/autopay/harbor-pine-dental": () => new Promise<Response>((resolve) => (before = resolve)),
-      "GET /admin/subscriptions/8": pausedForGood({ id: 8, customer: other }),
-      "GET /admin/customers/juniper-ridge-veterinary": juniper,
-      "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff({ status: "paused", kinds: ["card"] }),
-    });
-    await router.push("/subscriptions/8");
-    await flushPromises();
-    before(json(autopayOff({ status: "paused", kinds: ["card", "bank_account", "paypal"] })));
-    await flushPromises();
-    expect(next().text()).toBe(
-      "No run until it resumesIt resumes once Juniper Ridge Veterinary chooses another card or bank account for autopay, or when you resume it.",
-    );
-  });
-
   it("tells in its history the pause autopay made, autopay's tries at its invoices, and a run autopay paid", async () => {
     const autopaid = {
       method: "card",
@@ -1912,48 +1827,29 @@ describe("a subscription autopay is failing for", () => {
     expect(toasts()).toEqual([]);
   });
 
-  it("keeps to the one its address names when what a try made of the one before is read late", async () => {
-    let tried: (r: Response) => void = () => {};
-    const router = await open("/subscriptions/7", { [ONE]: failing(), [TRIES]: tries }, biller);
+  it("shows the tries as they were read last, whenever those read before them come", async () => {
+    let before: (r: Response) => void = () => {};
+    await open(
+      "/subscriptions/7",
+      { [ONE]: failing(), [TRIES]: () => new Promise<Response>((r) => (before = r)) },
+      biller,
+    );
     answer(fetchMock, {
-      [ONE]: () => new Promise<Response>((resolve) => (tried = resolve)),
-      [TRIES]: tries,
-      [TRY]: () => json({ error: "Your card was declined.", code: "conflict" }, 409),
+      [ONE]: failing(),
+      [TRIES]: { ...tries, tries: [...tries.tries, declinedTry(3, 8)] },
       [FAILING]: { count: 1 },
-      [HARBOR]: harbor,
-      "GET /admin/subscriptions/8": running({ id: 8, name: "Managed hosting" }),
+      [TRY]: () => json({ error: "Your card was declined.", code: "conflict" }, 409),
     });
     await notice().get("button").trigger("click");
     await flushPromises();
-    await router.push("/subscriptions/8");
-    await flushPromises();
-    tried(json(failing()));
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
-    expect(wrapper!.find('[data-test="failing-notice"]').exists()).toBe(false);
-  });
-
-  it("shows no tries of the one before when they are read late", async () => {
-    let before: (r: Response) => void = () => {};
-    const router = await open(
-      "/subscriptions/7",
-      {
-        [ONE]: failing(),
-        [TRIES]: () => new Promise<Response>((resolve) => (before = resolve)),
-        "GET /admin/subscriptions/8": failing({
-          id: 8,
-          retrying: { invoice: "INV-2026-0413", issued_on: "2026-12-02", tries: 1, next: "2026-12-09", then: "" },
-        }),
-        "GET /admin/payments/tries/INV-2026-0413": retryingAutopay({ invoice: "INV-2026-0413" }),
-      },
-      biller,
-    );
-    await router.push("/subscriptions/8");
-    await flushPromises();
+    const made = () =>
+      triesCard()
+        .findAll(".bc-tl li")
+        .filter((li) => li.text().includes("declined"));
+    expect(made()).toHaveLength(3);
     before(json(tries));
     await flushPromises();
-    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toContain("Tries for INV-2026-0413");
-    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).not.toContain("Tries for INV-2026-0412");
+    expect(made()).toHaveLength(3);
   });
 
   it("names the customer where their contact has no name, asked and to be asked", async () => {

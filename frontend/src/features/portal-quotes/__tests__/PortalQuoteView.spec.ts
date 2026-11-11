@@ -630,16 +630,6 @@ describe("a quote in the portal", () => {
     expect(wrapper!.findAll(".card-body .btn").map((b) => b.text())).toEqual(["Decline", "Download PDF"]);
   });
 
-  it("reads the quote again when the address names another", async () => {
-    const router = await open({
-      [`GET ${QUOTE}`]: opened(),
-      "GET /portal/quotes/QUO-2026-0091": opened({ number: "QUO-2026-0091" }),
-    });
-    await router.push("/quotes/QUO-2026-0091");
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("QUO-2026-0091Pending");
-  });
-
   it("is the not-found page for a number that is not one of the customer's quotes", async () => {
     const router = await open({
       [`GET ${QUOTE}`]: () => json({ error: "There is no quote QUO-2026-0090.", code: "not_found" }, 404),

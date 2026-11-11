@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { harbor } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import { choices, product } from "@/features/invoices/__tests__/invoices";
@@ -106,7 +107,8 @@ async function open(at: string, more: Answers = {}, me: Staff = sender): Promise
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: each subscription's form is a page of its own, and so is a new one's.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await settle();
   return router;
 }
@@ -869,55 +871,6 @@ describe("changing a subscription", () => {
     await settle();
     expect(value("Name")).toBe("");
     expect(wrapper!.get("h1").text()).toBe("New subscription");
-  });
-
-  it("asks for no runs of one while another is being read", async () => {
-    const router = await open("/subscriptions/7/edit");
-    const before = works().length;
-    const other = held();
-    answer(fetchMock, answers({ "GET /admin/subscriptions/8": other.answer }));
-    await router.push("/subscriptions/8/edit");
-    await settle(300);
-    expect(works()).toHaveLength(before);
-    other.release(json(subscription({ id: 8, name: "Managed hosting" })));
-    await settle();
-    expect(value("Name")).toBe("Managed hosting");
-    expect(works()).toHaveLength(before + 1);
-  });
-
-  it("reads only the one its address names once what the editor offers has been read", async () => {
-    const offered = held();
-    const router = await open("/subscriptions/7/edit", {
-      "GET /admin/invoices/choices": offered.answer,
-      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
-    });
-    await router.push("/subscriptions/8/edit");
-    await settle();
-    offered.release(json(choices));
-    await settle();
-    expect(asked(fetchMock)).toContain("GET /admin/subscriptions/8");
-    expect(asked(fetchMock)).not.toContain(`GET ${ONE}`);
-    expect(value("Name")).toBe("Managed hosting");
-  });
-
-  // What comes of a subscription whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json(subscription())],
-    ["not found", () => json({ error: "There is no subscription 7.", code: "not_found" }, 404)],
-    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
-  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
-    let before: (r: Response) => void = () => {};
-    const router = await open("/subscriptions/7/edit", {
-      [`GET ${ONE}`]: () => new Promise<Response>((resolve) => (before = resolve)),
-      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
-    });
-    await router.push("/subscriptions/8/edit");
-    await settle();
-    before(late());
-    await settle();
-    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/8/edit");
-    expect(value("Name")).toBe("Managed hosting");
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 });
 

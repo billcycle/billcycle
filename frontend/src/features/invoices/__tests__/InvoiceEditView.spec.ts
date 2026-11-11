@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
 import { accountManager, drawn, poNumber, poRequired } from "@/features/custom-fields/__tests__/fields";
 import type { CustomField } from "@/features/custom-fields/api";
@@ -135,7 +136,9 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: each draft is a page of its own, and so is a new invoice's, which stays as it takes the
+  // address of the draft it is first saved as.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await settle();
   return router;
 }
@@ -1263,44 +1266,23 @@ describe("a draft", () => {
     expect(wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text()).toBe("New invoice: Website care, January");
   });
 
-  it("leaves an email asked for an older draft where it is, and one refused for it too", async () => {
-    const slow = pending();
-    const router = await open(
-      "/invoices/drafts/4?view=preview",
-      { [WORK]: draftWorked, [`GET ${DRAFT}/email`]: slow.answer },
-      sender,
-    );
-    answer(
-      fetchMock,
-      answers({
-        [WORK]: draftWorked,
-        "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting" },
-        "GET /admin/invoices/drafts/5/email": { ...email, subject: "New invoice: Hosting" },
-      }),
-    );
-    await router.push("/invoices/drafts/5?view=preview");
-    await settle();
-    slow.release(json(email));
-    await settle();
-    expect(wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text()).toBe("New invoice: Hosting");
-
-    const refused = pending();
-    answer(fetchMock, answers({ [WORK]: draftWorked, [`GET ${DRAFT}/email`]: refused.answer }));
-    await router.push("/invoices/drafts/4?view=preview");
-    await settle();
-    answer(
-      fetchMock,
-      answers({
-        [WORK]: draftWorked,
-        "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting" },
-        "GET /admin/invoices/drafts/5/email": { ...email, subject: "New invoice: Hosting" },
-      }),
-    );
-    await router.push("/invoices/drafts/5?view=preview");
-    await settle();
-    refused.release(json({ error: "There is no draft 4.", code: "not_found" }, 404));
-    await settle();
-    expect(wrapper!.find(".col-xl-4 .alert-danger").exists()).toBe(false);
+  it("leaves an email asked for before the draft was kept again where it is, and one refused for it too", async () => {
+    const kept = { [WORK]: draftWorked, [`PUT ${DRAFT}`]: { ...draft, title: "Website care, January" } };
+    const newer = { ...kept, [`GET ${DRAFT}/email`]: { ...email, subject: "New invoice: Website care, January" } };
+    const subject = () => wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text();
+    for (const late of [() => json(email), () => json({ error: "internal error", code: "internal_error" }, 500)]) {
+      const slow = pending();
+      await open("/invoices/drafts/4?view=preview", { ...kept, [`GET ${DRAFT}/email`]: slow.answer }, sender);
+      answer(fetchMock, answers(newer));
+      await saveButton().trigger("click");
+      await settle();
+      expect(subject()).toBe("New invoice: Website care, January");
+      slow.release(late());
+      await settle();
+      expect(subject()).toBe("New invoice: Website care, January");
+      expect(wrapper!.find(".col-xl-4 .alert-danger").exists()).toBe(false);
+      wrapper!.unmount();
+    }
   });
 
   it("is sent from Send, which keeps it first, quietly, and then goes to the invoice it now is", async () => {
@@ -1506,43 +1488,6 @@ describe("a draft", () => {
     expect(value("Customer")).toBe("");
     expect(descriptions()).toEqual([""]);
     expect(wrapper!.get("h1").text()).toBe("New invoice");
-  });
-
-  it("reads only the draft its address names once what the editor offers has been read", async () => {
-    const offered = pending();
-    const router = await open("/invoices/drafts/4", {
-      [WORK]: draftWorked,
-      "GET /admin/invoices/choices": offered.answer,
-      "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting, December" },
-    });
-    await router.push("/invoices/drafts/5");
-    await settle();
-    offered.release(json(choices));
-    await settle();
-    expect(asked(fetchMock)).toContain("GET /admin/invoices/drafts/5");
-    expect(asked(fetchMock)).not.toContain(`GET ${DRAFT}`);
-    expect(value("Title")).toBe("Hosting, December");
-  });
-
-  // What comes of a draft whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json(draft)],
-    ["not found", () => json({ error: "There is no draft 4.", code: "not_found" }, 404)],
-    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
-  ])("keeps to the draft its address names when the one before it is %s late", async (_what, late) => {
-    const before = pending();
-    const router = await open("/invoices/drafts/4", {
-      [WORK]: draftWorked,
-      [`GET ${DRAFT}`]: before.answer,
-      "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting, December" },
-    });
-    await router.push("/invoices/drafts/5");
-    await settle();
-    before.release(late());
-    await settle();
-    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/5");
-    expect(value("Title")).toBe("Hosting, December");
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 
   it("asks nothing more once it is gone", async () => {

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
@@ -41,20 +41,10 @@ const toasts = useToastsStore();
 const words = useCreditNoteWords();
 const taxWords = useTaxWords();
 
-const number = computed(() => String(route.params.number ?? ""));
-const note = useLoad(() => router.orNotFound(getCreditNote(number.value)));
+const number = String(route.params.number);
+const note = useLoad(() => router.orNotFound(getCreditNote(number)));
 const n = computed(() => note.data.value);
-// The credit note is read again when the address names another, and not at all once it names none, as it does for the
-// moment the not-found page takes this one's place.
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void note.load();
-    }
-  },
-  { immediate: true },
-);
+void note.load();
 usePageTitle(() => n.value?.number ?? "");
 
 const amount = (minor: number): string => words.amount(minor, n.value?.currency ?? "USD");

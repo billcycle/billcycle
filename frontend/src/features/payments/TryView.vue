@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -49,25 +49,15 @@ const payWords = usePaymentWords();
 const eventWords = useEventWords();
 const triesWords = useTriesWords();
 
-const invoice = computed(() => String(route.params.invoice ?? ""));
-const attempt = computed(() => Number(route.params.attempt ?? 0));
-const read = useLoad(() => router.orNotFound(getDeclinedTry(invoice.value, attempt.value)));
+const invoice = String(route.params.invoice);
+const attempt = Number(route.params.attempt);
+const read = useLoad(() => router.orNotFound(getDeclinedTry(invoice, attempt)));
 const tr = computed(() => read.data.value);
-// The try is read again when the address names another, and not at all once it names none, as it does for the moment
-// the not-found page takes this one's place.
-watch(
-  [invoice, attempt],
-  ([now]) => {
-    if (now) {
-      void read.load();
-    }
-  },
-  { immediate: true },
-);
+void read.load();
 
-const title = computed(() => t("payments.tryView.title", { n: attempt.value }));
+const title = computed(() => t("payments.tryView.title", { n: attempt }));
 usePageTitle(() => (tr.value ? title.value : ""));
-usePageCrumb(() => t("payments.tryView.crumb", { n: attempt.value }));
+usePageCrumb(() => t("payments.tryView.crumb", { n: attempt }));
 usePageTrail(() => [{ words: t("payments.title"), to: { name: "admin-payments", query: { show: "failed" } } }]);
 
 const amount = (minor: number): string => payWords.amount(minor, tr.value?.currency ?? "USD");
@@ -179,7 +169,7 @@ const canAsk = computed(
     session.can("autopay.turn_on"),
 );
 const { trying, asking } = useAutopayActions(
-  () => tr.value?.invoice ?? invoice.value,
+  () => tr.value?.invoice ?? invoice,
   () => read.load(),
 );
 const busy = computed(() => trying.busy.value || asking.busy.value);

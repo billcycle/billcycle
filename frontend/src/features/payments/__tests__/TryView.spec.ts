@@ -516,17 +516,20 @@ describe("a try autopay made that the bank declined", () => {
     expect(asked(fetchMock)).toEqual(["GET /admin/payments/tries/INV-2026-0004/9"]);
   });
 
-  it("says when it could not be read, and reads the try the address names when it names another", async () => {
-    const router = await open("/payments/tries/INV-2026-0004/2", biller, {
+  it("says when it could not be read", async () => {
+    await open("/payments/tries/INV-2026-0004/2", biller, {
       [TRY]: () => json({ error: "internal error", code: "internal_error" }, 500),
-      "GET /admin/payments/tries/INV%202026%2F4/1": declinedTryPage({ invoice: "INV 2026/4", attempt: 1 }),
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("h1").exists()).toBe(false);
     expect(useTitleStore().own).toBe("");
-    await router.push({ name: "admin-payment-try", params: { invoice: "INV 2026/4", attempt: "1" } });
-    await flushPromises();
-    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments/tries/INV%202026%2F4/1");
+  });
+
+  it("reads the try the address names, its invoice's number written as it is", async () => {
+    await open("/payments/tries/INV%202026%2F4/1", biller, {
+      "GET /admin/payments/tries/INV%202026%2F4/1": declinedTryPage({ invoice: "INV 2026/4", attempt: 1 }),
+    });
+    expect(asked(fetchMock)[0]).toBe("GET /admin/payments/tries/INV%202026%2F4/1");
     expect(wrapper!.get("h1").text()).toBe("Autopay try 1Failed");
   });
 });

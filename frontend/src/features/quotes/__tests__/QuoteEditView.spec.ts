@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
 import { drawn, poRequired, wantedBy } from "@/features/custom-fields/__tests__/fields";
 import type { CustomField } from "@/features/custom-fields/api";
@@ -217,7 +218,9 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: each quote's editor is a page of its own, and so is a new quote's, which stays as it
+  // takes the address of the draft it is first saved as.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await settle();
   return router;
 }
@@ -705,16 +708,6 @@ describe("a new quote", () => {
     expect(value("Customer")).toBe("");
   });
 
-  it("leaves a copy read too late alone once another quote is open", async () => {
-    const slow = pending();
-    const router = await open("/quotes/new?from=QUO-2026-0088", { "GET /admin/quotes/QUO-2026-0088": slow.answer });
-    await router.push("/quotes/QUO-2026-0093/edit");
-    await settle();
-    slow.release(json({ ...kept, title: "Copied" }));
-    await settle();
-    expect(value("Title")).toBe("Second office");
-  });
-
   it("previews nothing before a customer is chosen", async () => {
     await open("/quotes/new?view=preview");
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
@@ -1113,20 +1106,6 @@ describe("a draft quote", () => {
     expect(wrapper!.find("form").exists()).toBe(false);
   });
 
-  it("reads only the quote its address names once what every quote needs has come", async () => {
-    const slow = pending();
-    const router = await open(`/quotes/QUO-2026-0093/edit`, {
-      "GET /admin/quotes/choices": slow.answer,
-      "GET /admin/quotes/QUO-2026-0095": { ...kept, number: "QUO-2026-0095", title: "Phones" },
-    });
-    await router.push("/quotes/QUO-2026-0095/edit");
-    await settle();
-    slow.release(json(choices));
-    await settle();
-    expect(value("Title")).toBe("Phones");
-    expect(asked(fetchMock)).not.toContain(`GET ${QUOTE}`);
-  });
-
   it("reads another quote when the address names it, and starts afresh at a new quote's", async () => {
     const router = await open(`/quotes/QUO-2026-0093/edit`, {
       [WORK]: keptWorked,
@@ -1142,24 +1121,6 @@ describe("a draft quote", () => {
     expect(value("Customer")).toBe("");
     expect(descriptions()).toEqual([""]);
     expect(wrapper!.get("h1").text()).toBe("New quote");
-  });
-
-  // What comes of a quote whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json({ ...kept, number: "QUO-2026-0095", title: "Hosting" })],
-    ["not found", () => json({ error: "There is no quote QUO-2026-0095.", code: "not_found" }, 404)],
-    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
-  ])("keeps to the quote its address names when the one before it is %s late", async (_what, late) => {
-    const slow = pending();
-    const router = await open("/quotes/new", { "GET /admin/quotes/QUO-2026-0095": slow.answer });
-    await router.push("/quotes/QUO-2026-0095/edit");
-    await router.push("/quotes/QUO-2026-0093/edit");
-    await settle();
-    slow.release(late());
-    await settle();
-    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
-    expect(value("Title")).toBe("Second office");
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 
   it("asks nothing more once it is gone", async () => {

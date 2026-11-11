@@ -87,7 +87,7 @@ const business = useBusinessStore();
 const session = usePortalSessionStore();
 const viewing = computed(() => session.me?.viewing != null);
 
-const id = computed(() => String(route.params.id ?? ""));
+const id = String(route.params.id);
 
 // payPalBack is the customer back from PayPal's page, until autopay changes: then it has been asked after, and a card
 // made again later does not ask again.
@@ -100,11 +100,11 @@ if (payPalBack.value) {
 }
 
 const page = useLoad(async () => {
-  if (!/^\d+$/.test(id.value)) {
+  if (!/^\d+$/.test(id)) {
     await router.notFound();
     return null;
   }
-  const read = await router.orNotFound(Promise.all([getSubscription(Number(id.value)), getAutopay()]));
+  const read = await router.orNotFound(Promise.all([getSubscription(Number(id)), getAutopay()]));
   return read && { one: read[0], autopay: read[1] };
 });
 const sub = computed(() => page.data.value?.one ?? null);
@@ -147,15 +147,7 @@ const charges = computed(() => {
     ? t(`portalAutopay.willChargePayPalFee.${a.charge_on}`, said)
     : t(`portalAutopay.willChargeFee.${a.charge_on}`, said);
 });
-watch(
-  id,
-  (now) => {
-    if (now) {
-      void page.load();
-    }
-  },
-  { immediate: true },
-);
+void page.load();
 usePageTitle(() => sub.value?.name ?? "");
 
 const amount = (minor: number): string => words.amount(minor, sub.value!.currency);

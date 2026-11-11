@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -25,7 +25,7 @@ const lengths = usePortalLengths();
 const route = useRoute();
 const router = usePageRouter();
 
-const token = computed(() => String(route.params.token ?? ""));
+const token = String(route.params.token);
 const number = ref("");
 const stopped = ref<Stopped | null>(null);
 const loadError = ref("");
@@ -36,36 +36,21 @@ function stoppedOf(e: ApiError): Stopped {
   return { number: text(e.details.number), stopped_at: text(e.details.stopped_at), sent_to: text(e.details.sent_to) };
 }
 
-watch(
-  token,
-  async (now) => {
-    if (!now) {
-      return;
+async function open(): Promise<void> {
+  try {
+    number.value = (await getReceiptLink(token)).number;
+    await router.replaceWith(receiptLinkPDF(token));
+  } catch (e) {
+    if (isRefusal(e, "link_expired")) {
+      stopped.value = stoppedOf(e);
+    } else if (isRefusal(e, "not_found")) {
+      await router.notFound();
+    } else {
+      loadError.value = errorMessage(e);
     }
-    number.value = "";
-    stopped.value = null;
-    loadError.value = "";
-    try {
-      const found = await getReceiptLink(now);
-      if (token.value === now) {
-        number.value = found.number;
-        await router.replaceWith(receiptLinkPDF(now));
-      }
-    } catch (e) {
-      if (token.value !== now) {
-        return;
-      }
-      if (isRefusal(e, "link_expired")) {
-        stopped.value = stoppedOf(e);
-      } else if (isRefusal(e, "not_found")) {
-        await router.notFound();
-      } else {
-        loadError.value = errorMessage(e);
-      }
-    }
-  },
-  { immediate: true },
-);
+  }
+}
+void open();
 
 usePageTitle(() =>
   number.value ? t("links.receipt.title", { number: number.value }) : stopped.value ? t("links.expired") : "",

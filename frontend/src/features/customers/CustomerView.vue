@@ -75,7 +75,7 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const words = useCustomerWords();
 
-const slug = computed(() => String(route.params.slug ?? ""));
+const slug = String(route.params.slug);
 const TABS: Record<string, string> = {
   "admin-customer-invoices": "invoices",
   "admin-customer-quotes": "quotes",
@@ -117,14 +117,14 @@ const LATELY = 4;
 // One read is among what the search box lists as opened lately.
 const recent = useOpened();
 const customer = useLoad(async () => {
-  const read = await router.orNotFound(getCustomer(slug.value));
+  const read = await router.orNotFound(getCustomer(slug));
   if (read) {
     recent.note(`customer:${read.slug}`);
   }
   return read;
 });
 const c = computed(() => customer.data.value);
-const activity = useLoad(() => getActivity(slug.value, SCREENFUL));
+const activity = useLoad(() => getActivity(slug, SCREENFUL));
 const entries = computed(() => {
   const all = activity.data.value?.items ?? [];
   return onNotes.value ? all : all.slice(0, RECENT);
@@ -134,118 +134,88 @@ const entries = computed(() => {
 // of the tab's card, which is counted when the tab is first opened.
 const invoicesFrom = ref(0);
 const invoices = useLoad(() =>
-  getInvoices({ customer: slug.value, when: "any-time", limit: INVOICES, offset: invoicesFrom.value }),
+  getInvoices({ customer: slug, when: "any-time", limit: INVOICES, offset: invoicesFrom.value }),
 );
-const year = useLoad(() => getInvoices({ customer: slug.value, limit: 1 }));
+const year = useLoad(() => getInvoices({ customer: slug, limit: 1 }));
 // Where they stand, for the Overview's balance and open invoices and the Invoices tab's line of what was billed and
 // what is open.
-const account = useLoad(() => getAccount(slug.value));
+const account = useLoad(() => getAccount(slug));
 watch(invoicesFrom, () => void invoices.load());
 
 // Their quotes, whenever they are dated, for the tab and its count, with how many were approved and wait on them.
 const quotesFrom = ref(0);
-const quotes = useLoad(() =>
-  getQuotes({ customer: slug.value, when: "any-time", limit: QUOTES, offset: quotesFrom.value }),
-);
+const quotes = useLoad(() => getQuotes({ customer: slug, when: "any-time", limit: QUOTES, offset: quotesFrom.value }));
 watch(quotesFrom, () => void quotes.load());
 // The latest quote sent that waits on them, for the Overview, read apart, so that paging through the tab leaves it be.
-const waiting = useLoad(() => getQuotes({ customer: slug.value, status: "pending", when: "any-time", limit: 1 }));
+const waiting = useLoad(() => getQuotes({ customer: slug, status: "pending", when: "any-time", limit: 1 }));
 
 // Their payments, whenever they came in, for the tab and its count, with this year's figures; and the latest few, for
 // the Overview, read apart, so that paging through the tab leaves them be.
 const paymentsFrom = ref(0);
 const payments = useLoad(() =>
-  getPayments({ customer: slug.value, when: "any-time", limit: PAYMENTS, offset: paymentsFrom.value }),
+  getPayments({ customer: slug, when: "any-time", limit: PAYMENTS, offset: paymentsFrom.value }),
 );
-const latest = useLoad(() => getPayments({ customer: slug.value, when: "any-time", limit: RECENT_PAYMENTS }));
+const latest = useLoad(() => getPayments({ customer: slug, when: "any-time", limit: RECENT_PAYMENTS }));
 watch(paymentsFrom, () => void payments.load());
 // Their subscriptions, for the tab and its count; and the latest invoices those issued, whenever they are dated, for
 // the tab's second card, which are read when the tab is first opened.
-const subscriptions = useLoad(() => getSubscriptions({ customer: slug.value, limit: SUBSCRIPTIONS }));
-const lately = useLoad(() =>
-  getInvoices({ customer: slug.value, made: "subscription", when: "any-time", limit: LATELY }),
-);
+const subscriptions = useLoad(() => getSubscriptions({ customer: slug, limit: SUBSCRIPTIONS }));
+const lately = useLoad(() => getInvoices({ customer: slug, made: "subscription", when: "any-time", limit: LATELY }));
 // The cards and bank accounts they saved, for the Payment methods tab and its count; and their autopay, for the
 // Overview, Details and the Payment methods tab.
-const kept = useLoad(() => getKept(slug.value));
-const autopay = useLoad(() => getAutopay(slug.value));
+const kept = useLoad(() => getKept(slug));
+const autopay = useLoad(() => getAutopay(slug));
 // The business's own fields on customers, for Details, which shows what the customer holds in each: read once, after
 // the customer, as every customer has the same.
 const customFields = useLoad(() => getCustomFields());
 const ownFields = computed(() => (customFields.data.value ?? []).filter((f) => f.on === "customer"));
-// Their account credit, for the Credit tab, which has no count, and the credit notes issued to them, a page at a time,
-// from the first page for each customer.
-const credit = useLoad(() => getCredit(slug.value));
+// Their account credit, for the Credit tab, which has no count, and the credit notes issued to them, a page at a time.
+const credit = useLoad(() => getCredit(slug));
 const notesFrom = ref(0);
-const notes = useLoad(() => getCreditNotes({ customer: slug.value, limit: NOTES, offset: notesFrom.value }));
+const notes = useLoad(() => getCreditNotes({ customer: slug, limit: NOTES, offset: notesFrom.value }));
 // Their people, for the People tab, whose count is the customer's own.
-const people = useLoad(() => getPeople(slug.value));
+const people = useLoad(() => getPeople(slug));
 // Their projects, for the tab and its count.
-const projects = useLoad(() => getCustomerProjects(slug.value));
+const projects = useLoad(() => getCustomerProjects(slug));
 function pageNotes(to: number): void {
   notesFrom.value = to;
   void notes.load();
 }
+// The tabs are one page (PageView), which reads what a tab alone shows as it is opened.
 watch(
-  [slug, tab],
-  ([now, on], before) => {
-    if (now && on === "invoices" && (before?.[0] !== now || year.data.value === null)) {
+  tab,
+  (on) => {
+    if (on === "invoices" && year.data.value === null) {
       void year.load();
     }
-    if (now && on === "subscriptions" && (before?.[0] !== now || lately.data.value === null)) {
+    if (on === "subscriptions" && lately.data.value === null) {
       void lately.load();
     }
-    if (before?.[0] !== now) {
-      notesFrom.value = 0;
-    }
-    if (now && on === "credit") {
+    if (on === "credit") {
       void credit.load();
       void notes.load();
     }
-    if (now && on === "people") {
+    if (on === "people") {
       void people.load();
     }
   },
   { immediate: true },
 );
 
-// The customer is read again when the address names another, and not at all once it names none, as it does for the
-// moment the not-found page takes this one's place.
-watch(
-  slug,
-  (now, before) => {
-    if (now) {
-      void customer.load();
-      void account.load();
-      void latest.load();
-      void waiting.load();
-      void subscriptions.load();
-      void kept.load();
-      void autopay.load();
-      void projects.load();
-      if (canSeeActivity.value) {
-        void activity.load();
-      }
-      if (before && invoicesFrom.value !== 0) {
-        invoicesFrom.value = 0;
-      } else {
-        void invoices.load();
-      }
-      if (before && quotesFrom.value !== 0) {
-        quotesFrom.value = 0;
-      } else {
-        void quotes.load();
-      }
-      if (before && paymentsFrom.value !== 0) {
-        paymentsFrom.value = 0;
-      } else {
-        void payments.load();
-      }
-    }
-  },
-  { immediate: true },
-);
-
+void customer.load();
+void account.load();
+void latest.load();
+void waiting.load();
+void subscriptions.load();
+void kept.load();
+void autopay.load();
+void projects.load();
+if (canSeeActivity.value) {
+  void activity.load();
+}
+void invoices.load();
+void quotes.load();
+void payments.load();
 void customFields.load();
 
 usePageTitle(() => c.value?.name ?? "");
@@ -262,59 +232,59 @@ const sub = computed(() => {
 
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 const tabs = computed(() => [
-  { id: "overview", label: t("customers.overview"), to: { name: "admin-customer", params: { slug: slug.value } } },
+  { id: "overview", label: t("customers.overview"), to: { name: "admin-customer", params: { slug } } },
   {
     id: "invoices",
     label: t("customers.invoices"),
-    to: { name: "admin-customer-invoices", params: { slug: slug.value } },
+    to: { name: "admin-customer-invoices", params: { slug } },
     count: invoices.data.value?.total,
   },
   {
     id: "quotes",
     label: t("customers.quotes"),
-    to: { name: "admin-customer-quotes", params: { slug: slug.value } },
+    to: { name: "admin-customer-quotes", params: { slug } },
     count: quotes.data.value?.total,
   },
   {
     id: "subscriptions",
     label: t("customers.subscriptions"),
-    to: { name: "admin-customer-subscriptions", params: { slug: slug.value } },
+    to: { name: "admin-customer-subscriptions", params: { slug } },
     count: subscriptions.data.value?.total,
   },
   {
     id: "payments",
     label: t("customers.payments"),
-    to: { name: "admin-customer-payments", params: { slug: slug.value } },
+    to: { name: "admin-customer-payments", params: { slug } },
     count: payments.data.value?.total,
   },
   {
     id: "credit",
     label: t("customers.creditTab"),
-    to: { name: "admin-customer-credit", params: { slug: slug.value } },
+    to: { name: "admin-customer-credit", params: { slug } },
   },
   {
     id: "methods",
     label: t("customers.paymentMethods"),
-    to: { name: "admin-customer-methods", params: { slug: slug.value } },
+    to: { name: "admin-customer-methods", params: { slug } },
     count: kept.data.value?.saved.length,
   },
   {
     id: "people",
     label: t("customers.peopleTab"),
-    to: { name: "admin-customer-people", params: { slug: slug.value } },
+    to: { name: "admin-customer-people", params: { slug } },
     count: c.value?.portal.people,
   },
   {
     id: "projects",
     label: t("customers.projectsTab"),
-    to: { name: "admin-customer-projects", params: { slug: slug.value } },
+    to: { name: "admin-customer-projects", params: { slug } },
     count: projects.data.value?.items.length,
   },
-  { id: "notes", label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug: slug.value } } },
+  { id: "notes", label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug } } },
 ]);
 
 const restoring = useAction(async () => {
-  const restored = await restoreCustomer(slug.value);
+  const restored = await restoreCustomer(slug);
   customer.data.value = restored;
   toasts.success(t("customers.restored", { name: restored.name }));
   if (canSeeActivity.value) {

@@ -111,7 +111,7 @@ const words = useInvoiceWords();
 const payWords = usePaymentWords();
 const triesWords = useTriesWords();
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 const canSend = computed(() => session.can("invoices.send"));
 const canVoid = computed(() => session.can("invoices.void"));
 const canViewAs = computed(() => session.can("customers.view_as"));
@@ -123,7 +123,7 @@ const viewing = useViewAsCustomer();
 // One read is among what the search box lists as opened lately, by its ID, as the drafts the editor opens are.
 const recent = useOpened();
 const invoice = useLoad(async () => {
-  const read = await router.orNotFound(getInvoice(number.value));
+  const read = await router.orNotFound(getInvoice(number));
   if (read) {
     recent.note(`invoice:${read.id}`);
   }
@@ -136,17 +136,7 @@ const staffFields = computed(() => staffOnly(inv.value?.sent_as.fields ?? []));
 const fromNotes = computed(() =>
   (inv.value?.payments ?? []).filter((p) => p.credit_note).reduce((sum, p) => sum + p.amount, 0),
 );
-// The invoice is read again when the address names another, and not at all once it names none, as it does for the
-// moment the not-found page takes this one's place.
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void invoice.load();
-    }
-  },
-  { immediate: true },
-);
+void invoice.load();
 usePageTitle(() => inv.value?.number ?? "");
 
 const voided = computed(() => inv.value?.status === "void");
@@ -223,14 +213,14 @@ async function copy(): Promise<void> {
 }
 
 const linking = useAction(async () => {
-  invoice.data.value = await makeLink(number.value);
+  invoice.data.value = await makeLink(number);
   toasts.success(t("invoices.view.linkMade"));
 });
 
 // ---- sending again and voiding
 const sending = ref(false);
-const loadEmail = () => getInvoiceEmail(number.value);
-const send = (o: Outgoing): Promise<Sent> => sendAgain(number.value, o);
+const loadEmail = () => getInvoiceEmail(number);
+const send = (o: Outgoing): Promise<Sent> => sendAgain(number, o);
 const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 // Days are listed as drawn, "3, 7 and 14".
 const dayList = useDayList();
@@ -240,7 +230,7 @@ function sentAgain(s: Sent): void {
 }
 
 const reminding = useAction(async () => {
-  const s = await remind(number.value);
+  const s = await remind(number);
   invoice.data.value = s;
   toasts.success(t("invoices.view.reminded", { number: s.number, to: and(s.reminder_to) }));
 });
@@ -252,7 +242,7 @@ async function recorded(p: Payment): Promise<void> {
     t("payments.dialog.recorded", {
       number: p.number,
       amount: payWords.amount(p.amount, p.currency),
-      invoice: number.value,
+      invoice: number,
     }),
   );
   void overdue.load();
@@ -265,8 +255,8 @@ async function recorded(p: Payment): Promise<void> {
 // provider that keeps them takes payments, by name when there is one ("Charge Visa ••4242", "Charge PayPal"), and
 // charged in a window over the invoice for what it still asks for: its balance, less what bank payments still clearing
 // bring it, which is not asked for again. The ways a saved one may be charged by include PayPal only while PayPal takes
-// payments. Not read, nothing is offered, and a payment can be recorded all the same. A read overtaken by another, for
-// another invoice, is let go.
+// payments. Not read, nothing is offered, and a payment can be recorded all the same. A read of an invoice paid
+// meanwhile is let go.
 const kept = ref<Kept | null>(null);
 let reads = 0;
 watch(
@@ -399,8 +389,7 @@ async function applied(a: Applied, applied: number): Promise<void> {
 // ---- autopay's tries
 // An invoice autopay tried and could not charge has its tries read with it: while autopay retries it, once the last try
 // was declined, keeping it due or marking it uncollectible, and once autopay stopped before its next. Not read, there is
-// no card, and the invoice is there all the same. A read overtaken by another, for another invoice, is let go, and so
-// is one of an invoice the page no longer shows.
+// no card, and the invoice is there all the same. A read overtaken by another is let go.
 const TRIED = ["retrying", "kept_due", "uncollectible", "stopped"];
 const autopay = ref<InvoiceAutopay | null>(null);
 let triesReads = 0;
@@ -431,12 +420,12 @@ watch(
 // The card is there once a try was made: autopay stopped before its first leaves nothing to show.
 const tried = computed(() => {
   const a = autopay.value;
-  return a && a.invoice === triedOf.value && a.tries.length > 0 ? a : null;
+  return a && a.tries.length > 0 ? a : null;
 });
 // A try counts whichever way it goes, so the invoice and its tries are read again after either, as they are after the
 // customer was asked for a new card, which History says.
 const autopayActions = useAutopayActions(
-  () => number.value,
+  () => number,
   async () => {
     void overdue.load();
     await invoice.load();

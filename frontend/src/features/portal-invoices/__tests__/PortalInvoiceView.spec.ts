@@ -515,18 +515,6 @@ describe("an invoice in the portal", () => {
     expect(wrapper!.get("li .small").text()).toBe("Due Jan 2, 2027");
   });
 
-  it("reads the other invoice when Also open opens it", async () => {
-    const router = await open({
-      [`GET ${INVOICE}`]: website(),
-      "GET /portal/invoices/INV-2026-0435": website({ number: "INV-2026-0435", title: "Patient portal integration" }),
-    });
-    await router.push("/invoices/INV-2026-0435");
-    await flushPromises();
-    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, "GET /portal/invoices/INV-2026-0435"]);
-    expect(wrapper!.get("h1 .text-nowrap").text()).toBe("INV-2026-0435");
-    expect(wrapper!.get("li a").text()).toBe("INV-2026-0004");
-  });
-
   it("is the not-found page, at the address asked for, for an invoice the customer does not have", async () => {
     const router = await open(
       {

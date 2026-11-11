@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
@@ -75,21 +75,12 @@ const session = usePortalSessionStore();
 const business = useBusinessStore();
 const words = useInvoiceWords();
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 
-const invoice = useLoad(() => router.orNotFound(getInvoice(number.value)));
+const invoice = useLoad(() => router.orNotFound(getInvoice(number)));
 const inv = computed(() => invoice.data.value);
 
-// The invoice is read again when the address names another, as it does when one is opened from Also open.
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void invoice.load();
-    }
-  },
-  { immediate: true },
-);
+void invoice.load();
 
 usePageTitle(() => (inv.value ? t("portalInvoice.title", { number: inv.value.number }) : ""));
 
@@ -312,13 +303,13 @@ const manage = computed((): RouteLocationRaw =>
 );
 
 // The other invoices open, from where the customer stands, which the frame has asked for.
-const others = computed(() => (account.overview?.open ?? []).filter((o) => o.number !== number.value));
+const others = computed(() => (account.overview?.open ?? []).filter((o) => o.number !== number));
 
 // The one button over them, which pays every invoice that can be paid online, this one too while it is owed: "Pay
 // both, $4,294.80" for two, "Pay all 3, $5,250.00" for more, and "Pay $1,957.50" for one other once this is paid.
 const payOthers = computed(() => {
   const o = offer.value;
-  if (!account.payable || !o || !o.invoices.some((i) => i.number !== number.value)) {
+  if (!account.payable || !o || !o.invoices.some((i) => i.number !== number)) {
     return "";
   }
   const n = o.invoices.length;

@@ -91,8 +91,8 @@ const ids = {
   note: useId(),
 };
 
-const id = computed(() => (route.name === "admin-subscription-edit" ? Number(route.params.id) : 0));
-const editing = computed(() => id.value > 0);
+const id = route.name === "admin-subscription-edit" ? Number(route.params.id) : 0;
+const editing = id > 0;
 
 const choices = useLoad(() => getChoices());
 // The subscription as it was last kept, which the head says; null for a new one, and while it is read. Its page counts
@@ -100,7 +100,7 @@ const choices = useLoad(() => getChoices());
 const kept = ref<Subscription | null>(null);
 const issuedThisYear = ref(0);
 const loadError = ref("");
-const ready = computed(() => choices.data.value !== null && (!editing.value || kept.value !== null));
+const ready = computed(() => choices.data.value !== null && (!editing || kept.value !== null));
 // Once it has made an invoice its customer and start stay as they are; once ended, nothing changes.
 const started = computed(() => kept.value !== null && kept.value.status !== "scheduled");
 const ended = computed(() => kept.value?.status === "ended");
@@ -159,26 +159,8 @@ function firstOfNextMonth(today: string): string {
 
 function startNew(): void {
   const c = choices.data.value!;
-  Object.assign(form, {
-    customer: "",
-    name: "",
-    everyCount: "1",
-    everyUnit: "months",
-    onDay: "",
-    startsOn: firstOfNextMonth(c.today),
-    termsDays: c.terms_days,
-    ends: "never",
-    endsOn: "",
-    endsAfter: "",
-    sendItself: true,
-    chargeItself: false,
-    note: "",
-  });
+  Object.assign(form, { startsOn: firstOfNextMonth(c.today), termsDays: c.terms_days });
   rows.value = [blankRow(locale.value)];
-  chosen.value = null;
-  autopay.value = null;
-  autopayError.value = "";
-  worked.value = null;
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (asked && c.customers.some((x) => x.slug === asked)) {
     void choose(asked);
@@ -244,7 +226,7 @@ async function choose(slug: string): Promise<void> {
     form.chargeItself = false;
     return;
   }
-  void readAutopay(slug, !editing.value);
+  void readAutopay(slug, !editing);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
     form.termsDays = c.terms_days;
@@ -283,10 +265,10 @@ async function readAutopay(slug: string, fresh: boolean): Promise<void> {
 const session = useAdminSessionStore();
 const byCode = computed(() => autopay.value?.status === "off" && autopay.value.codes && session.can("autopay.turn_on"));
 const byLink = computed(
-  () => autopay.value?.status === "off" && editing.value && !ended.value && session.can("autopay.turn_on"),
+  () => autopay.value?.status === "off" && editing && !ended.value && session.can("autopay.turn_on"),
 );
 const link = useAction(async () => {
-  const sent = await sendAutopayLink(form.customer, id.value);
+  const sent = await sendAutopayLink(form.customer, id);
   toasts.success(t("subscriptions.editor.linkSent", { to: sent.sent_to }));
 });
 watch(link.error, (e) => {
@@ -636,8 +618,8 @@ async function save(): Promise<void> {
   const keys = rows.value.map((r) => r.key);
   try {
     const out = sent(read.map((r) => r.line));
-    const done = editing.value ? await saveSubscription(id.value, out) : await createSubscription(out);
-    toasts.success(editing.value ? t("subscriptions.editor.saved") : t("subscriptions.editor.made"));
+    const done = editing ? await saveSubscription(id, out) : await createSubscription(out);
+    toasts.success(editing ? t("subscriptions.editor.saved") : t("subscriptions.editor.made"));
     await router.push({ name: "admin-subscription", params: { id: String(done.id) } });
   } catch (e) {
     saveRefusal.value = refusalOf(e, keys);
@@ -651,11 +633,11 @@ async function save(): Promise<void> {
 }
 
 // ---- what the page says
-const heading = computed(() => (editing.value ? (kept.value?.name ?? "") : t("subscriptions.newTitle")));
+const heading = computed(() => (editing ? (kept.value?.name ?? "") : t("subscriptions.newTitle")));
 usePageTitle(heading);
-usePageCrumb(() => (editing.value ? (kept.value?.customer.name ?? "") : t("subscriptions.editor.newCrumb")));
+usePageCrumb(() => (editing ? (kept.value?.customer.name ?? "") : t("subscriptions.editor.newCrumb")));
 const back = computed(() =>
-  editing.value ? { name: "admin-subscription", params: { id: String(id.value) } } : { name: "admin-subscriptions" },
+  editing ? { name: "admin-subscription", params: { id: String(id) } } : { name: "admin-subscriptions" },
 );
 
 // The lines card's example of {month} and {year} filled in, from its first run.
@@ -689,46 +671,25 @@ function what(run: Run): string {
 
 // ---- reading what the page needs
 // This runs as the page is set up, so it comes after everything it touches.
-watch(
-  id,
-  async (now) => {
-    kept.value = null;
-    worked.value = null;
-    loadError.value = "";
-    saveRefusal.value = null;
-    workRefusal.value = null;
-    if (!choices.data.value) {
-      await choices.load();
+async function start(): Promise<void> {
+  await choices.load();
+  if (!editing) {
+    if (choices.data.value) {
+      startNew();
     }
-    if (id.value !== now) {
-      return;
+    return;
+  }
+  try {
+    // A subscription nobody has is the not-found page, at the address asked for.
+    const s = await router.orNotFound(getSubscription(id));
+    if (s) {
+      fill(s);
     }
-    if (now === 0) {
-      if (choices.data.value) {
-        startNew();
-      }
-      return;
-    }
-    try {
-      const s = await getSubscription(now);
-      if (id.value === now) {
-        fill(s);
-      }
-    } catch (e) {
-      // What became of one whose address has been left is not said of the one here now.
-      if (id.value !== now) {
-        return;
-      }
-      if (!isRefusal(e, "not_found")) {
-        loadError.value = errorMessage(e);
-        return;
-      }
-      // A subscription nobody has is the not-found page, at the address asked for.
-      await router.notFound();
-    }
-  },
-  { immediate: true },
-);
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+void start();
 </script>
 
 <template>

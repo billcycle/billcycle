@@ -639,11 +639,4 @@ describe("A credit note", () => {
     expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
     expect(wrapper!.find("h1").exists()).toBe(false);
   });
-
-  it("reads another when the address names another", async () => {
-    const router = await open(kept(), biller, { "GET /admin/credit-notes/CN-2026-0001": applied() });
-    await router.push("/credit-notes/CN-2026-0001");
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("CN-2026-0001 Applied");
-  });
 });

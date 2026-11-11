@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -111,27 +111,17 @@ const business = useBusinessStore();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 const recent = useOpened();
 const payment = useLoad(async () => {
-  const read = await router.orNotFound(getPayment(number.value));
+  const read = await router.orNotFound(getPayment(number));
   if (read) {
     recent.note(`payment:${read.number}`);
   }
   return read;
 });
 const p = computed(() => payment.data.value);
-// The payment is read again when the address names another, and not at all once it names none, as it does for the
-// moment the not-found page takes this one's place.
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void payment.load();
-    }
-  },
-  { immediate: true },
-);
+void payment.load();
 usePageTitle(() => p.value?.number ?? "");
 
 // The list takes fields by their variables, which a payment's are not sent with: each is known by its place instead.

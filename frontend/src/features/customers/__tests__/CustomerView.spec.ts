@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
 import { kept as keptNote, noteList, used as usedNote } from "@/features/credit-notes/__tests__/creditNotes";
 import { drawn } from "@/features/custom-fields/__tests__/fields";
@@ -147,7 +148,8 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  // Shown as the frame shows it: a customer's tabs are one page, and another customer's another.
+  wrapper = mount(PageView, { global: { plugins: [router] } });
   await flushPromises();
   return router;
 }
@@ -588,17 +590,8 @@ describe("a customer's page", () => {
     expect(wrapper!.get(".card h2").text()).toBe("12 invoices this year");
   });
 
-  it("counts the year's once for a customer, and again for the next, and starts the next at their first page", async () => {
-    const many = Array.from({ length: 20 }, (_, i) => ({ ...listedDraft, id: 100 + i }));
-    const router = await open("/customers/harbor-pine-dental", admin, {
-      [`GET ${INVOICES}`]: invoicePage(many, { limit: 20, total: 45 }),
-      "GET /admin/customers/juniper-ridge-veterinary": {
-        ...harbor,
-        slug: "juniper-ridge-veterinary",
-        name: "Juniper Ridge Veterinary",
-      },
-      "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
-    });
+  it("counts the year's once, however often the tab is opened", async () => {
+    const router = await open("/customers/harbor-pine-dental");
     const years = () => asked(fetchMock).filter((a) => a.startsWith("GET /admin/invoices") && a.endsWith("&limit=1"));
     expect(years()).toEqual([]);
     await router.push("/customers/harbor-pine-dental/invoices");
@@ -609,16 +602,6 @@ describe("a customer's page", () => {
     await router.push("/customers/harbor-pine-dental/invoices");
     await flushPromises();
     expect(years()).toEqual([`GET ${YEAR}`]);
-    await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
-    await flushPromises();
-    await router.push("/customers/juniper-ridge-veterinary/invoices");
-    await flushPromises();
-    expect(years()).toEqual([`GET ${YEAR}`, "GET /admin/invoices?customer=juniper-ridge-veterinary&limit=1"]);
-    expect(
-      asked(fetchMock).filter(
-        (a) => a.startsWith("GET /admin/invoices") && a.includes("juniper-ridge-veterinary&when"),
-      ),
-    ).toEqual(["GET /admin/invoices?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0"]);
   });
 
   it("says when their invoices could not be read", async () => {
@@ -681,31 +664,20 @@ describe("a customer's quotes", () => {
     expect(card().get(".bc-acts a").text()).toBe("New quote");
   });
 
-  it("pages through the rest, and starts the next customer's at their first page", async () => {
+  it("pages through the rest", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({ ...northwind, number: `QUO-2026-${1000 + i}` }));
-    const router = await open("/customers/harbor-pine-dental/quotes", admin, {
+    await open("/customers/harbor-pine-dental/quotes", admin, {
       [`GET ${QUOTES}`]: quoteList(many, { total: 45 }),
       "GET /admin/quotes?customer=harbor-pine-dental&when=any-time&limit=20&offset=20": quoteList(many.slice(0, 5), {
         offset: 20,
         total: 45,
       }),
-      "GET /admin/customers/juniper-ridge-veterinary": {
-        ...harbor,
-        slug: "juniper-ridge-veterinary",
-        name: "Juniper Ridge Veterinary",
-      },
-      "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
     });
     expect(card().get("h2").text()).toBe("45 quotes");
     expect(wrapper!.findAll("tbody tr")).toHaveLength(20);
     await card().get('button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(wrapper!.findAll("tbody tr")).toHaveLength(5);
-    await router.push("/customers/juniper-ridge-veterinary/quotes");
-    await flushPromises();
-    expect(
-      asked(fetchMock).filter((a) => a.startsWith("GET /admin/quotes?customer=juniper") && a.includes("offset=")),
-    ).toEqual(["GET /admin/quotes?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0"]);
   });
 
   it("says when their quotes could not be read", async () => {
@@ -965,19 +937,13 @@ describe("a customer's payments", () => {
     expect(wrapper!.get(".alert-danger").text()).toBe("The database did not answer.");
   });
 
-  it("pages through their payments, and starts the next customer's at their first page", async () => {
+  it("pages through their payments", async () => {
     const many = Array.from({ length: 20 }, (_, i) => ({
       ...check,
       number: `PAY-2026-${String(i + 1).padStart(4, "0")}`,
     }));
-    const router = await open("/customers/harbor-pine-dental/payments", admin, {
+    await open("/customers/harbor-pine-dental/payments", admin, {
       [`GET ${PAYMENTS}`]: paymentPage(many, { limit: 20, total: 45 }),
-      "GET /admin/customers/juniper-ridge-veterinary": {
-        ...harbor,
-        slug: "juniper-ridge-veterinary",
-        name: "Juniper Ridge Veterinary",
-      },
-      "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
     });
     expect(wrapper!.findAll(".bc-tabs a")[4]!.text()).toBe("Payments 45");
     await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
@@ -985,12 +951,6 @@ describe("a customer's payments", () => {
     expect(asked(fetchMock)).toContain(
       "GET /admin/payments?customer=harbor-pine-dental&when=any-time&limit=20&offset=20",
     );
-    await router.push("/customers/juniper-ridge-veterinary/payments");
-    await flushPromises();
-    expect(asked(fetchMock).filter((a) => a.includes("payments?customer=juniper"))).toEqual([
-      "GET /admin/payments?customer=juniper-ridge-veterinary&when=any-time&limit=3",
-      "GET /admin/payments?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0",
-    ]);
   });
 });
 
@@ -1517,23 +1477,16 @@ describe("a customer's account credit", () => {
 
   it("does not say they have no credit notes while they have some, and pages through them", async () => {
     const many = noteList([usedNote], { total: 45, limit: 20 });
-    const router = await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: none, [NOTES]: many });
+    await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: none, [NOTES]: many });
     expect(wrapper!.get(".bc-empty p").text()).toBe(
       "Harbor & Pine Dental has no credit. Credit comes from a credit note or an overpayment, and comes off the next invoice on its own.",
     );
     // A role that does not issue them is not offered one.
     expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
     const next = "GET /admin/credit-notes?customer=harbor-pine-dental&limit=20&offset=20";
-    const JUNIPER = "GET /admin/customers/juniper-ridge-veterinary";
     answer(
       fetchMock,
-      answers({
-        [CREDIT]: none,
-        [NOTES]: many,
-        [next]: noteList([keptNote], { total: 45, offset: 20 }),
-        [JUNIPER]: { ...harbor, slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
-        "GET /admin/payments/credit/juniper-ridge-veterinary": none,
-      }),
+      answers({ [CREDIT]: none, [NOTES]: many, [next]: noteList([keptNote], { total: 45, offset: 20 }) }),
     );
     await notesCard()!.get('button[aria-label="Next page"]').trigger("click");
     await flushPromises();
@@ -1543,10 +1496,6 @@ describe("a customer's account credit", () => {
         .findAll("tbody tr td:first-child a")
         .map((a) => a.text()),
     ).toEqual(["CN-2026-0007"]);
-    // Another customer's start at their first.
-    await router.push("/customers/juniper-ridge-veterinary/credit");
-    await flushPromises();
-    expect(asked(fetchMock)).toContain("GET /admin/credit-notes?customer=juniper-ridge-veterinary&limit=20&offset=0");
   });
 
   it("is read only for its tab, and says when it could not be", async () => {
