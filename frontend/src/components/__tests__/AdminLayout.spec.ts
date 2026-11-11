@@ -504,6 +504,17 @@ describe("admin's bar", () => {
   });
 });
 
+describe("the page in admin's frame", () => {
+  it("is drawn anew for each thing its address names, and the frame stays as it is", async () => {
+    const router = await open("/invoices/drafts/7", editor);
+    const [page, rail] = [wrapper!.get("main#main p").element, wrapper!.get(".bc-rail").element];
+    await router.push("/invoices/drafts/8");
+    await flushPromises();
+    expect(wrapper!.get("main#main p").element).not.toBe(page);
+    expect(wrapper!.get(".bc-rail").element).toBe(rail);
+  });
+});
+
 describe("leaving admin", () => {
   const signOut = () =>
     wrapper!

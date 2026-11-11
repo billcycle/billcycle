@@ -13,6 +13,7 @@ import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer, type Customer } from "@/features/customers/api";
@@ -126,6 +127,7 @@ import { upperFirst } from "@/utils/words";
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const { become } = usePageRouter();
 const toasts = useToastsStore();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
@@ -788,7 +790,7 @@ async function save(quiet = false): Promise<boolean> {
     if (!editing.value) {
       justMade = kept.id;
       recent.note(`invoice:${kept.id}`);
-      await router.replace({
+      await become({
         name: "admin-invoice-draft",
         params: { id: String(kept.id) },
         query: previewing.value ? { view: "preview" } : {},

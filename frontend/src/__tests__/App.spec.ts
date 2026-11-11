@@ -29,4 +29,14 @@ describe("the frame round every page", () => {
     await nextTick();
     expect(wrapper.get('[aria-live="polite"]').text()).toBe("Saved.");
   });
+
+  it("draws the page anew for each thing its address names", async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/i/:token", component: Page }] });
+    await router.push("/i/kq3v9d");
+    const wrapper = mount(App, { global: { plugins: [router] } });
+    const page = wrapper.get("main").element;
+    await router.push("/i/p7w2hm");
+    await nextTick();
+    expect(wrapper.get("main").element).not.toBe(page);
+  });
 });

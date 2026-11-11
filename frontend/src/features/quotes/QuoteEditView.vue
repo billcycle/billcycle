@@ -13,6 +13,7 @@ import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer, type Customer } from "@/features/customers/api";
@@ -99,6 +100,7 @@ import { callName } from "@/utils/names";
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const { become } = usePageRouter();
 const toasts = useToastsStore();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
@@ -708,7 +710,7 @@ async function save(): Promise<boolean> {
     if (!editing.value) {
       recent.note(`quote:${q.number}`);
       justMade = q.number;
-      await router.replace({
+      await become({
         name: "admin-quote-edit",
         params: { number: q.number },
         query: previewing.value ? { view: "preview" } : {},

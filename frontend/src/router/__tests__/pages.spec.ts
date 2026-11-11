@@ -38,6 +38,14 @@ describe.each([
   });
 });
 
+// A page is made anew for each thing its address names (components/PageView.vue), but for these, which have their list
+// or their tabs beside what is open, and read each one themselves as the address goes on to it.
+it("the pages that stay as their address names another are the products, the reports and the payment events", () => {
+  const staying = (all: readonly RouteRecordRaw[]): unknown[] =>
+    all.flatMap(({ name, meta, children = [] }) => [...(meta?.stays ? [name] : []), ...staying(children)]);
+  expect(staying([...routes, ...adminRoutes])).toEqual(["admin-product", "admin-reports", "admin-payment-events"]);
+});
+
 // The frame round admin's pages sits below the features, so its route hands it the search box, fetched as a page is.
 it("admin's frame is handed the search box", async () => {
   const { search } = adminRoutes.find((route) => route.path === "/")!.props as { search: Component };

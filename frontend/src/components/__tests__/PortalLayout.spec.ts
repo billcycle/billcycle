@@ -295,6 +295,15 @@ describe("the portal's frame", () => {
     expect(wrapper!.get(".bc-acct b").text()).toBe("office@harborpine.example");
   });
 
+  it("draws the page anew for each thing its address names, and stays as it is itself", async () => {
+    const router = await open("/invoices/INV-2026-0412");
+    const [page, card] = [wrapper!.get("main#main p").element, wrapper!.get(".bc-acard").element];
+    await router.push("/invoices/INV-2026-0406");
+    await flushPromises();
+    expect(wrapper!.get("main#main p").element).not.toBe(page);
+    expect(wrapper!.get(".bc-acard").element).toBe(card);
+  });
+
   it("draws nothing for nobody signed in", async () => {
     await open("/", null);
     expect(wrapper!.find(".bc-portal").exists()).toBe(false);

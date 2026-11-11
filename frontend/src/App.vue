@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
-import { RouterView } from "vue-router";
 
 import AppToasts from "@/components/AppToasts.vue";
+import PageView from "@/components/PageView.vue";
 import { useTabTitle } from "@/composables/useTabTitle";
 
 // The frame round every page: the skip link, the page, and the notices. Each page brings its own shell (the admin rail,
@@ -17,6 +17,6 @@ useTabTitle();
 <template>
   <!-- The first thing a keyboard reaches, so that nothing has to be tabbed through to get to the page. -->
   <a class="visually-hidden-focusable" href="#main">{{ t("app.skipToContent") }}</a>
-  <RouterView />
+  <PageView />
   <AppToasts />
 </template>
