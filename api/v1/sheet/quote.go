@@ -155,8 +155,8 @@ func NewBilledFrom(st qsvc.Starts) BilledFrom {
 // TheirSubscription is the subscription a quote's monthly lines join, as its
 // customer reads of it: what it is called, where it stands, what it bills a
 // month before tax, the day it starts, whether the quote's approval made it,
-// and the card or bank account autopay pays it with, null while each of its
-// invoices is emailed to pay.
+// and the card, bank account or PayPal account autopay pays it with, null
+// while each of its invoices is emailed to pay.
 type TheirSubscription struct {
 	Name     string         `json:"name"`
 	Status   string         `json:"status"`
@@ -166,9 +166,10 @@ type TheirSubscription struct {
 	Method   *ChargedMethod `json:"method"`
 }
 
-// ChargedMethod is a saved card or bank account autopay charges, as it is
-// shown: the way it pays (card or bank_account), the card's brand or the
-// account's bank, and the last four digits.
+// ChargedMethod is a saved card, bank account or PayPal account autopay
+// charges, as it is shown: the way it pays (card, bank_account or paypal),
+// the card's brand or the account's bank, and the last four digits, each ""
+// for a PayPal account.
 type ChargedMethod struct {
 	Method string `json:"method"`
 	Brand  string `json:"brand"`
