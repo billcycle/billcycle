@@ -2,14 +2,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { errorMessage } from "@/api/http";
 import CustomFieldList from "@/components/CustomFieldList.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import {
@@ -103,7 +104,7 @@ import { startSentence } from "@/utils/words";
 // "Not set", as a customer's Details card lists theirs; with no such fields, nothing is said of them.
 const { t, te, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = usePaymentWords();
 const eventWords = useEventWords();
 const business = useBusinessStore();
@@ -113,22 +114,11 @@ const toasts = useToastsStore();
 const number = computed(() => String(route.params.number ?? ""));
 const recent = useOpened();
 const payment = useLoad(async () => {
-  try {
-    const read = await getPayment(number.value);
+  const read = await router.orNotFound(getPayment(number.value));
+  if (read) {
     recent.note(`payment:${read.number}`);
-    return read;
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
   }
+  return read;
 });
 const p = computed(() => payment.data.value);
 // The payment is read again when the address names another, and not at all once it names none, as it does for the

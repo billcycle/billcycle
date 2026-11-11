@@ -7,11 +7,13 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { dana, jamie, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
+import PageView from "@/components/PageView.vue";
 import type { SavedMethod, ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { firstStart, useBusinessStore, type Portal } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
+import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
 vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
@@ -340,6 +342,26 @@ describe("paying", () => {
       token: "ctok_dev_4242424242424242_12_2030",
     });
     expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  // The page after paying says what came of it, by its number; a bank payment has only started.
+  it.each([
+    ["received", "succeeded", ["Payment received", "RCT-2026-0415"]],
+    ["on its way", "processing", ["Payment on its way", "RCT-2026-0415"]],
+  ])("tells a customer who has gone on meanwhile that it is %s, where they are", async (_, status, told) => {
+    let release: (r: Response) => void = () => {};
+    const held = () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response;
+    await open(onStandIn, { [PAY]: held });
+    wrapper!.unmount();
+    wrapper = mount(PageView, { global: { plugins: [router] } });
+    await flushPromises();
+    await typeCard(wrapper);
+    await payNow(wrapper);
+    await router.push("/invoices");
+    release(json({ reference: "ref-harbor-0415", status, number: "PAY-2026-0415" }, 201));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices");
+    expect(useToastsStore().items.map((t) => [t.message, t.detail])).toEqual([told]);
   });
 
   it("pays a part as typed, of the invoices ticked", async () => {

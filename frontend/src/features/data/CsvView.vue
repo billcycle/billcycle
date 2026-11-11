@@ -2,12 +2,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import BaseSteps from "@/components/BaseSteps.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { useRecent } from "@/composables/useRecent";
 import {
   csvKinds,
@@ -57,7 +58,7 @@ const FILES = ".csv,text/csv";
 
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const withRecent = useRecent();

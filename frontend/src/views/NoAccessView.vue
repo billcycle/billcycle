@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { Translation, useI18n } from "vue-i18n";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink } from "vue-router";
 
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // What somebody signed in to admin sees at a page their role does not open, at the address they asked for, drawn in
@@ -13,7 +14,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // Admin changes. The ways on are the home page, which every role opens, and signing out, for somebody at a shared
 // computer who meant to be somebody else.
 const session = useAdminSessionStore();
-const router = useRouter();
+const router = usePageRouter();
 const { t } = useI18n();
 
 // Signing out forgets the session even when the server cannot be told, as the account menu does, and goes to sign-in.

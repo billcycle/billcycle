@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
 import { visaKept } from "@/features/payments/__tests__/payments";
 import type { Joins, Quote, QuoteEmail, StartedInvoice } from "@/features/quotes/api";
@@ -1348,6 +1349,21 @@ describe("the quote's address", () => {
     const router = await open("/quotes/QUO-2026-0090", { [`GET ${QUOTE}`]: sentQuote({ status: "draft" }) });
     expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0090/edit");
     expect(wrapper!.text()).toBe("editor");
+  });
+
+  it("takes nobody to a draft's editor who has gone on to another quote before it was read", async () => {
+    const router = await open("/quotes/QUO-2026-0086");
+    wrapper!.unmount();
+    wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
+    let release: (r: Response) => void = () => {};
+    const held = () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response;
+    answer(fetchMock, { [`GET ${QUOTE}`]: held, "GET /admin/quotes/QUO-2026-0086": ranOut });
+    await router.push("/quotes/QUO-2026-0090");
+    await router.push("/quotes/QUO-2026-0086");
+    release(json(sentQuote({ status: "draft" })));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0086");
+    expect(wrapper.get("h1").text()).toContain("QUO-2026-0086");
   });
 
   it("is the not-found page for a quote nobody has, and says what else went wrong", async () => {

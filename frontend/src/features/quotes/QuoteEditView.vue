@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
@@ -99,8 +99,7 @@ import { callName } from "@/utils/names";
 // for.
 const { t, te, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
-const { become } = usePageRouter();
+const router = usePageRouter();
 const toasts = useToastsStore();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
@@ -710,7 +709,7 @@ async function save(): Promise<boolean> {
     if (!editing.value) {
       recent.note(`quote:${q.number}`);
       justMade = q.number;
-      await become({
+      await router.become({
         name: "admin-quote-edit",
         params: { number: q.number },
         query: previewing.value ? { view: "preview" } : {},
@@ -887,12 +886,7 @@ watch(
         return;
       }
       // A quote nobody has is the not-found page, at the address asked for.
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
+      await router.notFound();
     }
   },
   { immediate: true },

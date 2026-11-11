@@ -2,13 +2,13 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb, usePageTrail } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import { getDeclinedTry, type ProviderEvent } from "@/features/payments/api";
@@ -43,7 +43,7 @@ import { startSentence } from "@/utils/words";
 // is not there is the not-found page, at the address asked for.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const payWords = usePaymentWords();
 const eventWords = useEventWords();
@@ -51,22 +51,7 @@ const triesWords = useTriesWords();
 
 const invoice = computed(() => String(route.params.invoice ?? ""));
 const attempt = computed(() => Number(route.params.attempt ?? 0));
-const read = useLoad(async () => {
-  try {
-    return await getDeclinedTry(invoice.value, attempt.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const read = useLoad(() => router.orNotFound(getDeclinedTry(invoice.value, attempt.value)));
 const tr = computed(() => read.data.value);
 // The try is read again when the address names another, and not at all once it names none, as it does for the moment
 // the not-found page takes this one's place.

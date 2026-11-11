@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { ApiError } from "@/api/http";
 import { askAfter, payOnline, type PayChoice, type Tried } from "@/features/portal-pay/api";
@@ -27,11 +29,25 @@ const asked = new ApiError(402, "Your bank wants you to approve this payment.", 
   reference: "PAY-REF-1",
 });
 
+// onPage is what use makes as a page is set up, which is where a page pays.
+function onPage<T>(use: () => T): T {
+  let made!: T;
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/pay", component: {} }] });
+  const page = {
+    setup() {
+      made = use();
+    },
+    template: "<p>Pay</p>",
+  };
+  mount(page, { global: { plugins: [router] } });
+  return made;
+}
+
 // paying is the composable with calls that answer as given, Stripe's key as given ("" for the stand-in).
 function paying(pay: () => Promise<Tried>, again: () => Promise<Tried>, key = "pk_test_1") {
   const hooks = { paid: vi.fn(), changed: vi.fn() };
   const calls = { pay: vi.fn(pay), askAfter: vi.fn(again), stripeKey: () => key };
-  return { hooks, calls, p: usePayOnline(hooks, calls) };
+  return { hooks, calls, p: onPage(() => usePayOnline(hooks, calls)) };
 }
 
 // stripe is Stripe.js as far as the bank's window goes.
@@ -42,7 +58,7 @@ function stripe(handleNextAction: Stripe["handleNextAction"]): Stripe {
 describe("paying online", () => {
   it("takes an answer for the bank with nothing waiting as nothing, and asks nobody", async () => {
     const paid = vi.fn();
-    const p = usePayOnline({ paid, changed: vi.fn() }, { pay: payOnline, askAfter, stripeKey: () => "" });
+    const p = onPage(() => usePayOnline({ paid, changed: vi.fn() }, { pay: payOnline, askAfter, stripeKey: () => "" }));
     await p.answer(true);
     await p.answer(null);
     expect(fetchMock).not.toHaveBeenCalled();

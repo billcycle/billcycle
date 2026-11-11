@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
@@ -10,6 +10,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { getChoices, type Line } from "@/features/invoices/api";
@@ -69,7 +70,7 @@ import { every } from "@/utils/ways";
 // refuses the save, which reads it again.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const toasts = useToastsStore();
 const words = useSubscriptionWords();
 const invoiceWords = useInvoiceWords();
@@ -723,12 +724,7 @@ watch(
         return;
       }
       // A subscription nobody has is the not-found page, at the address asked for.
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
+      await router.notFound();
     }
   },
   { immediate: true },

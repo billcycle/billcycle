@@ -2,12 +2,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import BaseSteps from "@/components/BaseSteps.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { useRecent } from "@/composables/useRecent";
 import {
   cancelImport,
@@ -56,7 +57,7 @@ const FILES = ".zip,application/zip";
 const OPEN = ["counting", "counted", "ready", "problems", "failed"];
 
 const { t, locale } = useI18n();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const withRecent = useRecent();

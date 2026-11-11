@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
@@ -126,8 +126,7 @@ import { upperFirst } from "@/utils/words";
 // draft is sent.
 const { t, te, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
-const { become } = usePageRouter();
+const router = usePageRouter();
 const toasts = useToastsStore();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
@@ -790,7 +789,7 @@ async function save(quiet = false): Promise<boolean> {
     if (!editing.value) {
       justMade = kept.id;
       recent.note(`invoice:${kept.id}`);
-      await become({
+      await router.become({
         name: "admin-invoice-draft",
         params: { id: String(kept.id) },
         query: previewing.value ? { view: "preview" } : {},
@@ -1099,12 +1098,7 @@ watch(
         return;
       }
       // A draft nobody has, or one sent since, is the not-found page, at the address asked for.
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
+      await router.notFound();
     }
   },
   { immediate: true },

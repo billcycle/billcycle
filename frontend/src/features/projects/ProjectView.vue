@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
@@ -13,6 +13,7 @@ import StaffAvatar from "@/components/StaffAvatar.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomFields } from "@/features/custom-fields/api";
 import {
@@ -75,7 +76,7 @@ import { calendarDay, dayAndYear, fromToday, shortWeekday } from "@/utils/dates"
 // invoice longest overdue.
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const words = useProjectWords();
@@ -116,12 +117,7 @@ watch(
         return;
       }
       // A project nobody has is the not-found page, at the address asked for.
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
+      await router.notFound();
     }
   },
   { immediate: true },

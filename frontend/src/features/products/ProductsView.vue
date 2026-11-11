@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
+import { RouterLink, useRoute, type LocationQuery } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
@@ -10,6 +10,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getProduct, getProducts, kinds, type Kind, type Opened, type Product } from "@/features/products/api";
 import ProductModal from "@/features/products/components/ProductModal.vue";
@@ -30,7 +31,7 @@ import { useToastsStore } from "@/stores/toasts";
 // chosen, for those who may import (Admins), and goes beside New product where there are none yet.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 
@@ -152,12 +153,7 @@ watch(
         windowOpen.value = false;
         return;
       }
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
+      await router.notFound();
     }
   },
   { immediate: true },

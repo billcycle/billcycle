@@ -2,13 +2,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
@@ -64,7 +65,7 @@ import { feeTerms } from "@/utils/fees";
 const { t, locale } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();
 const business = useBusinessStore();
@@ -122,12 +123,7 @@ watch(
       if (isRefusal(e, "link_expired")) {
         stopped.value = stoppedOf(e);
       } else if (isRefusal(e, "not_found")) {
-        await router.replace({
-          name: "not-found",
-          params: { pathMatch: route.path.slice(1).split("/") },
-          query: route.query,
-          hash: route.hash,
-        });
+        await router.notFound();
       } else {
         loadError.value = errorMessage(e);
       }

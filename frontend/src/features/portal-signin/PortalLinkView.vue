@@ -2,11 +2,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { Translation, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { checkLink, type LinkCheck } from "@/features/portal-signin/api";
 import { wasAsked } from "@/features/portal-signin/asked";
 import { usePortalSessionStore } from "@/stores/portalSession";
@@ -31,7 +32,7 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 // than the address bar, for a new link in one click. One that cannot be used for another reason, such as a network that
 // has sent too many, says what the server said.
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = usePortalSessionStore();
 const { t } = useI18n();
 const token = route.hash.slice(1);

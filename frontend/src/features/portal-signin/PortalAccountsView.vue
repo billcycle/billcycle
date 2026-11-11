@@ -2,12 +2,13 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { Translation, useI18n } from "vue-i18n";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import OrgTile from "@/components/OrgTile.vue";
 import { useAccountLine } from "@/composables/useAccountLine";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { safeNext } from "@/utils/links";
@@ -25,7 +26,7 @@ import { safeNext } from "@/utils/links";
 const session = usePortalSessionStore();
 const business = useBusinessStore();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const line = useAccountLine();
 const { t } = useI18n();
 

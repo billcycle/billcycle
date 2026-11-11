@@ -2,9 +2,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
 
 import { ApiError, errorMessage } from "@/api/http";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { checkSetupPassword } from "@/features/setup/api";
 import { useDatabase } from "@/features/setup/composables/useDatabase";
 import PasswordRules from "@/features/signin/components/PasswordRules.vue";
@@ -20,7 +20,7 @@ import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
 const props = defineProps<{ database: SetupState["database"] }>();
 const emit = defineEmits<{ done: [] }>();
 const session = useAdminSessionStore();
-const router = useRouter();
+const router = usePageRouter();
 const { t } = useI18n();
 const ids = {
   name: useId(),

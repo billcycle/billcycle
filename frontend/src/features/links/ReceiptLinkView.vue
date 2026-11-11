@@ -2,16 +2,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { getReceiptLink, receiptLinkPDF, type Stopped } from "@/features/links/api";
 import { localDay, longDay } from "@/utils/dates";
-import { replaceWith } from "@/utils/leave";
 
 // What View receipt in a receipt's email opens, at /r/{token}, without signing in: the receipt as its PDF, in the
 // browser's own viewer, which takes this page's place, so that Back leads to wherever the email was. While it goes on,
@@ -23,7 +23,7 @@ import { replaceWith } from "@/utils/leave";
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 
 const token = computed(() => String(route.params.token ?? ""));
 const number = ref("");
@@ -49,7 +49,7 @@ watch(
       const found = await getReceiptLink(now);
       if (token.value === now) {
         number.value = found.number;
-        replaceWith(receiptLinkPDF(now));
+        await router.replaceWith(receiptLinkPDF(now));
       }
     } catch (e) {
       if (token.value !== now) {
@@ -58,12 +58,7 @@ watch(
       if (isRefusal(e, "link_expired")) {
         stopped.value = stoppedOf(e);
       } else if (isRefusal(e, "not_found")) {
-        await router.replace({
-          name: "not-found",
-          params: { pathMatch: route.path.slice(1).split("/") },
-          query: route.query,
-          hash: route.hash,
-        });
+        await router.notFound();
       } else {
         loadError.value = errorMessage(e);
       }

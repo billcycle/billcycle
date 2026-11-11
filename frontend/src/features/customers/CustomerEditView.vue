@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
@@ -13,6 +13,7 @@ import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb, usePageTrail } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import {
   addCustomer,
@@ -83,7 +84,7 @@ import { money } from "@/utils/money";
 const { t, te, locale } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
@@ -196,22 +197,7 @@ const fieldHelp = computed(() =>
   ),
 );
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
-const customer = useLoad(async () => {
-  try {
-    return await getCustomer(slug.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const customer = useLoad(() => router.orNotFound(getCustomer(slug.value)));
 const c = computed(() => customer.data.value);
 // The form is drawn once what it offers has been read, with the custom fields, and, for a customer being changed, the
 // customer.

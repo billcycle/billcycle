@@ -2,14 +2,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import type { OpenedQuote } from "@/features/links/api";
 import { approveQuote, declineQuote, getQuote, quotePDF } from "@/features/portal-quotes/api";
@@ -46,7 +46,7 @@ import { calendarDay, dayAndYear, fromToday, localDay, longDay, timeOfDay } from
 // A number that is not one of the customer's quotes is the not-found page, at the address asked for.
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = useQuoteWords();
 const { starts } = useQuoteStarts();
 const session = usePortalSessionStore();
@@ -56,22 +56,7 @@ const viewing = computed(() => session.me?.viewing != null);
 
 const number = computed(() => String(route.params.number ?? ""));
 
-const quote = useLoad(async () => {
-  try {
-    return await getQuote(number.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const quote = useLoad(() => router.orNotFound(getQuote(number.value)));
 const q = computed(() => quote.data.value);
 
 watch(

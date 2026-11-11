@@ -2,11 +2,11 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
 
 import BarePage from "@/components/BarePage.vue";
 import RecentPasswordModal from "@/components/RecentPasswordModal.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
 import TwoStepSteps from "@/features/two-step/components/TwoStepSteps.vue";
 import { useTwoStepSetUp } from "@/features/two-step/composables/useTwoStepSetUp";
 import { stepFor, useAdminSessionStore } from "@/stores/adminSession";
@@ -23,7 +23,7 @@ import { useToastsStore } from "@/stores/toasts";
 // session says signs out, and signs in as themselves.
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
-const router = useRouter();
+const router = usePageRouter();
 const { t } = useI18n();
 const setUp = useTwoStepSetUp();
 const { begun, code, error, failed, ended, busy } = setUp;

@@ -2,12 +2,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { issueCreditNote, workOut, type CreditNoteForm, type Worked } from "@/features/credit-notes/api";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { getChoices } from "@/features/invoices/api";
@@ -41,7 +42,7 @@ import { currencySymbol, moneyTyped, parseMoney } from "@/utils/money";
 // one's place.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const toasts = useToastsStore();
 const overdue = useOverdueStore();
 const session = useAdminSessionStore();

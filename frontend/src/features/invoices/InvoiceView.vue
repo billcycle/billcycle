@@ -2,15 +2,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import {
   getInvoice,
@@ -103,7 +103,7 @@ import { calendarDay, daysApart, fromToday, longDay, shortDay } from "@/utils/da
 const { t, locale } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const overdue = useOverdueStore();
@@ -123,22 +123,11 @@ const viewing = useViewAsCustomer();
 // One read is among what the search box lists as opened lately, by its ID, as the drafts the editor opens are.
 const recent = useOpened();
 const invoice = useLoad(async () => {
-  try {
-    const read = await getInvoice(number.value);
+  const read = await router.orNotFound(getInvoice(number.value));
+  if (read) {
     recent.note(`invoice:${read.id}`);
-    return read;
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
   }
+  return read;
 });
 const inv = computed(() => invoice.data.value);
 const staffFields = computed(() => staffOnly(inv.value?.sent_as.fields ?? []));

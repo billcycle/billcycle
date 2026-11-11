@@ -2,10 +2,10 @@
 import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { answerForBank, type PayChoice, type PayWay, type Tried } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { t } from "@/i18n";
-import { leaveFor } from "@/utils/leave";
 
 // Waiting is a payment the customer's bank wants them to approve: what the bank's window opens with, and the reference
 // the page asks after the payment with once the window has been answered.
@@ -74,6 +74,7 @@ export async function bankWindow(key: string, secret: string): Promise<boolean> 
 // the server's answer gives the address of: the browser goes there, busy until it has left, and PayPal sends it back
 // to the page with ?paying=, which asks after the payment (returned), and so captures it.
 export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: PayCalls<T>) {
+  const router = usePageRouter();
   const busy = ref(false);
   const declined = ref("");
   const waiting = ref<Waiting | null>(null);
@@ -139,7 +140,7 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
           const away = payPalPage(e);
           if (away) {
             leaving = true;
-            leaveFor(away);
+            await router.leaveFor(away);
             return;
           }
           const w = approval(e);

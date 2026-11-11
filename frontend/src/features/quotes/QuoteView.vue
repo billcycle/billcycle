@@ -2,14 +2,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { fileURL } from "@/features/files/api";
@@ -69,7 +69,7 @@ import { savedName } from "@/utils/methodNames";
 // those kept for staff alone are on a card of their own, last.
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
@@ -87,26 +87,15 @@ const canApprove = computed(() => session.can("invoices.send"));
 // One read is among what the search box lists as opened lately, as a draft the editor opens is.
 const recent = useOpened();
 const quote = useLoad(async () => {
-  try {
-    const read = await getQuote(number.value);
-    if (read.status === "draft") {
-      await router.replace({ name: "admin-quote-edit", params: { number: read.number } });
-      return null;
-    }
-    recent.note(`quote:${read.number}`);
-    return read;
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
+  const read = await router.orNotFound(getQuote(number.value));
+  if (read?.status === "draft") {
+    await router.replace({ name: "admin-quote-edit", params: { number: read.number } });
     return null;
   }
+  if (read) {
+    recent.note(`quote:${read.number}`);
+  }
+  return read;
 });
 const q = computed(() => quote.data.value);
 // What it was last sent with in the business's own fields for staff alone, which the sheet does not print.

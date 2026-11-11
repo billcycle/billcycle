@@ -2,13 +2,14 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer } from "@/features/customers/api";
 import { getChoices, getOpen, recordPayment, type LeftOver, type Method, type Open } from "@/features/payments/api";
@@ -55,7 +56,7 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // read as they are chosen, only when a field on payments depends on one. The server refuses one left empty under it.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const toasts = useToastsStore();
 const overdue = useOverdueStore();
 const words = usePaymentWords();

@@ -2,14 +2,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import OrgTile from "@/components/OrgTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getAccount, getActivity, getCustomer, getPeople, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
@@ -70,7 +70,7 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // customer's portal is open to anybody: an archived customer's is closed.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const words = useCustomerWords();
@@ -117,22 +117,11 @@ const LATELY = 4;
 // One read is among what the search box lists as opened lately.
 const recent = useOpened();
 const customer = useLoad(async () => {
-  try {
-    const read = await getCustomer(slug.value);
+  const read = await router.orNotFound(getCustomer(slug.value));
+  if (read) {
     recent.note(`customer:${read.slug}`);
-    return read;
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
   }
+  return read;
 });
 const c = computed(() => customer.data.value);
 const activity = useLoad(() => getActivity(slug.value, SCREENFUL));

@@ -2,14 +2,15 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { errorMessage } from "@/api/http";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
@@ -75,7 +76,7 @@ import { calendarDay, daysAgo, fromToday, longDay, monthAndYear, monthName, shor
 // nor the quote that made it (services/portal/roles.go).
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = usePortalSubscriptionWords();
 const subWords = useSubscriptionWords();
 const toasts = useToastsStore();
@@ -98,29 +99,13 @@ if (payPalBack.value) {
   void router.replace({ query: {} });
 }
 
-async function notFound(): Promise<null> {
-  await router.replace({
-    name: "not-found",
-    params: { pathMatch: route.path.slice(1).split("/") },
-    query: route.query,
-    hash: route.hash,
-  });
-  return null;
-}
-
 const page = useLoad(async () => {
   if (!/^\d+$/.test(id.value)) {
-    return notFound();
+    await router.notFound();
+    return null;
   }
-  try {
-    const [one, autopay] = await Promise.all([getSubscription(Number(id.value)), getAutopay()]);
-    return { one, autopay };
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    return notFound();
-  }
+  const read = await router.orNotFound(Promise.all([getSubscription(Number(id.value)), getAutopay()]));
+  return read && { one: read[0], autopay: read[1] };
 });
 const sub = computed(() => page.data.value?.one ?? null);
 // autopay is the customer's, as it was read with the page, or as a change to it answered since, which the account card

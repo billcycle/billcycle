@@ -2,11 +2,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
+import { usePageRouter } from "@/composables/usePageRouter";
 import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 import TemporaryExpired from "@/features/signin/components/TemporaryExpired.vue";
@@ -35,7 +36,7 @@ import { safeNext } from "@/utils/links";
 // card a link to the customers' sign-in: each joins when there is a business, a version and a portal to name.
 const session = useAdminSessionStore();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const { t } = useI18n();
 const ids = { username: useId(), password: useId(), help: useId() };
 

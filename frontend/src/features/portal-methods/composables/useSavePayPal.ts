@@ -2,10 +2,10 @@
 import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
+import { usePageRouter } from "@/composables/usePageRouter";
 import type { Agreeing } from "@/features/portal-autopay/api";
 import { saveMethod, setupReturned } from "@/features/portal-methods/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
-import { leaveFor } from "@/utils/leave";
 
 // NOT_SAVED is the code a PayPal account is said not saved with when the server names none.
 export const NOT_SAVED = "not_saved";
@@ -42,6 +42,7 @@ export interface SavePayPalHooks {
 //
 // Each try starts by forgetting what came of the last.
 export function useSavePayPal(hooks: SavePayPalHooks) {
+  const router = usePageRouter();
   const busy = ref(false);
   const declined = ref("");
   const problem = ref("");
@@ -67,7 +68,7 @@ export function useSavePayPal(hooks: SavePayPalHooks) {
       const away = isRefusal(e, "payment_requires_action") ? text(e.details.approve_url) : "";
       if (away) {
         leaving = true;
-        leaveFor(away);
+        await router.leaveFor(away);
         return;
       }
       if (isRefusal(e, "payment_failed")) {
