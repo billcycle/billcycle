@@ -10,6 +10,7 @@ import BasePanel from "@/components/BasePanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   getComingUp,
   getEmail,
@@ -27,7 +28,6 @@ import EmailTable from "@/features/emails/components/EmailTable.vue";
 import ResendModal from "@/features/emails/components/ResendModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
-import { useToastsStore } from "@/stores/toasts";
 import { periodStart, shortDay } from "@/utils/dates";
 
 // Emails: everything BillCycle sends, and what became of it, so that staff can answer "did they get it?" and fix the
@@ -49,7 +49,7 @@ const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 
 const LIMIT = 50;
 // The kinds of email BillCycle sends, as the Kind filter offers them, in the drawing's order, each with the templates it

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import { harbor } from "@/features/customers/__tests__/customers";
@@ -766,6 +767,16 @@ describe("changing a subscription", () => {
     });
     expect(toasts()).toContain("Subscription saved");
     expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+  });
+
+  it("says which was saved once the page has been left", async () => {
+    const put = held();
+    const router = await open("/subscriptions/7/edit", { [WORK]: worked([95_000]), [`PUT ${ONE}`]: put.answer });
+    await save().trigger("click");
+    await router.push("/nowhere");
+    put.release(json(subscription()));
+    await flushPromises();
+    expect(notices()).toEqual(["Website care Subscription saved"]);
   });
 
   it("keeps a day typed apart from its start, a kept end and its note, as they were kept", async () => {

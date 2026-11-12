@@ -7,6 +7,7 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   endOtherSessions,
   endSession,
@@ -21,7 +22,6 @@ import PortalPasswordForm from "@/features/portal-security/components/PortalPass
 import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // How the customer's contact signs in, as the drawing's portal-security has it. How you sign in: the link emailed, which
 // always works, and a password beside it, added with the form that ticks off its rules, changed with the same form, and
@@ -43,7 +43,7 @@ import { useToastsStore } from "@/stores/toasts";
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const { moment } = useSecurityWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const session = usePortalSessionStore();
 const viewing = computed(() => session.me?.viewing != null);
 const passwords = computed(() => useBusinessStore().portal.passwords);

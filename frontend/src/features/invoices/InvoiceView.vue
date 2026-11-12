@@ -12,6 +12,7 @@ import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   getInvoice,
   getInvoiceEmail,
@@ -58,7 +59,6 @@ import { APPROVE, useTriesWords } from "@/features/payments/composables/useTries
 import { expired, kindsOf, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, daysApart, fromToday, longDay, shortDay } from "@/utils/dates";
 
 // An invoice sent, at /invoices/{number}, as the drawing's: on the left the sheet the customer sees, stamped with where
@@ -105,7 +105,7 @@ const lengths = usePortalLengths();
 const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => inv.value?.number);
 const overdue = useOverdueStore();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();

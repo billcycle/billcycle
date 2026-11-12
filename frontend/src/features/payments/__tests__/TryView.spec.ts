@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import type { DeclinedTry } from "@/features/payments/api";
 import TryView from "@/features/payments/TryView.vue";
@@ -433,6 +434,17 @@ describe("a try autopay made that the bank declined", () => {
     await wrapper!.get("[data-test=try-now]").trigger("click");
     await flushPromises();
     expect(toasts()).toEqual([said]);
+  });
+
+  it("says which invoice was tried again once the page has been left", async () => {
+    const late = held();
+    const router = await open("/payments/tries/INV-2026-0004/2", biller, { [TRY_NOW]: late.answer });
+    await wrapper!.get("[data-test=try-now]").trigger("click");
+    await router.push("/nowhere");
+    await late.give(json({ reference: "try-0011", status: "processing", payment: null }, 201));
+    expect(notices()).toEqual([
+      "INV-2026-0004 Autopay's try is still going through. The invoice shows the payment once it does.",
+    ]);
   });
 
   it("asks for the rail's count of failing subscriptions again only for a role that sees it", async () => {

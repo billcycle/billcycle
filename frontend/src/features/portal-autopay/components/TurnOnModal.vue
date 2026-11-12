@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { agreeAutopay, getAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
@@ -21,7 +22,6 @@ import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
 
@@ -50,7 +50,7 @@ const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; business: s
 const emit = defineEmits<{ changed: [a: Autopay] }>();
 const { t, locale } = useI18n();
 const words = useAutopayWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const ids = { when: useId(), ways: useId(), with: useId() };
 
 const a = computed(() => props.autopay);

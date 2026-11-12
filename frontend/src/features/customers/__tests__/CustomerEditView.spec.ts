@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import { depositSlip, drawn, poNumber } from "@/features/custom-fields/__tests__/fields";
@@ -960,6 +961,20 @@ describe("the form for a customer being changed", () => {
       [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
     });
     expect(card().find("button").exists()).toBe(false);
+  });
+
+  it("says whose contact a sign-in link went to once the page has been left", async () => {
+    const late = held();
+    const router = await open("/customers/harbor-pine-dental/edit", admin, {
+      [`POST ${HARBOR}/sign-in-links`]: late.answer,
+    });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    await card.get("button").trigger("click");
+    await router.push("/nowhere");
+    await late.give(harbor);
+    expect(notices()).toEqual([
+      "Harbor & Pine Dental A sign-in link is on its way to billing@harborpine.example. It works once, within 15 minutes.",
+    ]);
   });
 
   it("is the not-found page, at the address asked for, for a customer nobody has", async () => {

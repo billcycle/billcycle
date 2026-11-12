@@ -12,6 +12,7 @@ import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { getChoices, type Line } from "@/features/invoices/api";
 import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
@@ -37,7 +38,6 @@ import {
 } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, longDay, monthName } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { every } from "@/utils/ways";
@@ -71,7 +71,7 @@ import { every } from "@/utils/ways";
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => kept.value?.name ?? form.name);
 const words = useSubscriptionWords();
 const invoiceWords = useInvoiceWords();
 const ids = {

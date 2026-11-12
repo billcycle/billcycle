@@ -5,9 +5,9 @@ import { useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
 import { useAction } from "@/composables/useAction";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { type LateFee, removeLateFee, type Sent } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay } from "@/utils/dates";
 
 // Removing a late fee from an invoice, the latest of those standing, asked first in a window, as the drawing's notice
@@ -21,7 +21,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ invoice: Sent; fee: LateFee }>();
 const emit = defineEmits<{ done: [invoice: Sent] }>();
 const { t } = useI18n();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const words = useInvoiceWords();
 
 const amount = (minor: number): string => words.amount(minor, props.invoice.currency);

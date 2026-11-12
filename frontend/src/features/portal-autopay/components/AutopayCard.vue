@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { agreeAutopay, turnOffAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
@@ -15,7 +16,6 @@ import type { PayPalBack } from "@/features/portal-methods/composables/useSavePa
 import { expired } from "@/features/portal-pay/saved";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 
 // The Autopay card beside a subscription's next invoice, as the drawing's portal-subscription has it. On: the method
 // that pays each invoice; When it charges, the day each invoice is issued or its due date, which the customer chooses
@@ -57,7 +57,7 @@ const props = withDefaults(
 const emit = defineEmits<{ changed: [a: Autopay] }>();
 const { t } = useI18n();
 const words = useAutopayWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const ids = { when: useId() };
 
 const a = computed(() => props.autopay);

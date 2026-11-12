@@ -8,12 +8,12 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import BaseModal from "@/components/BaseModal.vue";
 import BaseSteps from "@/components/BaseSteps.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useStaffLengths } from "@/composables/useStaffLengths";
 import { checkStripe, type Changes, type StripeCheck } from "@/features/settings/api";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndTime, shortDay } from "@/utils/dates";
 
 // Stripe's connection, at the top of Settings › Payments' Stripe section: its keys, the account they belong to, and
@@ -35,7 +35,7 @@ const PRESENT = "https://dashboard.stripe.com/test/apikeys";
 const { t } = useI18n();
 const { recentFor } = useStaffLengths();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("stripe");
 const { values, settings, refused } = form;
 const ids = { publishable: useId(), secret: useId(), signing: useId(), secretHelp: useId(), field: useId() };

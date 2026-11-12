@@ -9,6 +9,7 @@ import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import {
   addAddress,
@@ -23,7 +24,6 @@ import {
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { type FieldValue, type FieldValues, heldAlike, shownValue } from "@/utils/customFields";
 import { longDay, timeOfDay } from "@/utils/dates";
 import { inSentence } from "@/utils/words";
@@ -61,7 +61,7 @@ const words = useCustomerWords();
 const business = useBusinessStore();
 const standing = usePortalAccountStore();
 const session = usePortalSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const viewing = computed(() => session.me?.viewing != null);
 
 // The Company card's fields, in the order the form has them, and the card as it was last saved.

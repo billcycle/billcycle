@@ -9,6 +9,7 @@ import BaseSteps from "@/components/BaseSteps.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
 import {
   cancelImport,
@@ -30,7 +31,6 @@ import { about, inOrder, spoken, stageOf, STEPS, stepOf, type Stage } from "@/fe
 import { getSettings, type Health } from "@/features/settings/api";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndYear, localDay } from "@/utils/dates";
 
 // The import's four steps, at one address, as the drawing has them: upload the file, see what was found, a dry run
@@ -59,7 +59,7 @@ const OPEN = ["counting", "counted", "ready", "problems", "failed"];
 const { t, locale } = useI18n();
 const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const withRecent = useRecent();
 const ids = {
   box: useId(),

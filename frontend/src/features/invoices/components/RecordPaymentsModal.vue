@@ -6,10 +6,10 @@ import { useI18n } from "vue-i18n";
 import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { CustomerRef } from "@/features/invoices/api";
 import { getChoices, getOpen, recordPayment, type Method } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { useToastsStore } from "@/stores/toasts";
 import type { FieldShape, FieldValues } from "@/utils/customFields";
 import { money } from "@/utils/money";
 
@@ -40,7 +40,7 @@ const props = defineProps<{ payments: Chosen[]; passedOver: string[] }>();
 const emit = defineEmits<{ done: [] }>();
 const { t, locale } = useI18n();
 const words = usePaymentWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const ids = { paidOn: useId(), how: useId(), row: useId() };
 
 // Row is one payment the window records: whose, in which currency, the invoices it pays and what each owes, where its

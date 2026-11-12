@@ -10,6 +10,7 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { useDayList } from "@/composables/useDayList";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
 import {
   getEmailTemplate,
@@ -29,7 +30,6 @@ import { getSettings, type Settings, type Value } from "@/features/settings/api"
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndTime, shortDay } from "@/utils/dates";
 
 // A kind of email's template, in a language, as drawn: the subject and the whole HTML, typed in full, with the
@@ -51,13 +51,13 @@ import { dayAndTime, shortDay } from "@/utils/dates";
 const { t } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
 const withRecent = useRecent();
 const words = useTemplateWords();
 const dayList = useDayList();
 
 const kind = String(route.params.kind);
 const name = words.name(kind);
+const toasts = usePageToasts(name);
 usePageTitle(name);
 usePageCrumb(() => t("settings.templates"));
 

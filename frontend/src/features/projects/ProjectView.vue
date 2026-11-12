@@ -15,6 +15,7 @@ import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getCustomFields } from "@/features/custom-fields/api";
 import {
   changeTask,
@@ -35,7 +36,6 @@ import ProjectModal from "@/features/projects/components/ProjectModal.vue";
 import TaskModal from "@/features/projects/components/TaskModal.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, fromToday, shortWeekday } from "@/utils/dates";
 
 // One project, as drawn for each way of billing one. The head says who it is for, how it is billed and who leads it,
@@ -78,7 +78,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => project.value?.name);
 const words = useProjectWords();
 
 const project = ref<Opened | null>(null);

@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref, useId, watch, type WritableComputed
 import { useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { Setting, Value } from "@/features/settings/api";
 import PayPalConnection from "@/features/settings/components/PayPalConnection.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
@@ -12,7 +13,6 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import StripeConnection from "@/features/settings/components/StripeConnection.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
 // Settings › Payments: how customers pay. Admins and Billing change it (settings.payments); the other roles that may
@@ -62,7 +62,7 @@ const ROWS = [
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("payments");
 const { values, settings, refused } = form;
 const ids = {

@@ -11,6 +11,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   getEvent,
   getEvents,
@@ -30,7 +31,6 @@ import EventTable from "@/features/payment-events/components/EventTable.vue";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEventsStore } from "@/stores/failedEvents";
-import { useToastsStore } from "@/stores/toasts";
 import { csv, download } from "@/utils/csv";
 import { dayAndTime, localDay, localTime, shortDay } from "@/utils/dates";
 
@@ -58,7 +58,7 @@ const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const words = useEventWords();
 
 const LIMIT = 50;

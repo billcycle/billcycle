@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useStaffLengths } from "@/composables/useStaffLengths";
 import { getSignInFacts, type Setting, type Value } from "@/features/settings/api";
 import DirectorySection from "@/features/settings/components/DirectorySection.vue";
@@ -16,7 +17,6 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useDirectoryWords } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Settings › Staff sign-in: how staff sign in to admin. The directory is Active Directory, or another LDAP directory,
 // whose people sign in with its passwords, their groups giving their role (DirectorySection). Local accounts are the
@@ -80,7 +80,7 @@ type Get = (name: string) => Value | null | undefined;
 
 const { t } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("signin");
 const { values, settings, refused } = form;
 const ids = { common: useId(), local: useId(), twoStep: useId() };

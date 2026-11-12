@@ -12,6 +12,7 @@ import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import {
   getPayment,
@@ -31,7 +32,6 @@ import { receipted } from "@/features/payments/receipt";
 import { expiry } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndTime, dayAndYear, dayYearAndTime, longDay, shortDay } from "@/utils/dates";
 import { feeName } from "@/utils/fees";
 import { startSentence } from "@/utils/words";
@@ -109,7 +109,7 @@ const words = usePaymentWords();
 const eventWords = useEventWords();
 const business = useBusinessStore();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => p.value?.number);
 
 const number = String(route.params.number);
 const recent = useOpened();

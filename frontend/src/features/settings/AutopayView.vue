@@ -8,6 +8,7 @@ import BaseChip from "@/components/BaseChip.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
 import type { ExpiringCard, Setting, Value } from "@/features/settings/api";
@@ -18,7 +19,6 @@ import { useSettingsForm } from "@/features/settings/composables/useSettingsForm
 import { getSubscriptions } from "@/features/subscriptions/api";
 import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { addDays, calendarDay, longDay, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { todayIn } from "@/utils/zones";
@@ -77,7 +77,7 @@ const ROWS = [
 
 const { t, te, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("autopay");
 const { values, settings, refused } = form;
 const ids = { code: useId(), banks: useId(), before: useId(), failed: useId(), pause: useId(), staff: useId() };

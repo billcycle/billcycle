@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   addPerson,
   changePerson,
@@ -16,7 +17,6 @@ import {
 } from "@/features/customers/api";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Add a person, and Edit, one window (the drawing's Add someone, as staff have it): their name and address side by
 // side, then their title there and their firm, each optional; what they can do, each role with what it allows; and what
@@ -39,7 +39,7 @@ const emit = defineEmits<{ saved: [person: Person]; removed: [] }>();
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const ids = {
   name: useId(),
   email: useId(),

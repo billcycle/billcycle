@@ -11,6 +11,7 @@ import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getDay, getWeek, removeTime, stopTimer, type Entry, type Listed, type Running } from "@/features/time/api";
 import DayList from "@/features/time/components/DayList.vue";
 import ReadyCard from "@/features/time/components/ReadyCard.vue";
@@ -19,7 +20,6 @@ import TimeModal from "@/features/time/components/TimeModal.vue";
 import WeekGrid from "@/features/time/components/WeekGrid.vue";
 import { useTimeWords } from "@/features/time/composables/useTimeWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { addDays, monthDay, weekColumn, weekdayAndDay } from "@/utils/dates";
 
 // Time: the team's week, as drawn. Everybody who logs time sees everybody's: the timers running, each with its clock
@@ -42,7 +42,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const words = useTimeWords();
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;

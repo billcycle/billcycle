@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
@@ -781,6 +782,16 @@ describe("a draft", () => {
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
       "Harbor & Pine Dental · Website care, January · no number until it is sent",
     );
+  });
+
+  it("says whose draft was saved once the page has been left", async () => {
+    const put = pending();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    put.release(json(draft));
+    await flushPromises();
+    expect(notices()).toEqual(["Harbor & Pine Dental Draft saved."]);
   });
 
   it("opens left out of reminders when it was kept so, and is put back in them", async () => {

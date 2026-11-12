@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
@@ -347,6 +348,15 @@ describe("a quote waiting on its customer", () => {
     await summary().get(".d-grid > button").trigger("click");
     await flushPromises();
     expect(asked(fetchMock).filter((a) => a === `POST ${QUOTE}/reminders`)).toHaveLength(2);
+  });
+
+  it("says which quote a reminder was for, once the page has been left", async () => {
+    const late = held();
+    const router = await open("/quotes/QUO-2026-0090", { [`POST ${QUOTE}/reminders`]: late.answer });
+    await summary().get(".d-grid > button").trigger("click");
+    await router.push("/nowhere");
+    await late.give(sentQuote({ send_to: ["office@harborpine.example"] }));
+    expect(notices()).toEqual(["QUO-2026-0090 Sent a reminder to office@harborpine.example."]);
   });
 
   it("says why a reminder was not sent", async () => {

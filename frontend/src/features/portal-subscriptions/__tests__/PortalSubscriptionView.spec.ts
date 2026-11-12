@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { dana, jamie, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
@@ -796,6 +797,19 @@ describe("cancelling a subscription in the portal", () => {
     await flushPromises();
     expect(toasts()).toEqual(["It has ended, and cannot be kept going now."]);
     expect(wrapper!.find(".alert-warning").exists()).toBe(true);
+  });
+
+  it("says which carries on once the page has been left", async () => {
+    const late = held();
+    const router = await open({
+      "GET /portal/subscriptions/7": cancelledPage,
+      "POST /portal/subscriptions/7/keep": late.answer,
+      ...glance,
+    });
+    await button("Keep my subscription").trigger("click");
+    await router.push("/nowhere");
+    await late.give(carePage);
+    expect(notices()).toEqual(["Website care Your subscription carries on as before."]);
   });
 
   it("keeps it once, however often Keep my subscription is pressed", async () => {

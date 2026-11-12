@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { MemberRole } from "@/features/customers/api";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import {
@@ -15,7 +16,6 @@ import {
   type PortalPersonForm,
 } from "@/features/portal-people/api";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 
 // Add someone, and Edit, one window, as the drawing's portal-people:add has it: their name and address side by side;
 // what they can do, each role with what it allows, Pays invoices first, as a bookkeeper is who is added most; what they
@@ -32,7 +32,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ person: PortalPerson | null }>();
 const emit = defineEmits<{ saved: [person: PortalPerson]; removed: [person: PortalPerson] }>();
 const { t } = useI18n();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const business = useBusinessStore();
 const { named } = usePersonWords();
 const ids = { name: useId(), nameHelp: useId(), email: useId(), emailHelp: useId(), can: useId(), gets: useId() };

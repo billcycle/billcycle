@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
@@ -1255,6 +1256,17 @@ describe("a customer's payment methods", () => {
     expect(wrapper!.get(".card .alert-danger").text()).toBe("That card or bank account is no longer saved.");
     expect(rows().map((r) => r.get("button").element.disabled)).toEqual([false, false]);
     expect(useToastsStore().items).toEqual([]);
+  });
+
+  it("says whose was removed once the page has been left", async () => {
+    const late = held();
+    const router = await open(METHODS, charger, {
+      "DELETE /admin/payments/methods/harbor-pine-dental/7": late.answer,
+    });
+    await rows()[0]!.get("button").trigger("click");
+    await router.push("/nowhere");
+    await late.give(new Response(null, { status: 204 }));
+    expect(notices()).toEqual(["Harbor & Pine Dental Visa ••4242 is removed."]);
   });
 
   it("lists them without Remove for a role that may not charge them, and says when nothing is saved", async () => {

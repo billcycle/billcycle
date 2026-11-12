@@ -6,6 +6,7 @@ import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   getServer,
   type Health,
@@ -22,7 +23,6 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { serverHost } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndTime, daysAgo, shortDay, timeOfDay, wallHour } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
@@ -75,7 +75,7 @@ const DATABASE_VARIABLES: Record<string, string[]> = {
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("server");
 const { values, settings, refused } = form;
 const report = useLoad(getServer);

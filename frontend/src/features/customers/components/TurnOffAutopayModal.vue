@@ -5,10 +5,10 @@ import { useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
 import { useAction } from "@/composables/useAction";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { Customer } from "@/features/customers/api";
 import { type StaffAutopay, turnOffAutopay } from "@/features/payments/api";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
-import { useToastsStore } from "@/stores/toasts";
 
 // Turning a customer's autopay off, which staff do with the customer or on their word, asked first in a window, as
 // nothing undoes it but the customer: what it does (each invoice emailed to pay from then on, nobody emailed that it
@@ -20,7 +20,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ customer: Customer; autopay: StaffAutopay }>();
 const emit = defineEmits<{ done: [autopay: StaffAutopay] }>();
 const { t } = useI18n();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const words = useAutopayWords();
 
 let done: StaffAutopay | null = null;

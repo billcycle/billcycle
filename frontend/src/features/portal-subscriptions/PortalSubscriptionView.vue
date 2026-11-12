@@ -12,6 +12,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -37,7 +38,6 @@ import {
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, daysAgo, fromToday, longDay, monthAndYear, monthName, shortDay, timeOfDay } from "@/utils/dates";
 
 // One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
@@ -79,7 +79,7 @@ const route = useRoute();
 const router = usePageRouter();
 const words = usePortalSubscriptionWords();
 const subWords = useSubscriptionWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => sub.value?.name);
 const invoiceWords = useInvoiceWords();
 const paymentWords = usePaymentWords();
 const autopayWords = useAutopayWords();

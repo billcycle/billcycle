@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import type { Opened } from "@/features/projects/api";
@@ -938,7 +939,7 @@ describe("invoicing a project", () => {
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/81");
   });
 
-  it("says a draft was made after the address went to another project, and stays there", async () => {
+  it("says of which project a draft was made after the address went to another, and stays there", async () => {
     let made: (r: Response) => void = () => {};
     const router = await open(
       openedPortal,
@@ -954,7 +955,7 @@ describe("invoicing a project", () => {
     made(json({ id: 81 }));
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe(`/projects/${openedBackups.id}`);
-    expect(useToastsStore().items.at(-1)?.message).toBe("Made a draft for Design. Nothing is sent until you send it.");
+    expect(notices()).toEqual(["Client portal Made a draft for Design. Nothing is sent until you send it."]);
   });
 
   it("says why a milestone's invoice was refused", async () => {

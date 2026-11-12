@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import { harbor } from "@/features/customers/__tests__/customers";
@@ -623,7 +624,7 @@ describe("a subscription", () => {
     expect(wrapper!.find(".alert-warning button").exists()).toBe(false);
   });
 
-  it("keeps to the one its address names when the one before it is resumed late, and says it was", async () => {
+  it("keeps to the one its address names when the one before it is resumed late, and says which was", async () => {
     let resumed: (r: Response) => void = () => {};
     const router = await open("/subscriptions/7", {
       [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "Sam Ortiz", skip_to: null }),
@@ -636,7 +637,7 @@ describe("a subscription", () => {
     resumed(json(running()));
     await flushPromises();
     expect(wrapper!.get("h1").text()).toBe("Managed hostingActive");
-    expect(toasts()).toEqual(["It runs again. The next invoice is on Jan 1, 2027."]);
+    expect(notices()).toEqual(["Website care It runs again. The next invoice is on Jan 1, 2027."]);
   });
 
   it("is the not-found page for one nobody has, and says when one could not be read", async () => {

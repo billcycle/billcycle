@@ -9,6 +9,7 @@ import BaseSteps from "@/components/BaseSteps.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
 import {
   csvKinds,
@@ -30,7 +31,6 @@ import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { about, CSV_STEPS, spoken, stageOf, stepOf, type Stage } from "@/features/data/steps";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Import a CSV file: one kind of record, customers, invoices, payments or products, brought in beside the records
 // BillCycle holds, in four steps at one address, as the drawing has them: choose the file, match its columns, then the
@@ -60,7 +60,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const withRecent = useRecent();
 const ids = { holds: useId(), existing: useId(), error: useId() };
 

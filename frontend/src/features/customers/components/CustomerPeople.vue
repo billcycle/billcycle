@@ -7,12 +7,12 @@ import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { sendPersonLink, type Customer, type Person } from "@/features/customers/api";
 import PersonModal from "@/features/customers/components/PersonModal.vue";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
-import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
 
 // The customer's People tab, as drawn (admin-customer:people): who signs in to the portal for them, and what each gets
@@ -31,7 +31,7 @@ const props = defineProps<{ customer: Customer; people: Person[]; canEdit: boole
 const emit = defineEmits<{ changed: [] }>();
 const { t } = useI18n();
 const lengths = usePortalLengths();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const list = useDayList();
 const viewing = useViewAsCustomer();
 

@@ -11,6 +11,7 @@ import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { OpenedQuote } from "@/features/links/api";
 import { approveQuote, declineQuote, getQuote, quotePDF } from "@/features/portal-quotes/api";
 import QuoteApproveForm from "@/features/portal-quotes/components/QuoteApproveForm.vue";
@@ -23,7 +24,6 @@ import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, fromToday, localDay, longDay, timeOfDay } from "@/utils/dates";
 
 // One of the customer's quotes in the portal, as the drawing's portal-quote has it in layout B: back to Quotes; the
@@ -51,7 +51,7 @@ const words = useQuoteWords();
 const { starts } = useQuoteStarts();
 const session = usePortalSessionStore();
 const waiting = usePortalQuotesStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => q.value?.number);
 const viewing = computed(() => session.me?.viewing != null);
 
 const number = String(route.params.number);

@@ -10,13 +10,13 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { creditNotePDF, getCreditNote, sendCreditNote, type CreditNote } from "@/features/credit-notes/api";
 import RefundNoteModal from "@/features/credit-notes/components/RefundNoteModal.vue";
 import VoidNoteModal from "@/features/credit-notes/components/VoidNoteModal.vue";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndTime, dayAndYear, longDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
@@ -37,7 +37,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => n.value?.number);
 const words = useCreditNoteWords();
 const taxWords = useTaxWords();
 

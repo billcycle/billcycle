@@ -303,8 +303,9 @@ to the server in that feature's `api.ts`; a component in the feature's
 A page is made for one address and goes with it (`components/PageView.vue`), so
 it reads what its address names once, as it is set up, and never watches it. A
 page that goes somewhere once the server has answered does so with
-`usePageRouter`, which leaves a person who has gone on where they are. A page
-whose list stays while the address opens one thing or another over it has
+`usePageRouter`, which leaves a person who has gone on where they are, and says
+what was done through `usePageToasts`, which then names what it was done to. A
+page whose list stays while the address opens one thing or another over it has
 `meta: { stays: true }` on its route.
 
 `npm run structure`, which the build runs, fails when a folder imports one that

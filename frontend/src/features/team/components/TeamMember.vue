@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
 import { groupName } from "@/features/settings/composables/useDirectoryWords";
 import {
@@ -20,7 +21,6 @@ import {
   type WithTemporary,
 } from "@/features/team/api";
 import { roles, useAdminSessionStore, type Role } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndTime, timeOfDay } from "@/utils/dates";
 
 // One person on the team: who they are and how they stand, their username and role, and under their name what can be
@@ -44,7 +44,7 @@ const emit = defineEmits<{
   resetTwoStep: [member: Member];
 }>();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => props.member.name);
 const withRecent = useRecent();
 const { t } = useI18n();
 // How long a reset link works, in words, as Settings › Staff sign-in has it: "15 minutes", "an hour".

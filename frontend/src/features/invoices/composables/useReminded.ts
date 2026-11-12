@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { Reminded } from "@/features/invoices/api";
-import { useToastsStore } from "@/stores/toasts";
 
 // useReminded says in a toast what reminding several invoices at once came to: how many were sent a reminder, and
 // what was passed over, and why. "Sent reminders for 3 invoices. Passed over: 1 left out of reminders and 2 reminded
 // today already." Nothing sent is said too, as passing every one over is an answer as well.
 export function useReminded() {
   const { t, locale } = useI18n();
-  const toasts = useToastsStore();
+  const toasts = usePageToasts();
 
   return (r: Reminded): void => {
     const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);

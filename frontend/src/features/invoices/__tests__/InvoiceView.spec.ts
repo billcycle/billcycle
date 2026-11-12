@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import type { Email, HistoryEntry, Sent } from "@/features/invoices/api";
@@ -461,6 +462,18 @@ describe("an invoice sent", () => {
     expect(asked(fetchMock)).toContain(`POST ${INVOICE}/link`);
     expect(summary().get(".bc-code span").text()).toBe("billing.fjordworks.example/i/4-Hq2Lk7");
     expect(toasts()).toEqual(["A new link is ready to copy."]);
+  });
+
+  it("says which invoice a new link is of, made once the page has been left", async () => {
+    const late = held();
+    const router = await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({ staff_link: "" }),
+      [`POST ${INVOICE}/link`]: late.answer,
+    });
+    await linkButton().trigger("click");
+    await router.push("/nowhere");
+    await late.give(due);
+    expect(notices()).toEqual(["INV-2026-0004 A new link is ready to copy."]);
   });
 
   it("says when a new link could not be made, and has no way to make one for a role that may not send", async () => {

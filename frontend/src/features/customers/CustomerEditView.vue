@@ -15,6 +15,7 @@ import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb, usePageTrail } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   addCustomer,
   archiveCustomer,
@@ -48,7 +49,6 @@ import { getPlace, type Tax } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 import { type FieldValues, needsWords } from "@/utils/customFields";
 import { monthAndYear, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
@@ -87,7 +87,7 @@ const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
 const business = useBusinessStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => c.value?.name);
 const words = useCustomerWords();
 const feeWords = useLateFeeWords();
 const taxWords = useTaxWords();

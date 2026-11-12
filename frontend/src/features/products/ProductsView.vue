@@ -12,11 +12,11 @@ import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getProduct, getProducts, kinds, type Kind, type Opened, type Product } from "@/features/products/api";
 import ProductModal from "@/features/products/components/ProductModal.vue";
 import ProductTable from "@/features/products/components/ProductTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Products: the price list, by name, a page at a time, which invoice lines are filled in from. A search finds words in
 // the name or the SKU, Kind narrows it to one kind, and Show archived lists the archived with the rest. The filters
@@ -33,7 +33,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 
 const LIMIT = 50;
 const canEdit = computed(() => session.can("products.edit"));

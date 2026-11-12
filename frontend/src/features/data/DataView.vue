@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 import { errorMessage } from "@/api/http";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
 import { csvKinds, getStanding, sampleURL, undoImport, type Import, type Open } from "@/features/data/api";
 import ExportSection from "@/features/data/components/ExportSection.vue";
@@ -16,7 +17,6 @@ import { inOrder, spoken } from "@/features/data/steps";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndYear, localDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -33,7 +33,7 @@ import { money } from "@/utils/money";
 // everything back out (ExportSection).
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const withRecent = useRecent();
 const standing = useLoad(getStanding);
 const data = computed(() => standing.data.value);

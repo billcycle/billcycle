@@ -11,6 +11,7 @@ import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getAccount, getActivity, getCustomer, getPeople, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerAutopay from "@/features/customers/components/CustomerAutopay.vue";
@@ -38,7 +39,6 @@ import { getCustomerProjects } from "@/features/projects/api";
 import { getQuotes } from "@/features/quotes/api";
 import { getSubscriptions } from "@/features/subscriptions/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { monthAndYear, shortDay } from "@/utils/dates";
 
 // One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has where
@@ -72,7 +72,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => c.value?.name);
 const words = useCustomerWords();
 
 const slug = String(route.params.slug);

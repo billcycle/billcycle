@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
@@ -811,6 +812,29 @@ describe("a draft quote", () => {
     });
     expect(toasts()).toEqual(["Draft saved."]);
     expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Second office, phones too");
+  });
+
+  it("says which quote was saved once the page has been left", async () => {
+    const put = pending();
+    const router = await open("/quotes/QUO-2026-0093/edit", { [WORK]: keptWorked, [`PUT ${QUOTE}`]: put.answer });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    put.release(json(kept));
+    await flushPromises();
+    expect(notices()).toEqual(["QUO-2026-0093 Draft saved."]);
+  });
+
+  it("says whose quote was saved once the page of a new one has been left, before it had a number", async () => {
+    const post = pending();
+    const router = await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: keptWorked,
+      "POST /admin/quotes": post.answer,
+    });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    post.release(json(kept, 201));
+    await flushPromises();
+    expect(notices()).toEqual(["Harbor & Pine Dental Draft saved."]);
   });
 
   it("keeps what is typed while it is being saved, and is saved once at a time", async () => {

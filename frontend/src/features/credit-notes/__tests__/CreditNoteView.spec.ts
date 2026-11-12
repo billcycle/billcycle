@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import type { CreditNote, HistoryEntry } from "@/features/credit-notes/api";
 import RefundNoteModal from "@/features/credit-notes/components/RefundNoteModal.vue";
@@ -419,6 +420,15 @@ describe("A credit note", () => {
     await button.trigger("click");
     await flushPromises();
     expect(asked(fetchMock).filter((a) => a.startsWith("POST"))).toHaveLength(1);
+  });
+
+  it("says which one could not be emailed again once the page has been left", async () => {
+    const late = held();
+    const router = await open(kept(), biller, { "POST /admin/credit-notes/CN-2026-0007/send": late.answer });
+    await wrapper!.get(".bc-acts button").trigger("click");
+    await router.push("/nowhere");
+    await late.give(json({ error: "internal error", code: "internal_error" }, 500));
+    expect(notices()).toEqual(["CN-2026-0007 Something went wrong on the server. Try again in a moment."]);
   });
 
   it("shows one refunded as drawn: where it went and when, the refund on it, and the provider's word", async () => {

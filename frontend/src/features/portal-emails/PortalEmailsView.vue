@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import {
   chooseInvoices,
@@ -20,7 +21,6 @@ import {
 import PortalSentTable from "@/features/portal-emails/components/PortalSentTable.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // What the customer's contact gets by email, and what has been sent, as the drawing's portal-emails has it. What you
 // get: a switch for each kind of email, in the drawing's order. Invoices come to the contact's address while it is
@@ -42,7 +42,7 @@ import { useToastsStore } from "@/stores/toasts";
 const { t, te } = useI18n();
 const session = usePortalSessionStore();
 const business = useBusinessStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const viewing = computed(() => session.me?.viewing != null);
 const { named, gets } = usePersonWords();
 

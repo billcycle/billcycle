@@ -4,11 +4,11 @@ import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
 import { updateProfile } from "@/features/profile/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 
 // Your name and email, which you change here, the username you sign in with, which is shown and not changed, and the
@@ -25,8 +25,8 @@ import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 const props = defineProps<{ me: Staff }>();
 const session = useAdminSessionStore();
 const business = useBusinessStore();
-const toasts = useToastsStore();
 const withRecent = useRecent();
+const toasts = usePageToasts();
 const { t } = useI18n();
 const ids = {
   name: useId(),

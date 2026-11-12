@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
@@ -20,7 +21,6 @@ import TaxRates from "@/features/taxes/components/TaxRates.vue";
 import TaxRegions from "@/features/taxes/components/TaxRegions.vue";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { money } from "@/utils/money";
 
 // Settings › Taxes: how tax is charged, by where each customer is or one rate everywhere; the states the business
@@ -48,7 +48,7 @@ const REACH = ["tax_by", "tax_prices", "tax_rounding"];
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const words = useTaxWords();
 const form = useSettingsForm("taxes");
 const { values, settings, refused } = form;

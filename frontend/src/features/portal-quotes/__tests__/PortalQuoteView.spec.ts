@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { OpenedQuote } from "@/features/links/api";
@@ -288,6 +289,26 @@ describe("a quote in the portal", () => {
       "The rest, $6,854.21, invoiced when the work is done.",
     ]);
     expect(wrapper!.get("a[href='/invoices']").text()).toBe("See invoices");
+  });
+
+  it("says which quote was approved once the page has been left", async () => {
+    const late = held();
+    const router = await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/approve`]: late.answer,
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Approve QUO-2026-0090";
+    const shown = once("shown.bs.modal", title);
+    await button("Approve").trigger("click");
+    await shown;
+    await dialog(title).get("input[type=checkbox]").setValue(true);
+    await dialog(title).get("form").trigger("submit");
+    await router.push("/invoices");
+    await late.give(approvedBy());
+    expect(notices()).toEqual([
+      "QUO-2026-0090 Approved. Fjord Works has been told, and the deposit invoice is on its way.",
+    ]);
   });
 
   it("says what it started: an invoice for all of it, and a subscription of its own from its first day", async () => {
