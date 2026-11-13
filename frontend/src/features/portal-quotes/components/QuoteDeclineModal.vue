@@ -3,10 +3,11 @@
 import { ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { OpenedQuote } from "@/features/links/api";
 
 // Declining a quote, in the drawing's window, which the link's Decline opens as the portal's does: that the business is
@@ -19,6 +20,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string; business: string; send: (reason: string) => Promise<OpenedQuote> }>();
 const emit = defineEmits<{ done: [q: OpenedQuote]; stale: [] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { why: useId(), help: useId() };
 
@@ -42,7 +44,7 @@ async function submit(): Promise<void> {
   try {
     handOn("done", await props.send(reason.value.trim()));
   } catch (e) {
-    problem.value = errorMessage(e);
+    problem.value = whyNot(e);
     if (isRefusal(e, "conflict")) {
       emit("stale");
     }

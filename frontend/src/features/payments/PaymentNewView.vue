@@ -11,6 +11,7 @@ import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer } from "@/features/customers/api";
 import { getChoices, getOpen, recordPayment, type LeftOver, type Method, type Open } from "@/features/payments/api";
@@ -58,6 +59,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const overdue = useOverdueStore();
 const words = usePaymentWords();
 const session = useAdminSessionStore();
@@ -306,7 +308,7 @@ async function submit(): Promise<void> {
     void overdue.load();
     await router.push({ name: "admin-payment", params: { number: p.number } });
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

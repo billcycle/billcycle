@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { PayPalCheck, Setting, Settings, Value } from "@/features/settings/api";
 import PayPalConnection from "@/features/settings/components/PayPalConnection.vue";
@@ -398,6 +398,29 @@ describe("PayPal's connection", () => {
     expect(sent(fetchMock, SAVE)).toEqual({ paypal_secret: "EKm4New" });
     expect(toasts()).toContain("The secret is saved.");
     expect(w.find(".alert-success").exists()).toBe(false);
+  });
+
+  it.each([
+    ["in a notice what the server refused of a new secret", { setting: "paypal_secret" }, ["Not the app's."], 0],
+    ["on the page what else went wrong with it", {}, [], 1],
+  ])("says %s, once the window was closed", async (_, details, noticed, alerts) => {
+    const late = held();
+    const w = await open("connected", { [CHECK]: answered(), [SAVE]: late.answer });
+    const shown = once("shown.bs.modal");
+    await w.findAll(".bc-set")[2]!.get("button").trigger("click");
+    await shown;
+    const win = new DOMWrapper(modal());
+    await win.get("input[type=password]").setValue("EKm4New");
+    const [cancel, checkButton, saveButton] = win.findAll(".modal-footer button");
+    await checkButton!.trigger("click");
+    await flushPromises();
+    await saveButton!.trigger("click");
+    const hidden = once("hidden.bs.modal");
+    await cancel!.trigger("click");
+    await hidden;
+    await late.give(json({ error: "Not the app's.", code: "validation_failed", details }, 422));
+    expect(toasts()).toEqual(noticed);
+    expect(w.findAll(".alert-danger").map((a) => a.text())).toEqual(Array(alerts).fill("Not the app's."));
   });
 
   it("says in the window what PayPal refused of a new secret", async () => {

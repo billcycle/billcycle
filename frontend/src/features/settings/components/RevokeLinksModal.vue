@@ -3,12 +3,13 @@
 import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { useRecent } from "@/composables/useRecent";
 import { useStaffLengths } from "@/composables/useStaffLengths";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { revokeEveryLink, type Revoked } from "@/features/settings/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
@@ -25,6 +26,7 @@ const open = defineModel<boolean>("open", { required: true });
 defineProps<{ customers: number }>();
 const emit = defineEmits<{ revoked: [revoked: Revoked] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const session = useAdminSessionStore();
 const withRecent = useRecent();
@@ -64,7 +66,7 @@ async function submit(): Promise<void> {
   try {
     handOn("revoked", await withRecent(() => revokeEveryLink(reason.value)));
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e), seen: reason.value };
+    refusal.value = { field: refusedField(e), message: whyNot(e), seen: reason.value };
   } finally {
     busy.value = false;
   }

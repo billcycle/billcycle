@@ -12,6 +12,7 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   getEmailTemplate,
   getSamples,
@@ -58,6 +59,7 @@ const dayList = useDayList();
 const kind = String(route.params.kind);
 const name = words.name(kind);
 const toasts = usePageToasts(name);
+const whyNot = useWhyNot();
 usePageTitle(name);
 usePageCrumb(() => t("settings.templates"));
 
@@ -321,8 +323,9 @@ async function submit(): Promise<void> {
     toasts.success(t("settings.save.saved"));
     void refresh();
   } catch (e) {
+    const message = whyNot(e);
     if (!refusedPart(e)) {
-      failure.value = errorMessage(e);
+      failure.value = message;
     }
   } finally {
     busy.value = false;
@@ -345,7 +348,7 @@ async function reset(): Promise<void> {
     toasts.success(t("emailTemplates.resetDone"));
     void refresh();
   } catch (e) {
-    failure.value = errorMessage(e);
+    failure.value = whyNot(e);
   } finally {
     resetting.value = false;
   }

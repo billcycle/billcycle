@@ -4,12 +4,13 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import {
   addAddress,
@@ -62,6 +63,7 @@ const business = useBusinessStore();
 const standing = usePortalAccountStore();
 const session = usePortalSessionStore();
 const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const viewing = computed(() => session.me?.viewing != null);
 
 // The Company card's fields, in the order the form has them, and the card as it was last saved.
@@ -223,11 +225,11 @@ async function save(): Promise<void> {
     savedAt.value = a.updated_at;
     toasts.success(savedNotice(parts, typed));
   } catch (e) {
-    const field = refusedField(e);
+    const [field, message] = [refusedField(e), whyNot(e)];
     if (placed(field)) {
-      refused.value = { field, message: errorMessage(e) };
+      refused.value = { field, message };
     } else {
-      saveError.value = errorMessage(e);
+      saveError.value = message;
     }
   } finally {
     busy.value = false;
@@ -274,7 +276,7 @@ async function change(
     load.data.value = a;
     done(a);
   } catch (e) {
-    error.value = errorMessage(e);
+    error.value = whyNot(e);
   } finally {
     changing.value = false;
   }

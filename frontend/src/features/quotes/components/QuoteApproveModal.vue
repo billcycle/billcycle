@@ -8,6 +8,7 @@ import BaseModal from "@/components/BaseModal.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { approveQuote, type Given, type Proof, type Quote, uploadProof } from "@/features/quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { callName } from "@/utils/names";
@@ -30,6 +31,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ quote: Quote }>();
 const emit = defineEmits<{ approved: [quote: Quote] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const words = useQuoteWords();
 const ids = { by: useId(), how: useId(), on: useId(), proof: useId(), proofError: useId() };
@@ -135,7 +137,7 @@ async function submit(): Promise<void> {
     );
   } catch (e) {
     const field = refusedField(e);
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
   }

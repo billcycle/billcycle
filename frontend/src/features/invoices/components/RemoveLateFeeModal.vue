@@ -32,7 +32,9 @@ const { handOn, closed } = useHandOn(open, (invoice: Sent) => {
   toasts.success(t("invoices.lateFee.removed", { fee: amount(props.fee.total), number: invoice.number }));
   tell("done", invoice);
 });
-const removing = useAction(async () => handOn(await removeLateFee(props.invoice.number, props.fee.fee_no)));
+const removing = useAction(async () => handOn(await removeLateFee(props.invoice.number, props.fee.fee_no)), {
+  seen: open,
+});
 
 const body = computed(() =>
   t("invoices.lateFee.removeBody", {

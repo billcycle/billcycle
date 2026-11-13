@@ -3,10 +3,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   exportEverything,
   exportFileURL,
@@ -47,6 +48,7 @@ import {
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const withRecent = useRecent();
+const whyNot = useWhyNot();
 const exports = useLoad(getExports);
 const list = computed(() => exports.data.value?.items ?? []);
 
@@ -121,7 +123,7 @@ async function startEverything(): Promise<void> {
   try {
     await withRecent(() => exportEverything());
   } catch (e) {
-    everythingError.value = errorMessage(e);
+    everythingError.value = whyNot(e);
   } finally {
     startingEverything.value = false;
   }
@@ -142,7 +144,7 @@ async function startPeriod(): Promise<void> {
   try {
     await exportPeriod(period.from, period.until);
   } catch (e) {
-    periodError.value = errorMessage(e);
+    periodError.value = whyNot(e);
     periodField.value = refusedField(e);
   } finally {
     startingPeriod.value = false;

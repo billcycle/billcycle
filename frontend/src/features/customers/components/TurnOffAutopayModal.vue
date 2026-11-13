@@ -29,7 +29,7 @@ const { handOn, closed } = useHandOn(open, (autopay: StaffAutopay) => {
   toasts.success(t("customers.autopay.turnedOff", { name: props.customer.name }));
   tell("done", autopay);
 });
-const turning = useAction(async () => handOn(await turnOffAutopay(props.customer.slug)));
+const turning = useAction(async () => handOn(await turnOffAutopay(props.customer.slug)), { seen: open });
 
 const body = computed(() => {
   const m = props.autopay.method;

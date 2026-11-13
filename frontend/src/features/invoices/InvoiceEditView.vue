@@ -17,6 +17,7 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
@@ -129,6 +130,7 @@ const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const toasts = usePageToasts(() => chosen.value?.name);
+const whyNot = useWhyNot();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
 const feeWords = useLateFeeWords();
@@ -784,6 +786,7 @@ async function save(quiet = false): Promise<boolean> {
     }
     return true;
   } catch (e) {
+    whyNot(e);
     saveRefusal.value = refusalOf(e, keys);
     // Autopay was turned off since it was read: what the card offers is read again.
     if (isRefusal(e, "autopay_off")) {
@@ -962,10 +965,13 @@ const { handOn: deleted, closed: confirmClosed } = useHandOn(confirming, () => {
   toasts.success(t("invoices.deleted"));
   void router.push({ name: "admin-invoices" });
 });
-const deleting = useAction(async () => {
-  await deleteDraft(id.value);
-  deleted();
-});
+const deleting = useAction(
+  async () => {
+    await deleteDraft(id.value);
+    deleted();
+  },
+  { seen: confirming },
+);
 
 // ---- what the page says of itself
 const heading = computed(() => (editing.value ? t("invoices.draftTitle") : t("invoices.newTitle")));

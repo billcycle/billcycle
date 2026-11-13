@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, ref, type Ref } from "vue";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { SubscriptionPage } from "@/features/subscriptions/api";
 
 // useSubscriptionAction is what each window acting on a subscription shares. send sends the action, one at a time, and
@@ -19,6 +20,7 @@ export function useSubscriptionAction(
   const busy = ref(false);
   const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
   const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+  const whyNot = useWhyNot(open);
 
   const standing = computed(() => {
     const r = refusal.value;
@@ -39,7 +41,7 @@ export function useSubscriptionAction(
       handOn("done", await action());
     } catch (e) {
       const field = refusedField(e);
-      refusal.value = { field, message: errorMessage(e), seen: held(field) };
+      refusal.value = { field, message: whyNot(e), seen: held(field) };
     } finally {
       busy.value = false;
     }

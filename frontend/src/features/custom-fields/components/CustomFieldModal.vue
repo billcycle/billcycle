@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import { isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   addCustomField,
   editCustomField,
@@ -35,6 +36,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ field: CustomField | null; fields: CustomField[] }>();
 const emit = defineEmits<{ saved: [fields: CustomField[], said: string] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const templates = useTemplateWords();
 const ids = {
@@ -111,7 +113,7 @@ async function send(change: () => Promise<CustomField[]>, said: string): Promise
   try {
     handOn("saved", await change(), said);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: written(e) || errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e, written(e)) });
   } finally {
     busy.value = false;
   }

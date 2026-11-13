@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { refundPayment, refundReasons, type Payment, type RefundReason } from "@/features/payments/api";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
 import { calendarDay } from "@/utils/dates";
@@ -52,6 +53,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ refunded: [payment: Payment] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, te, locale } = useI18n();
 const words = usePaymentWords();
 const ids = {
@@ -168,7 +170,7 @@ async function submit(): Promise<void> {
     );
   } catch (e) {
     const field = refusedField(e);
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
   }

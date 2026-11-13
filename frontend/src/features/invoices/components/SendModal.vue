@@ -8,6 +8,7 @@ import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import type { Draft, Email, Later, Outgoing, Sent } from "@/features/invoices/api";
 import { addDays, wallTime, weekday } from "@/utils/dates";
@@ -57,6 +58,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ sent: [invoice: Sent]; scheduled: [draft: Draft] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = {
   to: useId(),
@@ -220,7 +222,7 @@ async function scheduleAt(when: string): Promise<void> {
       Object.assign(at, { day: when.slice(0, 10), time: when.slice(11, 16) });
       choosing.value = true;
     }
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
   }
@@ -255,6 +257,7 @@ async function submit(): Promise<void> {
   try {
     handOn("sent", await props.send(outgoing));
   } catch (e) {
+    const message = whyNot(e);
     const now = numberNow(e);
     if (now && outgoing.number) {
       form.subject = swapped(form.subject, outgoing.number, now);
@@ -263,7 +266,7 @@ async function submit(): Promise<void> {
       shown.number = now;
     } else {
       const field = refusedField(e);
-      refusal.value = { field, message: errorMessage(e), seen: held(field) };
+      refusal.value = { field, message, seen: held(field) };
     }
   } finally {
     busy.value = false;

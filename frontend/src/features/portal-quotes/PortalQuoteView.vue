@@ -126,6 +126,7 @@ const approving = useApproving(
     approvingOpen.value = false;
     await quote.load();
   },
+  approvingOpen,
 );
 // approvedToast says the quote is approved and the business told, and which invoice is on its way when the approval
 // sent one: by name, or, from a business with none yet, as staff.

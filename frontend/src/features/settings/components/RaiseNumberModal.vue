@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { raiseCounter, type Count } from "@/features/settings/api";
 import { around, formatNumber, padded } from "@/utils/numbering";
 
@@ -20,6 +21,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ count: Count; form: string; digits: number }>();
 const emit = defineEmits<{ raised: [count: Count] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { next: useId(), help: useId() };
 const field = useTemplateRef<HTMLInputElement>("field");
@@ -66,7 +68,7 @@ async function raise(): Promise<void> {
   try {
     handOn("raised", await raiseCounter(props.count.kind, to.value));
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

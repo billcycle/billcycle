@@ -3,9 +3,10 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { addTask, changeTask, removeTask, type Task } from "@/features/projects/api";
 
 // The window a task is added in, from the Tasks card's Add, and renamed or taken off the project in, from its name:
@@ -15,6 +16,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ projectId: number; task: Task | null }>();
 const emit = defineEmits<{ saved: [task: Task, added: boolean]; removed: [task: Task] }>();
 const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { name: useId() };
 const nameInput = useTemplateRef<HTMLInputElement>("nameInput");
@@ -56,7 +58,7 @@ async function save(): Promise<void> {
       task === null,
     );
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }
@@ -73,7 +75,7 @@ async function remove(): Promise<void> {
     await removeTask(props.projectId, task.id);
     tell("removed", task);
   } catch (e) {
-    error.message = errorMessage(e);
+    error.message = whyNot(e);
   } finally {
     busy.value = false;
   }

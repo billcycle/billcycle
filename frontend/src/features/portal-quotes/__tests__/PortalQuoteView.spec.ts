@@ -528,6 +528,28 @@ describe("a quote in the portal", () => {
     await hidden;
   }
 
+  it("says in a notice why it was not approved once the window was closed, and what changed on the page alone", async () => {
+    const [first, second] = [held(), held()];
+    const answers = [first, second];
+    await open({ [`GET ${QUOTE}`]: asking(), [`POST ${QUOTE}/approve`]: () => answers.shift()!.answer() });
+    const title = "Approve QUO-2026-0090";
+    async function approvesAndLeaves(): Promise<void> {
+      const d = await asks("Approve", title);
+      await d.get("input[type=checkbox]").setValue(true);
+      await d.get("form").trigger("submit");
+      await leaves(title);
+    }
+    await approvesAndLeaves();
+    await first.give(json({ error: "internal error", code: "internal_error" }, 500));
+    expect(notices()).toEqual(["Something went wrong on the server. Try again in a moment."]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+
+    await approvesAndLeaves();
+    await second.give(json({ error: "QUO-2026-0090 was declined already.", code: "conflict" }, 409));
+    expect(wrapper!.get(".alert-warning").text()).toBe("QUO-2026-0090 was declined already.");
+    expect(notices()).toHaveLength(1);
+  });
+
   it("approves it once, signed with the name typed, however often Approve quote is pressed", async () => {
     await open({
       [`GET ${QUOTE}`]: asking(),

@@ -3,11 +3,11 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { resetTwoStep, type Member, type TwoStepReset } from "@/features/team/api";
 
 // Reset two-step, asked first, for somebody who lost their phone: what it does, as it cannot be undone. They are signed
@@ -18,6 +18,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ member: Member | null }>();
 const emit = defineEmits<{ reset: [reset: TwoStepReset] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const withRecent = useRecent();
 const { t } = useI18n();
 
@@ -42,7 +43,7 @@ async function reset(): Promise<void> {
   try {
     handOn("reset", await withRecent(() => resetTwoStep(id)));
   } catch (e) {
-    error.value = errorMessage(e);
+    error.value = whyNot(e);
   } finally {
     busy.value = false;
   }

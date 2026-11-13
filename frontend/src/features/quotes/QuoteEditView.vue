@@ -17,6 +17,7 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { getSubscriptions, type Charges, type Listed as Subscription } from "@/features/subscriptions/api";
@@ -102,6 +103,7 @@ const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const toasts = usePageToasts(() => number.value || chosen.value?.name);
+const whyNot = useWhyNot();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
 const quoteWords = useQuoteWords();
@@ -707,6 +709,7 @@ async function save(): Promise<boolean> {
     }
     return true;
   } catch (e) {
+    whyNot(e);
     saveRefusal.value = refusalOf(e, keys);
     return false;
   } finally {
@@ -741,10 +744,13 @@ const { handOn: deleted, closed: confirmClosed } = useHandOn(confirming, () => {
   toasts.success(t("quotes.deleted", { number: number.value }));
   void router.push({ name: "admin-quotes" });
 });
-const deleting = useAction(async () => {
-  await deleteQuote(number.value);
-  deleted();
-});
+const deleting = useAction(
+  async () => {
+    await deleteQuote(number.value);
+    deleted();
+  },
+  { seen: confirming },
+);
 
 // ---- what the page says of itself
 const heading = computed(() => (editing.value ? number.value : t("quotes.new")));

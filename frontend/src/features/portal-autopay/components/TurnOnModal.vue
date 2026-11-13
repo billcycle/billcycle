@@ -3,10 +3,11 @@
 import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { agreeAutopay, getAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
@@ -50,6 +51,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; business: string; back?: PayPalBack | null }>();
 const emit = defineEmits<{ changed: [a: Autopay] }>();
 const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = useAutopayWords();
 const toasts = usePageToasts();
@@ -188,6 +190,7 @@ const saving = useSaveMethod(
       }
     },
     wordsChanged: changedWords,
+    seen: () => open.value,
   },
   () => (a.value.provider === "stripe" ? a.value.publishable_key : ""),
 );
@@ -262,7 +265,7 @@ async function submit(): Promise<void> {
   try {
     await done(await agreeAutopay(choice.value, agreed));
   } catch (e) {
-    problem.value = errorMessage(e);
+    problem.value = whyNot(e);
     if (isRefusal(e, "words_changed") && typeof e.details.words === "string") {
       changedWords(e.details.words);
     }

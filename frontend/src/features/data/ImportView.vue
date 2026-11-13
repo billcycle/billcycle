@@ -11,6 +11,7 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   cancelImport,
   dryRun,
@@ -60,6 +61,7 @@ const { t, locale } = useI18n();
 const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const withRecent = useRecent();
 const ids = {
   box: useId(),
@@ -181,7 +183,7 @@ async function run(next: () => Promise<Import>): Promise<void> {
     looking.value = null;
     poll.follow();
   } catch (e) {
-    error.value = errorMessage(e);
+    error.value = whyNot(e);
   } finally {
     busy.value = false;
   }
@@ -219,7 +221,7 @@ async function cancel(): Promise<void> {
     try {
       await cancelImport(i.id);
     } catch (e) {
-      error.value = errorMessage(e);
+      error.value = whyNot(e);
       busy.value = false;
       return;
     }

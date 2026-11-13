@@ -10,6 +10,7 @@ import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { issueCreditNote, workOut, type CreditNoteForm, type Worked } from "@/features/credit-notes/api";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { getChoices } from "@/features/invoices/api";
@@ -44,6 +45,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const overdue = useOverdueStore();
 const session = useAdminSessionStore();
 const words = useCreditNoteWords();
@@ -313,6 +315,7 @@ async function issue(): Promise<void> {
     void overdue.load();
     await router.push({ name: "admin-credit-note", params: { number: n.number } });
   } catch (e) {
+    whyNot(e);
     issueRefusal.value = refusalOf(e);
   } finally {
     busy.value = false;

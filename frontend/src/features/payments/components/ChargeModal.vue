@@ -3,10 +3,11 @@
 import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { charge, type Charged, type Kept, type KeptMethod } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { expiry, kindsOf, wayOf } from "@/features/portal-pay/saved";
@@ -41,6 +42,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ charged: [charged: Charged, method: KeptMethod] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, te, locale } = useI18n();
 const words = usePaymentWords();
 const ids = { which: useId(), agreed: useId(), agreedHelp: useId() };
@@ -135,10 +137,11 @@ async function submit(): Promise<void> {
   try {
     handOn("charged", await charge({ invoice: props.number, method: m.id, agreed: true }), m);
   } catch (e) {
+    const message = whyNot(e);
     if (isRefusal(e, "payment_failed")) {
       declined.value = { code: typeof e.details.code === "string" ? e.details.code : "", kind: m.method };
     } else {
-      problem.value = errorMessage(e);
+      problem.value = message;
     }
   } finally {
     busy.value = false;

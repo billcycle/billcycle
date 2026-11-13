@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { addRate, editRate, removeRate, type Rate, type TaxPage } from "@/features/taxes/api";
 
 // Add a rate, and Edit of one: its name, its rate, and whether it is the default, the rate every customer's taxable
@@ -18,6 +19,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ rate: Rate | null; rates: Rate[] }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { name: useId(), rate: useId(), byDefault: useId(), byDefaultHelp: useId() };
 const nameField = useTemplateRef<HTMLInputElement>("nameField");
@@ -58,7 +60,7 @@ async function send(change: () => Promise<TaxPage>, said: string, detail = ""): 
   try {
     handOn("saved", await change(), said, detail);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

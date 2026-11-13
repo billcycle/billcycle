@@ -355,6 +355,7 @@ const saving = useSaveMethod(
         shown.value = now;
       }
     },
+    seen: () => dialog.value,
   },
   () => (data.value?.provider === "stripe" ? data.value.publishable_key : ""),
 );

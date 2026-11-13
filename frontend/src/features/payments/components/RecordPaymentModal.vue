@@ -3,11 +3,12 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { recordPayment, type CustomerRef, type Method, type Payment } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import type { FieldShape, FieldValues } from "@/utils/customFields";
@@ -47,6 +48,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ recorded: [payment: Payment] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = usePaymentWords();
 const ids = { amount: useId(), balance: useId(), paidOn: useId(), how: useId(), reference: useId(), receipt: useId() };
@@ -128,7 +130,7 @@ async function submit(): Promise<void> {
     );
   } catch (e) {
     const field = fieldOf(refusedField(e));
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
   }

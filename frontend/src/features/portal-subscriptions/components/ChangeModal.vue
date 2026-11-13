@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { askForChange, changeKinds, type ChangeKind, type SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 
@@ -19,6 +20,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ sub: SubscriptionPage; business: string }>();
 const emit = defineEmits<{ done: [] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const words = useSubscriptionWords();
 const ids = { what: useId(), whatHelp: useId(), more: useId(), from: useId() };
@@ -50,7 +52,7 @@ async function submit(): Promise<void> {
     await askForChange(props.sub.id, { what: form.what, more: form.more.trim(), from: form.from });
     handOn("done");
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e) };
+    refusal.value = { field: refusedField(e), message: whyNot(e) };
   } finally {
     busy.value = false;
   }

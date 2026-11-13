@@ -638,6 +638,36 @@ describe("an invoice sent", () => {
     expect(asked(fetchMock)).toEqual(["GET /admin/invoices/overdue"]);
   });
 
+  it("says why it was not voided in a notice, when its window was closed or its page left before the answer", async () => {
+    const why =
+      "A bank payment of $2,337.30 towards INV-2026-0004 is still clearing, so it cannot be voided until the bank answers.";
+    const refused = () => json({ error: why, code: "conflict" }, 409);
+    const [closed, gone] = [held(), held()];
+    const answers = [closed, gone];
+    const router = await open("/invoices/INV-2026-0004", { [`PUT ${INVOICE}/void`]: () => answers.shift()!.answer() });
+    async function voiding(): Promise<DOMWrapper<HTMLElement>> {
+      const shown = once("shown.bs.modal", 1);
+      await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+      await shown;
+      const win = windows()[1]!;
+      await win.get("textarea").setValue("Billed to the wrong customer.");
+      await win.get("input").setValue("INV-2026-0004");
+      await win.get("form").trigger("submit");
+      return win;
+    }
+    const win = await voiding();
+    const hidden = once("hidden.bs.modal", 1);
+    await win.get(".modal-footer [data-bs-dismiss='modal']").trigger("click");
+    await hidden;
+    await closed.give(refused());
+    expect(notices()).toEqual([why]);
+
+    await voiding();
+    await router.push("/nowhere");
+    await gone.give(refused());
+    expect(notices()).toEqual([why, why]);
+  });
+
   it("is the not-found page, at the address asked for, for an invoice nobody has", async () => {
     const router = await open("/invoices/INV-2026-0999?from=list", {
       "GET /admin/invoices/INV-2026-0999": () =>

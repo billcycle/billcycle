@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Setting, Settings, StripeCheck } from "@/features/settings/api";
 import StripeConnection from "@/features/settings/components/StripeConnection.vue";
@@ -447,6 +447,20 @@ describe("Stripe's connection", () => {
     expect(win.get<HTMLInputElement>("input[type=password]").element.value).toBe("sk_test_51Other");
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(toasts()).toEqual([]);
+  });
+
+  it("says in a notice what the server refused of a new key once the window was closed", async () => {
+    const late = held();
+    const w = await open("connected", { [CHECK]: answered(), [SAVE]: late.answer });
+    const win = await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51Other");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    await inWindow("Save key").trigger("click");
+    await closing("Cancel");
+    await late.give(refused("The key is of another Stripe account.", "stripe_secret_key"));
+    expect(toasts()).toEqual(["The key is of another Stripe account."]);
+    expect(w.find(".alert-danger").exists()).toBe(false);
   });
 
   it("forgets what Stripe said of a new key once the window is put aside", async () => {

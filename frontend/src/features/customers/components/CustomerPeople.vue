@@ -64,16 +64,14 @@ function edit(p: Person | null): void {
   editing.value = true;
 }
 
-const linking = useAction(async (p: Person) => {
-  await sendPersonLink(props.customer.slug, p.id);
-  toasts.success(t("customers.portal.sent", { email: p.email, length: lengths.linkFor.value }));
-  tell("changed");
-});
-async function link(p: Person): Promise<void> {
-  if (!(await linking.run(p))) {
-    toasts.error(linking.error.value);
-  }
-}
+const linking = useAction(
+  async (p: Person) => {
+    await sendPersonLink(props.customer.slug, p.id);
+    toasts.success(t("customers.portal.sent", { email: p.email, length: lengths.linkFor.value }));
+    tell("changed");
+  },
+  { seen: false },
+);
 </script>
 
 <template>
@@ -157,7 +155,7 @@ async function link(p: Person): Promise<void> {
                       type="button"
                       class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
                       :disabled="linking.busy.value"
-                      @click="link(p)"
+                      @click="linking.run(p)"
                     >
                       <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("customers.people.sendLink") }}
                     </button></span
@@ -168,7 +166,7 @@ async function link(p: Person): Promise<void> {
                       :title="t('customers.people.sendLink')"
                       :aria-label="t('customers.people.sendLink')"
                       :disabled="linking.busy.value"
-                      @click="link(p)"
+                      @click="linking.run(p)"
                     >
                       <i class="bi bi-envelope" aria-hidden="true"></i></button
                   ></span>

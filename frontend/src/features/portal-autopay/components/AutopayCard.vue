@@ -9,6 +9,7 @@ import BaseModal from "@/components/BaseModal.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { agreeAutopay, turnOffAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
 import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
@@ -57,6 +58,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ changed: [a: Autopay] }>();
 const tell = useLateEmit(emit);
+const whyNot = useWhyNot();
 const { t } = useI18n();
 const words = useAutopayWords();
 const toasts = usePageToasts();
@@ -114,7 +116,7 @@ async function choose(): Promise<void> {
     toasts.success(t(`portalAutopay.dayChanged.${now.charge_on}`));
     tell("changed", now);
   } catch (e) {
-    problem.value = errorMessage(e);
+    problem.value = whyNot(e);
     day.value = a.value.charge_on;
   } finally {
     choosing.value = false;

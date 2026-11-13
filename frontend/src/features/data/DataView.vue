@@ -4,11 +4,11 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import { errorMessage } from "@/api/http";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { csvKinds, getStanding, sampleURL, undoImport, type Import, type Open } from "@/features/data/api";
 import ExportSection from "@/features/data/components/ExportSection.vue";
 import RunProgress from "@/features/data/components/RunProgress.vue";
@@ -34,6 +34,7 @@ import { money } from "@/utils/money";
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const withRecent = useRecent();
 const standing = useLoad(getStanding);
 const data = computed(() => standing.data.value);
@@ -148,7 +149,7 @@ async function undo(imp: Import): Promise<void> {
     await standing.load();
     poll.follow();
   } catch (e) {
-    undoError.value = errorMessage(e);
+    undoError.value = whyNot(e);
   } finally {
     asking.value = false;
   }

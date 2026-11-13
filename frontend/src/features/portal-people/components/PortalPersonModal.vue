@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { MemberRole } from "@/features/customers/api";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import {
@@ -33,6 +34,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ person: PortalPerson | null }>();
 const emit = defineEmits<{ saved: [person: PortalPerson]; removed: [person: PortalPerson] }>();
 const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const toasts = usePageToasts();
 const business = useBusinessStore();
@@ -114,7 +116,7 @@ async function run(act: () => Promise<void>): Promise<void> {
   try {
     await act();
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

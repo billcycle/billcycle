@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { voidCreditNote, type CreditNote } from "@/features/credit-notes/api";
 
 // Voiding a credit note, in a window like an invoice's: what voiding takes back and that it cannot be undone, and its
@@ -17,6 +18,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string; left: string }>();
 const emit = defineEmits<{ voided: [note: CreditNote] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const id = useId();
 
@@ -49,7 +51,7 @@ async function submit(): Promise<void> {
   try {
     handOn("voided", await voidCreditNote(props.number, form.confirm));
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e), seen: form.confirm };
+    refusal.value = { field: refusedField(e), message: whyNot(e), seen: form.confirm };
   } finally {
     busy.value = false;
   }

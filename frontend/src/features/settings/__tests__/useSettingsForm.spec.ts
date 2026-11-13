@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, sent } from "@/__tests__/answer";
+import { answer, held, sent } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
+import { onPage } from "@/__tests__/onPage";
 import { json } from "@/__tests__/staff";
 import type { Setting, Settings, Value } from "@/features/settings/api";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
@@ -116,7 +118,7 @@ const everything = {
 
 describe("one section of the settings as a form", () => {
   it("has nothing to say until the settings are read, says why they could not be, and all of it once they are", async () => {
-    const form = useSettingsForm("mail");
+    const form = onPage(() => useSettingsForm("mail")).made;
     const nothing = {
       health: null,
       debug: null,
@@ -153,7 +155,7 @@ describe("one section of the settings as a form", () => {
   });
 
   it("keeps what the page had of what a save could not read again", async () => {
-    const form = useSettingsForm("mail");
+    const form = onPage(() => useSettingsForm("mail")).made;
     answer(fetchMock, {
       "GET /admin/settings": settings,
       "PATCH /admin/settings/mail": {
@@ -182,8 +184,41 @@ describe("one section of the settings as a form", () => {
     expect(said(form)).toEqual(everything);
   });
 
+  it("says why a save was refused, in a notice as well once the page has been left or what would say it has gone", async () => {
+    const refusal = () =>
+      json(
+        { error: "mail.example.com is not answering.", code: "unavailable", details: { setting: "smtp_host" } },
+        503,
+      );
+    const answers = [held(), held(), held()];
+    const [seen, unseen, gone] = answers;
+    const { made: form, leave } = onPage(() => useSettingsForm("mail"));
+    answer(fetchMock, {
+      "GET /admin/settings": settings,
+      "PATCH /admin/settings/mail": () => answers.shift()!.answer(),
+    });
+    await form.load();
+    form.values.smtp_host = "mail.example.com";
+    const first = form.save();
+    await seen!.give(refusal());
+    expect(await first).toBe(false);
+    expect(form.refused).toEqual({ setting: "smtp_host", message: "mail.example.com is not answering.", line: 0 });
+    expect(notices()).toEqual([]);
+
+    const second = form.save(false);
+    await unseen!.give(refusal());
+    expect(await second).toBe(false);
+    expect(notices()).toEqual(["mail.example.com is not answering."]);
+
+    const third = form.save();
+    leave();
+    await gone!.give(refusal());
+    expect(await third).toBe(false);
+    expect(notices()).toHaveLength(2);
+  });
+
   it("puts a setting's default back, and leaves alone a secret, which has none, and what is no setting", async () => {
-    const form = useSettingsForm("mail");
+    const form = onPage(() => useSettingsForm("mail")).made;
     answer(fetchMock, { "GET /admin/settings": settings });
     await form.load();
     for (const name of ["smtp_host", "smtp_password", "smtp_fax"]) {

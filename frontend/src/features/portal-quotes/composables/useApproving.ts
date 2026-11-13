@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Approving a quote from the page that shows it, on its link or in the portal.
 
-import { ref } from "vue";
+import { ref, type MaybeRefOrGetter } from "vue";
 
-import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import { isRefusal, refusedField } from "@/api/http";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { Answer, OpenedQuote } from "@/features/links/api";
 
 // useApproving approves the quote the page shows (quote) through send, the link's call or the portal's: signed with
@@ -13,12 +14,14 @@ import type { Answer, OpenedQuote } from "@/features/links/api";
 // A field the server refused is said under it (refused, said). Terms that changed while the page was open come back
 // as they are now, and take the place of those shown, to be read and agreed to again, the box unticked. A quote
 // answered, changed or run out since the page showed it is refused as a conflict, and handed to stale with what the
-// server said, for the page to read it again; anything else is said above the form (problem).
+// server said, for the page to read it again and say so over it; anything else is said above the form (problem). seen is
+// whether the form is on show, as a window's open is: what is refused once it is not is said in a notice (useWhyNot).
 export function useApproving(
   quote: () => OpenedQuote | null,
   send: (a: Answer) => Promise<OpenedQuote>,
   done: (q: OpenedQuote) => void,
   stale: (said: string) => Promise<void>,
+  seen: MaybeRefOrGetter<boolean> = true,
 ) {
   const name = ref("");
   const agreed = ref(false);
@@ -26,6 +29,8 @@ export function useApproving(
   const said = ref("");
   const problem = ref("");
   const busy = ref(false);
+  const whyNot = useWhyNot(seen);
+  const whyStale = useWhyNot();
 
   function start(): void {
     name.value = quote()?.signer ?? "";
@@ -50,11 +55,11 @@ export function useApproving(
       const field = refusedField(e);
       if (field === "name" || field === "agreed") {
         refused.value = field;
-        said.value = errorMessage(e);
+        said.value = whyNot(e);
       } else if (isRefusal(e, "conflict")) {
-        await stale(errorMessage(e));
+        await stale(whyStale(e));
       } else {
-        problem.value = errorMessage(e);
+        problem.value = whyNot(e);
         if (isRefusal(e, "words_changed") && typeof e.details.words === "string") {
           q.terms = e.details.words;
           agreed.value = false;

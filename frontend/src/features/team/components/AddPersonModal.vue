@@ -4,11 +4,12 @@ import { reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { addMember, type WithTemporary } from "@/features/team/api";
 import { roles, useAdminSessionStore, type Role } from "@/stores/adminSession";
 
@@ -25,6 +26,7 @@ const emit = defineEmits<{ added: [given: WithTemporary] }>();
 // The person added is said once this window has gone, so that the window with their temporary password does not open
 // while this one is still closing: Bootstrap's windows are one at a time.
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const session = useAdminSessionStore();
 const withRecent = useRecent();
 const { t } = useI18n();
@@ -80,7 +82,7 @@ async function add(): Promise<void> {
       ),
     );
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

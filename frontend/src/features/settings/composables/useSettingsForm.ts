@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { computed, reactive, ref, type ComputedRef, type Ref } from "vue";
+import { computed, reactive, ref, toValue, type ComputedRef, type MaybeRefOrGetter, type Ref } from "vue";
 
 import { ApiError, errorMessage } from "@/api/http";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   getSettings,
   saveSection,
@@ -93,8 +94,9 @@ export interface SettingsForm {
   reset: (name: string) => void;
   // discard puts back what is saved.
   discard: () => void;
-  // save sends the settings that changed, and says whether they were saved.
-  save: () => Promise<boolean>;
+  // save sends the settings that changed, and says whether they were saved. seen is whether what the server refuses can
+  // be read where the page says it, as a window's open is for what is typed in it (useWhyNot).
+  save: (seen?: MaybeRefOrGetter<boolean>) => Promise<boolean>;
 }
 
 // useSettingsForm is one section of the settings as a form. Every setting is read at once, as the server sends them,
@@ -110,6 +112,9 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   const busy = ref(false);
   const refused = reactive({ setting: "", message: "", line: 0 });
   const withRecent = useRecent();
+  // Whether what the last save asked for is refused with can be read, as save was told.
+  let place: MaybeRefOrGetter<boolean> = true;
+  const whyNot = useWhyNot(() => toValue(place));
   const business = useBusinessStore();
 
   const settings = computed<Record<string, Setting>>(() =>
@@ -155,8 +160,9 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     Object.assign(refused, { setting: "", message: "", line: 0 });
   }
 
-  async function save(): Promise<boolean> {
+  async function save(seen: MaybeRefOrGetter<boolean> = true): Promise<boolean> {
     const sent = changes.value;
+    place = seen;
     busy.value = true;
     Object.assign(refused, { setting: "", message: "", line: 0 });
     try {
@@ -194,6 +200,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
       const named = e instanceof ApiError && typeof e.details.setting === "string" ? e.details.setting : "";
       const line = e instanceof ApiError && typeof e.details.line === "number" ? e.details.line : 0;
       Object.assign(refused, { setting: named, message: errorMessage(e), line });
+      whyNot(e);
       return false;
     } finally {
       busy.value = false;

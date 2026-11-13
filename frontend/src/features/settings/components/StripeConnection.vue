@@ -141,7 +141,7 @@ async function checkReplacement(): Promise<void> {
 }
 async function saveReplacement(): Promise<void> {
   values[name.value] = typed.value.trim();
-  if (await form.save()) {
+  if (await form.save(open)) {
     replacing.value = "";
     toasts.success(t("stripeSettings.savedKey"));
   }

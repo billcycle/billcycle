@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { voidInvoice, type Sent } from "@/features/invoices/api";
 
 // Voiding an invoice, in the drawing's window: what voiding does and that it cannot be undone, why, kept with the
@@ -17,6 +18,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string }>();
 const emit = defineEmits<{ voided: [invoice: Sent] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { why: useId(), confirm: useId() };
 
@@ -55,7 +57,7 @@ async function submit(): Promise<void> {
     handOn("voided", await voidInvoice(props.number, { reason: form.reason, confirm: form.confirm }));
   } catch (e) {
     const field = refusedField(e);
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
   }

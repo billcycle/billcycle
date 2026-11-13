@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { hoursTyped } from "@/features/projects/composables/useProjectWords";
 import {
   changeTime,
@@ -54,6 +55,7 @@ const emit = defineEmits<{
   closed: [];
 }>();
 const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const ids = {
@@ -259,7 +261,7 @@ async function save(another = false): Promise<void> {
       hoursInput.value?.focus();
     }
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

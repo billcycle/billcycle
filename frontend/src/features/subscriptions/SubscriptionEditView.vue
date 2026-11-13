@@ -13,6 +13,7 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { getChoices, type Line } from "@/features/invoices/api";
 import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
@@ -72,6 +73,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
 const toasts = usePageToasts(() => kept.value?.name ?? form.name);
+const whyNot = useWhyNot();
 const words = useSubscriptionWords();
 const invoiceWords = useInvoiceWords();
 const ids = {
@@ -267,15 +269,13 @@ const byCode = computed(() => autopay.value?.status === "off" && autopay.value.c
 const byLink = computed(
   () => autopay.value?.status === "off" && editing && !ended.value && session.can("autopay.turn_on"),
 );
-const link = useAction(async () => {
-  const sent = await sendAutopayLink(form.customer, id);
-  toasts.success(t("subscriptions.editor.linkSent", { to: sent.sent_to }));
-});
-watch(link.error, (e) => {
-  if (e) {
-    toasts.error(e);
-  }
-});
+const link = useAction(
+  async () => {
+    const sent = await sendAutopayLink(form.customer, id);
+    toasts.success(t("subscriptions.editor.linkSent", { to: sent.sent_to }));
+  },
+  { seen: false },
+);
 // The method autopay charges, while it is on.
 const charging = computed(() => (autopay.value?.status === "on" ? autopay.value.method : null));
 const chargeLabel = computed(() =>
@@ -622,6 +622,7 @@ async function save(): Promise<void> {
     toasts.success(editing ? t("subscriptions.editor.saved") : t("subscriptions.editor.made"));
     await router.push({ name: "admin-subscription", params: { id: String(done.id) } });
   } catch (e) {
+    whyNot(e);
     saveRefusal.value = refusalOf(e, keys);
     // Autopay was turned off since it was read: what the switch can be is read again.
     if (isRefusal(e, "autopay_off")) {

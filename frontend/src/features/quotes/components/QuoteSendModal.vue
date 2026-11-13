@@ -7,6 +7,7 @@ import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import type { Quote, QuoteEmail, Sending } from "@/features/quotes/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -36,6 +37,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ sent: [quote: Quote] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const business = useBusinessStore();
 const session = useAdminSessionStore();
@@ -131,7 +133,7 @@ async function submit(): Promise<void> {
     handOn("sent", await props.send(email));
   } catch (e) {
     const field = refusedField(e);
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
   }

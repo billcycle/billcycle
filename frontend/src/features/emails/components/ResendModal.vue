@@ -3,10 +3,11 @@
 import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { resend, type EmailRecord } from "@/features/emails/api";
 
 // Resending a failed invoice email, in the drawing's window: where it failed, then the address to send the invoice to,
@@ -20,6 +21,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ record: EmailRecord }>();
 const emit = defineEmits<{ resent: [record: EmailRecord, to: string] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { to: useId(), billing: useId(), billingHelp: useId() };
 const toInput = useTemplateRef<HTMLInputElement>("toInput");
@@ -72,7 +74,7 @@ async function submit(): Promise<void> {
   try {
     handOn("resent", await resend(props.record.id, typed.value, billing.value && !same.value), typed.value);
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e), seen: to.value };
+    refusal.value = { field: refusedField(e), message: whyNot(e), seen: to.value };
   } finally {
     busy.value = false;
   }

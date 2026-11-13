@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { onePage } from "@/__tests__/onPage";
 import { button, control, footer, once, submit, win } from "@/features/custom-fields/__tests__/fields";
 import type { Customer, MemberRole, Person } from "@/features/customers/api";
 import CustomerPeople from "@/features/customers/components/CustomerPeople.vue";
@@ -54,6 +55,7 @@ function show(o: Shown = {}, answers: Answers = {}): VueWrapper {
       canEdit: o.canEdit ?? true,
       canViewAs: o.canViewAs ?? true,
     },
+    global: { plugins: [onePage()] },
     attachTo: document.body,
   });
   return wrapper;

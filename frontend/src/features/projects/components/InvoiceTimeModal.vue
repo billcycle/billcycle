@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   getUnbilled,
   lines,
@@ -43,6 +44,7 @@ const props = withDefaults(
 );
 const { t, locale } = useI18n();
 const words = useProjectWords();
+const whyNot = useWhyNot(open);
 const ids = { project: useId(), lines: useId() };
 
 const shown = ref(0);
@@ -145,7 +147,7 @@ async function make(): Promise<void> {
   try {
     await props.send(shown.value, { entries: chosen.value.map((e) => e.id), lines: how.value });
   } catch (e) {
-    error.value = errorMessage(e);
+    error.value = whyNot(e);
   } finally {
     busy.value = false;
   }

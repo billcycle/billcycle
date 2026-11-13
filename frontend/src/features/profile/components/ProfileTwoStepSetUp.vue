@@ -16,7 +16,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ me: Staff }>();
 const toasts = usePageToasts();
 const { t } = useI18n();
-const setUp = useTwoStepSetUp();
+const setUp = useTwoStepSetUp(open);
 const { begun, code, error, failed, ended, busy } = setUp;
 
 // Whether it is a new phone, as the window opens: finishing sets it up, and the window keeps its words as it closes.

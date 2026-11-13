@@ -3,10 +3,11 @@
 import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { type Applied, applyCredit, type Credit } from "@/features/payments/api";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
@@ -32,6 +33,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ applied: [invoice: Applied, amount: number] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const ids = { amount: useId(), help: useId() };
 
@@ -81,7 +83,7 @@ async function submit(): Promise<void> {
   try {
     handOn("applied", await applyCredit({ invoice: props.number, amount: asked }), asked);
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e), seen: typedText.value };
+    refusal.value = { field: refusedField(e), message: whyNot(e), seen: typedText.value };
   } finally {
     busy.value = false;
   }

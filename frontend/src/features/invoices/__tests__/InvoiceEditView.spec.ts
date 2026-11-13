@@ -794,6 +794,15 @@ describe("a draft", () => {
     expect(notices()).toEqual(["Harbor & Pine Dental Draft saved."]);
   });
 
+  it("says whose draft was not saved, and why, once the page has been left", async () => {
+    const put = held();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    await put.give(json({ error: "This invoice was sent, and is kept as it was sent.", code: "conflict" }, 409));
+    expect(notices()).toEqual(["Harbor & Pine Dental This invoice was sent, and is kept as it was sent."]);
+  });
+
   it("opens left out of reminders when it was kept so, and is put back in them", async () => {
     await open("/invoices/drafts/4", {
       [WORK]: draftWorked,
@@ -1467,6 +1476,23 @@ describe("a draft", () => {
     await settle();
     expect(win().get(".alert-danger").text()).toBe("Only a draft can be deleted.");
     expect(toasts()).toEqual([]);
+  });
+
+  it("says in a notice when it could not be deleted, once the window was closed", async () => {
+    const late = held();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`DELETE ${DRAFT}`]: late.answer });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    await late.give(json({ error: "Only a draft can be deleted.", code: "conflict" }, 409));
+    expect([toasts(), router.currentRoute.value.name]).toEqual([
+      ["Only a draft can be deleted."],
+      "admin-invoice-draft",
+    ]);
   });
 
   it("is the not-found page, at the address asked for, for a draft nobody has", async () => {

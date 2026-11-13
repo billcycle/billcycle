@@ -26,17 +26,20 @@ const { t, locale } = useI18n();
 const n = ref(props.count);
 const shown = computed(() => n.value.toLocaleString(locale.value));
 const changed = ref(false);
-const sending = useAction(async () => {
-  try {
-    handOn("done", (await inviteAll(props.listing, n.value)).invited);
-  } catch (e) {
-    if (isRefusal(e, "conflict")) {
-      changed.value = true;
-      emit("changed");
+const sending = useAction(
+  async () => {
+    try {
+      handOn("done", (await inviteAll(props.listing, n.value)).invited);
+    } catch (e) {
+      if (isRefusal(e, "conflict")) {
+        changed.value = true;
+        emit("changed");
+      }
+      throw e;
     }
-    throw e;
-  }
-});
+  },
+  { seen: open },
+);
 
 // Each time it opens, it starts afresh, from the list as it stands.
 watch(open, (now) => {

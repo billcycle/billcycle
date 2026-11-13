@@ -3,10 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { changeRate, type Region, type TaxPage } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { calendarDay } from "@/utils/dates";
@@ -23,6 +24,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ region: Region | null; today: string }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = useTaxWords();
 const ids = { rate: useId(), rateHelp: useId(), from: useId(), fromHelp: useId() };
@@ -88,7 +90,7 @@ async function change(): Promise<void> {
   try {
     handOn("saved", await changeRate(r.id, { rate: typed(), from: form.from }), message, detail);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

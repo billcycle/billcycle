@@ -11,6 +11,7 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   csvKinds,
   dryRun,
@@ -61,6 +62,7 @@ const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const withRecent = useRecent();
 const ids = { holds: useId(), existing: useId(), error: useId() };
 
@@ -177,7 +179,7 @@ async function run(next: () => Promise<Import>): Promise<boolean> {
     poll.follow();
     return true;
   } catch (e) {
-    error.value = errorMessage(e);
+    error.value = whyNot(e);
     return false;
   } finally {
     busy.value = false;

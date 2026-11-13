@@ -3,10 +3,10 @@
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { refundCreditNote, type Back, type CreditNote } from "@/features/credit-notes/api";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -22,6 +22,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string; currency: string; unused: number; back: Back }>();
 const emit = defineEmits<{ refunded: [note: CreditNote] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const words = useCreditNoteWords();
 const pay = usePaymentWords();
@@ -63,7 +64,7 @@ async function submit(): Promise<void> {
   try {
     handOn("refunded", await refundCreditNote(props.number));
   } catch (e) {
-    refusal.value = errorMessage(e);
+    refusal.value = whyNot(e);
   } finally {
     busy.value = false;
   }

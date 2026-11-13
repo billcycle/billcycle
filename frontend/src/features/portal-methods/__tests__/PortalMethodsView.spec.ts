@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
@@ -431,7 +432,7 @@ describe("saving one", () => {
     expect(toasts()).toHaveLength(1);
   });
 
-  it("stays closed when a card is declined after its window was closed, and says nothing of it once opened again", async () => {
+  it("stays closed when a card is declined after its window was closed, says so in a notice, and opens afresh", async () => {
     let decline!: () => void;
     const w = await open(harbor, {
       [SAVE]: () => new Promise<Response>((resolve) => (decline = () => resolve(declinedWith("expired_card")()))),
@@ -446,7 +447,7 @@ describe("saving one", () => {
     decline();
     await flushPromises();
     expect(dialog().classes()).not.toContain("show");
-    expect(toasts()).toEqual([]);
+    expect(notices()).toEqual(["Your card was declined. Nothing was saved."]);
     await add(w, "Add a card");
     expect(dialog().find(".modal-body .alert-danger").exists()).toBe(false);
     expect(said(dialog().get('button[type="submit"]'))).toBe("Save card");

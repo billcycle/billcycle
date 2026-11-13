@@ -3,7 +3,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { json, lee, sam } from "@/__tests__/staff";
 import BaseModal from "@/components/BaseModal.vue";
 import type { Session } from "@/features/profile/api";
@@ -673,6 +673,19 @@ describe("two-step sign-in on Your profile", () => {
     expect(setUpWindow(w).get(".invalid-feedback").text()).toBe("That is not the code the app shows for this key.");
     expect(router.currentRoute.value.name).toBe("admin-profile-two-step");
     expect(toasts()).toEqual([]);
+  });
+
+  it("says in a notice what the server refused of the code once the window was put aside", async () => {
+    const late = held();
+    const w = await open(withTwoStep(), "/profile/two-step", {
+      "POST /admin/two-step/setups": () => json(begun, 201),
+      "PUT /admin/two-step": late.answer,
+    });
+    await setUpWindow(w).get(".bc-work-code").setValue("123 456");
+    await setUpWindow(w).get("form").trigger("submit");
+    await router.push("/profile");
+    await late.give(refused("That is not the code the app shows for this key.", "code"));
+    expect(toasts()).toEqual([["danger", "That is not the code the app shows for this key."]]);
   });
 
   it("says why a key could not be made, and makes one when asked again", async () => {

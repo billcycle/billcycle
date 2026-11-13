@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ref } from "vue";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
 import { usePageRouter } from "@/composables/usePageRouter";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { Agreeing } from "@/features/portal-autopay/api";
 import { saveMethod, setupReturned } from "@/features/portal-methods/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
@@ -43,6 +44,7 @@ export interface SavePayPalHooks {
 // Each try starts by forgetting what came of the last.
 export function useSavePayPal(hooks: SavePayPalHooks) {
   const router = usePageRouter();
+  const whyNot = useWhyNot();
   const busy = ref(false);
   const declined = ref("");
   const problem = ref("");
@@ -71,10 +73,11 @@ export function useSavePayPal(hooks: SavePayPalHooks) {
         await router.leaveFor(away);
         return;
       }
+      const message = whyNot(e);
       if (isRefusal(e, "payment_failed")) {
         declined.value = text(e.details.code) || NOT_SAVED;
       } else {
-        problem.value = errorMessage(e);
+        problem.value = message;
         if (isRefusal(e, "validation_failed") || isRefusal(e, "words_changed")) {
           await hooks.changed();
         }

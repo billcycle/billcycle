@@ -33,6 +33,7 @@ import {
   uploadExemptionCopy,
 } from "@/features/customers/api";
 import { usePortalLengths } from "@/composables/usePortalLengths";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
@@ -88,6 +89,7 @@ const router = usePageRouter();
 const session = useAdminSessionStore();
 const business = useBusinessStore();
 const toasts = usePageToasts(() => c.value?.name);
+const whyNot = useWhyNot();
 const words = useCustomerWords();
 const feeWords = useLateFeeWords();
 const taxWords = useTaxWords();
@@ -557,10 +559,11 @@ async function save(): Promise<void> {
     toasts.success(t(editing ? "customers.saved" : "customers.added", { name: saved.name }));
     await router.push({ name: "admin-customer", params: { slug: saved.slug } });
   } catch (e) {
+    const message = whyNot(e);
     if (isRefusal(e, "conflict") && Array.isArray(e.details.clashes)) {
       clashes.value = e.details.clashes as Clash[];
     } else {
-      Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+      Object.assign(error, { field: refusedField(e), message });
     }
   } finally {
     busy.value = false;

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter } from "vue-router";
 
+import { notices } from "@/__tests__/notices";
+import { onPage } from "@/__tests__/onPage";
 import { ApiError } from "@/api/http";
 import { askAfter, payOnline, type PayChoice, type Tried } from "@/features/portal-pay/api";
 import { MOST_APPROVALS, NOT_APPROVED, usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
@@ -29,25 +29,12 @@ const asked = new ApiError(402, "Your bank wants you to approve this payment.", 
   reference: "PAY-REF-1",
 });
 
-// onPage is what use makes as a page is set up, which is where a page pays.
-function onPage<T>(use: () => T): T {
-  let made!: T;
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/pay", component: {} }] });
-  const page = {
-    setup() {
-      made = use();
-    },
-    template: "<p>Pay</p>",
-  };
-  mount(page, { global: { plugins: [router] } });
-  return made;
-}
-
 // paying is the composable with calls that answer as given, Stripe's key as given ("" for the stand-in).
 function paying(pay: () => Promise<Tried>, again: () => Promise<Tried>, key = "pk_test_1") {
   const hooks = { paid: vi.fn(), changed: vi.fn() };
   const calls = { pay: vi.fn(pay), askAfter: vi.fn(again), stripeKey: () => key };
-  return { hooks, calls, p: onPage(() => usePayOnline(hooks, calls)) };
+  const { made: p, leave } = onPage(() => usePayOnline(hooks, calls));
+  return { hooks, calls, p, leave };
 }
 
 // stripe is Stripe.js as far as the bank's window goes.
@@ -58,7 +45,9 @@ function stripe(handleNextAction: Stripe["handleNextAction"]): Stripe {
 describe("paying online", () => {
   it("takes an answer for the bank with nothing waiting as nothing, and asks nobody", async () => {
     const paid = vi.fn();
-    const p = onPage(() => usePayOnline({ paid, changed: vi.fn() }, { pay: payOnline, askAfter, stripeKey: () => "" }));
+    const { made: p } = onPage(() =>
+      usePayOnline({ paid, changed: vi.fn() }, { pay: payOnline, askAfter, stripeKey: () => "" }),
+    );
     await p.answer(true);
     await p.answer(null);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -116,6 +105,42 @@ describe("paying online", () => {
       en.stripeField.unchecked.bank_account,
       "bank_account",
     ]);
+  });
+
+  it("says in a notice why nothing was paid once the page has been left, and on the page alone while it is there", async () => {
+    const declinedNow = new ApiError(402, "Your card was declined. Nothing was charged.", "payment_failed", {
+      code: "card_declined",
+    });
+    const refuse: (() => void)[] = [];
+    const { p, leave } = paying(
+      () => new Promise<Tried>((_, no) => refuse.push(() => no(declinedNow))),
+      () => Promise.resolve(done),
+    );
+    const first = p.pay("card", () => Promise.resolve(choice));
+    await Promise.resolve();
+    refuse[0]!();
+    await first;
+    expect([p.declined.value, notices()]).toEqual(["card_declined", []]);
+    const second = p.pay("card", () => Promise.resolve(choice));
+    await Promise.resolve();
+    leave();
+    refuse[1]!();
+    await second;
+    expect(notices()).toEqual(["Your card was declined. Nothing was charged."]);
+  });
+
+  it("says in a notice that a card was not checked, when the page was left while the field checked it", async () => {
+    const { calls, p, leave } = paying(
+      () => Promise.resolve(done),
+      () => Promise.resolve(done),
+    );
+    let broke!: (e: Error) => void;
+    const going = p.pay("card", () => new Promise<PayChoice>((_, no) => (broke = no)));
+    leave();
+    broke(new Error("the field has gone"));
+    await going;
+    expect(calls.pay).not.toHaveBeenCalled();
+    expect(notices()).toEqual([en.stripeField.unchecked.card]);
   });
 
   it("opens the bank's window with Stripe.js under Stripe, then asks after the payment", async () => {

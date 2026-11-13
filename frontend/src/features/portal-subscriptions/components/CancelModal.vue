@@ -3,10 +3,10 @@
 import { computed, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { Autopay } from "@/features/portal-autopay/api";
 import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { cancelSubscription, type SubscriptionPage } from "@/features/portal-subscriptions/api";
@@ -27,6 +27,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ sub: SubscriptionPage; autopay: Autopay | null; business: string; paid: boolean }>();
 const emit = defineEmits<{ done: [page: SubscriptionPage] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = useSubscriptionWords();
 const autopayWords = useAutopayWords();
@@ -61,7 +62,7 @@ async function submit(): Promise<void> {
   try {
     handOn("done", await cancelSubscription(props.sub.id, reason.value.trim()));
   } catch (e) {
-    problem.value = errorMessage(e);
+    problem.value = whyNot(e);
   } finally {
     busy.value = false;
   }

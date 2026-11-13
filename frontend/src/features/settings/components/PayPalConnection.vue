@@ -173,7 +173,8 @@ async function checkReplacement(): Promise<void> {
 }
 async function saveReplacement(): Promise<void> {
   values.paypal_secret = typed.value.trim();
-  if (await form.save()) {
+  // What the server refuses once the window is closed is said on the page itself, but for what it refuses of the secret.
+  if (await form.save(() => replacing.value || unplaced.value !== "")) {
     replacing.value = false;
     toasts.success(t("paypalSettings.savedSecret"));
   }

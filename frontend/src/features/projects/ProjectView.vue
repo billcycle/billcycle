@@ -16,6 +16,7 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import {
   changeTask,
@@ -79,6 +80,7 @@ const route = useRoute();
 const router = usePageRouter();
 const session = useAdminSessionStore();
 const toasts = usePageToasts(() => project.value?.name);
+const whyNot = useWhyNot();
 const words = useProjectWords();
 
 const project = ref<Opened | null>(null);
@@ -406,7 +408,7 @@ async function draftMilestone(m: Milestone): Promise<void> {
     toasts.success(t("projects.page.milestoneDrafted", { name: m.name }));
     await openDraft(made.id);
   } catch (e) {
-    actError.value = errorMessage(e);
+    actError.value = whyNot(e);
   } finally {
     drafting.value = 0;
   }
@@ -462,7 +464,7 @@ async function tick(task: Task): Promise<void> {
     const got = await changeTask(p.id, task.id, { done: !task.done });
     p.tasks = p.tasks.map((x) => (x.id === got.id ? got : x));
   } catch (e) {
-    actError.value = errorMessage(e);
+    actError.value = whyNot(e);
   } finally {
     ticking.value = 0;
   }

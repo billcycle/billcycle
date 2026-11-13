@@ -4,9 +4,10 @@ import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
-import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import { isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   addProduct,
   archiveProduct,
@@ -40,6 +41,7 @@ const emit = defineEmits<{
   closed: [];
 }>();
 const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
@@ -174,7 +176,7 @@ async function save(): Promise<void> {
     const p = props.product;
     tell("saved", p ? await saveProduct(p.slug, sent) : await addProduct(sent), p === null);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
     const d = isRefusal(e, "conflict") ? e.details : {};
     if (typeof d.slug === "string" && typeof d.name === "string" && d.slug !== props.product?.slug) {
       other.value = { slug: d.slug, name: d.name };
@@ -200,7 +202,7 @@ async function setArchived(archived: boolean): Promise<void> {
       tell("restored", await restoreProduct(p.slug));
     }
   } catch (e) {
-    error.message = errorMessage(e);
+    error.message = whyNot(e);
   } finally {
     busy.value = false;
   }

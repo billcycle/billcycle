@@ -3,9 +3,10 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { updateProfile } from "@/features/profile/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
@@ -27,6 +28,7 @@ const session = useAdminSessionStore();
 const business = useBusinessStore();
 const withRecent = useRecent();
 const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const { t } = useI18n();
 const ids = {
   name: useId(),
@@ -77,7 +79,7 @@ async function save(): Promise<void> {
     session.changed({ name: saved.name, email: saved.email, time_zone: saved.time_zone });
     toasts.success(t("profile.saved"));
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

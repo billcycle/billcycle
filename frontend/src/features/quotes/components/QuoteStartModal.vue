@@ -3,10 +3,11 @@
 import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { moveStart, type Quote } from "@/features/quotes/api";
 import { dayAndYear, longDay } from "@/utils/dates";
 
@@ -22,6 +23,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ quote: Quote }>();
 const emit = defineEmits<{ moved: [quote: Quote] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const id = useId();
 
@@ -56,7 +58,7 @@ async function submit(): Promise<void> {
   try {
     handOn("moved", await moveStart(props.quote.number, on.value));
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e), seen: on.value };
+    refusal.value = { field: refusedField(e), message: whyNot(e), seen: on.value };
   } finally {
     busy.value = false;
   }
