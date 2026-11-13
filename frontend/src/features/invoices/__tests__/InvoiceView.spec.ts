@@ -621,6 +621,23 @@ describe("an invoice sent", () => {
     expect(actions()).toEqual(["PDF"]);
   });
 
+  it("says it is void, and asks for the rail's count again, though its page was left while it was being voided", async () => {
+    const late = held();
+    const router = await open("/invoices/INV-2026-0004", { [`PUT ${INVOICE}/void`]: late.answer });
+    const shown = once("shown.bs.modal", 1);
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    const voiding = windows()[1]!;
+    await voiding.get("textarea").setValue("Billed to the wrong customer.");
+    await voiding.get("input").setValue("INV-2026-0004");
+    await voiding.get("form").trigger("submit");
+    await router.push("/nowhere");
+    fetchMock.mockClear();
+    await late.give(voided);
+    expect(notices()).toEqual(["INV-2026-0004 is void."]);
+    expect(asked(fetchMock)).toEqual(["GET /admin/invoices/overdue"]);
+  });
+
   it("is the not-found page, at the address asked for, for an invoice nobody has", async () => {
     const router = await open("/invoices/INV-2026-0999?from=list", {
       "GET /admin/invoices/INV-2026-0999": () =>

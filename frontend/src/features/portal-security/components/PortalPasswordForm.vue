@@ -4,6 +4,7 @@ import { computed, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useAction } from "@/composables/useAction";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { checkPassword, setPassword, type SigningIn } from "@/features/portal-security/api";
 import PasswordRules from "@/features/signin/components/PasswordRules.vue";
 import { usePasswordCheck } from "@/features/signin/composables/usePasswordCheck";
@@ -15,6 +16,7 @@ import { usePasswordRules } from "@/features/signin/composables/usePasswordRules
 // Nothing asks for the password there is: the person is signed in, and an emailed link opens the account all the same.
 const props = defineProps<{ email: string; changing: boolean }>();
 const emit = defineEmits<{ saved: [signingIn: SigningIn]; cancel: [] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 const ids = { password: useId(), again: useId(), error: useId(), mismatch: useId() };
 
@@ -29,7 +31,7 @@ const {
   busy,
   error,
 } = useAction(async () => {
-  emit("saved", await setPassword(password.value));
+  tell("saved", await setPassword(password.value));
 });
 </script>
 

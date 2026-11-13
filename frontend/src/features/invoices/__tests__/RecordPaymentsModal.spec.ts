@@ -91,10 +91,15 @@ const posted = () =>
     .filter(([input, init]) => init?.method === "POST" && String(input).endsWith("/admin/payments"))
     .map(([, init]) => JSON.parse(String(init!.body)));
 
-async function open(answers: Answers = reading, chosen: Chosen[] = two, passedOver: string[] = ["1 draft"]) {
+async function open(
+  answers: Answers = reading,
+  chosen: Chosen[] = two,
+  passedOver: string[] = ["1 draft"],
+  onDone?: () => void,
+) {
   answer(fetchMock, answers);
   wrapper = mount(RecordPaymentsModal, {
-    props: { open: false, payments: chosen, passedOver },
+    props: { open: false, payments: chosen, passedOver, onDone },
     attachTo: document.body,
   });
   const shown = once(win().element, "shown.bs.modal");
@@ -455,21 +460,30 @@ describe("the window recording payments from several customers", () => {
     expect(recordButton().element.disabled).toBe(false);
   });
 
-  it("closed while it records, says what came of each in notices", async () => {
+  it.each([
+    [
+      "closed",
+      async (w: VueWrapper) => {
+        const hidden = once(win().element, "hidden.bs.modal");
+        await w.setProps({ open: false });
+        await hidden;
+      },
+    ],
+    ["gone with its page", async (w: VueWrapper) => w.unmount()],
+  ])("%s while it records, says what came of each in notices", async (_, away) => {
     const answers = [
       () => json(harborPaid, 201),
       () => json({ error: "Kestrel Law has no such invoice.", code: "validation_failed" }, 422),
     ];
-    const w = await open({ ...reading, [RECORD]: () => answers.shift()!() });
+    const done = vi.fn();
+    const w = await open({ ...reading, [RECORD]: () => answers.shift()!() }, two, ["1 draft"], done);
     const kept = hold([RECORD]);
     await win().get("form").trigger("submit");
     await flushPromises();
-    const hidden = once(win().element, "hidden.bs.modal");
-    await w.setProps({ open: false });
-    await hidden;
+    await away(w);
     kept.get(RECORD)!();
     await flushPromises();
-    expect(w.emitted("done")).toHaveLength(1);
+    expect(done).toHaveBeenCalledTimes(1);
     expect(useToastsStore().items.map((t) => [t.kind, t.message])).toEqual([
       ["success", "PAY-2026-0415 recorded: $800.00 from Harbor & Pine Dental."],
       ["danger", "Nothing recorded from Kestrel Law. Kestrel Law has no such invoice."],

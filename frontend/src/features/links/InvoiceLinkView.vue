@@ -11,6 +11,7 @@ import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
@@ -25,6 +26,7 @@ import {
 } from "@/features/links/api";
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { receiptNumber } from "@/features/payments/receipt";
 import type { PayWay } from "@/features/portal-pay/api";
 import { useBusinessStore } from "@/stores/business";
 import { daysApart, localDay, longDay, monthDay, weekdayAndDay } from "@/utils/dates";
@@ -74,6 +76,7 @@ const token = String(route.params.token);
 const opened = ref<Linked | null>(null);
 const stopped = ref<Stopped | null>(null);
 const loadError = ref("");
+const toasts = usePageToasts(() => opened.value?.number);
 
 // stoppedOf is what a link that has run out said of itself, read for the types it should be.
 function stoppedOf(e: ApiError): Stopped {
@@ -153,6 +156,12 @@ const line = computed(() => {
 
 // Once paid on the page, the invoice is read again, for what it owes now and how it was paid.
 async function madePayment(tried: LinkTried): Promise<void> {
+  if (toasts.gone()) {
+    // Whoever paid has gone on, to sign in, say, and is told there, by the number of the receipt.
+    const said = tried.status === "processing" ? "paymentDone.onItsWay" : "paymentDone.title";
+    toasts.success(t(said), receiptNumber(tried.number));
+    return;
+  }
   paid.value = tried;
   paying.value = false;
   returning.value = "";

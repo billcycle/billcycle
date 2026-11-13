@@ -6,6 +6,7 @@ import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import {
   addProduct,
   archiveProduct,
@@ -38,6 +39,7 @@ const emit = defineEmits<{
   restored: [product: Product];
   closed: [];
 }>();
+const tell = useLateEmit(emit);
 const { t, locale } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
@@ -170,7 +172,7 @@ async function save(): Promise<void> {
   busy.value = true;
   try {
     const p = props.product;
-    emit("saved", p ? await saveProduct(p.slug, sent) : await addProduct(sent), p === null);
+    tell("saved", p ? await saveProduct(p.slug, sent) : await addProduct(sent), p === null);
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
     const d = isRefusal(e, "conflict") ? e.details : {};
@@ -193,9 +195,9 @@ async function setArchived(archived: boolean): Promise<void> {
   other.value = null;
   try {
     if (archived) {
-      emit("archived", await archiveProduct(p.slug));
+      tell("archived", await archiveProduct(p.slug));
     } else {
-      emit("restored", await restoreProduct(p.slug));
+      tell("restored", await restoreProduct(p.slug));
     }
   } catch (e) {
     error.message = errorMessage(e);

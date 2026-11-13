@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { useLoad } from "@/composables/useLoad";
 import { addNote, getNotes, pinNote, type Note } from "@/features/customers/api";
 import { dayAndTime } from "@/utils/dates";
@@ -17,6 +18,7 @@ import { startSentence } from "@/utils/words";
 // note can always be pressed, as drawn: a note with nothing in it is the server's to refuse, under the box.
 const props = defineProps<{ slug: string; canEdit: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 
 const list = useLoad(() => getNotes(props.slug));
@@ -32,13 +34,13 @@ const adding = useAction(async () => {
   await addNote(props.slug, body.value);
   body.value = "";
   await list.load();
-  emit("changed");
+  tell("changed");
 });
 
 const pinning = useAction(async (n: Note) => {
   await pinNote(props.slug, n.id, !n.pinned);
   await list.load();
-  emit("changed");
+  tell("changed");
 });
 </script>
 

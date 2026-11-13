@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import type { CustomerRef } from "@/features/invoices/api";
 import { getChoices, getOpen, recordPayment, type Method } from "@/features/payments/api";
@@ -38,6 +39,7 @@ export interface Chosen {
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ payments: Chosen[]; passedOver: string[] }>();
 const emit = defineEmits<{ done: [] }>();
+const tell = useLateEmit(emit);
 const { t, locale } = useI18n();
 const words = usePaymentWords();
 const toasts = usePageToasts();
@@ -202,14 +204,14 @@ async function submit(): Promise<void> {
       });
     }
   }
-  emit("done");
-  if (mine === run && open.value) {
+  tell("done");
+  if (mine === run && open.value && !toasts.gone()) {
     busy.value = false;
     said.value = out;
     return;
   }
-  // Closed, or opened afresh, before it had finished: what came of each is said all the same, or the list would be
-  // left to say it alone.
+  // Closed, opened afresh or gone with its page before it had finished: what came of each is said all the same, or the
+  // list would be left to say it alone.
   for (const s of out) {
     if (s.ok) {
       toasts.success(s.text);

@@ -5,6 +5,8 @@ import { I18nT, useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { voidCreditNote, type CreditNote } from "@/features/credit-notes/api";
 
 // Voiding a credit note, in a window like an invoice's: what voiding takes back and that it cannot be undone, and its
@@ -14,13 +16,13 @@ import { voidCreditNote, type CreditNote } from "@/features/credit-notes/api";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string; left: string }>();
 const emit = defineEmits<{ voided: [note: CreditNote] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const { t } = useI18n();
 const id = useId();
 
 const form = reactive({ confirm: "" });
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: CreditNote | null = null;
 
 const standing = computed(() => {
   const r = refusal.value;
@@ -35,7 +37,6 @@ watch(open, (now) => {
   if (now) {
     form.confirm = "";
     refusal.value = null;
-    done = null;
   }
 });
 
@@ -46,24 +47,11 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = null;
   try {
-    done = await voidCreditNote(props.number, form.confirm);
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the credit note was being voided: it was voided all the same, and the page shows it so now.
-      closed();
-    }
+    handOn("voided", await voidCreditNote(props.number, form.confirm));
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e), seen: form.confirm };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("voided", done);
-    done = null;
   }
 }
 </script>

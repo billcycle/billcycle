@@ -7,6 +7,7 @@ import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { sendPersonLink, type Customer, type Person } from "@/features/customers/api";
@@ -29,6 +30,7 @@ import { shortDay } from "@/utils/dates";
 // customer, has the list alone. What changed is said once it is done (changed), for the page to read it again.
 const props = defineProps<{ customer: Customer; people: Person[]; canEdit: boolean; canViewAs: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const toasts = usePageToasts();
@@ -65,7 +67,7 @@ function edit(p: Person | null): void {
 const linking = useAction(async (p: Person) => {
   await sendPersonLink(props.customer.slug, p.id);
   toasts.success(t("customers.portal.sent", { email: p.email, length: lengths.linkFor.value }));
-  emit("changed");
+  tell("changed");
 });
 async function link(p: Person): Promise<void> {
   if (!(await linking.run(p))) {
@@ -186,8 +188,8 @@ async function link(p: Person): Promise<void> {
       :slug="customer.slug"
       :customer="customer.name"
       :person="chosen"
-      @saved="emit('changed')"
-      @removed="emit('changed')"
+      @saved="tell('changed')"
+      @removed="tell('changed')"
     />
   </div>
 </template>

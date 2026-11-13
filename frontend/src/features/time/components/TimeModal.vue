@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { hoursTyped } from "@/features/projects/composables/useProjectWords";
 import {
   changeTime,
@@ -52,6 +53,7 @@ const emit = defineEmits<{
   started: [timer: Timer];
   closed: [];
 }>();
+const tell = useLateEmit(emit);
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const ids = {
@@ -230,7 +232,7 @@ async function save(another = false): Promise<void> {
   busy.value = true;
   try {
     if (props.mode === "timer") {
-      emit(
+      tell(
         "started",
         await startTimer({
           project: form.project,
@@ -250,7 +252,7 @@ async function save(another = false): Promise<void> {
     const e = props.mode === "edit" ? props.entry : null;
     const kept = e ? await changeTime(e.id, entryForm(minutes ?? 0)) : await logTime(entryForm(minutes ?? 0));
     const name = people.value.find((m) => m.id === kept.staff_id)?.name ?? e?.person.name ?? session.me?.name ?? "";
-    emit("saved", kept, name, another);
+    tell("saved", kept, name, another);
     if (another) {
       form.hours = "";
       form.note = "";

@@ -305,7 +305,8 @@ it reads what its address names once, as it is set up, and never watches it. A
 page that goes somewhere once the server has answered does so with
 `usePageRouter`, which leaves a person who has gone on where they are, and says
 what was done through `usePageToasts`, which then names what it was done to. A
-page whose list stays while the address opens one thing or another over it has
+window tells its page what came of it with `useHandOn`, once it has gone. A page
+whose list stays while the address opens one thing or another over it has
 `meta: { stays: true }` on its route.
 
 `npm run structure`, which the build runs, fails when a folder imports one that

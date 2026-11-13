@@ -3,6 +3,7 @@
 import { computed, onMounted, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { useLateEmit } from "@/composables/useLateEmit";
 import { askAfterByLink, payByLink, type LinkPay, type LinkTried } from "@/features/links/api";
 import type { PayMethod, PayWay } from "@/features/portal-pay/api";
 import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
@@ -45,6 +46,7 @@ const props = defineProps<{
   left?: boolean;
 }>();
 const emit = defineEmits<{ paid: [tried: LinkTried]; changed: [] }>();
+const tell = useLateEmit(emit);
 const { t, locale } = useI18n();
 const business = useBusinessStore();
 const ids = { amount: useId(), help: useId(), how: useId() };
@@ -118,7 +120,7 @@ const orWords = computed(() =>
 // ---- paying
 const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
 const paying = usePayOnline<LinkTried>(
-  { paid: (tried) => emit("paid", tried), changed: () => emit("changed") },
+  { paid: (tried) => tell("paid", tried), changed: () => tell("changed") },
   {
     pay: (choice) => payByLink(props.token, choice),
     askAfter: (reference) => askAfterByLink(props.token, reference),

@@ -10,6 +10,7 @@ import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
+import { useHandOn } from "@/composables/useHandOn";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
@@ -957,18 +958,14 @@ const checks = computed(() => {
 // A draft deleted goes back to the list once its window has closed: a window taken away while it closes is left half
 // closed, the page under it held still.
 const confirming = ref(false);
-let deleted = false;
+const { handOn: deleted, closed: confirmClosed } = useHandOn(confirming, () => {
+  toasts.success(t("invoices.deleted"));
+  void router.push({ name: "admin-invoices" });
+});
 const deleting = useAction(async () => {
   await deleteDraft(id.value);
-  deleted = true;
-  toasts.success(t("invoices.deleted"));
-  confirming.value = false;
+  deleted();
 });
-function confirmClosed(): void {
-  if (deleted) {
-    void router.push({ name: "admin-invoices" });
-  }
-}
 
 // ---- what the page says of itself
 const heading = computed(() => (editing.value ? t("invoices.draftTitle") : t("invoices.newTitle")));

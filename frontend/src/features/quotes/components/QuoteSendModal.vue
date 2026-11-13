@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import type { Quote, QuoteEmail, Sending } from "@/features/quotes/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -33,6 +35,7 @@ const props = defineProps<{
   send: (email: Sending) => Promise<Quote>;
 }>();
 const emit = defineEmits<{ sent: [quote: Quote] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const { t } = useI18n();
 const business = useBusinessStore();
 const session = useAdminSessionStore();
@@ -43,7 +46,6 @@ const loaded = ref(false);
 const loadError = ref("");
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: Quote | null = null;
 
 // held is what a field holds, as a refusal of it saw it.
 function held(field: string): string {
@@ -93,7 +95,6 @@ watch(
     if (!now) {
       return;
     }
-    done = null;
     loaded.value = false;
     loadError.value = "";
     refusal.value = null;
@@ -127,27 +128,13 @@ async function submit(): Promise<void> {
     email.valid_until = form.validUntil;
   }
   try {
-    done = await props.send(email);
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the quote was being sent: it went all the same, and the page says so now, or it would go on offering to
-      // send it.
-      closed();
-    }
+    handOn("sent", await props.send(email));
   } catch (e) {
     const field = refusedField(e);
     refusal.value = { field, message: errorMessage(e), seen: held(field) };
   } finally {
     busy.value = false;
   }
-}
-
-function closed(): void {
-  if (done) {
-    emit("sent", done);
-  }
-  done = null;
 }
 </script>
 

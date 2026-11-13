@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { useRecent } from "@/composables/useRecent";
 import { resetTwoStep, type Member, type TwoStepReset } from "@/features/team/api";
 
@@ -15,6 +17,7 @@ import { resetTwoStep, type Member, type TwoStepReset } from "@/features/team/ap
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ member: Member | null }>();
 const emit = defineEmits<{ reset: [reset: TwoStepReset] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const withRecent = useRecent();
 const { t } = useI18n();
 
@@ -22,12 +25,10 @@ const name = computed(() => props.member?.name ?? "");
 const first = computed(() => name.value.split(/\s+/)[0] ?? "");
 const busy = ref(false);
 const error = ref("");
-let done: TwoStepReset | null = null;
 
 watch(open, (now) => {
   if (now) {
     error.value = "";
-    done = null;
   }
 });
 
@@ -39,24 +40,11 @@ async function reset(): Promise<void> {
   busy.value = true;
   error.value = "";
   try {
-    done = await withRecent(() => resetTwoStep(id));
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while it was being reset: it was reset all the same, and the page says so now.
-      closed();
-    }
+    handOn("reset", await withRecent(() => resetTwoStep(id)));
   } catch (e) {
     error.value = errorMessage(e);
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("reset", done);
-    done = null;
   }
 }
 </script>

@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import type { MemberRole } from "@/features/customers/api";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
@@ -31,6 +32,7 @@ import { useBusinessStore } from "@/stores/business";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ person: PortalPerson | null }>();
 const emit = defineEmits<{ saved: [person: PortalPerson]; removed: [person: PortalPerson] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 const toasts = usePageToasts();
 const business = useBusinessStore();
@@ -132,7 +134,7 @@ const save = () =>
       toasts.success(t("portalPeople.added", { name: named(done) }));
     }
     open.value = false;
-    emit("saved", done);
+    tell("saved", done);
   });
 
 const remove = () =>
@@ -141,7 +143,7 @@ const remove = () =>
     await removePerson(p.id);
     toasts.success(t("portalPeople.removed", { name: named(p) }));
     open.value = false;
-    emit("removed", p);
+    tell("removed", p);
   });
 </script>
 

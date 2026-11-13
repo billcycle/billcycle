@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { settingsRoutes } from "@/__tests__/settings";
 import { spoken } from "@/__tests__/spoken";
 import { json, off, sam } from "@/__tests__/staff";
@@ -174,6 +175,25 @@ describe("Settings › Team", () => {
     expect(win().get(".bc-code span").text()).toBe("amber-field-07-moss");
     expect(win().findAll("li").at(-1)!.text()).toBe("Lee is signed out everywhere else now.");
     expect(row(w, "Lee Chen").text()).toContain("has a temporary password to sign in with");
+  });
+
+  it("says that a temporary password was not shown when the page was left before it was ready", async () => {
+    const [added, given] = [held(), held()];
+    const more = " You left the page before it was ready. Set another on Settings › Team to give them.";
+    let w = await open({ "POST /admin/team": added.answer });
+    await w.get(".bc-head .btn-primary").trigger("click");
+    await settle();
+    await win().get("form").trigger("submit");
+    w.unmount();
+    await added.give(json({ member: jordan, temporary_password: "copper-meadow-41-reed", signed_out: 0 }, 201));
+    expect(notices()).toEqual([`Jordan Okafor's temporary password was not shown.${more}`]);
+
+    w = await open({ "POST /admin/team/2/temporary-password": given.answer });
+    await action(w, "Lee Chen", "Set a temporary password").trigger("click");
+    w.unmount();
+    await given.give(json({ member: member(), temporary_password: "amber-field-07-moss", signed_out: 2 }, 201));
+    expect(notices()[1]).toBe(`Lee Chen's temporary password was not shown.${more}`);
+    expect(useToastsStore().items.map((toast) => toast.kind)).toEqual(["danger", "danger"]);
   });
 
   it("resets somebody's two-step sign-in once asked whether to, and says they were signed out", async () => {

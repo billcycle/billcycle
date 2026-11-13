@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { moveStart, type Quote } from "@/features/quotes/api";
 import { dayAndYear, longDay } from "@/utils/dates";
 
@@ -19,6 +21,7 @@ import { dayAndYear, longDay } from "@/utils/dates";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ quote: Quote }>();
 const emit = defineEmits<{ moved: [quote: Quote] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const { t } = useI18n();
 const id = useId();
 
@@ -28,7 +31,6 @@ const once = computed(() => props.quote.started?.billed_from.once ?? "");
 const on = ref("");
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: Quote | null = null;
 
 const standing = computed(() => {
   const r = refusal.value;
@@ -42,7 +44,6 @@ watch(open, (now) => {
   if (now) {
     on.value = moves.value[0] ?? "";
     refusal.value = null;
-    done = null;
   }
 });
 
@@ -53,24 +54,11 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = null;
   try {
-    done = await moveStart(props.quote.number, on.value);
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while it was being moved: it moved all the same, and is told of now.
-      closed();
-    }
+    handOn("moved", await moveStart(props.quote.number, on.value));
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e), seen: on.value };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("moved", done);
-    done = null;
   }
 }
 </script>

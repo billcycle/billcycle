@@ -8,6 +8,7 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
 import { groupName } from "@/features/settings/composables/useDirectoryWords";
@@ -43,6 +44,7 @@ const emit = defineEmits<{
   given: [given: WithTemporary];
   resetTwoStep: [member: Member];
 }>();
+const tell = useLateEmit(emit);
 const session = useAdminSessionStore();
 const toasts = usePageToasts(() => props.member.name);
 const withRecent = useRecent();
@@ -91,28 +93,28 @@ async function act<T>(change: () => Promise<T>, done: (answer: T) => void): Prom
 const changeRole = (): Promise<void> =>
   act(
     () => setRole(props.member.id, chosen.value),
-    (m) => emit("changed", m),
+    (m) => tell("changed", m),
   );
 const turn = (off: boolean): Promise<void> =>
   act(
     () => setDisabled(props.member.id, off),
-    (m) => emit("changed", m),
+    (m) => tell("changed", m),
   );
 const lift = (): Promise<void> =>
   act(
     () => unlock(props.member.id),
-    (m) => emit("changed", m),
+    (m) => tell("changed", m),
   );
 const giveTemporary = (): Promise<void> =>
   act(
     () => setTemporaryPassword(props.member.id),
-    (given) => emit("given", given),
+    (given) => tell("given", given),
   );
 const reset = (): Promise<void> =>
   act(
     () => sendReset(props.member.id),
     (sent) => {
-      emit("changed", sent.member);
+      tell("changed", sent.member);
       toasts.success(t("team.resetSent", { email: sent.sent_to, length: lengthWords(`${sent.minutes}m`) }));
     },
   );

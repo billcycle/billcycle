@@ -1269,6 +1269,21 @@ describe("a customer's payment methods", () => {
     expect(notices()).toEqual(["Harbor & Pine Dental Visa ••4242 is removed."]);
   });
 
+  it("no longer lists one removed while another of the customer's tabs was open", async () => {
+    const late = held();
+    const router = await open(METHODS, charger, {
+      [KEPT]: kept({ saved: [visaKept, bankKept] }),
+      "DELETE /admin/payments/methods/harbor-pine-dental/7": late.answer,
+    });
+    await rows()[0]!.get("button").trigger("click");
+    await router.push("/customers/harbor-pine-dental");
+    answer(fetchMock, { ...answers(), [KEPT]: kept({ saved: [bankKept] }) });
+    await late.give(new Response(null, { status: 204 }));
+    await router.push(METHODS);
+    await flushPromises();
+    expect(rows().map((r) => r.get(".fw-semibold").text())).toEqual(["Ledyard Bank ••3307"]);
+  });
+
   it("lists them without Remove for a role that may not charge them, and says when nothing is saved", async () => {
     await open(METHODS, admin);
     expect(rows()).toHaveLength(1);

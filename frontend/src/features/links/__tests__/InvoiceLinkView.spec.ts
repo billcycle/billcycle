@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import type { LinkPaid, LinkPay, Linked } from "@/features/links/api";
@@ -318,6 +319,24 @@ describe("an invoice opened from its email", () => {
       expect(b.classes()).toContain("d-inline-flex");
       expect(b.classes()).not.toContain("justify-content-center");
     }
+  });
+
+  it.each([
+    ["received", "succeeded", "INV-2026-0004 Payment received RCT-2026-0415"],
+    ["on its way", "processing", "INV-2026-0004 Payment on its way RCT-2026-0415"],
+  ])("tells whoever paid on the page and went on to sign in that it is %s", async (_, status, told) => {
+    const late = held();
+    const router = await open({ [`GET ${LINK}`]: linked({ pay: offer }), [`POST ${LINK}/payments`]: late.answer });
+    await box().get(".d-grid > .btn-primary").trigger("click");
+    await box().get('input[autocomplete="cc-number"]').setValue("4242 4242 4242 4242");
+    await box().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+    await box().get('input[autocomplete="cc-csc"]').setValue("123");
+    await box().get('input[autocomplete="postal-code"]').setValue("04101");
+    await box().get("button.btn-primary").trigger("click");
+    await router.push("/sign-in");
+    await late.give(json({ reference: "ref-harbor-0004", status, number: "PAY-2026-0415", receipt_to: [] }, 201));
+    expect(notices()).toEqual([told]);
+    expect(wrapper!.text()).toBe("Sign in");
   });
 
   it("thanks whoever paid a part of it on the page over what is still owed", async () => {

@@ -405,6 +405,23 @@ describe("a subscription in the portal", () => {
     ]);
   });
 
+  it("has the account card read autopay again though the page was left while it was being turned off", async () => {
+    const late = held();
+    const router = await open({
+      "GET /portal/autopay": autopayOn,
+      "GET /portal/subscriptions": { subscriptions: [], today },
+      "GET /portal/subscriptions/7": { ...carePage, charge_itself: true },
+      "DELETE /portal/autopay": late.answer,
+    });
+    const asking = await opens(button("Turn off autopay"), "Turn off autopay?");
+    await asking.get("form").trigger("submit");
+    await router.push("/nowhere");
+    fetchMock.mockClear();
+    await late.give(autopayOff);
+    expect(asked(fetchMock)).toContain("GET /portal/autopay");
+    expect(notices()).toEqual(["Website care Autopay is off. Each invoice waits for you to pay it."]);
+  });
+
   it("keeps the change and the subscription it has when reading the page again fails", async () => {
     let reads = 0;
     await open({

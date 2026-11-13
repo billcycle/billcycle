@@ -21,7 +21,7 @@ const { busy, fieldError, formError, send, reset, closed } = useSubscriptionActi
   open,
   ["why"],
   (field) => (field === "why" ? form.why : ""),
-  (page) => emit("done", page),
+  emit,
 );
 const on = computed(() => props.sub.next_run_on ?? props.sub.today);
 const next = computed(() => props.sub.skip_to ?? on.value);

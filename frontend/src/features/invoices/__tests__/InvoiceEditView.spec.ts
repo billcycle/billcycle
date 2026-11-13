@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
@@ -1422,11 +1422,25 @@ describe("a draft", () => {
     await win().get("form").trigger("submit");
     await flushPromises();
     expect(asked(fetchMock)).toContain(`DELETE ${DRAFT}`);
-    expect(toasts()).toEqual(["Draft deleted."]);
-    // The list once the window has gone.
-    expect(router.currentRoute.value.name).toBe("admin-invoice-draft");
+    // The list, which says so, once the window has gone.
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-invoice-draft"]);
     await hidden;
-    expect(router.currentRoute.value.name).toBe("admin-invoices");
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Draft deleted."], "admin-invoices"]);
+  });
+
+  it("goes to the list all the same when the window was closed before the draft was deleted", async () => {
+    const late = held();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`DELETE ${DRAFT}`]: late.answer });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-invoice-draft"]);
+    await late.give(new Response(null, { status: 204 }));
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Draft deleted."], "admin-invoices"]);
   });
 
   it("is kept when the window is closed without deleting it", async () => {

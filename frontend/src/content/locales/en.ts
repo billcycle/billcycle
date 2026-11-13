@@ -11493,6 +11493,9 @@ export const en = {
     temporaryOnce: "It works once, within {length}, and is not shown again.",
     temporarySignsIn: "{first} signs in as {username} and chooses a new password.",
     temporarySignedOut: "{first} is signed out everywhere else now.",
+    // One that was ready only once whoever set it had gone on to another page, said there.
+    temporaryUnseen: "{name}'s temporary password was not shown.",
+    temporaryUnseenMore: "You left the page before it was ready. Set another on Settings › Team to give them.",
     done: "Done",
   },
   rolesPage: {

@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { addTask, changeTask, removeTask, type Task } from "@/features/projects/api";
 
 // The window a task is added in, from the Tasks card's Add, and renamed or taken off the project in, from its name:
@@ -13,6 +14,7 @@ import { addTask, changeTask, removeTask, type Task } from "@/features/projects/
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ projectId: number; task: Task | null }>();
 const emit = defineEmits<{ saved: [task: Task, added: boolean]; removed: [task: Task] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 const ids = { name: useId() };
 const nameInput = useTemplateRef<HTMLInputElement>("nameInput");
@@ -46,7 +48,7 @@ async function save(): Promise<void> {
   busy.value = true;
   try {
     const task = props.task;
-    emit(
+    tell(
       "saved",
       task
         ? await changeTask(props.projectId, task.id, { name: name.value })
@@ -69,7 +71,7 @@ async function remove(): Promise<void> {
   busy.value = true;
   try {
     await removeTask(props.projectId, task.id);
-    emit("removed", task);
+    tell("removed", task);
   } catch (e) {
     error.message = errorMessage(e);
   } finally {

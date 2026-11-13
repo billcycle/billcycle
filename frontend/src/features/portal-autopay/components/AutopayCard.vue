@@ -7,6 +7,7 @@ import { RouterLink } from "vue-router";
 import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { agreeAutopay, turnOffAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
@@ -55,6 +56,7 @@ const props = withDefaults(
   { turnOn: false, payPalBack: null, manage: true },
 );
 const emit = defineEmits<{ changed: [a: Autopay] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 const words = useAutopayWords();
 const toasts = usePageToasts();
@@ -110,7 +112,7 @@ async function choose(): Promise<void> {
   try {
     const now = await agreeAutopay(m.id, { charge_on: day.value, words: said });
     toasts.success(t(`portalAutopay.dayChanged.${now.charge_on}`));
-    emit("changed", now);
+    tell("changed", now);
   } catch (e) {
     problem.value = errorMessage(e);
     day.value = a.value.charge_on;
@@ -148,7 +150,7 @@ async function turnOff(): Promise<void> {
     const now = await turnOffAutopay();
     offOpen.value = false;
     toasts.success(t("portalAutopay.turnedOff"));
-    emit("changed", now);
+    tell("changed", now);
   } catch (e) {
     toasts.error(errorMessage(e));
   } finally {
@@ -309,7 +311,7 @@ async function turnOff(): Promise<void> {
     :sub="sub"
     :business="business"
     :back="payPalBack ?? null"
-    @changed="(now) => emit('changed', now)"
+    @changed="(now) => tell('changed', now)"
   />
   <BaseModal v-model:open="offOpen" :title="t('portalAutopay.offTitle')" size="sm" @submit="turnOff">
     <p class="mb-0">

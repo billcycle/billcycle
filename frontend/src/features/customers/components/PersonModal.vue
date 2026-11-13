@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import {
   addPerson,
@@ -36,6 +37,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ slug: string; customer: string; person: Person | null }>();
 const emit = defineEmits<{ saved: [person: Person]; removed: [] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const session = useAdminSessionStore();
@@ -156,7 +158,7 @@ const save = () =>
       toasts.success(t("customers.people.added", { name: named(done) }));
     }
     open.value = false;
-    emit("saved", done);
+    tell("saved", done);
   });
 
 const remove = () =>
@@ -165,7 +167,7 @@ const remove = () =>
     await removePerson(props.slug, p.id);
     toasts.success(t("customers.people.removed", { name: named(p), customer: props.customer }));
     open.value = false;
-    emit("removed");
+    tell("removed");
   });
 
 // A sign-in link leaves the window open, with what was typed in it.

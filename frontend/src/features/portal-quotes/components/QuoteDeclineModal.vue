@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import type { OpenedQuote } from "@/features/links/api";
 
 // Declining a quote, in the drawing's window, which the link's Decline opens as the portal's does: that the business is
@@ -16,19 +18,18 @@ import type { OpenedQuote } from "@/features/links/api";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string; business: string; send: (reason: string) => Promise<OpenedQuote> }>();
 const emit = defineEmits<{ done: [q: OpenedQuote]; stale: [] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const { t } = useI18n();
 const ids = { why: useId(), help: useId() };
 
 const reason = ref("");
 const busy = ref(false);
 const problem = ref("");
-let declined: OpenedQuote | null = null;
 
 watch(open, (now) => {
   if (now) {
     reason.value = "";
     problem.value = "";
-    declined = null;
   }
 });
 
@@ -39,13 +40,7 @@ async function submit(): Promise<void> {
   busy.value = true;
   problem.value = "";
   try {
-    declined = await props.send(reason.value.trim());
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while it was being declined: it was declined all the same, and the page says so now.
-      closed();
-    }
+    handOn("done", await props.send(reason.value.trim()));
   } catch (e) {
     problem.value = errorMessage(e);
     if (isRefusal(e, "conflict")) {
@@ -53,13 +48,6 @@ async function submit(): Promise<void> {
     }
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (declined) {
-    emit("done", declined);
-    declined = null;
   }
 }
 </script>

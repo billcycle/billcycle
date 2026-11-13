@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { agreeAutopay, getAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
@@ -48,6 +49,7 @@ import { money } from "@/utils/money";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; business: string; back?: PayPalBack | null }>();
 const emit = defineEmits<{ changed: [a: Autopay] }>();
+const tell = useLateEmit(emit);
 const { t, locale } = useI18n();
 const words = useAutopayWords();
 const toasts = usePageToasts();
@@ -164,7 +166,7 @@ async function done(now: Autopay): Promise<void> {
   away = false;
   open.value = false;
   toasts.success(t("portalAutopay.turnedOn", { method: now.method ? words.method(now.method) : "" }));
-  emit("changed", now);
+  tell("changed", now);
 }
 function changedWords(now: string): void {
   if (now) {
@@ -175,7 +177,7 @@ function changedWords(now: string): void {
 const saving = useSaveMethod(
   {
     saved: async () => done(await getAutopay()),
-    changed: async () => emit("changed", await getAutopay()),
+    changed: async () => tell("changed", await getAutopay()),
     away: () => {
       away = true;
       open.value = false;
@@ -199,7 +201,7 @@ watch(saving.declined, (code) => {
 // Back from it saved, autopay is on with it, as the server agreed once the account was saved.
 const savingPal = useSavePayPal({
   saved: async () => done(await getAutopay()),
-  changed: async () => emit("changed", await getAutopay()),
+  changed: async () => tell("changed", await getAutopay()),
   back: () => {
     if (!open.value) {
       palBack = true;

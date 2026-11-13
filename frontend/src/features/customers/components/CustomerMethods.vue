@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import BaseChip from "@/components/BaseChip.vue";
 import { useAction } from "@/composables/useAction";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { usePageToasts } from "@/composables/usePageToasts";
 import type { Customer } from "@/features/customers/api";
 import SupportCodeModal from "@/features/customers/components/SupportCodeModal.vue";
@@ -46,6 +47,7 @@ const props = defineProps<{
   turnOn: boolean;
 }>();
 const emit = defineEmits<{ removed: []; autopay: [autopay: StaffAutopay] }>();
+const tell = useLateEmit(emit);
 const { t, te, locale } = useI18n();
 const words = usePaymentWords();
 const autopayWords = useAutopayWords();
@@ -112,7 +114,7 @@ const remove = useAction(async (m: KeptMethod) => {
       ? t(waits, { method: name(m), who: autopayWords.who(props.customer.contact, props.customer.name) })
       : t("customers.methods.removed", { method: name(m) }),
   );
-  emit("removed");
+  tell("removed");
 });
 
 // What the Autopay card says, by where autopay stands, with whom a sentence calls the customer by once named.
@@ -290,15 +292,15 @@ watch(
       v-model:open="coding"
       :customer="customer"
       :autopay="autopay"
-      @sent="(a) => emit('autopay', a)"
-      @done="(a) => emit('autopay', a)"
+      @sent="(a) => tell('autopay', a)"
+      @done="(a) => tell('autopay', a)"
     />
     <TurnOffAutopayModal
       v-if="autopay && removable"
       v-model:open="turning"
       :customer="customer"
       :autopay="autopay"
-      @done="(a) => emit('autopay', a)"
+      @done="(a) => tell('autopay', a)"
     />
   </div>
 </template>

@@ -51,6 +51,11 @@ const given = ref<WithTemporary | null>(null);
 const added = ref(false);
 
 function show(answer: WithTemporary, isNew: boolean): void {
+  if (toasts.gone()) {
+    // It is shown once, and whoever would have seen it has gone on to another page.
+    toasts.error(t("team.temporaryUnseen", { name: answer.member.name }), t("team.temporaryUnseenMore"));
+    return;
+  }
   given.value = answer;
   added.value = isNew;
   showing.value = true;

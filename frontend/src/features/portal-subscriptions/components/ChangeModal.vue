@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { askForChange, changeKinds, type ChangeKind, type SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 
@@ -16,6 +18,7 @@ import { useSubscriptionWords } from "@/features/subscriptions/composables/useSu
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ sub: SubscriptionPage; business: string }>();
 const emit = defineEmits<{ done: [] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const { t } = useI18n();
 const words = useSubscriptionWords();
 const ids = { what: useId(), whatHelp: useId(), more: useId(), from: useId() };
@@ -23,13 +26,11 @@ const ids = { what: useId(), whatHelp: useId(), more: useId(), from: useId() };
 const form = reactive<{ what: ChangeKind; more: string; from: string }>({ what: "add", more: "", from: "" });
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string } | null>(null);
-let sent = false;
 
 watch(open, (now) => {
   if (now) {
     Object.assign(form, { what: "add", more: "", from: "" });
     refusal.value = null;
-    sent = false;
   }
 });
 
@@ -47,24 +48,11 @@ async function submit(): Promise<void> {
   refusal.value = null;
   try {
     await askForChange(props.sub.id, { what: form.what, more: form.more.trim(), from: form.from });
-    sent = true;
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the request was being sent: it went all the same, and the page says so now.
-      closed();
-    }
+    handOn("done");
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e) };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (sent) {
-    sent = false;
-    emit("done");
   }
 }
 </script>

@@ -5,6 +5,8 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { useRecent } from "@/composables/useRecent";
 import { useStaffLengths } from "@/composables/useStaffLengths";
 import { revokeEveryLink, type Revoked } from "@/features/settings/api";
@@ -22,6 +24,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 const open = defineModel<boolean>("open", { required: true });
 defineProps<{ customers: number }>();
 const emit = defineEmits<{ revoked: [revoked: Revoked] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const { t } = useI18n();
 const session = useAdminSessionStore();
 const withRecent = useRecent();
@@ -34,7 +37,6 @@ const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
 // Whether the password will be asked for first, as the window opened.
 const asks = ref(false);
-let done: Revoked | null = null;
 
 const standing = computed(() => {
   const r = refusal.value;
@@ -48,7 +50,6 @@ watch(open, (now) => {
   if (now) {
     reason.value = "";
     refusal.value = null;
-    done = null;
     const until = session.me?.recent_until;
     asks.value = !until || new Date(until).getTime() <= Date.now();
   }
@@ -61,24 +62,11 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = null;
   try {
-    done = await withRecent(() => revokeEveryLink(reason.value));
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the links were being revoked: they were all the same, and the page says so now.
-      closed();
-    }
+    handOn("revoked", await withRecent(() => revokeEveryLink(reason.value)));
   } catch (e) {
     refusal.value = { field: refusedField(e), message: errorMessage(e), seen: reason.value };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("revoked", done);
-    done = null;
   }
 }
 </script>

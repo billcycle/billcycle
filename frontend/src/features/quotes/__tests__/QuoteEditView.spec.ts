@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import PageView from "@/components/PageView.vue";
@@ -1055,11 +1055,25 @@ describe("a draft quote", () => {
     await win().get("form").trigger("submit");
     await flushPromises();
     expect(asked(fetchMock)).toContain(`DELETE ${QUOTE}`);
-    expect(toasts()).toEqual(["Deleted QUO-2026-0093."]);
-    // The list once the window has gone.
-    expect(router.currentRoute.value.name).toBe("admin-quote-edit");
+    // The list, which says so, once the window has gone.
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-quote-edit"]);
     await hidden;
-    expect(router.currentRoute.value.name).toBe("admin-quotes");
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Deleted QUO-2026-0093."], "admin-quotes"]);
+  });
+
+  it("goes to the list all the same when the window was closed before the draft was deleted", async () => {
+    const late = held();
+    const router = await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked, [`DELETE ${QUOTE}`]: late.answer });
+    const shown = once("shown.bs.modal");
+    await head().get(".dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-quote-edit"]);
+    await late.give(new Response(null, { status: 204 }));
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Deleted QUO-2026-0093."], "admin-quotes"]);
   });
 
   it("is kept when the window is closed without deleting it", async () => {
