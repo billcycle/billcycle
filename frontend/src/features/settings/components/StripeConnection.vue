@@ -129,11 +129,12 @@ function replace(kind: "secret" | "signing"): void {
   replacing.value = kind;
 }
 watch(typed, () => (replaceChecked.value = false));
-// What Stripe said of a new key is the window's, and goes with it.
+// A new key, and what Stripe said of it, are the window's, and go with it: one put aside is not sent with the next save.
 watch(replacing, (kind) => {
   if (!kind) {
     checked.value = null;
     checkError.value = "";
+    form.discard();
   }
 });
 async function checkReplacement(): Promise<void> {

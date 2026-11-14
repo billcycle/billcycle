@@ -161,11 +161,13 @@ function replace(): void {
   replacing.value = true;
 }
 watch(typed, () => (replaceChecked.value = false));
-// What PayPal said of a new secret is the window's, and goes with it.
+// A new secret, and what PayPal said of it, are the window's, and go with it: one put aside is not sent with the next
+// save.
 watch(replacing, (open) => {
   if (!open) {
     checked.value = null;
     checkError.value = "";
+    form.discard();
   }
 });
 async function checkReplacement(): Promise<void> {

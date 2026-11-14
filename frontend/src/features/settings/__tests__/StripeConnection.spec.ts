@@ -487,6 +487,31 @@ describe("Stripe's connection", () => {
     expect(w.find(".alert-success").exists()).toBe(false);
   });
 
+  it("saves the signing secret alone after a new key that was not saved is put aside", async () => {
+    let reached = false;
+    const w = await open("unsigned", {
+      [CHECK]: answered(),
+      [SAVE]: () =>
+        reached
+          ? json({ changed: ["stripe_webhook_secret"], cleared: [], settings: settings("connected") })
+          : json({ error: "Stripe could not be reached. Try again in a moment.", code: "unavailable" }, 503),
+    });
+    const win = await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51Other");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    await inWindow("Save key").trigger("click");
+    await flushPromises();
+    expect(win.get(".invalid-feedback").text()).toBe("Stripe could not be reached. Try again in a moment.");
+    await closing("Cancel");
+
+    reached = true;
+    await w.get(SIGNING).setValue("whsec_Example");
+    await button(w, "Save secret").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({ stripe_webhook_secret: "whsec_Example" });
+  });
+
   it("says under the signing secret what the server refused in it", async () => {
     const w = await open("unsigned", {
       [SAVE]: () => refused("Stripe's signing secrets start with whsec_.", "stripe_webhook_secret"),
