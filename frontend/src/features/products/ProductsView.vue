@@ -159,19 +159,11 @@ watch(
   { immediate: true },
 );
 
-// The window closed by the person (its Cancel, its close button, Escape, or a click beside it) goes back to the list's
-// address, which is where every way of closing it ends.
-function closed(open: boolean): void {
-  if (!open) {
-    windowOpen.value = false;
-    backToList();
-  }
-}
-
-function backToList(): void {
-  if (route.name !== "admin-products") {
-    void router.push({ name: "admin-products", query: route.query });
-  }
+// The window closed by the person (its Cancel, its close button, Escape, or a click beside it), or once its product is
+// saved or archived, goes back to the list's address, which is where every way of closing it ends.
+function closed(): void {
+  windowOpen.value = false;
+  void router.push({ name: "admin-products", query: route.query });
 }
 
 // The tab names the product in the window, or the new one, so that a product's address is told apart in the browser's
@@ -182,16 +174,17 @@ usePageCrumb(() => t("products.title"));
 function saved(p: Product, added: boolean): void {
   toasts.success(t(added ? "products.added" : "products.saved", { name: p.name }));
   void list.load();
-  backToList();
 }
 function archivedIt(p: Product): void {
   toasts.success(t("products.archivedToast", { name: p.name }), t("products.archivedToastMore"));
   void list.load();
-  backToList();
 }
 function restored(p: Product): void {
-  // Brought back, it bills the subscriptions it billed while it was archived.
-  shown.value = { ...p, subscriptions: shown.value?.subscriptions ?? 0 };
+  // Brought back, it bills the subscriptions it billed while it was archived. The window may be another product's by
+  // now, or a new one's.
+  if (shown.value?.slug === p.slug) {
+    shown.value = { ...p, subscriptions: shown.value.subscriptions };
+  }
   toasts.success(t("products.restored", { name: p.name }));
   void list.load();
 }
