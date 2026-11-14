@@ -441,6 +441,7 @@ const savingPal = useSavePayPal({
       payPalOpen.value = true;
     }
   },
+  seen: () => payPalOpen.value,
 });
 const palNotSavedSaid = computed(() => payPalNotSaved(savingPal.declined.value, fieldOffered.value));
 // addPayPalAccount opens the window, as it was first opened: what came of the last try is forgotten.

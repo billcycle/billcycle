@@ -211,6 +211,7 @@ const savingPal = useSavePayPal({
       open.value = true;
     }
   },
+  seen: () => open.value,
 });
 // A card the bank declined, or a PayPal account PayPal did not save, said with what else there is to try.
 const notSavedSaid = computed(
