@@ -1343,6 +1343,29 @@ describe("Failures", () => {
     expect(w.find("tbody .btn").exists()).toBe(false);
   });
 
+  it("opens the window for the row pressed last, with the address of that one", async () => {
+    const lost = { ...bounced, id: 9, to_address: "pat@juniperstreet.example", to_name: "Pat Reyes" };
+    const reads: Record<string, ReturnType<typeof held>> = { 8: held(), 9: held() };
+    serve(page([bounced, lost], { counts: { all: 4, queued: 0, failed: 2 } }));
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const read = reads[String(input).split("/").pop()!];
+      return read ? Promise.resolve(read.answer()) : served(input, init);
+    });
+    const w = await open("/emails?status=failed", resender);
+    const [first, second] = w.findAll("tbody .btn");
+    await first!.trigger("click");
+    await second!.trigger("click");
+    await reads[8]!.give(bouncedRecord);
+    expect(w.findComponent(ResendModal).exists()).toBe(false);
+    await reads[9]!.give({ ...bouncedRecord, ...lost });
+    await opened();
+    expect(w.getComponent(ResendModal).props("record").id).toBe(9);
+    expect(document.querySelector<HTMLInputElement>(".modal input[type=email]")!.value).toBe(
+      "pat@juniperstreet.example",
+    );
+  });
+
   it("says when the record for the window cannot be read", async () => {
     serve(failedPage);
     const w = await open("/emails?status=failed", resender);

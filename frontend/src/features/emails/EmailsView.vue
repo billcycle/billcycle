@@ -219,17 +219,21 @@ function handle(r: EmailDetail): void {
 }
 
 // Resending, from the opened record or from a row of Failed, whose record is read for the window: whether the address
-// is one the customer's invoices go to is the record's alone.
+// is one the customer's invoices go to is the record's alone. The window is for the one asked for last (asked), whichever
+// record is read first: given another once it is open, it would send that one's invoice to the first one's address.
 const resending = ref<EmailDetail | null>(null);
 const resendOpen = ref(false);
-function resendOpened(): void {
-  resending.value = record.data.value;
-  resendOpen.value = true;
+let asked = 0;
+function resend(r: EmailDetail, mine = ++asked): void {
+  if (mine === asked) {
+    resending.value = r;
+    resendOpen.value = true;
+  }
 }
 async function resendRow(e: Email): Promise<void> {
+  const mine = ++asked;
   try {
-    resending.value = await getEmail(e.id);
-    resendOpen.value = true;
+    resend(await getEmail(e.id), mine);
   } catch (err) {
     toasts.error(errorMessage(err));
   }
@@ -443,7 +447,7 @@ function resent(r: EmailDetail, to: string): void {
         :record="record.data.value"
         :held="!!page?.held"
         :busy="busy !== null"
-        @resend="resendOpened"
+        @resend="resend(record.data.value)"
         @handle="handle(record.data.value)"
       />
     </template>
