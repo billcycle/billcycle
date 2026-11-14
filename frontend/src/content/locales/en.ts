@@ -7038,6 +7038,10 @@ export const en = {
         "Ten new codes, each of which works once in place of a code from your app. Your old ones stop working as soon as these are made.",
       make: "Make new codes",
       madeLead: "Your old backup codes have stopped working. These are shown only now: keep them somewhere safe.",
+      // Codes that were made only once the person had gone on to another page, said there.
+      unseen: "Your new backup codes were not shown.",
+      unseenMore:
+        "You left the page before they were ready, and your old ones have stopped working. Make new ones on Your profile.",
       done: "Done",
     },
   },
