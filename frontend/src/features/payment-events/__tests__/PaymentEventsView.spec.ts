@@ -3,6 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
+import { held } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import BasePager from "@/components/BasePager.vue";
 import type { EventPage, EventRecord, Failed, PaymentEvent, Source } from "@/features/payment-events/api";
@@ -773,6 +775,41 @@ describe("A payment event's panel", () => {
     expect(panel().querySelector(".offcanvas-body > .alert-danger")!.textContent).toBe(
       "Lee Chen dealt with this event already.",
     );
+  });
+
+  it("keeps what came of an event out of the panel of another opened since, and names it", async () => {
+    const handled = detail(
+      { ...disputed, handled: true, replayable: false },
+      { ...disputedRecord, handled: true, replayable: false, handled_at: at(7, 16, 59), handled_by: "Sam Ortiz" },
+    );
+    let act = held();
+    serve(everything, records, oneFailed, () => act.answer());
+    // press presses a button of the dispute's panel, and opens the payment's before the server has answered.
+    async function press(button: number): Promise<void> {
+      await router.push("/payment-events/evt_1QdXr2Ke8bT4Lw2e");
+      await flushPromises();
+      (panelButtons()[button] as HTMLButtonElement).click();
+      await flushPromises();
+      await router.push("/payment-events/evt_3QdYa1Ke8bT4Lw2e");
+      await flushPromises();
+    }
+    await open();
+    await press(1);
+    await act.give(handled);
+    expect(facts().at(-1)).toEqual(["Event", "evt_3QdYa1Ke8bT4Lw2e"]);
+    expect(notices()).toEqual(["charge.dispute.created Marked as handled."]);
+
+    act = held();
+    await press(1);
+    await act.give(json({ error: "Lee Chen dealt with this event already.", code: "conflict" }, 409));
+    expect(panel().querySelector(".offcanvas-body > .alert-danger")).toBeNull();
+    expect(notices().at(-1)).toBe("charge.dispute.created Lee Chen dealt with this event already.");
+
+    act = held();
+    await press(0);
+    await act.give({ ...replayedRecord, kind: "card_changed", payment: null });
+    expect(facts().at(-1)).toEqual(["Event", "evt_3QdYa1Ke8bT4Lw2e"]);
+    expect(notices().at(-1)).toBe("charge.dispute.created Replayed. It was processed.");
   });
 
   it("offers neither Replay nor Mark as handled to a role that may not deal with the records", async () => {

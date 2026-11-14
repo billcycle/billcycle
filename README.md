@@ -309,7 +309,8 @@ window tells its page what came of it with `useHandOn`, once it has gone. Why
 something was refused goes through `useAction` or `useWhyNot`, which say it in a
 notice as well once its place on the page can no longer be seen. A page whose
 list stays while the address opens one thing or another over it has
-`meta: { stays: true }` on its route.
+`meta: { stays: true }` on its route; the panel beside such a list is
+`useBeside`'s, which keeps what was asked of one record out of the next one's.
 
 `npm run structure`, which the build runs, fails when a folder imports one that
 comes after it here, when anything imports the entry, when either page reaches

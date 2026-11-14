@@ -9,6 +9,7 @@ import BasePanel from "@/components/BasePanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
+import { useBeside } from "@/composables/useBeside";
 import { useLoad } from "@/composables/useLoad";
 import { app } from "@/content/app";
 import {
@@ -239,22 +240,9 @@ const opened = computed(() => {
   const id = Number(route.query.entry);
   return Number.isInteger(id) && id > 0 ? id : null;
 });
-const panelOpen = ref(false);
-const record = useLoad(() => getEntry(opened.value!));
-watch(
+const { open: panelOpen, record } = useBeside(
   opened,
-  (id) => {
-    panelOpen.value = id !== null;
-    if (id !== null) {
-      const listed = page.value?.items.find((e) => e.id === id) ?? null;
-      record.data.value = listed;
-      record.error.value = "";
-      if (!listed) {
-        void record.load();
-      }
-    }
-  },
-  { immediate: true },
+  async (id) => page.value?.items.find((e) => e.id === id) ?? getEntry(id),
 );
 // Closed by its own button, Escape or a click beside it, the panel leaves the address too.
 function closed(): void {
