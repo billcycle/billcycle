@@ -111,7 +111,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   const answered = ref<string[]>([]);
   const busy = ref(false);
   const refused = reactive({ setting: "", message: "", line: 0 });
-  const withRecent = useRecent();
+  const { withRecent } = useRecent();
   // Whether what the last save asked for is refused with can be read, as save was told.
   let place: MaybeRefOrGetter<boolean> = true;
   const whyNot = useWhyNot(() => toValue(place));

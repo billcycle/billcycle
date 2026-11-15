@@ -33,7 +33,7 @@ export interface TwoStepSetUp {
 // notice once they are not (useWhyNot), or somebody would put their old phone away with only that one set up.
 export function useTwoStepSetUp(seen: MaybeRefOrGetter<boolean> = true): TwoStepSetUp {
   const session = useAdminSessionStore();
-  const withRecent = useRecent();
+  const { withRecent } = useRecent();
   const whyNot = useWhyNot(seen);
   const begun = ref<SetUp | null>(null);
   const code = ref("");

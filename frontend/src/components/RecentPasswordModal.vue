@@ -9,8 +9,9 @@ import { useStaffLengths } from "@/composables/useStaffLengths";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // The password asked for again, for a change the server makes only when it was typed lately, for as long as the
-// session's rules say (composables/useRecent.ts). It opens over whatever page asked; typed, the change goes ahead, and put aside, it does
-// not. A wrong password is said here, and counts towards the account's lock as any other.
+// session's rules say (composables/useRecent.ts). It opens over the page that asked, and goes with it; typed, the change
+// goes ahead, and put aside, it does not. A wrong password is said here, and counts towards the account's lock as any
+// other.
 const session = useAdminSessionStore();
 const { t } = useI18n();
 const { recentFor } = useStaffLengths();

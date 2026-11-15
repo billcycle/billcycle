@@ -28,7 +28,7 @@ const emit = defineEmits<{ added: [given: WithTemporary] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const whyNot = useWhyNot(open);
 const session = useAdminSessionStore();
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const { t } = useI18n();
 const ids = {
   name: useId(),

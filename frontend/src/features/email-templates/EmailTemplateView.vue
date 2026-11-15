@@ -52,7 +52,7 @@ import { dayAndTime, shortDay } from "@/utils/dates";
 const { t } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const words = useTemplateWords();
 const dayList = useDayList();
 

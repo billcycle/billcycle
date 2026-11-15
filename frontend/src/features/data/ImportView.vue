@@ -31,7 +31,6 @@ import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { about, inOrder, spoken, stageOf, STEPS, stepOf, type Stage } from "@/features/data/steps";
 import { getSettings, type Health } from "@/features/settings/api";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
 import { dayAndYear, localDay } from "@/utils/dates";
 
 // The import's four steps, at one address, as the drawing has them: upload the file, see what was found, a dry run
@@ -59,10 +58,9 @@ const OPEN = ["counting", "counted", "ready", "problems", "failed"];
 
 const { t, locale } = useI18n();
 const router = usePageRouter();
-const session = useAdminSessionStore();
 const toasts = usePageToasts();
 const whyNot = useWhyNot();
-const withRecent = useRecent();
+const { withRecent, typedLately } = useRecent();
 const ids = {
   box: useId(),
   from: useId(),
@@ -168,12 +166,6 @@ onMounted(async () => {
   poll.follow();
 });
 
-// asksFirst says whether the password is asked for before what needs it is sent: a file is sent whole, and sent once.
-function asksFirst(): boolean {
-  const until = session.me?.recent_until;
-  return !until || new Date(until).getTime() <= Date.now();
-}
-
 // run asks the server for the next step, and follows what it answers.
 async function run(next: () => Promise<Import>): Promise<void> {
   busy.value = true;
@@ -203,7 +195,7 @@ async function readAndCount(): Promise<void> {
     looking.value = null;
     return;
   }
-  if (asksFirst() && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   await run(() => withRecent(() => uploadImport(chosen, chosen.name, source.value)));
@@ -338,7 +330,7 @@ const next = computed(() =>
   NEXT.filter((n) => (n.key !== "connect" || !connected.value) && (n.key !== "subscriptions" || subscribed.value)),
 );
 async function undo(): Promise<void> {
-  if (asksFirst() && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   await run(() => withRecent(() => undoImport(imp.value!.id)));

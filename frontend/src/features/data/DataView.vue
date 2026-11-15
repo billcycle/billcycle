@@ -16,7 +16,6 @@ import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { inOrder, spoken } from "@/features/data/steps";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
 import { dayAndYear, localDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -32,10 +31,9 @@ import { money } from "@/utils/money";
 // CSV file leads to its page, with a sample of each kind to download beside it. Last, the drawing's section for taking
 // everything back out (ExportSection).
 const { t, locale } = useI18n();
-const session = useAdminSessionStore();
 const toasts = usePageToasts();
 const whyNot = useWhyNot();
-const withRecent = useRecent();
+const { withRecent, typedLately } = useRecent();
 const standing = useLoad(getStanding);
 const data = computed(() => standing.data.value);
 
@@ -138,8 +136,7 @@ const asking = ref(false);
 let following = false;
 async function undo(imp: Import): Promise<void> {
   undoError.value = "";
-  const until = session.me?.recent_until;
-  if ((!until || new Date(until).getTime() <= Date.now()) && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   asking.value = true;

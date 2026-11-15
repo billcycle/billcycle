@@ -19,7 +19,7 @@ const props = defineProps<{ member: Member | null }>();
 const emit = defineEmits<{ reset: [reset: TwoStepReset] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const whyNot = useWhyNot(open);
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const { t } = useI18n();
 
 const name = computed(() => props.member?.name ?? "");

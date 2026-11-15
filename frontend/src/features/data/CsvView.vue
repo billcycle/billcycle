@@ -31,7 +31,6 @@ import RunProgress from "@/features/data/components/RunProgress.vue";
 import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { about, CSV_STEPS, spoken, stageOf, stepOf, type Stage } from "@/features/data/steps";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
 
 // Import a CSV file: one kind of record, customers, invoices, payments or products, brought in beside the records
 // BillCycle holds, in four steps at one address, as the drawing has them: choose the file, match its columns, then the
@@ -60,10 +59,9 @@ const FILES = ".csv,text/csv";
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = usePageRouter();
-const session = useAdminSessionStore();
 const toasts = usePageToasts();
 const whyNot = useWhyNot();
-const withRecent = useRecent();
+const { withRecent, typedLately } = useRecent();
 const ids = { holds: useId(), existing: useId(), error: useId() };
 
 const imp = ref<Import | null>(null);
@@ -163,12 +161,6 @@ onMounted(async () => {
   poll.follow();
 });
 
-// asksFirst says whether the password is asked for before what needs it is sent: a file is sent whole, and sent once.
-function asksFirst(): boolean {
-  const until = session.me?.recent_until;
-  return !until || new Date(until).getTime() <= Date.now();
-}
-
 // run asks the server for the next step, and follows what it answers.
 async function run(next: () => Promise<Import>): Promise<boolean> {
   busy.value = true;
@@ -190,7 +182,7 @@ async function run(next: () => Promise<Import>): Promise<boolean> {
 // upload sends chosen as a file of the kind chosen, which the server reads next. The kind asked for in the address has
 // been taken, so the address loses it, and a next step that asks for a kind again is followed.
 async function upload(chosen: File): Promise<void> {
-  if (asksFirst() && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   const holds = kind.value;
@@ -294,7 +286,7 @@ const next = computed(() => {
   ];
 });
 async function undo(): Promise<void> {
-  if (asksFirst() && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   await run(() => withRecent(() => undoImport(imp.value!.id)));

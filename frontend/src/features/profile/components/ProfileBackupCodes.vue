@@ -20,7 +20,7 @@ const props = defineProps<{ me: Staff }>();
 const session = useAdminSessionStore();
 const toasts = usePageToasts();
 const whyNot = useWhyNot(open);
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const { t } = useI18n();
 
 const codes = ref<string[]>([]);

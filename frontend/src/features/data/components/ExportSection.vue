@@ -19,7 +19,6 @@ import {
 import ExportProgress from "@/features/data/components/ExportProgress.vue";
 import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
 import {
   calendarDay,
   dayAndYear,
@@ -46,8 +45,7 @@ import {
 // Export everything asks for the password first, as the drawing's chip says, when it was not typed lately: it is
 // everything BillCycle holds.
 const { t, locale } = useI18n();
-const session = useAdminSessionStore();
-const withRecent = useRecent();
+const { withRecent, typedLately } = useRecent();
 const whyNot = useWhyNot();
 const exports = useLoad(getExports);
 const list = computed(() => exports.data.value?.items ?? []);
@@ -115,8 +113,7 @@ const everythingError = ref("");
 const startingEverything = ref(false);
 async function startEverything(): Promise<void> {
   everythingError.value = "";
-  const until = session.me?.recent_until;
-  if ((!until || new Date(until).getTime() <= Date.now()) && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   startingEverything.value = true;

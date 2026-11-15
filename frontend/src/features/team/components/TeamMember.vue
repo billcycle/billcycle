@@ -47,7 +47,7 @@ const emit = defineEmits<{
 const tell = useLateEmit(emit);
 const session = useAdminSessionStore();
 const toasts = usePageToasts(() => props.member.name);
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const { t } = useI18n();
 // How long a reset link works, in words, as Settings › Staff sign-in has it: "15 minutes", "an hour".
 const lengthWords = useLengthWords("hours", { inSentence: true });

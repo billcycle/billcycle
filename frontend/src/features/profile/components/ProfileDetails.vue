@@ -26,7 +26,7 @@ import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 const props = defineProps<{ me: Staff }>();
 const session = useAdminSessionStore();
 const business = useBusinessStore();
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const toasts = usePageToasts();
 const whyNot = useWhyNot();
 const { t } = useI18n();
