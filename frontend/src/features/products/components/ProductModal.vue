@@ -85,7 +85,8 @@ const busy = ref(false);
 const currency = computed(() => props.product?.currency ?? props.currency);
 const symbol = computed(() => currencySymbol(currency.value, locale.value));
 
-// The form starts again each time the window opens, and when it is given another product. starts counts the times.
+// The form starts again each time the window opens, and when it is given another product: not the same one brought back,
+// which leaves what has been typed as it is. starts counts the times.
 let starts = 0;
 function fill(): void {
   starts++;
@@ -103,11 +104,7 @@ function fill(): void {
   Object.assign(error, { field: "", message: "" });
   other.value = null;
 }
-watch(
-  () => [open.value, props.product] as const,
-  ([isOpen]) => isOpen && fill(),
-  { immediate: true },
-);
+watch([open, () => props.product?.slug], ([isOpen]) => isOpen && fill(), { immediate: true });
 
 const title = computed(() => {
   const p = props.product;

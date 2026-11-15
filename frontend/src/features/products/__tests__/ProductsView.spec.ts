@@ -365,6 +365,19 @@ describe("a product's window", () => {
     );
   });
 
+  it("keeps what is typed in the form of an archived product that is brought back meanwhile", async () => {
+    await open("/products/domain-renewal?archived=1", {
+      "GET /admin/products/domain-renewal": { ...renewal, subscriptions: 2 },
+      "DELETE /admin/products/domain-renewal/archive": { ...renewal, archived_at: null },
+    });
+    await vi.waitFor(() => expect(shownNow()).toBe(true));
+    await win().get("input.form-control").setValue("Domain renewal, a year");
+    await button("Bring back").trigger("click");
+    await flushPromises();
+    expect(win().find(".alert-secondary").exists()).toBe(false);
+    expect(win().get<HTMLInputElement>("input.form-control").element.value).toBe("Domain renewal, a year");
+  });
+
   // The window stays open as its address goes from one product to another, by the browser's Back or by a link to the
   // product with the name typed.
   it.each([
