@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 
 import { answer, held, sent } from "@/__tests__/answer";
 import { notices } from "@/__tests__/notices";
@@ -215,6 +216,56 @@ describe("one section of the settings as a form", () => {
     await gone!.give(refusal());
     expect(await third).toBe(false);
     expect(notices()).toHaveLength(2);
+  });
+
+  it("holds in a box what is typed, and in its setting what that reads as, until the setting is changed otherwise", async () => {
+    const minutes = (n: number) => ({
+      ...settings,
+      sections: [{ name: "mail", settings: [setting("retry_every", n, { kind: "integer", default: 10 })] }],
+    });
+    answer(fetchMock, {
+      "GET /admin/settings": minutes(5),
+      "PATCH /admin/settings/mail": { changed: ["retry_every"], cleared: [], settings: minutes(90) },
+    });
+    // A length is typed as hours and minutes, and kept in minutes.
+    const { form, box } = onPage(() => {
+      const made = useSettingsForm("mail");
+      const write = (v: Value | null | undefined): string =>
+        `${Math.floor(Number(v ?? 0) / 60)}:${String(Number(v ?? 0) % 60).padStart(2, "0")}`;
+      const read = (typed: string): Value => {
+        const [, hours, left] = /^(\d+):(\d\d?)$/.exec(typed) ?? [];
+        return left === undefined ? typed : Number(hours) * 60 + Number(left);
+      };
+      return { form: made, box: made.boxOf("retry_every", write, read) };
+    }).made;
+    expect(box.value).toBe("0:00");
+    await form.load();
+    expect(box.value).toBe("0:05");
+
+    // What is typed on the way to a length reads as nothing yet: it is held as typed, and would be sent so.
+    for (const [typed, kept] of [
+      ["", ""],
+      ["1", "1"],
+      ["1:", "1:"],
+      ["1:3", 63],
+      ["1:30", 90],
+    ] as const) {
+      box.value = typed;
+      await nextTick();
+      expect(box.value).toBe(typed);
+      expect(form.changes.value).toEqual({ retry_every: kept });
+    }
+
+    form.reset("retry_every");
+    await nextTick();
+    expect(box.value).toBe("0:10");
+    box.value = "0:5";
+    form.discard();
+    expect(box.value).toBe("0:05");
+    box.value = "01:30";
+    expect(await form.save()).toBe(true);
+    expect(sent(fetchMock, "PATCH /admin/settings/mail")).toEqual({ retry_every: 90 });
+    expect(box.value).toBe("1:30");
   });
 
   it("puts a setting's default back, and leaves alone a secret, which has none, and what is no setting", async () => {

@@ -120,34 +120,12 @@ const idle = lengthOf("idle_after");
 const longest = lengthOf("session_lasts");
 const choicesOf = (name: string): string[] => settings.value[name]?.choices ?? [];
 
-// boxOf is a figure's box: it holds what is typed, and the setting what that reads as, or the text itself when it reads
-// as no whole number. What changes the setting otherwise fills the box afresh, and so does a save.
+// A figure is a whole number; what reads as none is sent as typed.
 const wholeTyped = (v: Value | null | undefined): string => String(Number(v ?? 0));
-const wholeRead = (s: string): number | null => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
-const refills: (() => void)[] = [];
-function boxOf(name: string): WritableComputedRef<string> {
-  const box = ref("");
-  refills.push(() => (box.value = wholeTyped(values[name])));
-  watch(
-    () => values[name],
-    (v) => {
-      if (wholeRead(box.value) !== v) {
-        box.value = wholeTyped(v);
-      }
-    },
-    { immediate: true },
-  );
-  return computed({
-    get: () => box.value,
-    set: (s: string) => {
-      box.value = s;
-      values[name] = wholeRead(s) ?? s;
-    },
-  });
-}
-const length = boxOf("password_length");
-const tries = boxOf("lock_tries");
-const minutes = boxOf("lock_minutes");
+const wholeRead = (s: string): Value => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : s);
+const length = form.boxOf("password_length", wholeTyped, wholeRead);
+const tries = form.boxOf("lock_tries", wholeTyped, wholeRead);
+const minutes = form.boxOf("lock_minutes", wholeTyped, wholeRead);
 
 // The settings in words, as the source lines say them: "12 characters", "on", "lock for 15 minutes after 5",
 // "1 hour".
@@ -205,7 +183,6 @@ async function submit(): Promise<void> {
     return;
   }
   if (await form.save()) {
-    refills.forEach((r) => r());
     const answered = form.answered.value;
     toasts.success(
       answered.length

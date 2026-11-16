@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-import { computed, reactive, ref, toValue, type ComputedRef, type MaybeRefOrGetter, type Ref } from "vue";
+import {
+  computed,
+  reactive,
+  ref,
+  toValue,
+  watch,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  type Ref,
+  type WritableComputedRef,
+} from "vue";
 
 import { ApiError, errorMessage } from "@/api/http";
 import { useRecent } from "@/composables/useRecent";
@@ -38,6 +48,16 @@ export interface SettingsForm {
   // values are what the form holds, by name: what was read, as the person changes it. A secret is null while the one
   // saved is kept, and text once it is being replaced, "" removing it.
   values: Record<string, Value | null>;
+  // boxOf is the box of a setting that is typed as text and kept as something else, such as a percent, or the boxes of
+  // one that is typed in several, such as a list of days. It holds what is typed, as it is typed, and the setting what
+  // that reads as (read), which for what reads as nothing is the text itself, for the server to refuse. What changes
+  // the setting otherwise, such as Reset, fills the box afresh (write), and so do Discard and a save, which leave each
+  // as the page writes it: 25 typed is 25.00 saved.
+  boxOf: <T>(
+    name: string,
+    write: (v: Value | null | undefined) => T,
+    read: (typed: T) => Value,
+  ) => WritableComputedRef<T>;
   // dirty are the settings whose value differs from what is saved, in the server's order.
   dirty: ComputedRef<string[]>;
   isDirty: (name: string) => boolean;
@@ -107,6 +127,8 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   const view = ref<Settings | null>(null);
   const loadError = ref("");
   const values = reactive<Record<string, Value | null>>({});
+  const boxes = reactive<Record<string, unknown>>({});
+  const writes = new Map<string, (v: Value | null | undefined) => unknown>();
   const cleared = ref<string[]>([]);
   const answered = ref<string[]>([]);
   const busy = ref(false);
@@ -139,10 +161,35 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   );
   const changes = computed<Changes>(() => Object.fromEntries(dirty.value.map((name) => [name, values[name] ?? null])));
 
+  function boxOf<T>(
+    name: string,
+    write: (v: Value | null | undefined) => T,
+    read: (typed: T) => Value,
+  ): WritableComputedRef<T> {
+    writes.set(name, write);
+    watch(
+      () => values[name],
+      (v) => {
+        if (!(name in boxes) || read(boxes[name] as T) !== v) {
+          boxes[name] = write(v);
+        }
+      },
+      { immediate: true },
+    );
+    return computed({
+      get: () => boxes[name] as T,
+      set: (typed) => {
+        boxes[name] = typed;
+        values[name] = read(typed);
+      },
+    });
+  }
+
   function fill(): void {
     for (const s of Object.values(settings.value)) {
       values[s.name] = s.secret ? (s.set ? null : "") : s.value;
     }
+    writes.forEach((write, name) => (boxes[name] = write(values[name])));
   }
 
   async function load(): Promise<void> {
@@ -214,6 +261,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     other: (other, name) =>
       view.value?.sections.find((s) => s.name === other)?.settings.find((s) => s.name === name) ?? null,
     values,
+    boxOf,
     dirty,
     isDirty: (name) => dirty.value.includes(name),
     changes,

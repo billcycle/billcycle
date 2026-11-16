@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch, type WritableComputedRef } from "vue";
+import { computed, nextTick, onMounted, useId, useTemplateRef, type WritableComputedRef } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
@@ -218,27 +218,20 @@ const joined = (list: string[]): string =>
     .map((b) => b.trim())
     .filter(Boolean)
     .join(",");
-const boxes = ref<string[]>([""]);
-const boxList = useTemplateRef<HTMLElement>("boxList");
-function fill(v: Value | null | undefined): void {
-  const items = itemsOf(v);
-  boxes.value = items.length > 0 ? items : [""];
-}
-watch(
-  () => values.retry_days,
+const boxes = form.boxOf(
+  "retry_days",
   (v) => {
-    if (itemsOf(v).join(",") !== joined(boxes.value)) {
-      fill(v);
-    }
+    const items = itemsOf(v);
+    return items.length > 0 ? items : [""];
   },
-  { immediate: true },
+  joined,
 );
+const boxList = useTemplateRef<HTMLElement>("boxList");
 function typed(i: number, e: Event): void {
-  boxes.value[i] = (e.target as HTMLInputElement).value;
-  values.retry_days = joined(boxes.value);
+  boxes.value = boxes.value.map((b, at) => (at === i ? (e.target as HTMLInputElement).value : b));
 }
 async function addTry(): Promise<void> {
-  boxes.value.push("");
+  boxes.value = [...boxes.value, ""];
   await nextTick();
   boxList.value?.querySelectorAll("input")[boxes.value.length - 1]?.focus();
 }
@@ -344,13 +337,8 @@ async function submit(): Promise<void> {
     return;
   }
   if (await form.save()) {
-    fill(values.retry_days);
     toasts.success(t("settings.save.saved"));
   }
-}
-function discard(): void {
-  form.discard();
-  fill(values.retry_days);
 }
 </script>
 
@@ -696,7 +684,7 @@ function discard(): void {
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>
           </div>
-          <SaveBar :count="changes" :busy="form.busy.value" :read-only="!canChange" @discard="discard" />
+          <SaveBar :count="changes" :busy="form.busy.value" :read-only="!canChange" @discard="form.discard" />
         </SettingsSection>
       </fieldset>
     </form>

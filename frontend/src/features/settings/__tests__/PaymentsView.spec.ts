@@ -354,6 +354,29 @@ describe("Settings › Payments", () => {
     expect(on(w, "US bank accounts (ACH)")).toBe(true);
   });
 
+  // press types into a box a key at a time, as a person does, and gives what the box holds after each key.
+  const press = async (typed: ReturnType<typeof box>, keys: string): Promise<string[]> => {
+    await typed.setValue("");
+    const held = [typed.element.value];
+    for (const key of keys) {
+      await typed.setValue(typed.element.value + key);
+      held.push(typed.element.value);
+    }
+    return held;
+  };
+
+  it("holds a figure as it is typed, a key at a time", async () => {
+    const w = await open({ [SAVE]: () => saved({ card_fee: true, card_fee_percent: 2.9, card_fee_fixed: 30 }) });
+    await flip(w, "Processing fee", true);
+    const percent = box(w, "Fee on card payments, percent");
+    const fixed = box(w, "Fee on card payments, fixed amount");
+    expect(await press(percent, "2.9")).toEqual(["", "2", "2.", "2.9"]);
+    expect(await press(fixed, "0.3")).toEqual(["", "0", "0.", "0.3"]);
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ card_fee: true, card_fee_percent: 2.9, card_fee_fixed: 30 });
+    expect([percent.element.value, fixed.element.value]).toEqual(["2.9", "0.30"]);
+  });
+
   it("keeps words of the business's own, and BillCycle's again when they are written back", async () => {
     const own = "Cards cost 3% more. Pay by bank to save it.";
     const w = await open({
