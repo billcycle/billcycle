@@ -103,6 +103,9 @@ const steps = computed(() => STEPS.map((s) => t(`stripeSettings.steps.${s}`)));
 async function connect(): Promise<void> {
   if (await form.save()) {
     checked.value = null;
+    // The boxes of the two keys go once they are saved, and with them what was typed there meanwhile, for the next save
+    // not to send what nobody sees. The signing secret's box stays, with what is typed in it.
+    Object.assign(values, { stripe_publishable_key: textOf("stripe_publishable_key"), stripe_secret_key: null });
     toasts.success(t("stripeSettings.connected"));
   }
 }

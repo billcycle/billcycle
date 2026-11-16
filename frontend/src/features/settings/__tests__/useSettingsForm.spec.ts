@@ -185,6 +185,108 @@ describe("one section of the settings as a form", () => {
     expect(said(form)).toEqual(everything);
   });
 
+  // mail is the settings with the mail server as it stands: whom it is from and how long it is kept trying, and its
+  // password, none saved until it is set.
+  const mail = (host: string, from: string, minutes: number, set: boolean): Settings => ({
+    ...settings,
+    sections: [
+      {
+        name: "mail",
+        settings: [
+          setting("smtp_host", host),
+          setting("from_name", from),
+          setting("retry_for", minutes, { kind: "integer" }),
+          setting("smtp_password", null, { default: null, secret: true, set }),
+        ],
+      },
+    ],
+  });
+  const saved = (now: Settings) => ({ changed: [], cleared: [], settings: now });
+  // hours is a length typed as hours and minutes, and kept in minutes, as the page's box writes it and reads it.
+  const hours = {
+    write: (v: Value | null | undefined): string =>
+      `${Math.floor(Number(v ?? 0) / 60)}:${String(Number(v ?? 0) % 60).padStart(2, "0")}`,
+    read: (typed: string): Value => {
+      const [, h, m] = /^(\d+):(\d\d?)$/.exec(typed) ?? [];
+      return m === undefined ? typed : Number(h) * 60 + Number(m);
+    },
+  };
+
+  it("keeps what is typed while a save is on its way, as a change still to save, and takes the rest as saved", async () => {
+    const late = held();
+    answer(fetchMock, { "GET /admin/settings": mail("", "", 5, false), "PATCH /admin/settings/mail": late.answer });
+    const { form, box } = onPage(() => {
+      const made = useSettingsForm("mail");
+      return { form: made, box: made.boxOf("retry_for", hours.write, hours.read) };
+    }).made;
+    await form.load();
+    Object.assign(form.values, { smtp_host: " mail.example.com ", smtp_password: "first" });
+    box.value = "01:30";
+    const saving = form.save();
+    Object.assign(form.values, { from_name: "Billing", smtp_password: "second" });
+    box.value = "1:3";
+    await late.give(saved(mail("mail.example.com", "", 90, true)));
+    expect(await saving).toBe(true);
+    expect(form.values).toEqual({
+      smtp_host: "mail.example.com",
+      from_name: "Billing",
+      retry_for: 63,
+      smtp_password: "second",
+    });
+    expect(box.value).toBe("1:3");
+    expect(form.changes.value).toEqual({ from_name: "Billing", retry_for: 63, smtp_password: "second" });
+    form.discard();
+    expect(form.values).toEqual({
+      smtp_host: "mail.example.com",
+      from_name: "",
+      retry_for: 90,
+      smtp_password: null,
+    });
+    expect(box.value).toBe("1:30");
+  });
+
+  it("puts back what is discarded while a save is on its way as that save leaves it", async () => {
+    const late = held();
+    answer(fetchMock, { "GET /admin/settings": mail("", "", 5, false), "PATCH /admin/settings/mail": late.answer });
+    const form = onPage(() => useSettingsForm("mail")).made;
+    await form.load();
+    form.values.smtp_password = "typed";
+    const saving = form.save();
+    form.discard();
+    expect(form.values.smtp_password).toBe("");
+    await late.give(saved(mail("", "", 5, true)));
+    expect(await saving).toBe(true);
+    // Left empty, the password just saved would be a change: taken away by the next save.
+    expect(form.values.smtp_password).toBeNull();
+    expect(form.dirty.value).toEqual([]);
+  });
+
+  it("keeps what is typed while the settings are read again, and what a save answered before that read did", async () => {
+    const reads = [held(), held()];
+    const [second, third] = reads;
+    answer(fetchMock, {
+      "GET /admin/settings": mail("mail.example.com", "", 5, true),
+      "PATCH /admin/settings/mail": saved(mail("mail.example.com", "Billing", 5, true)),
+    });
+    const form = onPage(() => useSettingsForm("mail")).made;
+    await form.load();
+    answer(fetchMock, {
+      "GET /admin/settings": () => reads.shift()!.answer(),
+      "PATCH /admin/settings/mail": saved(mail("smtp.example.com", "Billing", 5, true)),
+    });
+    void form.load();
+    form.values.from_name = "Billing";
+    await second!.give(mail("smtp.example.com", "", 5, true));
+    expect(form.values).toMatchObject({ smtp_host: "smtp.example.com", from_name: "Billing" });
+    expect(form.dirty.value).toEqual(["from_name"]);
+
+    void form.load();
+    expect(await form.save()).toBe(true);
+    await third!.give(mail("smtp.example.com", "", 5, true));
+    expect(form.settings.value.from_name?.value).toBe("Billing");
+    expect(form.dirty.value).toEqual([]);
+  });
+
   it("says why a save was refused, in a notice as well once the page has been left or what would say it has gone", async () => {
     const refusal = () =>
       json(
@@ -227,16 +329,9 @@ describe("one section of the settings as a form", () => {
       "GET /admin/settings": minutes(5),
       "PATCH /admin/settings/mail": { changed: ["retry_every"], cleared: [], settings: minutes(90) },
     });
-    // A length is typed as hours and minutes, and kept in minutes.
     const { form, box } = onPage(() => {
       const made = useSettingsForm("mail");
-      const write = (v: Value | null | undefined): string =>
-        `${Math.floor(Number(v ?? 0) / 60)}:${String(Number(v ?? 0) % 60).padStart(2, "0")}`;
-      const read = (typed: string): Value => {
-        const [, hours, left] = /^(\d+):(\d\d?)$/.exec(typed) ?? [];
-        return left === undefined ? typed : Number(hours) * 60 + Number(left);
-      };
-      return { form: made, box: made.boxOf("retry_every", write, read) };
+      return { form: made, box: made.boxOf("retry_every", hours.write, hours.read) };
     }).made;
     expect(box.value).toBe("0:00");
     await form.load();

@@ -34,6 +34,7 @@ import {
 } from "@/features/settings/api";
 import type { SentPaying } from "@/features/invoices/api";
 import { useBusinessStore } from "@/stores/business";
+import { keepTyped } from "@/utils/typed";
 
 export interface SettingsForm {
   // ready is true once the settings have been read.
@@ -121,8 +122,10 @@ export interface SettingsForm {
 
 // useSettingsForm is one section of the settings as a form. Every setting is read at once, as the server sends them,
 // and the section's are copied into the form; what differs from what is saved is what Save sends, and the answer, every
-// setting as it then stands, is copied in again. A secret is never sent to the page: the form holds null for it until
-// the person replaces it. A change that needs the password typed lately asks for it and is sent again (useRecent).
+// setting as it then stands, is copied in again. What is typed while the server is asked is not written over
+// (keepTyped): it differs from what is saved, and is what the next Save sends. A secret is never sent to the page: the
+// form holds null for it until the person replaces it. A change that needs the password typed lately asks for it and is
+// sent again (useRecent).
 export function useSettingsForm(section: SectionName): SettingsForm {
   const view = ref<Settings | null>(null);
   const loadError = ref("");
@@ -185,36 +188,65 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     });
   }
 
+  // saved are the settings as the form holds them unchanged, and written their boxes as the page writes them.
+  const saved = (): Record<string, Value | null> =>
+    Object.fromEntries(Object.values(settings.value).map((s) => [s.name, s.secret ? (s.set ? null : "") : s.value]));
+  const written = (): Record<string, unknown> =>
+    Object.fromEntries([...writes].map(([name, write]) => [name, write(values[name])]));
+  // mark remembers the form as it stands, as something is asked of the server or put back, and fill puts what is saved
+  // in it, but for what has been typed since.
+  let take = keepTyped(values);
+  let takeWritten = keepTyped(boxes);
+  function mark(): void {
+    take = keepTyped(values);
+    takeWritten = keepTyped(boxes);
+  }
   function fill(): void {
-    for (const s of Object.values(settings.value)) {
-      values[s.name] = s.secret ? (s.set ? null : "") : s.value;
-    }
-    writes.forEach((write, name) => (boxes[name] = write(values[name])));
+    take(saved());
+    takeWritten(written());
+  }
+  // ask is called as the settings are read or saved, and gives whether the answer counts, which is while nothing has
+  // been asked since: a read that a save has overtaken says what stood before it.
+  let asked = 0;
+  function ask(): () => boolean {
+    const mine = ++asked;
+    mark();
+    return () => mine === asked;
   }
 
   async function load(): Promise<void> {
+    const counts = ask();
     try {
-      view.value = await getSettings();
-      loadError.value = "";
-      fill();
+      const read = await getSettings();
+      if (counts()) {
+        view.value = read;
+        loadError.value = "";
+        fill();
+      }
     } catch (e) {
-      loadError.value = errorMessage(e);
+      if (counts()) {
+        loadError.value = errorMessage(e);
+      }
     }
   }
 
+  // What is put back is not typed, so a save on its way still fills it in with what that leaves.
   function discard(): void {
-    fill();
+    Object.assign(values, saved());
+    Object.assign(boxes, written());
+    mark();
     Object.assign(refused, { setting: "", message: "", line: 0 });
   }
 
   async function save(seen: MaybeRefOrGetter<boolean> = true): Promise<boolean> {
     const sent = changes.value;
+    ask();
     place = seen;
     busy.value = true;
     Object.assign(refused, { setting: "", message: "", line: 0 });
     try {
-      const saved = await withRecent(() => saveSection(section, sent));
-      const { health, in_use: inUse, expiring, late_fee_figures: fees, pictures, ...rest } = saved.settings;
+      const answer = await withRecent(() => saveSection(section, sent));
+      const { health, in_use: inUse, expiring, late_fee_figures: fees, pictures, ...rest } = answer.settings;
       view.value = {
         ...rest,
         health: health ?? view.value?.health ?? {},
@@ -234,8 +266,8 @@ export function useSettingsForm(section: SectionName): SettingsForm {
           autopay: rest.paypal.autopay ?? view.value?.paypal.autopay ?? null,
         },
       };
-      cleared.value = saved.cleared;
-      answered.value = saved.answered ?? [];
+      cleared.value = answer.cleared;
+      answered.value = answer.answered ?? [];
       fill();
       // The business's name, how to reach it and its time zone are General's: the feet of pages say the first two, and
       // every time is written in the last.

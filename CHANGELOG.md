@@ -369,3 +369,4 @@ release notes from pull request labels, not here.
 * [BUGFIX] The window that asks for the password again starts afresh each time it opens. A wrong password put aside before the server had refused it was called wrong the next time.
 * [BUGFIX] A new quote that is a copy of another shows its form once that one has been read. It was there to be filled in before then, and the copy wrote over what had been typed.
 * [BUGFIX] A percent, an amount or a count under Settings can be typed a key at a time. Typing 2.9 into a processing fee left 29 there, the point of an amount changed the amount or left NaN, and a box emptied for another figure put 0 in front of it.
+* [BUGFIX] What is typed under Settings while a save is on its way stays as typed, as a change still to be saved. The answer to the save put what had been saved over it, and a logging level chosen just as Settings › Server looked again was put back in the same way.

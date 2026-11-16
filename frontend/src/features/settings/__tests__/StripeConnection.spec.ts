@@ -304,6 +304,21 @@ describe("Stripe's connection", () => {
     expect(toasts()).toContain("The key is saved.");
   });
 
+  it("keeps the signing secret typed while the keys are saved, and no key typed then, whose box has gone", async () => {
+    const late = held();
+    const w = await open("none", { [CHECK]: answered(), [SAVE]: late.answer });
+    await checked(w);
+    await button(w, "Save").trigger("click");
+    await w.get(SIGNING).setValue("whsec_example");
+    await w.get(PUBLISHABLE).setValue("pk_test_another");
+    await late.give({ changed: [], cleared: [], settings: settings("unsigned") });
+    expect(toasts()).toEqual(["Stripe is connected."]);
+    expect(w.get<HTMLInputElement>(SIGNING).element.value).toBe("whsec_example");
+    await button(w, "Save secret").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({ stripe_webhook_secret: "whsec_example" });
+  });
+
   it("asks for the signing secret when the keys were saved without one", async () => {
     const w = await open("unsigned", {
       [SAVE]: () => json({ changed: ["stripe_webhook_secret"], cleared: [], settings: settings("connected") }),
