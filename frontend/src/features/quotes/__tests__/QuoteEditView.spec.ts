@@ -701,6 +701,17 @@ describe("a new quote", () => {
     expect(deposit.get<HTMLInputElement>('input[aria-label="Deposit, percent"]').element.value).toBe("40");
   });
 
+  it("asks for nothing until the quote it is a copy of has been read, which would write over it", async () => {
+    const late = held();
+    await open("/quotes/new?from=QUO-2026-0093", { [`GET ${QUOTE}`]: () => late.answer() });
+    expect(wrapper!.get("h1").text()).toBe("New quote");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(saveButton().attributes("disabled")).toBeDefined();
+    await late.give(kept);
+    expect(value("Title")).toBe("Second office");
+    expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
   it("says when the quote it is a copy of could not be read", async () => {
     await open("/quotes/new?from=QUO-2026-0093", {
       [`GET ${QUOTE}`]: () => json({ error: "internal error", code: "internal_error" }, 500),

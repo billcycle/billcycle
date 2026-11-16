@@ -367,3 +367,4 @@ release notes from pull request labels, not here.
 * [BUGFIX] Bring back, on an archived product, leaves what has been typed in its window as it is. It put back what was there before.
 * [BUGFIX] The window that asks for the password again goes with the page it was asked for. It stayed open over the page the person had gone on to, or opened there when the server was slow, and the password typed in it made the change of the page left behind, such as adding a person to the team. That change is not made now, and a notice says that it needs the password.
 * [BUGFIX] The window that asks for the password again starts afresh each time it opens. A wrong password put aside before the server had refused it was called wrong the next time.
+* [BUGFIX] A new quote that is a copy of another shows its form once that one has been read. It was there to be filled in before then, and the copy wrote over what had been typed.

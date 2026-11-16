@@ -147,8 +147,16 @@ const fieldHelp = computed(() => Object.fromEntries(ownFields.value.map((f) => [
 // The quote as it was last kept, which the head says; null for a new quote, and while it is read.
 const kept = ref<Quote | null>(null);
 const loadError = ref("");
+// The quote a new one is a copy of, which the address names (?from=), or "". The form waits for it to be read, as it
+// writes over whatever is in the form.
+const from = !editing.value && typeof route.query.from === "string" ? route.query.from : "";
+const copying = ref(from !== "");
 const ready = computed(
-  () => choices.data.value !== null && customFields.data.value !== null && (!editing.value || kept.value !== null),
+  () =>
+    choices.data.value !== null &&
+    customFields.data.value !== null &&
+    !copying.value &&
+    (!editing.value || kept.value !== null),
 );
 
 const form = reactive({
@@ -200,24 +208,20 @@ function startNew(): void {
     depositPercent: c.deposit > 0 ? String(c.deposit) : "",
   });
   rows.value = [blankRow(locale.value)];
-  const from = typeof route.query.from === "string" ? route.query.from : "";
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (from) {
-    void copyFrom(from);
+    void copy();
   } else if (asked && c.customers.some((x) => x.slug === asked)) {
     void choose(asked);
   }
 }
 
-// copyFrom fills a new quote in from another: its customer, recipients, title, lines and note, what approving it does
-// with what it bills once, and whether it emails the signed copy. What it does with what it bills every month is chosen
-// afresh, as for a customer chosen.
-async function copyFrom(from: string): Promise<void> {
+// copy fills a new quote in from the one it is a copy of: its customer, recipients, title, lines and note, what
+// approving it does with what it bills once, and whether it emails the signed copy. What it does with what it bills
+// every month is chosen afresh, as for a customer chosen.
+async function copy(): Promise<void> {
   try {
     const q = await getQuote(from);
-    if (editing.value) {
-      return;
-    }
     Object.assign(form, {
       customer: q.customer.slug,
       sendTo: [...q.send_to],
@@ -231,6 +235,8 @@ async function copyFrom(from: string): Promise<void> {
     void readCustomer(q.customer.slug).then(() => offer(q.customer.slug, true));
   } catch (e) {
     loadError.value = errorMessage(e);
+  } finally {
+    copying.value = false;
   }
 }
 
