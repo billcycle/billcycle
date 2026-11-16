@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, useId, useTemplateRef } from "vue";
+import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
@@ -33,14 +33,17 @@ const { run, busy, error } = useAction(async () => {
   session.answered(true);
 });
 
-function closed(): void {
+// Nothing typed stays in the page once the window has gone. It starts afresh as it opens too: a wrong password can be
+// refused after it was put aside.
+function clear(): void {
   password.value = "";
   error.value = "";
 }
+watch(open, (now) => now && clear());
 </script>
 
 <template>
-  <BaseModal v-model:open="open" :title="t('recent.title')" @submit="run" @shown="field?.focus()" @closed="closed">
+  <BaseModal v-model:open="open" :title="t('recent.title')" @submit="run" @shown="field?.focus()" @closed="clear">
     <p class="text-body-secondary">{{ t("recent.body", { length: recentFor }) }}</p>
     <label class="form-label" :for="id">{{ t("recent.password") }}</label>
     <input

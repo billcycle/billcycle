@@ -2,7 +2,7 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, sent } from "@/__tests__/answer";
+import { answer, held, sent } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import RecentPasswordModal from "@/components/RecentPasswordModal.vue";
 import { FIRST_RULES, useAdminSessionStore } from "@/stores/adminSession";
@@ -92,5 +92,22 @@ describe("the window that asks for the password again", () => {
     expect(win().classes("show")).toBe(true);
     expect(win().find(".invalid-feedback").exists()).toBe(false);
     expect(field().element.value).toBe("");
+  });
+
+  it("starts afresh when a wrong password put aside is refused after the window has gone", async () => {
+    const late = held();
+    answer(fetchMock, { "POST /admin/sessions/current/confirmations": () => late.answer() });
+    const session = useAdminSessionStore();
+    void session.askForPassword();
+    await settle();
+    await field().setValue("not-it");
+    await win().get("form").trigger("submit");
+    await win().get(".modal-footer [data-bs-dismiss]").trigger("click");
+    await settle();
+    await late.give(json({ error: "That is not your password.", code: "wrong_password" }, 422));
+    void session.askForPassword();
+    await settle();
+    expect(win().classes("show")).toBe(true);
+    expect(win().find(".invalid-feedback").exists()).toBe(false);
   });
 });
