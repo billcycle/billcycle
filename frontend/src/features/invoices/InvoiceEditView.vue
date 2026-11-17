@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, toRefs, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -64,6 +64,7 @@ import { useOverdueStore } from "@/stores/overdue";
 import type { FieldValues } from "@/utils/customFields";
 import { addDays, calendarDay, longDay, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { keepTyped } from "@/utils/typed";
 import { either, every, wayNames } from "@/utils/ways";
 import { upperFirst } from "@/utils/words";
 
@@ -199,6 +200,10 @@ const form = reactive({
   autopay: false,
 });
 const rows = ref<Row[]>([]);
+// typed is all that is typed in, the form with its lines and the business's own fields, and take puts what the server
+// kept of it in it, but for what has been typed since that was asked for (keepTyped).
+const typed = reactive({ ...toRefs(form), rows, values });
+let take = keepTyped(typed, "values");
 // The chosen customer, as their page has them: who the sheet is to, their address for the tax's words, and their
 // currency.
 const chosen = ref<Customer | null>(null);
@@ -270,10 +275,12 @@ function startNew(): void {
 
 // fill puts a draft in the form as it was kept, with the totals it was kept with until the server has worked them out
 // again, which also says why there is no tax when there is none: a draft does not keep that, so it stays as the server
-// last said until it says again. A draft kept with no lines has an empty one to type on, as a new invoice has.
+// last said until it says again. A draft kept with no lines has an empty one to type on, as a new invoice has. What was
+// typed while it was being kept stays as typed (take).
 function fill(d: Draft): void {
   draft.value = d;
-  Object.assign(form, {
+  const lines = d.lines.map((l) => rowOf(l, d.currency, locale.value));
+  const since = take({
     customer: d.customer.slug,
     sendTo: [...d.send_to],
     title: d.title,
@@ -285,23 +292,25 @@ function fill(d: Draft): void {
     reminders: d.reminders,
     lateFees: d.late_fees,
     autopay: d.autopay,
+    values: { ...d.fields },
+    rows: lines.length > 0 ? lines : [blankRow(locale.value)],
   });
-  values.value = { ...d.fields };
-  rows.value = d.lines.length > 0 ? d.lines.map((l) => rowOf(l, d.currency, locale.value)) : [blankRow(locale.value)];
-  worked.value = {
-    lines: d.lines.map((l) => l.amount),
-    subtotal: d.subtotal,
-    taxes: d.taxes,
-    tax_total: d.tax_total,
-    // What the lines come to with their tax, as the server works it out: before the deposit a draft for the rest of a
-    // quote takes off, which its total kept is less.
-    total: d.total + (d.deposit?.amount ?? 0),
-    none: worked.value?.none ?? "",
-    by: worked.value?.by ?? "",
-    including_tax: worked.value?.including_tax ?? false,
-  };
-  workedKeys.value = d.lines.length > 0 ? rows.value.map((r) => r.key) : [];
-  if (chosen.value?.slug !== d.customer.slug) {
+  if (!since.includes("rows")) {
+    worked.value = {
+      lines: d.lines.map((l) => l.amount),
+      subtotal: d.subtotal,
+      taxes: d.taxes,
+      tax_total: d.tax_total,
+      // What the lines come to with their tax, as the server works it out: before the deposit a draft for the rest of a
+      // quote takes off, which its total kept is less.
+      total: d.total + (d.deposit?.amount ?? 0),
+      none: worked.value?.none ?? "",
+      by: worked.value?.by ?? "",
+      including_tax: worked.value?.including_tax ?? false,
+    };
+    workedKeys.value = lines.map((r) => r.key);
+  }
+  if (form.customer === d.customer.slug && chosen.value?.slug !== d.customer.slug) {
     chosen.value = null;
     autopay.value = null;
     void readAutopay(d.customer.slug);
@@ -325,7 +334,8 @@ async function readCustomer(slug: string): Promise<Customer | null> {
   }
 }
 
-// choose is a customer chosen: the invoice goes where theirs go, on their terms, due as the terms say.
+// choose is a customer chosen: the invoice goes where theirs go, on their terms, due as the terms say, but for what is
+// set here while they are being read.
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
@@ -337,11 +347,10 @@ async function choose(slug: string): Promise<void> {
     return;
   }
   void readAutopay(slug);
+  const takeTheirs = keepTyped(form);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
-    form.sendTo = [...c.send_to];
-    form.termsDays = c.terms_days;
-    form.dueOn = "";
+    takeTheirs({ sendTo: [...c.send_to], termsDays: c.terms_days, dueOn: "" });
   }
 }
 
@@ -615,7 +624,9 @@ async function addTime(): Promise<void> {
   timing.value = true;
 }
 async function sendTime(project: number, time: TimeChosen): Promise<void> {
-  fill(await addDraftTime(id.value, { project, ...time }));
+  const d = await addDraftTime(id.value, { project, ...time });
+  take = keepTyped(typed, "values");
+  fill(d);
   timing.value = false;
   toasts.success(t("invoices.timeAdded"));
 }
@@ -752,9 +763,9 @@ function sent(lines: Line[]): InvoiceForm {
 }
 
 // save keeps the draft as it is, and says whether it did; quiet, it says nothing of it, as when Send keeps it first. A
-// number that cannot be read is said under it already, and the save waits until it is changed. The draft as kept is
-// put back in the form when nothing was typed while it was being kept, before a new one's address becomes the draft's,
-// so that the form stays as it is while the address changes.
+// number that cannot be read is said under it already, and the save waits until it is changed. The draft as kept is put
+// back in the form, before a new one's address becomes the draft's, so that the form stays as it is while the address
+// changes.
 async function save(quiet = false): Promise<boolean> {
   const read = rows.value.map((r) => readRow(r, currency.value, locale.value));
   if (busy.value || !ready.value || read.some((r) => r.unread.length > 0)) {
@@ -764,17 +775,13 @@ async function save(quiet = false): Promise<boolean> {
   saveRefusal.value = null;
   const keys = rows.value.map((r) => r.key);
   const out = sent(read.map((r) => r.line));
-  const asSent = JSON.stringify([form, rows.value, values.value]);
+  take = keepTyped(typed, "values");
   try {
     const kept = editing.value ? await saveDraft(id.value, out) : await createDraft(out);
     if (!quiet) {
       toasts.success(t("invoices.saved"));
     }
-    if (JSON.stringify([form, rows.value, values.value]) === asSent) {
-      fill(kept);
-    } else {
-      draft.value = kept;
-    }
+    fill(kept);
     if (!editing.value) {
       id.value = kept.id;
       recent.note(`invoice:${kept.id}`);

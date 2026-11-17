@@ -396,6 +396,17 @@ describe("a new quote", () => {
     expect(value("Customer")).toBe("");
   });
 
+  it("keeps the addresses typed while the chosen customer is read", async () => {
+    const slow = pending();
+    await open("/quotes/new", { "GET /admin/customers/harbor-pine-dental": slow.answer });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Send to").setValue("ap@harborpine.example");
+    await field("Send to").trigger("keydown", { key: "Enter" });
+    slow.release(json(harbor));
+    await settle();
+    expect(chips()).toEqual(["ap@harborpine.example"]);
+  });
+
   it("says when the customer could not be read, under the field, until another is chosen", async () => {
     await open("/quotes/new", {
       "GET /admin/customers/kestrel-law": () => json({ error: "internal error", code: "internal_error" }, 500),
@@ -848,20 +859,44 @@ describe("a draft quote", () => {
     expect(notices()).toEqual(["Harbor & Pine Dental Draft saved."]);
   });
 
-  it("keeps what is typed while it is being saved, and is saved once at a time", async () => {
+  it("keeps what is typed while it is being saved, takes the rest as kept, and is saved once at a time", async () => {
     const put = pending();
     await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked, [`PUT ${QUOTE}`]: put.answer });
+    await field("Note to the customer").setValue("  Thank you. ");
     await saveButton().trigger("click");
     await flushPromises();
     expect(saveButton().attributes("disabled")).toBeDefined();
     await wrapper!.get("form").trigger("submit");
     await field("Title").setValue("Typed meanwhile");
-    put.release(json({ ...kept, title: "Kept" }));
+    put.release(json({ ...kept, title: "Kept", note: "Thank you." }));
     await settle();
     expect(asked(fetchMock).filter((a) => a === `PUT ${QUOTE}`)).toHaveLength(1);
     expect(value("Title")).toBe("Typed meanwhile");
+    expect(value("Note to the customer")).toBe("Thank you.");
     expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Kept");
     expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
+  it("keeps the lines typed and the customer chosen while it is being saved, and works out what they come to", async () => {
+    const put = pending();
+    await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked, [`PUT ${QUOTE}`]: put.answer });
+    expect(amounts()).toEqual(["$2,400.00", "$150.00/mo", "$1,240.00", "−$364.00"]);
+    await saveButton().trigger("click");
+    await field("Customer").setValue("kestrel-law");
+    await tableRows()[0]!.get('[data-part="description"]').setValue("Network setup, two floors");
+    put.release(json(kept));
+    await settle(400);
+    expect(value("Customer")).toBe("kestrel-law");
+    expect(chips()).toEqual(["billing@kestrel.example"]);
+    expect(descriptions()[0]).toBe("Network setup, two floors");
+    // Kestrel Law is billed in a currency of its own.
+    expect(amounts().map((a) => a.replace("ZZZ\u00a0", "$"))).toEqual([
+      "$2,400.00",
+      "$150.00/mo",
+      "$1,240.00",
+      "−$364.00",
+    ]);
+    expect(sent(fetchMock, WORK)).toMatchObject({ customer: "kestrel-law" });
   });
 
   it("says what the server refused under the field it names, until the field is changed", async () => {
@@ -1669,6 +1704,29 @@ describe("what approving a quote does", () => {
     failing.release(json({ error: "internal error", code: "internal_error" }, 500));
     await settle();
     expect(groups()[1]![0]).toMatch(/^\(•\) Add it to Retainer/);
+  });
+
+  it("keeps a subscription of its own chosen while the customer's are read", async () => {
+    const slow = pending();
+    const draft = {
+      ...kept,
+      monthly_as: "add" as const,
+      subscription: { id: 5, name: "Website care", monthly: 7900, charges: null },
+    };
+    await open("/quotes/QUO-2026-0093/edit", {
+      [`GET ${QUOTE}`]: draft,
+      [WORK]: worked([100_000], { monthly: 15_000 }),
+      "GET /admin/subscriptions?customer=kestrel-law&limit=100": slow.answer,
+    });
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    await pick("Start a subscription of its own");
+    slow.release(json(subscriptionList([listed(12, { name: "Retainer", currency: "ZZZ" })])));
+    await settle();
+    expect(groups()[1]!.map((o) => o.slice(0, 32))).toEqual([
+      "( ) Add it to Retainer, which be",
+      "(•) Start a subscription of its ",
+    ]);
   });
 
   it("previews the deposit under the total, and says so in the checks", async () => {

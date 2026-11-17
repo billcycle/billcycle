@@ -331,6 +331,30 @@ describe("a new invoice", () => {
     expect(linesSub()).toContain("the customer’s address sets the rate.");
   });
 
+  it("keeps the terms, the due day and the addresses set while the chosen customer is read", async () => {
+    const slow = pending();
+    await open("/invoices/new", { "GET /admin/customers/harbor-pine-dental": slow.answer });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Terms", "select").setValue("45");
+    await field("Due").setValue("2027-02-01");
+    slow.release(json(harbor));
+    await settle();
+    expect(value("Terms", "select")).toBe("45");
+    expect(value("Due")).toBe("2027-02-01");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    wrapper!.unmount();
+
+    const late = pending();
+    await open("/invoices/new", { "GET /admin/customers/harbor-pine-dental": late.answer });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Send to").setValue("ap@harborpine.example");
+    await field("Send to").trigger("keydown", { key: "Enter" });
+    late.release(json(harbor));
+    await settle();
+    expect(chips()).toEqual(["ap@harborpine.example"]);
+    expect(value("Terms", "select")).toBe("15");
+  });
+
   it("starts with the customer a customer's page asks for, and with none it cannot invoice", async () => {
     await open("/invoices/new?customer=harbor-pine-dental");
     expect(value("Customer")).toBe("harbor-pine-dental");
@@ -821,20 +845,38 @@ describe("a draft", () => {
     expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ reminders: true });
   });
 
-  it("keeps what is typed while it is being saved, and is saved once at a time", async () => {
+  it("keeps what is typed while it is being saved, takes the rest as kept, and is saved once at a time", async () => {
     const put = pending();
     await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await field("Note to the customer").setValue("  Thank you. ");
     await saveButton().trigger("click");
     await flushPromises();
     expect(saveButton().attributes("disabled")).toBeDefined();
     await wrapper!.get("form").trigger("submit");
     await field("Title").setValue("Typed meanwhile");
-    put.release(json({ ...draft, title: "Kept" }));
+    put.release(json({ ...draft, title: "Kept", note: "Thank you." }));
     await settle();
     expect(asked(fetchMock).filter((a) => a === `PUT ${DRAFT}`)).toHaveLength(1);
     expect(value("Title")).toBe("Typed meanwhile");
+    expect(value("Note to the customer")).toBe("Thank you.");
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Harbor & Pine Dental · Kept · no number until it is sent");
     expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
+  it("keeps the lines typed and the customer chosen while it is being saved, and works out what they come to", async () => {
+    const put = pending();
+    await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await field("Customer").setValue("kestrel-law");
+    await tableRows()[0]!.get('[data-part="description"]').setValue("Website care, two sites");
+    answer(fetchMock, answers({ [WORK]: worked([100_000, 62_000, -16_200]) }));
+    put.release(json(draft));
+    await settle(400);
+    expect(value("Customer")).toBe("kestrel-law");
+    expect(chips()).toEqual(["billing@kestrel.example"]);
+    expect(descriptions()).toEqual(["Website care, two sites", "Desktop workstation", "Discount"]);
+    expect(amounts()).toEqual(["$1,000.00", "$620.00", "−$162.00"]);
+    expect(sent(fetchMock, WORK)).toMatchObject({ customer: "kestrel-law" });
   });
 
   it("says what the server refused under the field it names, until the field is changed", async () => {
