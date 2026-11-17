@@ -10,6 +10,7 @@ import { useWhyNot } from "@/composables/useWhyNot";
 import { updateProfile } from "@/features/profile/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
+import { keepTyped } from "@/utils/typed";
 import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 
 // Your name and email, which you change here, the username you sign in with, which is shown and not changed, and the
@@ -41,10 +42,12 @@ const ids = {
 };
 
 // What is typed and chosen here stays until it is saved, whatever else about you changes meanwhile, as your password
-// may in its own card. Typing the password again brings the same person anew, which changes none of the three.
+// may in its own card, and what is typed while a save is on its way stays too (keepTyped). Typing the password again
+// brings the same person anew, which changes none of the three.
 const form = reactive({ name: props.me.name, email: props.me.email, zone: props.me.time_zone });
+let take = keepTyped(form);
 watch([() => props.me.name, () => props.me.email, () => props.me.time_zone], ([name, email, zone]) =>
-  Object.assign(form, { name, email, zone }),
+  take({ name, email, zone }),
 );
 const directory = computed(() => props.me.source === "directory");
 const dirty = computed(
@@ -74,11 +77,15 @@ const error = reactive({ field: "", message: "" });
 async function save(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
+  // What is sent counts as typed no more, unless it is refused.
+  const before = take;
+  take = keepTyped(form);
   try {
     const saved = await withRecent(() => updateProfile(form.name.trim(), form.email.trim(), form.zone));
     session.changed({ name: saved.name, email: saved.email, time_zone: saved.time_zone });
     toasts.success(t("profile.saved"));
   } catch (e) {
+    take = before;
     Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, toRefs } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
@@ -27,6 +27,7 @@ import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { type FieldValue, type FieldValues, heldAlike, shownValue } from "@/utils/customFields";
 import { longDay, timeOfDay } from "@/utils/dates";
+import { keepTyped } from "@/utils/typed";
 import { inSentence } from "@/utils/words";
 
 // The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
@@ -94,14 +95,16 @@ const changes = computed(
     editable.value.filter((f) => !heldAlike(f.kind, values.value[f.var], keptValues.value[f.var])).length,
 );
 
-// keep takes what the server said of the company as the way it stands, and the card's form with it. The frame's name
-// for the customer follows, so that the account card says what was saved.
+// keep takes what the server said of the company as the way it stands, and the card's form with it, but for what has
+// been typed since a save was asked for (keepTyped). The frame's name for the customer follows, so that the account card
+// says what was saved.
+const card = reactive({ ...toRefs(form), values });
+let take = keepTyped(card, "values");
 function keep(a: Account): void {
   load.data.value = a;
   kept.value = cardOf(a);
-  Object.assign(form, cardOf(a));
   keptValues.value = heldOf(a);
-  values.value = { ...keptValues.value };
+  take({ ...cardOf(a), values: heldOf(a) });
   session.renamed(a.name);
 }
 
@@ -210,6 +213,7 @@ async function save(): Promise<void> {
   busy.value = true;
   saveError.value = "";
   refused.value = null;
+  take = keepTyped(card, "values");
   try {
     const typed = Object.fromEntries(FIELDS.map((f) => [f, tidy(form[f])])) as unknown as CompanyCard;
     const parts = new Set(FIELDS.filter((f) => typed[f] !== tidy(kept.value[f])).map((f) => PART[f]));

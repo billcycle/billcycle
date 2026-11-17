@@ -205,6 +205,28 @@ describe("Your profile", () => {
     expect(saves(w).disabled).toBe(false);
   });
 
+  it("keeps a name typed while the last is saved, still to be saved, and takes the rest as saved", async () => {
+    const late = held();
+    const w = await open(sam, "/profile", { "PATCH /admin/profile": late.answer });
+    await field(w, "Name").setValue("Samantha");
+    await field(w, "Email").setValue(" samantha@harborpine.example ");
+    await details(w).trigger("submit");
+    await field(w, "Name").setValue("Samantha Ortiz");
+    await late.give({ ...sam, name: "Samantha", email: "samantha@harborpine.example" });
+    expect(field(w, "Name").element.value).toBe("Samantha Ortiz");
+    expect(field(w, "Email").element.value).toBe("samantha@harborpine.example");
+    expect(saves(w).disabled).toBe(false);
+  });
+
+  it("leaves what is typed in the details as it is while anything else of the profile changes", async () => {
+    const w = await open(sam);
+    await field(w, "Name").setValue("Samantha Ortiz");
+    useAdminSessionStore().changed({ password_changed_at: "2026-12-08T17:00:00Z", email: "sam@harborpine.example" });
+    await flushPromises();
+    expect(field(w, "Name").element.value).toBe("Samantha Ortiz");
+    expect(field(w, "Email").element.value).toBe("sam@harborpine.example");
+  });
+
   it("says under the details what else kept them from being saved", async () => {
     const w = await open(sam, "/profile", { "PATCH /admin/profile": failing });
     await field(w, "Name").setValue("Samantha Ortiz");

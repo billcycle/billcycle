@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Account, AccountField } from "@/features/portal-account/api";
@@ -546,6 +546,31 @@ describe("the business's own fields", () => {
     expect(foot(w).text()).toBe("Saved today at 10:32 AM");
     expect(input(w, "po_contact").get<HTMLInputElement>("input").element.value).toBe("Ines Duarte");
     expect(box(w)).toContain("PO contact: Ines Duarte");
+  });
+
+  it("keeps what is typed while the card is saved, still to be saved, and takes the rest as kept", async () => {
+    const late = held();
+    const w = await open({ ...harbor, fields: shown }, { "PUT /portal/account/company": late.answer });
+    await field(w, "pa-name").setValue(" Harbor &  Pine");
+    await input(w, "po_contact").get("input").setValue("Ines ");
+    await w.get("form").trigger("submit");
+    await field(w, "pa-phone").setValue("(207) 555-0100");
+    await input(w, "po_required").get("select").setValue("yes");
+    await late.give({
+      ...harbor,
+      name: "Harbor & Pine",
+      fields: shown.map((f) => (f.var === "po_contact" ? { ...f, value: "Ines" } : f)),
+    });
+    expect(["pa-name", "pa-phone"].map((id) => field(w, id).element.value)).toEqual([
+      "Harbor & Pine",
+      "(207) 555-0100",
+    ]);
+    expect(input(w, "po_contact").get<HTMLInputElement>("input").element.value).toBe("Ines");
+    expect(input(w, "po_required").get<HTMLSelectElement>("select").element.value).toBe("yes");
+    expect(foot(w).text()).toBe("2 changes not saved yet");
+    await buttons(w)[0]!.trigger("click");
+    expect(field(w, "pa-phone").element.value).toBe("(207) 555-0186");
+    expect(foot(w).text()).toMatch(/^Saved today at /);
   });
 
   it("sends what holds nothing as nothing, and asks for what the answer says it may change", async () => {
