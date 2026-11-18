@@ -633,6 +633,22 @@ describe("a new subscription", () => {
     expect(save().attributes("disabled")).toBeUndefined();
   });
 
+  it("takes the terms of the customer chosen, unless others are set while they are read", async () => {
+    for (const set of ["7", ""]) {
+      const reading = held();
+      await open("/subscriptions/new", { "GET /admin/customers/kestrel-law": reading.answer });
+      await field("Customer").setValue("kestrel-law");
+      if (set) {
+        await field("Payment terms").setValue(set);
+      }
+      reading.release(json(kestrel));
+      await settle();
+      expect(value("Payment terms")).toBe(set || "30");
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
   it("waits for a price that cannot be read, said under it already, before saving", async () => {
     await open("/subscriptions/new");
     await typeLine(0, "Website care", "nine fifty");

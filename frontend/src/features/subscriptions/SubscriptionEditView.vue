@@ -226,7 +226,8 @@ async function readCustomer(slug: string): Promise<Customer | null> {
   }
 }
 
-// choose is a customer chosen: their invoices are priced in their currency, on their terms.
+// choose is a customer chosen: their invoices are priced in their currency, on their terms, but for terms chosen while
+// they were being read.
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
@@ -237,10 +238,11 @@ async function choose(slug: string): Promise<void> {
     form.chargeItself = false;
     return;
   }
+  const takeTheirs = keepTyped(form);
   void readAutopay(slug, !editing.value);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
-    form.termsDays = c.terms_days;
+    takeTheirs({ termsDays: c.terms_days });
   }
 }
 
