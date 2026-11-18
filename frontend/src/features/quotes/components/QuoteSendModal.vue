@@ -90,10 +90,13 @@ const note = computed(() => {
   return session.can("invoices.send") ? answers : `${answers} ${t("quotes.sending.noteReads")}`;
 });
 
-// Each time it opens, the window starts again from the email as the template writes it.
+// Each time it opens, the window starts again from the email as the template writes it. What comes of an email asked
+// for by an opening before this one, which was closed while it was being read, is not this one's.
+let opening = 0;
 watch(
   open,
   async (now) => {
+    const mine = ++opening;
     if (!now) {
       return;
     }
@@ -102,7 +105,7 @@ watch(
     refusal.value = null;
     try {
       const e = await props.load();
-      if (open.value) {
+      if (mine === opening) {
         Object.assign(form, {
           to: [...e.to],
           subject: e.subject,
@@ -113,7 +116,9 @@ watch(
         loaded.value = true;
       }
     } catch (e) {
-      loadError.value = errorMessage(e);
+      if (mine === opening) {
+        loadError.value = errorMessage(e);
+      }
     }
   },
   { immediate: true },

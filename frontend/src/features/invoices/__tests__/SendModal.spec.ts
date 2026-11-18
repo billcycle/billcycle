@@ -25,6 +25,11 @@ const email: Email = {
   paying: [],
   credit: 0,
 };
+// Read is an email being read, for the test to end.
+interface Read {
+  resolve: (e: Email) => void;
+  reject: (e: Error) => void;
+}
 const refused = (message: string, field?: string) =>
   new ApiError(422, message, "validation", field === undefined ? {} : { field });
 
@@ -368,6 +373,27 @@ describe("the send window", () => {
     release(email);
     await flushPromises();
     expect(win().find("textarea").exists()).toBe(false);
+  });
+
+  it.each([
+    ["comes", (read: Read) => read.resolve({ ...email, subject: "As it was" })],
+    ["cannot be read", (read: Read) => read.reject(refused("Too late."))],
+  ])("leaves what is typed once opened again when the email of the opening before %s", async (_, end) => {
+    const reads: Read[] = [];
+    const { w } = await open({ load: () => new Promise((resolve, reject) => reads.push({ resolve, reject })) });
+    const hidden = once(win().element, "hidden.bs.modal");
+    await w.setProps({ open: false });
+    await hidden;
+    const shown = once(win().element, "shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    reads[1]!.resolve(email);
+    await flushPromises();
+    await subject().setValue("Changed");
+    end(reads[0]!);
+    await flushPromises();
+    expect(subject().element.value).toBe("Changed");
+    expect(win().text()).not.toContain("Too late.");
   });
 });
 

@@ -30,6 +30,11 @@ const email: QuoteEmail = {
 // alone.
 const billing: Staff = { ...sam, role: "billing", permissions: ["customers.read", "quotes.send", "invoices.send"] };
 const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "quotes.send"] };
+// Read is an email being read, for the test to end.
+interface Read {
+  resolve: (e: QuoteEmail) => void;
+  reject: (e: Error) => void;
+}
 const refused = (message: string, field?: string) =>
   new ApiError(422, message, "validation", field === undefined ? {} : { field });
 
@@ -278,5 +283,26 @@ describe("the quote's send window", () => {
     await flushPromises();
     expect(chips()).toEqual([]);
     expect(w.emitted("sent")).toBeUndefined();
+  });
+
+  it.each([
+    ["comes", (read: Read) => read.resolve({ ...email, subject: "As it was" })],
+    ["cannot be read", (read: Read) => read.reject(refused("Too late."))],
+  ])("leaves what is typed once opened again when the email of the opening before %s", async (_, end) => {
+    const reads: Read[] = [];
+    const { w } = await open({ load: () => new Promise((resolve, reject) => reads.push({ resolve, reject })) });
+    const hidden = once(win().element, "hidden.bs.modal");
+    await w.setProps({ open: false });
+    await hidden;
+    const shown = once(win().element, "shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    reads[1]!.resolve(email);
+    await flushPromises();
+    await labelled("Subject").setValue("Changed");
+    end(reads[0]!);
+    await flushPromises();
+    expect(labelled("Subject").element.value).toBe("Changed");
+    expect(win().text()).not.toContain("Too late.");
   });
 });
