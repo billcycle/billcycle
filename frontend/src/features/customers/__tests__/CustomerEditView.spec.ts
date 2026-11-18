@@ -1008,6 +1008,80 @@ describe("the form for a customer being changed", () => {
   });
 });
 
+describe("what is typed while the form is being saved", () => {
+  const EDIT = "/customers/harbor-pine-dental/edit";
+  const PUT = `PUT ${HARBOR}`;
+  const at = (router: Router) => router.currentRoute.value.fullPath;
+
+  it("stays on the form, still to be saved, with the rest as the server keeps it", async () => {
+    const first = held();
+    const router = await open(EDIT, admin, { [PUT]: first.answer });
+    await field("Company name").setValue(" Harbor  Dental ");
+    await save().trigger("click");
+    await field("Phone").setValue("555 0199");
+    await first.give({ ...harbor, name: "Harbor Dental", phone: "555 0100" });
+    expect(at(router)).toBe(EDIT);
+    expect(field("Company name").element.value).toBe("Harbor Dental");
+    expect(field("Phone").element.value).toBe("555 0199");
+    expect(wrapper!.get("h1").text()).toContain("Harbor Dental");
+    expect(notices()).toEqual(["Saved Harbor Dental. What you changed since is not saved yet."]);
+
+    answer(fetchMock, answers({ [PUT]: { ...harbor, name: "Harbor Dental", phone: "555 0199" } }));
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, PUT)).toMatchObject({ name: "Harbor Dental", phone: "555 0199" });
+    expect(at(router)).toBe("/customers/harbor-pine-dental");
+    expect(notices()).toEqual([
+      "Saved Harbor Dental. What you changed since is not saved yet.",
+      "Saved Harbor Dental.",
+    ]);
+  });
+
+  it("keeps a customer just added on their own form, so that they are not added twice", async () => {
+    const adding = held();
+    const router = await open("/customers/new", admin, { "POST /admin/customers": adding.answer });
+    await field("Company name").setValue(harbor.name);
+    await field("Email").setValue(harbor.email);
+    await save().trigger("click");
+    await field("Phone").setValue("555 0199");
+    expect(asked(fetchMock)).not.toContain(ACCOUNT);
+    await adding.give(json({ ...harbor, phone: "" }, 201));
+    expect(at(router)).toBe(EDIT);
+    expect(field("Phone").element.value).toBe("555 0199");
+    expect(wrapper!.get("h1").text()).toContain(harbor.name);
+    expect(notices()).toEqual([`Added ${harbor.name}. What you changed since is not saved yet.`]);
+    expect(asked(fetchMock)).toEqual(expect.arrayContaining([ACCOUNT, AUTOPAY]));
+
+    answer(fetchMock, answers({ [PUT]: harbor }));
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, PUT)).toMatchObject({ name: harbor.name, phone: "555 0199" });
+    expect(asked(fetchMock).filter((a) => a === "POST /admin/customers")).toHaveLength(1);
+    expect(at(router)).toBe("/customers/harbor-pine-dental");
+  });
+
+  it("asks what a new address pays, and leaves the one just saved as it was read", async () => {
+    const PLACE = "GET /admin/taxes/place";
+    const placed = () => asked(fetchMock).filter((a) => a.startsWith(PLACE)).length;
+    const tax: Tax = { by: "location", rates: [], none: "no_rate" };
+    for (const [label, more] of [
+      ["Phone", 0],
+      ["City", 1],
+    ] as const) {
+      const saving = held();
+      await open(EDIT, admin, { [PUT]: saving.answer, [`GET ${HARBOR}`]: { ...harbor, tax } });
+      const before = placed();
+      await save().trigger("click");
+      await field(label).setValue("Bangor");
+      await saving.give({ ...harbor, tax });
+      expect(placed() - before).toBe(more);
+      wrapper!.unmount();
+      wrapper = null;
+      fetchMock.mockClear();
+    }
+  });
+});
+
 describe("the form's sales tax", () => {
   const group = () => wrapper!.get("[role=radiogroup]");
   // said is what each choice says: its label, then the line under it.

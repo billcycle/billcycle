@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, toRefs, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -54,6 +54,7 @@ import { type FieldValues, needsWords } from "@/utils/customFields";
 import { monthAndYear, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
+import { keepTyped } from "@/utils/typed";
 
 // Adding a customer, at /customers/new, or changing one, at /customers/{slug}/edit: who they are and how they are
 // billed, with what saving does beside it. Only the name and the email are needed. A name or an email another customer
@@ -138,8 +139,9 @@ const ids = {
   inviteHelp: useId(),
 };
 
-const slug = String(route.params.slug ?? "");
-const editing = slug !== "";
+// The customer being changed, "" for a new one until they are added.
+const slug = ref(String(route.params.slug ?? ""));
+const editing = computed(() => slug.value !== "");
 
 const blank = () => ({
   name: "",
@@ -199,12 +201,12 @@ const fieldHelp = computed(() =>
   ),
 );
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
-const customer = useLoad(() => router.orNotFound(getCustomer(slug)));
+const customer = useLoad(() => router.orNotFound(getCustomer(slug.value)));
 const c = computed(() => customer.data.value);
 // The form is drawn once what it offers has been read, with the custom fields, and, for a customer being changed, the
 // customer.
 const ready = computed(
-  () => choices.data.value !== null && customFields.data.value !== null && (!editing || c.value !== null),
+  () => choices.data.value !== null && customFields.data.value !== null && (!editing.value || c.value !== null),
 );
 const loadError = computed(() => choices.error.value || customFields.error.value || customer.error.value);
 
@@ -213,16 +215,22 @@ const loadError = computed(() => choices.error.value || customFields.error.value
 const { clashes } = useClashCheck(() => ({
   name: form.name,
   email: form.email,
-  except: editing ? slug : undefined,
+  except: editing.value ? slug.value : undefined,
 }));
 const error = reactive({ field: "", message: "" });
 const busy = ref(false);
 
-// fill puts a customer in the form as they are kept. Invoices that go to the email alone show no recipients, so that
-// they follow the email when it is changed; the server keeps the email as the one recipient when none is given.
-function fill(x: Customer): void {
+// typed is all that is typed and chosen, the form with the certificate's copy and the business's own fields, and take
+// puts what the server kept of it in it, but for what has been typed since that was asked for (keepTyped).
+const typed = reactive({ ...toRefs(form), copy, values });
+let take = keepTyped(typed, "values");
+
+// fill puts a customer in the form as they are kept, and gives the fields that keep what has been typed since. Invoices
+// that go to the email alone show no recipients, so that they follow the email when it is changed; the server keeps the
+// email as the one recipient when none is given.
+function fill(x: Customer): string[] {
   const toEmailAlone = x.send_to.length === 1 && x.send_to[0]!.toLowerCase() === x.email.toLowerCase();
-  Object.assign(form, {
+  const since = take({
     name: x.name,
     contact: x.contact,
     email: x.email,
@@ -244,17 +252,19 @@ function fill(x: Customer): void {
     reminders: x.reminders,
     lateFees: x.late_fees,
     fees: x.fees,
+    copy: x.exemption_copy ?? null,
+    values: { ...x.fields },
   });
-  copy.value = x.exemption_copy ?? null;
-  values.value = { ...x.fields };
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
-  // is asked for, as a new customer's is.
-  if (x.tax && x.tax.none !== "exempt") {
+  // is asked for, as a new customer's is, and as an address typed since is.
+  const elsewhere = since.some((name) => ["country", "region", "city"].includes(name));
+  if (x.tax && x.tax.none !== "exempt" && !elsewhere) {
     place.value = x.tax;
     asked = placeKey();
   } else {
     askPlace();
   }
+  return since;
 }
 
 // A new customer starts with what the business bills in and writes in, its terms for new customers, and the country
@@ -281,36 +291,48 @@ function browserCountry(): string {
 
 // Their autopay, for Billing and the side card. It is read beside the customer and not waited for, as the form is
 // whole without it.
-const autopay = useLoad(() => getAutopay(slug));
+const autopay = useLoad(() => getAutopay(slug.value));
 // Where they stand, for the side card's balance, read beside the customer and not waited for, as autopay is.
-const account = useLoad(() => getAccount(slug));
+const account = useLoad(() => getAccount(slug.value));
 
 // The form is filled once what it offers has been read, with the customer when it changes one.
 async function start(): Promise<void> {
-  if (editing) {
+  if (editing.value) {
     void autopay.load();
     void account.load();
   }
-  await Promise.all([choices.load(), customFields.load(), editing ? customer.load() : undefined]);
+  await Promise.all([choices.load(), customFields.load(), editing.value ? customer.load() : undefined]);
   if (c.value) {
     fill(c.value);
-  } else if (!editing && choices.data.value) {
+  } else if (!editing.value && choices.data.value) {
     startNew();
   }
 }
 void start();
 
 // ---- what the page says of itself
-usePageTitle(() => (editing ? (c.value ? t("customers.editTitle", { name: c.value.name }) : "") : t("customers.new")));
-usePageCrumb(() => (editing ? t("customers.edit") : ""));
+usePageTitle(() =>
+  editing.value ? (c.value ? t("customers.editTitle", { name: c.value.name }) : "") : t("customers.new"),
+);
+usePageCrumb(() => (editing.value ? t("customers.edit") : ""));
 usePageTrail(() =>
-  editing && c.value ? [{ words: c.value.name, to: { name: "admin-customer", params: { slug: c.value.slug } } }] : [],
+  editing.value && c.value
+    ? [{ words: c.value.name, to: { name: "admin-customer", params: { slug: c.value.slug } } }]
+    : [],
 );
-const title = computed(() => (editing ? t("customers.editTitle", { name: c.value?.name ?? "" }) : t("customers.new")));
+const title = computed(() =>
+  editing.value ? t("customers.editTitle", { name: c.value?.name ?? "" }) : t("customers.new"),
+);
 const sub = computed(() =>
-  editing ? (c.value ? t("customers.editSub", { date: monthAndYear(c.value.since) }) : "") : t("customers.newSub"),
+  editing.value
+    ? c.value
+      ? t("customers.editSub", { date: monthAndYear(c.value.since) })
+      : ""
+    : t("customers.newSub"),
 );
-const cancelTo = computed(() => (editing ? { name: "admin-customer", params: { slug } } : { name: "admin-customers" }));
+const cancelTo = computed(() =>
+  editing.value ? { name: "admin-customer", params: { slug: slug.value } } : { name: "admin-customers" },
+);
 
 const nameClash = computed(() => clashes.value.find((x) => x.field === "name"));
 const emailClash = computed(() => clashes.value.find((x) => x.field === "email"));
@@ -344,7 +366,7 @@ const currencyFixed = computed(() => !o.value?.choose);
 // says fix it, or "" while nothing does. The field then shows it as it is, as the drawing has it, since nothing billed or
 // paid is converted.
 const currencyKept = computed(() => {
-  const by = editing ? c.value?.fixed : undefined;
+  const by = editing.value ? c.value?.fixed : undefined;
   if (!by) {
     return "";
   }
@@ -543,7 +565,7 @@ function sent(): CustomerForm {
     late_fees: form.lateFees,
     fees: form.fees,
     // Only a new customer's contact is invited by saving; one saved already is sent a link from the portal's card.
-    invite: editing ? undefined : form.invite,
+    invite: editing.value ? undefined : form.invite,
     // Every field, an empty one as nothing, which empties it.
     fields: Object.fromEntries(
       ownFields.value.map((f) => [f.var, values.value[f.var] ?? (f.kind === "several_of" ? [] : "")]),
@@ -551,13 +573,32 @@ function sent(): CustomerForm {
   };
 }
 
+// save keeps the customer and goes to their page, unless more has been typed since it was asked for: that is still to be
+// saved, so the form stays with it, and says why. It is then the customer's own form, for one just added too, whom
+// another save changes.
 async function save(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
+  take = keepTyped(typed, "values");
+  const adding = !editing.value;
   try {
-    const saved = editing ? await saveCustomer(slug, sent()) : await addCustomer(sent());
-    toasts.success(t(editing ? "customers.saved" : "customers.added", { name: saved.name }));
-    await router.push({ name: "admin-customer", params: { slug: saved.slug } });
+    const saved = adding ? await addCustomer(sent()) : await saveCustomer(slug.value, sent());
+    const more = fill(saved).length > 0;
+    toasts.success(
+      t(adding ? "customers.added" : "customers.saved", { name: saved.name }),
+      more ? t("toasts.typedSince") : undefined,
+    );
+    if (!more) {
+      await router.push({ name: "admin-customer", params: { slug: saved.slug } });
+      return;
+    }
+    customer.data.value = saved;
+    slug.value = saved.slug;
+    if (adding) {
+      void autopay.load();
+      void account.load();
+      await router.become({ name: "admin-customer-edit", params: { slug: saved.slug } });
+    }
   } catch (e) {
     const message = whyNot(e);
     if (isRefusal(e, "conflict") && Array.isArray(e.details.clashes)) {
@@ -572,12 +613,12 @@ async function save(): Promise<void> {
 
 // ---- archiving, and bringing back
 const archiving = useAction(async () => {
-  const archived = await archiveCustomer(slug);
+  const archived = await archiveCustomer(slug.value);
   toasts.success(t("customers.archivedToast", { name: archived.name }), t("customers.archivedToastMore"));
   await router.push({ name: "admin-customer", params: { slug: archived.slug } });
 });
 const restoring = useAction(async () => {
-  const restored = await restoreCustomer(slug);
+  const restored = await restoreCustomer(slug.value);
   customer.data.value = restored;
   toasts.success(t("customers.restored", { name: restored.name }));
 });
@@ -639,7 +680,7 @@ const portalLine = computed(() => {
   return [x.contact.trim() ? x.email : "", how, standing].filter(Boolean).join(" · ");
 });
 const linking = useAction(async () => {
-  const updated = await sendSignInLink(slug);
+  const updated = await sendSignInLink(slug.value);
   customer.data.value = updated;
   toasts.success(t("customers.portal.sent", { email: updated.email, length: lengths.linkFor.value }));
 });
@@ -684,7 +725,7 @@ const autopayBody = computed(() => {
 const autopayOff = computed(() => {
   const a = autopay.data.value;
   const pal = a?.kinds.includes("paypal") ? "PayPal" : "";
-  return t((a?.codes ?? !editing) ? `customers.autopay.formOffCode${pal}` : `customers.autopay.formOff${pal}`);
+  return t((a?.codes ?? !editing.value) ? `customers.autopay.formOffCode${pal}` : `customers.autopay.formOff${pal}`);
 });
 const autopaySide = computed(() => {
   const a = autopay.data.value!;

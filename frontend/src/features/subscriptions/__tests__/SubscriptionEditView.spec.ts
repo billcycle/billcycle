@@ -885,6 +885,73 @@ describe("changing a subscription", () => {
   });
 });
 
+describe("what is typed while a subscription is being saved", () => {
+  const PUT = `PUT ${ONE}`;
+  const POST = "POST /admin/subscriptions";
+  const at = (router: Router) => router.currentRoute.value.fullPath;
+
+  it("stays in the editor, still to be saved, with the rest as the server keeps it", async () => {
+    const saving = held();
+    const router = await open("/subscriptions/7/edit", { [PUT]: saving.answer, [WORK]: worked([95_000]) });
+    await field("Name").setValue(" Website  care, yearly ");
+    await save().trigger("click");
+    await field(NOTE).setValue("Thank you.");
+    await named("Unit").setValue("years");
+    saving.release(json({ ...subscription(), name: "Website care, yearly", note: "" }));
+    await settle();
+    expect(at(router)).toBe("/subscriptions/7/edit");
+    expect([value("Name"), value(NOTE), named("Unit").element.value]).toEqual([
+      "Website care, yearly",
+      "Thank you.",
+      "years",
+    ]);
+    // What its line comes to is as it was kept, and the next runs wait for the schedule typed since to be worked out.
+    expect(amounts()).toEqual(["$950.00"]);
+    expect(card("The next three")!.find(".card-body p").exists()).toBe(true);
+    expect(wrapper!.get("h1").text()).toContain("Website care, yearly");
+    expect(notices()).toEqual(["Subscription saved What you changed since is not saved yet."]);
+
+    answer(fetchMock, answers({ [PUT]: subscription() }));
+    await save().trigger("click");
+    await settle();
+    expect(sent(fetchMock, PUT)).toMatchObject({ note: "Thank you.", every_unit: "years" });
+    expect(at(router)).toBe("/subscriptions/7");
+  });
+
+  it("keeps a line typed in since as it is typed", async () => {
+    const saving = held();
+    await open("/subscriptions/7/edit", { [PUT]: saving.answer, [WORK]: worked([95_000]) });
+    await save().trigger("click");
+    await typeLine(0, "Website care and hosting", "1200");
+    saving.release(json(subscription()));
+    await settle();
+    const description = tableRows()[0]!.get<HTMLTextAreaElement>('[data-part="description"]');
+    expect(description.element.value).toBe("Website care and hosting");
+    expect(save().attributes("disabled")).toBeUndefined();
+  });
+
+  it("goes on with one just made as its own, so that it is not made twice", async () => {
+    const making = held();
+    const router = await open("/subscriptions/new?customer=harbor-pine-dental", { [POST]: making.answer });
+    await field("Name").setValue("Website care");
+    await typeLine(0, "Website care, {month} {year}", "950");
+    await save().trigger("click");
+    await field(NOTE).setValue("Thank you.");
+    making.release(json(subscription(), 201));
+    await settle();
+    expect(at(router)).toBe("/subscriptions/7/edit");
+    expect(value(NOTE)).toBe("Thank you.");
+    expect(wrapper!.get("h1").text()).toBe("Website careScheduled");
+
+    answer(fetchMock, answers({ [PUT]: subscription() }));
+    await save().trigger("click");
+    await settle();
+    expect(sent(fetchMock, PUT)).toMatchObject({ name: "Website care", note: "Thank you." });
+    expect(asked(fetchMock).filter((a) => a === POST)).toHaveLength(1);
+    expect(at(router)).toBe("/subscriptions/7");
+  });
+});
+
 describe("charging a subscription by itself", () => {
   const charge = () => field("Charge by itself").element as HTMLInputElement;
   // The switch by its label, which names the method autopay charges once it is on.

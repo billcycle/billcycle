@@ -22,6 +22,8 @@ export const en = {
   },
   toasts: {
     dismiss: "Dismiss",
+    // Under a notice that something was saved, where the page stays for what was typed as it was being saved.
+    typedSince: "What you changed since is not saved yet.",
   },
   modal: {
     close: "Close",

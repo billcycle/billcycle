@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, toRefs, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -33,7 +33,6 @@ import {
   type Run,
   type Subscription,
   type SubscriptionForm,
-  type SubscriptionPage,
   type Unit,
   type Worked,
 } from "@/features/subscriptions/api";
@@ -41,6 +40,7 @@ import { useSubscriptionWords } from "@/features/subscriptions/composables/useSu
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndYear, longDay, monthName } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { keepTyped } from "@/utils/typed";
 import { every } from "@/utils/ways";
 
 // Setting up a subscription, at /subscriptions/new, or changing one, at /subscriptions/{id}/edit: who it bills and
@@ -93,8 +93,9 @@ const ids = {
   note: useId(),
 };
 
-const id = route.name === "admin-subscription-edit" ? Number(route.params.id) : 0;
-const editing = id > 0;
+// The subscription being changed, 0 for a new one until it is made.
+const id = ref(route.name === "admin-subscription-edit" ? Number(route.params.id) : 0);
+const editing = computed(() => id.value > 0);
 
 const choices = useLoad(() => getChoices());
 // The subscription as it was last kept, which the head says; null for a new one, and while it is read. Its page counts
@@ -102,7 +103,7 @@ const choices = useLoad(() => getChoices());
 const kept = ref<Subscription | null>(null);
 const issuedThisYear = ref(0);
 const loadError = ref("");
-const ready = computed(() => choices.data.value !== null && (!editing || kept.value !== null));
+const ready = computed(() => choices.data.value !== null && (!editing.value || kept.value !== null));
 // Once it has made an invoice its customer and start stay as they are; once ended, nothing changes.
 const started = computed(() => kept.value !== null && kept.value.status !== "scheduled");
 const ended = computed(() => kept.value?.status === "ended");
@@ -125,6 +126,10 @@ const form = reactive({
   note: "",
 });
 const rows = ref<Row[]>([]);
+// typed is all that is typed in, the form with its lines, and take puts what the server kept of it in it, but for what
+// has been typed since that was asked for (keepTyped).
+const typed = reactive({ ...toRefs(form), rows });
+let take = keepTyped(typed);
 // The chosen customer, as their page has them: who each invoice goes to, and the currency it is priced in.
 const chosen = ref<Customer | null>(null);
 const customerError = ref("");
@@ -170,11 +175,11 @@ function startNew(): void {
 }
 
 // fill puts a subscription in the form as it was kept, with what it was kept with as worked out until the server has
-// worked it out again.
-function fill(s: SubscriptionPage): void {
+// worked it out again, and gives the fields that keep what has been typed since.
+function fill(s: Subscription): string[] {
   kept.value = s;
-  issuedThisYear.value = s.this_year.count;
-  Object.assign(form, {
+  const lines = s.lines.map((l) => rowOf(l, s.currency, locale.value));
+  const since = take({
     customer: s.customer.slug,
     name: s.name,
     everyCount: String(s.every_count),
@@ -188,17 +193,21 @@ function fill(s: SubscriptionPage): void {
     sendItself: s.send_itself,
     chargeItself: s.charge_itself,
     note: s.note,
+    rows: lines.length > 0 ? lines : [blankRow(locale.value)],
   });
-  rows.value = s.lines.length > 0 ? s.lines.map((l) => rowOf(l, s.currency, locale.value)) : [blankRow(locale.value)];
-  worked.value = { lines: s.lines.map((l) => l.amount), amount: s.amount, next: s.next };
-  workedKeys.value = s.lines.length > 0 ? rows.value.map((r) => r.key) : [];
-  workedPlan.value = JSON.stringify(plan.value);
-  if (chosen.value?.slug !== s.customer.slug) {
+  if (!since.includes("rows")) {
+    worked.value = { lines: s.lines.map((l) => l.amount), amount: s.amount, next: s.next };
+    workedKeys.value = lines.map((r) => r.key);
+    // Its next runs are those of the schedule it was kept with, which may be what has been typed in since.
+    workedPlan.value = since.length === 0 ? JSON.stringify(plan.value) : "";
+  }
+  if (form.customer === s.customer.slug && chosen.value?.slug !== s.customer.slug) {
     chosen.value = null;
     autopay.value = null;
     void readCustomer(s.customer.slug);
     void readAutopay(s.customer.slug, false);
   }
+  return since;
 }
 
 async function readCustomer(slug: string): Promise<Customer | null> {
@@ -228,7 +237,7 @@ async function choose(slug: string): Promise<void> {
     form.chargeItself = false;
     return;
   }
-  void readAutopay(slug, !editing);
+  void readAutopay(slug, !editing.value);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
     form.termsDays = c.terms_days;
@@ -267,11 +276,11 @@ async function readAutopay(slug: string, fresh: boolean): Promise<void> {
 const session = useAdminSessionStore();
 const byCode = computed(() => autopay.value?.status === "off" && autopay.value.codes && session.can("autopay.turn_on"));
 const byLink = computed(
-  () => autopay.value?.status === "off" && editing && !ended.value && session.can("autopay.turn_on"),
+  () => autopay.value?.status === "off" && editing.value && !ended.value && session.can("autopay.turn_on"),
 );
 const link = useAction(
   async () => {
-    const sent = await sendAutopayLink(form.customer, id);
+    const sent = await sendAutopayLink(form.customer, id.value);
     toasts.success(t("subscriptions.editor.linkSent", { to: sent.sent_to }));
   },
   { seen: false },
@@ -606,8 +615,10 @@ function sent(lines: Line[]): SubscriptionForm {
   };
 }
 
-// save keeps the subscription and goes to its page. A number on a line that cannot be read is said under it already,
-// and the save waits until it is changed.
+// save keeps the subscription and goes to its page, unless more has been typed since it was asked for: that is still to
+// be saved, so the editor stays with it, and says why. It is then the subscription's own, for one just made too, which
+// another save changes. A number on a line that cannot be read is said under it already, and the save waits until it is
+// changed.
 async function save(): Promise<void> {
   const read = rows.value.map((r) => readRow(r, currency.value, locale.value));
   if (busy.value || !ready.value || ended.value || read.some((r) => r.unread.length > 0)) {
@@ -616,11 +627,24 @@ async function save(): Promise<void> {
   busy.value = true;
   saveRefusal.value = null;
   const keys = rows.value.map((r) => r.key);
+  take = keepTyped(typed);
+  const making = !editing.value;
   try {
     const out = sent(read.map((r) => r.line));
-    const done = editing ? await saveSubscription(id, out) : await createSubscription(out);
-    toasts.success(editing ? t("subscriptions.editor.saved") : t("subscriptions.editor.made"));
-    await router.push({ name: "admin-subscription", params: { id: String(done.id) } });
+    const done = making ? await createSubscription(out) : await saveSubscription(id.value, out);
+    const more = fill(done).length > 0;
+    toasts.success(
+      t(making ? "subscriptions.editor.made" : "subscriptions.editor.saved"),
+      more ? t("toasts.typedSince") : undefined,
+    );
+    if (!more) {
+      await router.push({ name: "admin-subscription", params: { id: String(done.id) } });
+      return;
+    }
+    id.value = done.id;
+    if (making) {
+      await router.become({ name: "admin-subscription-edit", params: { id: String(done.id) } });
+    }
   } catch (e) {
     whyNot(e);
     saveRefusal.value = refusalOf(e, keys);
@@ -634,11 +658,11 @@ async function save(): Promise<void> {
 }
 
 // ---- what the page says
-const heading = computed(() => (editing ? (kept.value?.name ?? "") : t("subscriptions.newTitle")));
+const heading = computed(() => (editing.value ? (kept.value?.name ?? "") : t("subscriptions.newTitle")));
 usePageTitle(heading);
-usePageCrumb(() => (editing ? (kept.value?.customer.name ?? "") : t("subscriptions.editor.newCrumb")));
+usePageCrumb(() => (editing.value ? (kept.value?.customer.name ?? "") : t("subscriptions.editor.newCrumb")));
 const back = computed(() =>
-  editing ? { name: "admin-subscription", params: { id: String(id) } } : { name: "admin-subscriptions" },
+  editing.value ? { name: "admin-subscription", params: { id: String(id.value) } } : { name: "admin-subscriptions" },
 );
 
 // The lines card's example of {month} and {year} filled in, from its first run.
@@ -674,7 +698,7 @@ function what(run: Run): string {
 // This runs as the page is set up, so it comes after everything it touches.
 async function start(): Promise<void> {
   await choices.load();
-  if (!editing) {
+  if (!editing.value) {
     if (choices.data.value) {
       startNew();
     }
@@ -682,8 +706,9 @@ async function start(): Promise<void> {
   }
   try {
     // A subscription nobody has is the not-found page, at the address asked for.
-    const s = await router.orNotFound(getSubscription(id));
+    const s = await router.orNotFound(getSubscription(id.value));
     if (s) {
+      issuedThisYear.value = s.this_year.count;
       fill(s);
     }
   } catch (e) {
