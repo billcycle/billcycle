@@ -6,7 +6,7 @@ import { harbor } from "@/features/customers/__tests__/customers";
 import { choices } from "@/features/invoices/__tests__/invoices";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
-import { firstStart, useBusinessStore } from "@/stores/business";
+import { firstStart, useBusinessStore, type Portal } from "@/stores/business";
 
 const line = (more: Partial<SheetQuoteLine>): SheetQuoteLine => ({
   kind: "item",
@@ -297,6 +297,38 @@ describe("a quote as the customer reads it", () => {
     );
     expect(texts(sheet({ status: "expired" }), ".bc-sheet-notes > div")[0]).toMatch(/^Expired/);
     useBusinessStore().facts = null;
+  });
+
+  it("says only the ways Settings › Customer portal lets one waiting be answered", () => {
+    const store = useBusinessStore();
+    const noted = (portal: Partial<Portal>, email = "billing@fjord.example"): string | undefined => {
+      store.facts = {
+        name: "Fjord Works",
+        email,
+        phone: "",
+        version: "1.0.0",
+        site: "billing.fjord.example",
+        time_zone: "",
+        brand: null,
+        portal: { ...firstStart, ...portal },
+        notice: "",
+        can_pay: false,
+      };
+      const pending = { ...quote, status: "pending", one_time_as: "later" } as const;
+      const props = { quote: pending, business: { ...choices.business, email }, customer: harbor, showRates: false };
+      return texts(mount(QuoteSheet, { props }), ".bc-sheet-notes > div")[0];
+    };
+    expect(noted({ approve: false })).toBe(
+      "ApprovingApprove or decline online with the link in your email. Approving starts the work.",
+    );
+    expect(noted({ approve_from_link: false })).toBe(
+      "ApprovingApprove or decline online in your account at billing.fjord.example. Approving starts the work.",
+    );
+    expect(noted({ approve: false, approve_from_link: false })).toBe(
+      "ApprovingTo approve or decline, write to billing@fjord.example. Approving starts the work.",
+    );
+    expect(noted({ approve: false, approve_from_link: false }, "")).toBe("ApprovingApproving starts the work.");
+    store.facts = null;
   });
 
   it("says when one was declined, and where to ask for a new one, before whom to ask", () => {

@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/services/people"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -636,6 +637,13 @@ func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 		}
 		if err := tx.WithContext(ctx).Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(changes).Error; err != nil {
 			return nil, 0, fmt.Errorf("mark %s owed again: %w", *inv.Number, err)
+		}
+		// What a paid invoice is sent once it is due again goes to nobody let
+		// go of meanwhile.
+		if due {
+			if err := people.Reopened(ctx, tx, inv); err != nil {
+				return nil, 0, err
+			}
 		}
 		said := map[string]any{"number": *inv.Number, "amount": amount, "due": due}
 		if stopped {

@@ -104,9 +104,8 @@ func (w *work) lateFeesOf(inv *invoice, m *amounts) ([]models.LateFee, int64) {
 			m.bad("%s.amount is %s: a late fee is above 0.", at, l.Amount)
 		case taxed != fee.Tax:
 			m.bad("%s.taxes come to %s, not its tax of %s.", at, money(taxed), money(fee.Tax))
-		case fee.Total != fee.Amount+fee.Tax && fee.Total != fee.Amount:
-			m.bad("%s.total is %s: a fee comes to its amount and its tax, or to its amount alone where the prices "+
-				"included the tax.", at, l.Total)
+		case fee.Total != fee.Amount+fee.Tax:
+			m.bad("%s.total is %s, not its amount and its tax, %s.", at, l.Total, money(fee.Amount+fee.Tax))
 		}
 		if l.RemovedBy != "" {
 			if fee.RemovedAt == nil {

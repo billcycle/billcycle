@@ -34,6 +34,36 @@ func (w *world) lastDrawn(t *testing.T) documents.Quote {
 	return w.drawing.asked[len(w.drawing.asked)-1]
 }
 
+// A quote's PDF says to answer it only where Settings › Customer portal
+// takes an answer now.
+func TestAQuotesPDFSaysWhereItIsAnswered(t *testing.T) {
+	const there = "billing.fjordworks.example"
+	for _, tt := range []struct {
+		name           string
+		portal, byLink bool
+		site           string
+		linkOnlyToRead bool
+	}{
+		{"both", true, true, there, false},
+		{"the link", false, true, "", false},
+		{"the portal", true, false, there, true},
+		{"neither", false, false, "", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.rules.v.Portal.Approve, w.rules.v.Portal.ApproveFromLink = tt.portal, tt.byLink
+			q := w.offered(t, w.customer(t, "Northwind Cycles", "Woodstock", "USD"), nil)
+			if _, err := w.svc.PDF(t.Context(), q.Number); err != nil {
+				t.Fatal(err)
+			}
+			if d := w.lastDrawn(t); d.Site != tt.site || d.LinkReads != tt.linkOnlyToRead {
+				t.Errorf("drawn with %q and its link only to read %v, want %q and %v", d.Site, d.LinkReads, tt.site,
+					tt.linkOnlyToRead)
+			}
+		})
+	}
+}
+
 // The PDF of a quote approved online is its signed copy: drawn with the
 // answer, at the time it was given where the business is, and with what
 // approving it started, here the deposit invoice and the subscription made

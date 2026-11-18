@@ -4350,6 +4350,10 @@ export const en = {
       approving: "Approving",
       approvingHow: "Approve or decline online with the link in your email, or in your account at {site}.",
       approvingLink: "Approve or decline online with the link in your email.",
+      // The same while Settings › Customer portal takes no answer from a link, and while it takes none in the portal
+      // either.
+      approvingAccount: "Approve or decline online in your account at {site}.",
+      approvingAsk: "To approve or decline, write to {email}.",
       startsDeposit: "Approving starts the work and sends the deposit invoice.",
       startsInvoice: "Approving starts the work and sends the invoice.",
       starts: "Approving starts the work.",

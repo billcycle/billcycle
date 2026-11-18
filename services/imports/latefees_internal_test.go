@@ -37,9 +37,8 @@ import (
 // and another on Dec 7, which Alex Rivera removed that morning.
 // INV-2026-0013, its prices taken to include the tax, due Dec 2 and sent
 // under 25.00 two days after the due date and every three days after, two
-// at most, took a fee of 25.00 on Dec 4, its tax within it, kept as adding
-// up to its tax and what is left, and another on Dec 7, kept as adding its
-// amount alone.
+// at most, took a fee of 25.00 on Dec 4, its tax taken out of it, and
+// another on Dec 7, which nothing was taxed of.
 func withLateFees(t *testing.T) *importfile.File {
 	t.Helper()
 	f := sample(t)
@@ -61,8 +60,7 @@ func withLateFees(t *testing.T) *importfile.File {
 	harbor.LateFees = []importfile.LateFee{
 		{Number: 1, AddedOn: "2026-12-04", Amount: "23.70", Tax: "1.30",
 			Taxes: []importfile.LateFeeTax{{TaxRate: "tax-me", Amount: "1.30"}}, Total: "25.00"},
-		{Number: 2, AddedOn: "2026-12-07", AddedAt: "2026-12-07T06:00:00-05:00", Amount: "25.00", Tax: "1.30",
-			Taxes: []importfile.LateFeeTax{{TaxRate: "tax-me", Amount: "1.30"}}, Total: "25.00"},
+		{Number: 2, AddedOn: "2026-12-07", AddedAt: "2026-12-07T06:00:00-05:00", Amount: "25.00", Total: "25.00"},
 	}
 	harbor.Total = "1654.10"
 	f.Manifest.Totals.Invoices["USD"] = importfile.InvoiceTotals{Total: "21678.40", Outstanding: "9313.40", Open: 6}
@@ -146,7 +144,8 @@ func TestLateFeesComeAsKept(t *testing.T) {
 				Smallest: 2500, After: 2, Every: 3, Most: 2,
 			}, []feeRow{
 				{1, "2026-12-04", time.Date(2026, 12, 4, 5, 0, 0, 0, time.UTC), 0, 0, 0, 2370, 130, 2500, me, nil, ""},
-				{2, "2026-12-07", time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC), 0, 0, 0, 2500, 130, 2500, me, nil, ""},
+				{2, "2026-12-07", time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC), 0, 0, 0, 2500, 0, 2500,
+					[]models.LateFeeTax{}, nil, ""},
 			}},
 		} {
 			inv := invoicesOf(t, tx)[tc.number]
@@ -239,11 +238,10 @@ func TestLateFeesThatStopTheImport(t *testing.T) {
 			"late_fees[1].taxes[2].amount is below 0."},
 		{"taxes that do not come to its tax", func(f *importfile.File) { fee(f).Tax = "1.80" },
 			"late_fees[1].taxes come to 1.75, not its tax of 1.80."},
-		{"a total that is neither", func(f *importfile.File) {
-			fee(f).Total = "27.00"
-			invoiceOf(t, f, "inv-2026-0010").Total = "1169.30"
-		}, "late_fees[1].total is 27.00: a fee comes to its amount and its tax, or to its amount alone where the " +
-			"prices included the tax."},
+		{"a total that is not its amount and tax", func(f *importfile.File) {
+			fee(f).Total = "25.00"
+			invoiceOf(t, f, "inv-2026-0010").Total = "1167.30"
+		}, "late_fees[1].total is 25.00, not its amount and its tax, 26.75."},
 		{"removed by somebody, and not removed", func(f *importfile.File) { fee(f).RemovedBy = "alex" },
 			"late_fees[1].removed_by is given, and removed_at is missing: a fee removed says when."},
 		{"too many standing", func(f *importfile.File) {

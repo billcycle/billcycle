@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -164,10 +165,11 @@ func (q *questions) account() (staff.NewMember, error) {
 	printf(q.out, "\nYour account. This first account is an Admin, who can do everything, "+
 		"including adding staff and changing settings.\n")
 	m := staff.NewMember{Role: models.RoleAdmin}
-	asked := []struct {
+	type question struct {
 		field, prompt string
 		into          *string
-	}{
+	}
+	asked := []question{
 		{"name", "Your name", &m.Name},
 		{"username", "Username, to sign in with", &m.Username},
 		{"email", "Email, where a reset link goes", &m.Email},
@@ -179,23 +181,21 @@ func (q *questions) account() (staff.NewMember, error) {
 		}
 		*a.into = answer
 	}
-	// An answer refused is asked again, alone, until every one is taken.
+	// An answer refused is asked again, alone, until every one is taken; a
+	// refusal of anything not asked here ends the questions.
 	for {
 		err := staff.CheckNewMember(m)
-		field := refusedField(err, "field")
 		if err == nil {
 			return m, nil
 		}
-		if field == "" {
+		field := refusedField(err, "field")
+		at := slices.IndexFunc(asked, func(a question) bool { return a.field == field })
+		if at < 0 {
 			return m, err
 		}
 		printf(q.out, "  %s\n", failure(err))
-		for _, a := range asked {
-			if a.field == field {
-				if *a.into, err = q.ask(a.prompt, ""); err != nil {
-					return m, err
-				}
-			}
+		if *asked[at].into, err = q.ask(asked[at].prompt, ""); err != nil {
+			return m, err
 		}
 	}
 }
@@ -206,7 +206,8 @@ func (q *questions) account() (staff.NewMember, error) {
 func (q *questions) business(store *settings.Service, email string) (map[string]string, error) {
 	printf(q.out, "\nYour business. Who the invoices are from, shown on every invoice, receipt and email.\n")
 	general := store.Current().General
-	asked := []struct{ name, prompt, otherwise string }{
+	type question struct{ name, prompt, otherwise string }
+	asked := []question{
 		{"business_name", "Business name", general.BusinessName},
 		{"billing_email", "Billing email", email},
 		{"time_zone", "Time zone, such as America/New_York", general.TimeZone},
@@ -223,26 +224,23 @@ func (q *questions) business(store *settings.Service, email string) (map[string]
 	answers["currency"] = strings.ToUpper(answers["currency"])
 	for {
 		_, err := store.Preview(settings.Edit{Section: settings.SectionGeneral, Actor: audit.System, Values: rawValues(answers)})
-		setting := refusedField(err, "setting")
 		if err == nil {
 			return answers, nil
 		}
-		if setting == "" {
+		setting := refusedField(err, "setting")
+		at := slices.IndexFunc(asked, func(a question) bool { return a.name == setting })
+		if at < 0 {
 			return nil, err
 		}
 		printf(q.out, "  %s\n", failure(err))
-		for _, a := range asked {
-			if a.name == setting {
-				answer, err := q.ask(a.prompt, "")
-				if err != nil {
-					return nil, err
-				}
-				answers[a.name] = answer
-				if a.name == "currency" {
-					answers[a.name] = strings.ToUpper(answer)
-				}
-			}
+		answer, err := q.ask(asked[at].prompt, "")
+		if err != nil {
+			return nil, err
 		}
+		if setting == "currency" {
+			answer = strings.ToUpper(answer)
+		}
+		answers[setting] = answer
 	}
 }
 

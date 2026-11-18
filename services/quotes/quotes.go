@@ -348,7 +348,10 @@ func (s *Service) drawn(ctx context.Context, o *One, d *models.QuoteDecision, st
 	q := documents.Quote{
 		Business: v.Sent(), Customer: o.Customer.Sent(), Language: o.Customer.Language, Quote: o.Quote,
 		Lines: o.Lines, Taxes: o.Taxes, ShowRates: v.Taxes.ShowRates, Standing: o.Quote.Standing(s.Today()),
-		Site: s.site, StaffLink: staffs, Started: st, Fields: own, CustomerFields: theirs,
+		LinkReads: !v.Portal.ApproveFromLink, StaffLink: staffs, Started: st, Fields: own, CustomerFields: theirs,
+	}
+	if v.Portal.Approve {
+		q.Site = s.site
 	}
 	// The answer is printed at the time it was given where the business is,
 	// as its day is kept.
