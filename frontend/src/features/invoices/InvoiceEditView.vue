@@ -276,8 +276,8 @@ function startNew(): void {
 // fill puts a draft in the form as it was kept, with the totals it was kept with until the server has worked them out
 // again, which also says why there is no tax when there is none: a draft does not keep that, so it stays as the server
 // last said until it says again. A draft kept with no lines has an empty one to type on, as a new invoice has. What was
-// typed while it was being kept stays as typed (take).
-function fill(d: Draft): void {
+// typed while it was being kept stays as typed (take), and fill returns what that was in.
+function fill(d: Draft): string[] {
   draft.value = d;
   const lines = d.lines.map((l) => rowOf(l, d.currency, locale.value));
   const since = take({
@@ -316,6 +316,7 @@ function fill(d: Draft): void {
     void readAutopay(d.customer.slug);
     void readCustomer(d.customer.slug);
   }
+  return since;
 }
 
 async function readCustomer(slug: string): Promise<Customer | null> {
@@ -623,10 +624,15 @@ async function addTime(): Promise<void> {
   }
   timing.value = true;
 }
+// sendTime puts the time chosen on the draft, under its lines, and under those typed since the draft was kept: a draft
+// saved without the time's lines lets go of the time.
 async function sendTime(project: number, time: TimeChosen): Promise<void> {
   const d = await addDraftTime(id.value, { project, ...time });
-  take = keepTyped(typed, "values");
-  fill(d);
+  if (fill(d).includes("rows")) {
+    const here = rows.value.map((r) => r.timeRef);
+    const added = d.lines.filter((l) => l.time_ref && !here.includes(l.time_ref));
+    rows.value = [...rows.value, ...added.map((l) => rowOf(l, d.currency, locale.value))];
+  }
   timing.value = false;
   toasts.success(t("invoices.timeAdded"));
 }
@@ -762,10 +768,10 @@ function sent(lines: Line[]): InvoiceForm {
   };
 }
 
-// save keeps the draft as it is, and says whether it did; quiet, it says nothing of it, as when Send keeps it first. A
-// number that cannot be read is said under it already, and the save waits until it is changed. The draft as kept is put
-// back in the form, before a new one's address becomes the draft's, so that the form stays as it is while the address
-// changes.
+// save keeps the draft as it is, and says whether it did; quiet, it says nothing of it, as when Send keeps it first, and
+// keeps again what was typed meanwhile, as what follows is done with the draft as kept. A number that cannot be read is
+// said under it already, and the save waits until it is changed. The draft as kept is put back in the form, before a new
+// one's address becomes the draft's, so that the form stays as it is while the address changes.
 async function save(quiet = false): Promise<boolean> {
   const read = rows.value.map((r) => readRow(r, currency.value, locale.value));
   if (busy.value || !ready.value || read.some((r) => r.unread.length > 0)) {
@@ -776,12 +782,13 @@ async function save(quiet = false): Promise<boolean> {
   const keys = rows.value.map((r) => r.key);
   const out = sent(read.map((r) => r.line));
   take = keepTyped(typed, "values");
+  let since: string[];
   try {
     const kept = editing.value ? await saveDraft(id.value, out) : await createDraft(out);
     if (!quiet) {
       toasts.success(t("invoices.saved"));
     }
-    fill(kept);
+    since = fill(kept);
     if (!editing.value) {
       id.value = kept.id;
       recent.note(`invoice:${kept.id}`);
@@ -791,7 +798,6 @@ async function save(quiet = false): Promise<boolean> {
         query: previewing.value ? { view: "preview" } : {},
       });
     }
-    return true;
   } catch (e) {
     whyNot(e);
     saveRefusal.value = refusalOf(e, keys);
@@ -803,6 +809,7 @@ async function save(quiet = false): Promise<boolean> {
   } finally {
     busy.value = false;
   }
+  return quiet && since.length > 0 ? save(true) : true;
 }
 
 // ---- sending

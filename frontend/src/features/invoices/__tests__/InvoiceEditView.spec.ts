@@ -1387,6 +1387,23 @@ describe("a draft", () => {
     expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0004");
   });
 
+  it("keeps again what is typed while Send keeps it, before the window opens on it", async () => {
+    const puts = [pending(), pending()];
+    const [first, second] = puts;
+    await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: () => puts.shift()!.answer() }, sender);
+    await wrapper!.findAll(".bc-head .bc-acts > button")[1]!.trigger("click");
+    await field("Title").setValue("Website care, January");
+    first!.release(json(draft));
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ title: "Website care, January" });
+    expect(document.body.querySelector(".modal.show")).toBeNull();
+    second!.release(json({ ...draft, title: "Website care, January" }));
+    await settle();
+    expect((await opened()).get(".modal-title").text()).toBe("Send the invoice to Harbor & Pine Dental");
+    expect(asked(fetchMock).filter((a) => a === `PUT ${DRAFT}`)).toHaveLength(2);
+    expect(toasts()).toEqual([]);
+  });
+
   it("is sent from the checks beside its preview, as from the head", async () => {
     await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
     const shown = once("shown.bs.modal");
@@ -2337,6 +2354,39 @@ describe("the editor's project time", () => {
     // Saved again, the line carries its reference back, so the time stays on the draft.
     await saveButton().trigger("click");
     await settle();
+    expect(
+      (sent(fetchMock, `PUT ${DRAFT}`) as { lines: { time_ref?: string }[] }).lines.map((l) => l.time_ref),
+    ).toEqual([undefined, undefined, undefined, ref]);
+  });
+
+  it("puts the time under lines typed after its window was closed, and keeps what was typed before it opened", async () => {
+    const reading = held();
+    const adding = held();
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        "GET /admin/customers/harbor-pine-dental/projects": reading.answer,
+        "GET /admin/projects/9/unbilled": unbilled,
+        [`POST ${DRAFT}/time`]: adding.answer,
+        [WORK]: draftWorked,
+      },
+      invoicer,
+    );
+    await chooseTime();
+    await field("Title").setValue("Typed meanwhile");
+    await reading.give(projects);
+    const w = await opened();
+    await w.find("button[type=submit]").trigger("submit");
+    const hidden = new Promise((resolve) => w.element.addEventListener("hidden.bs.modal", resolve, { once: true }));
+    await w.get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await hidden;
+    await tableRows()[0]!.get('[data-part="description"]').setValue("Website care, two sites");
+    await adding.give(withTime);
+    expect(value("Title")).toBe("Typed meanwhile");
+    expect(descriptions()).toEqual(["Website care, two sites", "Desktop workstation", "Discount", "Web development"]);
+    await saveButton().trigger("click");
+    await settle();
+    // The time stays on the draft, by the reference its line carries.
     expect(
       (sent(fetchMock, `PUT ${DRAFT}`) as { lines: { time_ref?: string }[] }).lines.map((l) => l.time_ref),
     ).toEqual([undefined, undefined, undefined, ref]);
