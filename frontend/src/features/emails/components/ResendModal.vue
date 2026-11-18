@@ -71,8 +71,10 @@ async function submit(): Promise<void> {
   }
   busy.value = true;
   refusal.value = null;
+  // The address asked for: another may be typed while it is being sent.
+  const address = typed.value;
   try {
-    handOn("resent", await resend(props.record.id, typed.value, billing.value && !same.value), typed.value);
+    handOn("resent", await resend(props.record.id, address, billing.value && !same.value), address);
   } catch (e) {
     refusal.value = { field: refusedField(e), message: whyNot(e), seen: to.value };
   } finally {

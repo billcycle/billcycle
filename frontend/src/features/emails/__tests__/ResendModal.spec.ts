@@ -2,7 +2,7 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
 import type { EmailRecord } from "@/features/emails/api";
 import ResendModal from "@/features/emails/components/ResendModal.vue";
@@ -231,6 +231,17 @@ describe("the resend window", () => {
     expect(w.emitted("resent")).toBeUndefined();
     release(json(resent));
     await flushPromises();
+    expect(w.emitted("resent")).toEqual([[resent, "dana@harborpine.example"]]);
+  });
+
+  it("says the address it was sent to, whatever is typed while it is being sent", async () => {
+    const sending = held();
+    const w = await open(bounced, { [RESEND]: sending.answer });
+    await submit(false);
+    await win().get("input").setValue("office@harborpine.example");
+    const hidden = once(win().element, "hidden.bs.modal");
+    await sending.give(json(resent));
+    await hidden;
     expect(w.emitted("resent")).toEqual([[resent, "dana@harborpine.example"]]);
   });
 });
