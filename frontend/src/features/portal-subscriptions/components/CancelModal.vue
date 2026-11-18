@@ -3,8 +3,10 @@
 import { computed, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { Autopay } from "@/features/portal-autopay/api";
 import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { cancelSubscription, type SubscriptionPage } from "@/features/portal-subscriptions/api";
@@ -24,6 +26,8 @@ import { money } from "@/utils/money";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ sub: SubscriptionPage; autopay: Autopay | null; business: string; paid: boolean }>();
 const emit = defineEmits<{ done: [page: SubscriptionPage] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = useSubscriptionWords();
 const autopayWords = useAutopayWords();
@@ -32,13 +36,11 @@ const ids = { why: useId(), help: useId() };
 const reason = ref("");
 const busy = ref(false);
 const problem = ref("");
-let page: SubscriptionPage | null = null;
 
 watch(open, (now) => {
   if (now) {
     reason.value = "";
     problem.value = "";
-    page = null;
   }
 });
 
@@ -58,24 +60,11 @@ async function submit(): Promise<void> {
   busy.value = true;
   problem.value = "";
   try {
-    page = await cancelSubscription(props.sub.id, reason.value.trim());
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while it was being cancelled: it was cancelled all the same, and the page says so now, with what keeps it.
-      closed();
-    }
+    handOn("done", await cancelSubscription(props.sub.id, reason.value.trim()));
   } catch (e) {
-    problem.value = errorMessage(e);
+    problem.value = whyNot(e);
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (page) {
-    emit("done", page);
-    page = null;
   }
 }
 </script>

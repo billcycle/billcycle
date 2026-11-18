@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import ProfileTwoStep from "@/features/profile/components/ProfileTwoStep.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -100,5 +101,60 @@ describe("the window that makes new backup codes", () => {
     await flushPromises();
     expect(codes()).toEqual(ten);
     expect(made()).toHaveLength(1);
+  });
+
+  // closing puts the window aside, by Cancel, while the server is still at it.
+  async function closing(): Promise<void> {
+    const gone = over("hidden.bs.modal");
+    await win().get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await gone;
+  }
+
+  it("comes back with the codes when it was closed before they were made, as the old ones have stopped", async () => {
+    const late = held();
+    await start({ [MAKE]: late.answer });
+    await win().get("form").trigger("submit");
+    await closing();
+    const back = over("shown.bs.modal");
+    await late.give(json({ backup_codes: ten }, 201));
+    await back;
+    expect(codes()).toEqual(ten);
+    expect(notices()).toEqual([]);
+    // Opened again after that, it starts afresh as ever.
+    const gone = over("hidden.bs.modal");
+    await win().get("form").trigger("submit");
+    await gone;
+    await ask();
+    expect(codes()).toEqual([]);
+    expect(made()).toHaveLength(1);
+  });
+
+  it("says the codes were not shown when the page was left before they were made", async () => {
+    const late = held();
+    await start({ [MAKE]: late.answer });
+    await win().get("form").trigger("submit");
+    wrapper!.unmount();
+    await late.give(json({ backup_codes: ten }, 201));
+    expect(notices()).toEqual([
+      "Your new backup codes were not shown. You left the page before they were ready, and your old ones have stopped working. Make new ones on Your profile.",
+    ]);
+    expect(useAdminSessionStore().me?.two_step.backup_codes_left).toBe(10);
+  });
+
+  it("says in a notice why none were made once it was closed, and in itself while it is open", async () => {
+    const refusals = [held(), held()];
+    const [seen, unseen] = refusals;
+    await start({ [MAKE]: () => refusals.shift()!.answer() });
+    const why = "Set two-step sign-in up first: its backup codes come with it.";
+    const refused = () => json({ error: why, code: "conflict" }, 409);
+    await win().get("form").trigger("submit");
+    await seen!.give(refused());
+    expect(win().get(".alert-danger").text()).toBe(why);
+    expect(notices()).toEqual([]);
+    await win().get("form").trigger("submit");
+    await closing();
+    await unseen!.give(refused());
+    expect(notices()).toEqual([why]);
+    expect(win().classes()).not.toContain("show");
   });
 });

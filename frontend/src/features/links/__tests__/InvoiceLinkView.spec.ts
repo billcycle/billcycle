@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import type { LinkPaid, LinkPay, Linked } from "@/features/links/api";
@@ -318,6 +319,24 @@ describe("an invoice opened from its email", () => {
       expect(b.classes()).toContain("d-inline-flex");
       expect(b.classes()).not.toContain("justify-content-center");
     }
+  });
+
+  it.each([
+    ["received", "succeeded", "INV-2026-0004 Payment received RCT-2026-0415"],
+    ["on its way", "processing", "INV-2026-0004 Payment on its way RCT-2026-0415"],
+  ])("tells whoever paid on the page and went on to sign in that it is %s", async (_, status, told) => {
+    const late = held();
+    const router = await open({ [`GET ${LINK}`]: linked({ pay: offer }), [`POST ${LINK}/payments`]: late.answer });
+    await box().get(".d-grid > .btn-primary").trigger("click");
+    await box().get('input[autocomplete="cc-number"]').setValue("4242 4242 4242 4242");
+    await box().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+    await box().get('input[autocomplete="cc-csc"]').setValue("123");
+    await box().get('input[autocomplete="postal-code"]').setValue("04101");
+    await box().get("button.btn-primary").trigger("click");
+    await router.push("/sign-in");
+    await late.give(json({ reference: "ref-harbor-0004", status, number: "PAY-2026-0415", receipt_to: [] }, 201));
+    expect(notices()).toEqual([told]);
+    expect(wrapper!.text()).toBe("Sign in");
   });
 
   it("thanks whoever paid a part of it on the page over what is still owed", async () => {
@@ -702,60 +721,5 @@ describe("an invoice opened from its email", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(useTitleStore().own).toBe("");
-  });
-
-  it("opens the invoice another link names, and leaves an answer for the link before it where it is", async () => {
-    let first: (r: Response) => void = () => {};
-    const router = await open({
-      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
-      "GET /links/5-Zx9": linked({ number: "INV-2026-0005" }),
-    });
-    await router.push("/i/5-Zx9");
-    await flushPromises();
-    first(json(linked()));
-    await flushPromises();
-    expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
-  });
-
-  it("leaves a refusal for the link before it where it is", async () => {
-    let first: (r: Response) => void = () => {};
-    const router = await open({
-      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
-      "GET /links/5-Zx9": linked({ number: "INV-2026-0005" }),
-    });
-    await router.push("/i/5-Zx9");
-    await flushPromises();
-    first(expired("d•••a@harborpine.example")());
-    await flushPromises();
-    expect(wrapper!.find(".bc-entry-icon").exists()).toBe(false);
-    expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
-  });
-
-  it("leaves an invoice read again too late, after a payment, off another link's page", async () => {
-    let reads = 0;
-    let late: (r: Response) => void = () => {};
-    const router = await open(
-      {
-        [`GET ${LINK}`]: () =>
-          reads++ === 0
-            ? json(linked({ pay: offer }))
-            : (new Promise<Response>((resolve) => (late = resolve)) as unknown as Response),
-        [`POST ${LINK}/payments/ref-harbor-0004/returns`]: {
-          reference: "ref-harbor-0004",
-          status: "succeeded",
-          number: "PAY-2026-0415",
-          receipt_to: [],
-        },
-        "GET /links/5-Zx9": linked({ number: "INV-2026-0005" }),
-      },
-      "/i/4-Hq2Lk7?paying=ref-harbor-0004",
-    );
-    expect(reads).toBe(2);
-    await router.push("/i/5-Zx9");
-    await flushPromises();
-    late(json(linked({ status: "paid", amount_paid: 103869, balance: 0 })));
-    await flushPromises();
-    expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
-    expect(box().get(".bc-label").text()).toBe("Amount due");
   });
 });

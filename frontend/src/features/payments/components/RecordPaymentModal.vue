@@ -3,9 +3,12 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { recordPayment, type CustomerRef, type Method, type Payment } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import type { FieldShape, FieldValues } from "@/utils/customFields";
@@ -44,6 +47,8 @@ const props = withDefaults(
   { fields: () => [] },
 );
 const emit = defineEmits<{ recorded: [payment: Payment] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = usePaymentWords();
 const ids = { amount: useId(), balance: useId(), paidOn: useId(), how: useId(), reference: useId(), receipt: useId() };
@@ -53,7 +58,6 @@ const values = ref<FieldValues>({});
 const fieldHelp = computed(() => Object.fromEntries(props.fields.map((f) => [f.var, t("customFields.help")])));
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: Payment | null = null;
 
 const symbol = computed(() => currencySymbol(props.currency, locale.value));
 const amount = (minor: number): string => money(minor, props.currency, locale.value);
@@ -99,7 +103,6 @@ watch(open, (now) => {
     });
     values.value = {};
     refusal.value = null;
-    done = null;
   }
 });
 
@@ -111,36 +114,25 @@ async function submit(): Promise<void> {
   refusal.value = null;
   try {
     const share = typed.value ?? 0;
-    done = await recordPayment({
-      customer: props.customer.slug,
-      amount: share,
-      received_on: form.paidOn,
-      method: form.method,
-      reference: form.reference,
-      invoices: [{ number: props.number, amount: share }],
-      left_over: "",
-      email_receipt: form.emailReceipt && props.receiptTo.length > 0,
-      fields: { ...values.value },
-    });
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the payment was being recorded, before there was anything to say: it was recorded all the same,
-      // and is told of now, or the page would offer to record it again.
-      closed();
-    }
+    handOn(
+      "recorded",
+      await recordPayment({
+        customer: props.customer.slug,
+        amount: share,
+        received_on: form.paidOn,
+        method: form.method,
+        reference: form.reference,
+        invoices: [{ number: props.number, amount: share }],
+        left_over: "",
+        email_receipt: form.emailReceipt && props.receiptTo.length > 0,
+        fields: { ...values.value },
+      }),
+    );
   } catch (e) {
     const field = fieldOf(refusedField(e));
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("recorded", done);
-    done = null;
   }
 }
 </script>

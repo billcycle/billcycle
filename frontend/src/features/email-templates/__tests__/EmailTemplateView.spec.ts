@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import type { Template } from "@/features/email-templates/api";
 import EmailTemplateView from "@/features/email-templates/EmailTemplateView.vue";
@@ -362,6 +363,16 @@ describe("Settings › Email templates, one template", () => {
     const puts = asked(fetchMock).filter((a) => a === `PUT ${KIND}/en`).length;
     await w.get("form").trigger("submit");
     expect(asked(fetchMock).filter((a) => a === `PUT ${KIND}/en`)).toHaveLength(puts);
+  });
+
+  it("says which template was saved once the page has been left", async () => {
+    const late = held();
+    const w = await open({ [`PUT ${KIND}/en`]: late.answer });
+    await html(w).setValue(DRAWN_HTML.replace("Hello", "Hi"));
+    await w.get("form").trigger("submit");
+    w.unmount();
+    await late.give(overdue());
+    expect(notices()).toEqual(["Overdue reminder Saved."]);
   });
 
   it("says above the bar why a save failed for any other reason, and Discard puts the template back", async () => {

@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { OpenedQuote } from "@/features/links/api";
@@ -290,6 +291,26 @@ describe("a quote in the portal", () => {
     expect(wrapper!.get("a[href='/invoices']").text()).toBe("See invoices");
   });
 
+  it("says which quote was approved once the page has been left", async () => {
+    const late = held();
+    const router = await open({
+      [`GET ${QUOTE}`]: asking(),
+      [`POST ${QUOTE}/approve`]: late.answer,
+      "GET /portal/quotes/waiting": { count: 0 },
+    });
+    const title = "Approve QUO-2026-0090";
+    const shown = once("shown.bs.modal", title);
+    await button("Approve").trigger("click");
+    await shown;
+    await dialog(title).get("input[type=checkbox]").setValue(true);
+    await dialog(title).get("form").trigger("submit");
+    await router.push("/invoices");
+    await late.give(approvedBy());
+    expect(notices()).toEqual([
+      "QUO-2026-0090 Approved. Fjord Works has been told, and the deposit invoice is on its way.",
+    ]);
+  });
+
   it("says what it started: an invoice for all of it, and a subscription of its own from its first day", async () => {
     const own = { ...asking().subscription!, name: "Website care", starts_on: "2027-01-01", made: true, method: null };
     await open({
@@ -507,6 +528,28 @@ describe("a quote in the portal", () => {
     await hidden;
   }
 
+  it("says in a notice why it was not approved once the window was closed, and what changed on the page alone", async () => {
+    const [first, second] = [held(), held()];
+    const answers = [first, second];
+    await open({ [`GET ${QUOTE}`]: asking(), [`POST ${QUOTE}/approve`]: () => answers.shift()!.answer() });
+    const title = "Approve QUO-2026-0090";
+    async function approvesAndLeaves(): Promise<void> {
+      const d = await asks("Approve", title);
+      await d.get("input[type=checkbox]").setValue(true);
+      await d.get("form").trigger("submit");
+      await leaves(title);
+    }
+    await approvesAndLeaves();
+    await first.give(json({ error: "internal error", code: "internal_error" }, 500));
+    expect(notices()).toEqual(["Something went wrong on the server. Try again in a moment."]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+
+    await approvesAndLeaves();
+    await second.give(json({ error: "QUO-2026-0090 was declined already.", code: "conflict" }, 409));
+    expect(wrapper!.get(".alert-warning").text()).toBe("QUO-2026-0090 was declined already.");
+    expect(notices()).toHaveLength(1);
+  });
+
   it("approves it once, signed with the name typed, however often Approve quote is pressed", async () => {
     await open({
       [`GET ${QUOTE}`]: asking(),
@@ -628,16 +671,6 @@ describe("a quote in the portal", () => {
       "This quote is in USD, and you are billed in CAD now. Ask Fjord Works to send it again in CAD.",
     );
     expect(wrapper!.findAll(".card-body .btn").map((b) => b.text())).toEqual(["Decline", "Download PDF"]);
-  });
-
-  it("reads the quote again when the address names another", async () => {
-    const router = await open({
-      [`GET ${QUOTE}`]: opened(),
-      "GET /portal/quotes/QUO-2026-0091": opened({ number: "QUO-2026-0091" }),
-    });
-    await router.push("/quotes/QUO-2026-0091");
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("QUO-2026-0091Pending");
   });
 
   it("is the not-found page for a number that is not one of the customer's quotes", async () => {

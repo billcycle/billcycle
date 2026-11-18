@@ -10,7 +10,9 @@ import SettingsSection from "@/components/SettingsSection.vue";
 import { useDayList } from "@/composables/useDayList";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   getEmailTemplate,
   getSamples,
@@ -29,7 +31,6 @@ import { getSettings, type Settings, type Value } from "@/features/settings/api"
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndTime, shortDay } from "@/utils/dates";
 
 // A kind of email's template, in a language, as drawn: the subject and the whole HTML, typed in full, with the
@@ -51,13 +52,14 @@ import { dayAndTime, shortDay } from "@/utils/dates";
 const { t } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const words = useTemplateWords();
 const dayList = useDayList();
 
 const kind = String(route.params.kind);
 const name = words.name(kind);
+const toasts = usePageToasts(name);
+const whyNot = useWhyNot();
 usePageTitle(name);
 usePageCrumb(() => t("settings.templates"));
 
@@ -321,8 +323,9 @@ async function submit(): Promise<void> {
     toasts.success(t("settings.save.saved"));
     void refresh();
   } catch (e) {
+    const message = whyNot(e);
     if (!refusedPart(e)) {
-      failure.value = errorMessage(e);
+      failure.value = message;
     }
   } finally {
     busy.value = false;
@@ -345,7 +348,7 @@ async function reset(): Promise<void> {
     toasts.success(t("emailTemplates.resetDone"));
     void refresh();
   } catch (e) {
-    failure.value = errorMessage(e);
+    failure.value = whyNot(e);
   } finally {
     resetting.value = false;
   }

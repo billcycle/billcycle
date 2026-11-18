@@ -30,7 +30,7 @@ const { busy, fieldError, formError, send, reset, closed } = useSubscriptionActi
   open,
   ["when", "on"],
   (field) => (field === "on" ? form.on : field === "when" ? form.when : ""),
-  (page) => emit("done", page),
+  emit,
 );
 
 watch(open, (now) => {

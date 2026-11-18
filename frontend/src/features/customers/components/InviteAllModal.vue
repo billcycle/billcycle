@@ -6,6 +6,8 @@ import { useI18n } from "vue-i18n";
 import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import { useAction } from "@/composables/useAction";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { inviteAll, type Listing } from "@/features/customers/api";
 
 // Inviting every customer on the list to the portal at once, which the list offers with its Portal filter at Never
@@ -17,31 +19,27 @@ import { inviteAll, type Listing } from "@/features/customers/api";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ listing: Listing; count: number }>();
 const emit = defineEmits<{ done: [invited: number]; changed: [] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const { t, locale } = useI18n();
 
 // How many the list showed as the window opened, which it asks to invite, whatever the list behind it reads meanwhile.
 const n = ref(props.count);
 const shown = computed(() => n.value.toLocaleString(locale.value));
 const changed = ref(false);
-let invited = 0;
-const sending = useAction(async () => {
-  try {
-    invited = (await inviteAll(props.listing, n.value)).invited;
-  } catch (e) {
-    if (isRefusal(e, "conflict")) {
-      changed.value = true;
-      emit("changed");
+const sending = useAction(
+  async () => {
+    try {
+      handOn("done", (await inviteAll(props.listing, n.value)).invited);
+    } catch (e) {
+      if (isRefusal(e, "conflict")) {
+        changed.value = true;
+        emit("changed");
+      }
+      throw e;
     }
-    throw e;
-  }
-  if (open.value) {
-    open.value = false;
-  } else {
-    // Closed while they were being invited: they were all the same, and the page says so now, or it would go on offering
-    // to invite them.
-    closed();
-  }
-});
+  },
+  { seen: open },
+);
 
 // Each time it opens, it starts afresh, from the list as it stands.
 watch(open, (now) => {
@@ -49,16 +47,8 @@ watch(open, (now) => {
     n.value = props.count;
     changed.value = false;
     sending.error.value = "";
-    invited = 0;
   }
 });
-
-function closed(): void {
-  if (invited > 0) {
-    emit("done", invited);
-    invited = 0;
-  }
-}
 </script>
 
 <template>

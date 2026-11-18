@@ -520,20 +520,31 @@ watch(found, async (now) => {
 
 // Try now and Ask for a new card, done from Do something once the box has closed: each opens the invoice afterwards,
 // where its tries and its history say what came of it, Try now whichever way the try went, as a try counts either way.
-// What went wrong is said in a toast, as the box that would say it is gone.
+// The box is in the frame round every page, so it is still there once the person has gone on from the page they opened
+// it over: they are left where they went, as a page leaves them (usePageRouter). What went wrong is said in a toast, as
+// the box that would say it is gone.
 const acting = ref("");
+let over = "";
 const autopayActions = useAutopayActions(
   () => acting.value,
-  () => router.push({ name: "admin-invoice", params: { number: acting.value } }),
+  async () => {
+    if (route.path === over) {
+      await router.push({ name: "admin-invoice", params: { number: acting.value } });
+    }
+  },
 );
-async function tryAgain(number: string): Promise<void> {
+function act(number: string): void {
   acting.value = number;
+  over = route.path;
+}
+async function tryAgain(number: string): Promise<void> {
+  act(number);
   if (!(await autopayActions.trying.run())) {
     toasts.error(autopayActions.trying.error.value);
   }
 }
 async function askFor(number: string, contact: string, failed: Failed): Promise<void> {
-  acting.value = number;
+  act(number);
   if (!(await autopayActions.asking.run(contact, failed))) {
     toasts.error(autopayActions.asking.error.value);
   }

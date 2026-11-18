@@ -1046,6 +1046,19 @@ describe("searching", () => {
       expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0434");
     });
 
+    it("leaves somebody who has gone on since where they are, and says what came of the try", async () => {
+      let release: (r: Response) => void = () => {};
+      const held = () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response;
+      await open(charger, at(retrying, { [TRY]: held }));
+      await type("0434");
+      await rows().at(-2)!.trigger("click");
+      await router.push("/customers/kestrel-law");
+      release(json(charged));
+      await flushPromises();
+      expect(toasts()).toEqual(["PAY-2026-0415 charged: $2,407.42 to Visa ••4242."]);
+      expect(router.currentRoute.value.fullPath).toBe("/customers/kestrel-law");
+    });
+
     it("asks to update a PayPal account it declined, named by its address, and for another bank account", async () => {
       const pal = { method: "paypal" as const, card: "", last4: "", payer_email: "office@harborpine.example" };
       await open(

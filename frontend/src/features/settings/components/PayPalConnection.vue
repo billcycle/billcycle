@@ -8,12 +8,12 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import BaseModal from "@/components/BaseModal.vue";
 import BaseSteps from "@/components/BaseSteps.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useStaffLengths } from "@/composables/useStaffLengths";
 import { checkPayPal, type Changes, type PayPalCheck } from "@/features/settings/api";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndTime, shortDay } from "@/utils/dates";
 
 // PayPal's connection, at the top of Settings › Payments' PayPal section: the keys of the REST app the money goes
@@ -49,7 +49,7 @@ const emit = defineEmits<{ state: [{ connected: boolean; vault: boolean }] }>();
 const { t } = useI18n();
 const { recentFor } = useStaffLengths();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("paypal");
 const { values, settings, refused } = form;
 const ids = { client: useId(), secret: useId(), secretHelp: useId(), field: useId() };
@@ -161,11 +161,13 @@ function replace(): void {
   replacing.value = true;
 }
 watch(typed, () => (replaceChecked.value = false));
-// What PayPal said of a new secret is the window's, and goes with it.
+// A new secret, and what PayPal said of it, are the window's, and go with it: one put aside is not sent with the next
+// save.
 watch(replacing, (open) => {
   if (!open) {
     checked.value = null;
     checkError.value = "";
+    form.discard();
   }
 });
 async function checkReplacement(): Promise<void> {
@@ -173,7 +175,8 @@ async function checkReplacement(): Promise<void> {
 }
 async function saveReplacement(): Promise<void> {
   values.paypal_secret = typed.value.trim();
-  if (await form.save()) {
+  // What the server refuses once the window is closed is said on the page itself, but for what it refuses of the secret.
+  if (await form.save(() => replacing.value || unplaced.value !== "")) {
     replacing.value = false;
     toasts.success(t("paypalSettings.savedSecret"));
   }

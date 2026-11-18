@@ -21,7 +21,7 @@ const { busy, fieldError, formError, send, reset, closed } = useSubscriptionActi
   open,
   ["until"],
   (field) => (field === "until" ? form.until : ""),
-  (page) => emit("done", page),
+  emit,
 );
 // The first day it may be paused until is tomorrow, where the business is.
 const min = computed(() => addDays(props.sub.today, 1));

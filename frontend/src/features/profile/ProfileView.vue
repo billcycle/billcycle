@@ -7,6 +7,7 @@ import { useRoute, useRouter } from "vue-router";
 import { errorMessage } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { endOtherSessions, endSession, getSessions } from "@/features/profile/api";
 import ProfileDetails from "@/features/profile/components/ProfileDetails.vue";
 import ProfileIdentity from "@/features/profile/components/ProfileIdentity.vue";
@@ -16,7 +17,6 @@ import ProfileSessions from "@/features/profile/components/ProfileSessions.vue";
 import ProfileTwoStep from "@/features/profile/components/ProfileTwoStep.vue";
 import ProfileTwoStepSetUp from "@/features/profile/components/ProfileTwoStepSetUp.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Your own account: who you are signed in as, your details, your password, two-step sign-in while it is on, where you
 // are signed in, and, for Admins and Billing, who are the staff BillCycle emails about what customers and autopay do,
@@ -28,7 +28,7 @@ import { useToastsStore } from "@/stores/toasts";
 //
 // The drawing's language joins with the choice of one.
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();

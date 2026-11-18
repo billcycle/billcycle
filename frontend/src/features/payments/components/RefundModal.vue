@@ -3,8 +3,11 @@
 import { computed, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { refundPayment, refundReasons, type Payment, type RefundReason } from "@/features/payments/api";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
 import { calendarDay } from "@/utils/dates";
@@ -49,6 +52,8 @@ const props = defineProps<{
   start?: number;
 }>();
 const emit = defineEmits<{ refunded: [payment: Payment] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, te, locale } = useI18n();
 const words = usePaymentWords();
 const ids = {
@@ -64,7 +69,6 @@ const ids = {
 const form = reactive({ all: true, amount: "", fee: true, reason: "customer_asked" as RefundReason, note: "" });
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: Payment | null = null;
 
 const symbol = computed(() => currencySymbol(props.currency, locale.value));
 const amount = (minor: number): string => money(minor, props.currency, locale.value);
@@ -144,7 +148,6 @@ watch(open, (now) => {
       note: "",
     });
     refusal.value = null;
-    done = null;
   }
 });
 
@@ -155,32 +158,21 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = null;
   try {
-    done = await refundPayment(props.number, {
-      amount: typed.value ?? 0,
-      fee: withFee.value,
-      reason: form.reason,
-      note: form.note,
-      invoice: props.invoice ?? "",
-    });
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the refund was being recorded: it was recorded all the same, and is told of now, or the page would
-      // offer to give the money back again.
-      closed();
-    }
+    handOn(
+      "refunded",
+      await refundPayment(props.number, {
+        amount: typed.value ?? 0,
+        fee: withFee.value,
+        reason: form.reason,
+        note: form.note,
+        invoice: props.invoice ?? "",
+      }),
+    );
   } catch (e) {
     const field = refusedField(e);
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("refunded", done);
-    done = null;
   }
 }
 </script>

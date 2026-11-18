@@ -2,18 +2,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
 import { Translation, useI18n } from "vue-i18n";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal, refusedField } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { askLink } from "@/features/portal-signin/api";
 import { noteAsked } from "@/features/portal-signin/asked";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { timeOfDay } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
@@ -49,10 +50,10 @@ import { safeNext } from "@/utils/links";
 // the only way in; a password typed on a page opened before is refused, and the page then says why, as the server does,
 // and asks for the settings again.
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = usePortalSessionStore();
 const business = useBusinessStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const { t } = useI18n();
 const lengthWords = useLengthWords();
 const lengths = usePortalLengths();

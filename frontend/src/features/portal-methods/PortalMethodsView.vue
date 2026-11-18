@@ -10,6 +10,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getAutopay, type ChargeOn } from "@/features/portal-autopay/api";
 import { getMethods, removeMethod } from "@/features/portal-methods/api";
@@ -29,7 +30,6 @@ import { getSubscriptions } from "@/features/portal-subscriptions/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, longDay, monthAndYear } from "@/utils/dates";
 import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { money } from "@/utils/money";
@@ -78,7 +78,7 @@ const route = useRoute();
 const router = useRouter();
 const business = useBusinessStore();
 const session = usePortalSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const account = usePortalAccountStore();
 const words = usePaymentWords();
 const viewing = computed(() => session.me?.viewing != null);
@@ -355,6 +355,7 @@ const saving = useSaveMethod(
         shown.value = now;
       }
     },
+    seen: () => dialog.value,
   },
   () => (data.value?.provider === "stripe" ? data.value.publishable_key : ""),
 );
@@ -440,6 +441,7 @@ const savingPal = useSavePayPal({
       payPalOpen.value = true;
     }
   },
+  seen: () => payPalOpen.value,
 });
 const palNotSavedSaid = computed(() => payPalNotSaved(savingPal.declined.value, fieldOffered.value));
 // addPayPalAccount opens the window, as it was first opened: what came of the last try is forgotten.

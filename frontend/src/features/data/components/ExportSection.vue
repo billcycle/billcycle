@@ -3,10 +3,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   exportEverything,
   exportFileURL,
@@ -18,7 +19,6 @@ import {
 import ExportProgress from "@/features/data/components/ExportProgress.vue";
 import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
 import {
   calendarDay,
   dayAndYear,
@@ -45,8 +45,8 @@ import {
 // Export everything asks for the password first, as the drawing's chip says, when it was not typed lately: it is
 // everything BillCycle holds.
 const { t, locale } = useI18n();
-const session = useAdminSessionStore();
-const withRecent = useRecent();
+const { withRecent, typedLately } = useRecent();
+const whyNot = useWhyNot();
 const exports = useLoad(getExports);
 const list = computed(() => exports.data.value?.items ?? []);
 
@@ -113,15 +113,14 @@ const everythingError = ref("");
 const startingEverything = ref(false);
 async function startEverything(): Promise<void> {
   everythingError.value = "";
-  const until = session.me?.recent_until;
-  if ((!until || new Date(until).getTime() <= Date.now()) && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   startingEverything.value = true;
   try {
     await withRecent(() => exportEverything());
   } catch (e) {
-    everythingError.value = errorMessage(e);
+    everythingError.value = whyNot(e);
   } finally {
     startingEverything.value = false;
   }
@@ -142,7 +141,7 @@ async function startPeriod(): Promise<void> {
   try {
     await exportPeriod(period.from, period.until);
   } catch (e) {
-    periodError.value = errorMessage(e);
+    periodError.value = whyNot(e);
     periodField.value = refusedField(e);
   } finally {
     startingPeriod.value = false;

@@ -3,8 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { addRate, editRate, removeRate, type Rate, type TaxPage } from "@/features/taxes/api";
 
 // Add a rate, and Edit of one: its name, its rate, and whether it is the default, the rate every customer's taxable
@@ -15,6 +18,8 @@ import { addRate, editRate, removeRate, type Rate, type TaxPage } from "@/featur
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ rate: Rate | null; rates: Rate[] }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { name: useId(), rate: useId(), byDefault: useId(), byDefaultHelp: useId() };
 const nameField = useTemplateRef<HTMLInputElement>("nameField");
@@ -49,22 +54,13 @@ const help = computed(() => {
   return props.rate?.default ? t("taxes.staysDefault") : t("taxes.makeDefaultHelp");
 });
 
-// What the change answered, kept until the window has gone.
-let answer: { page: TaxPage; said: string; detail: string } | null = null;
-
 async function send(change: () => Promise<TaxPage>, said: string, detail = ""): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    answer = { page: await change(), said, detail };
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed before the answer came: the change was made all the same, and the page shows it now.
-      closed();
-    }
+    handOn("saved", await change(), said, detail);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }
@@ -89,13 +85,6 @@ function save(): void {
     return;
   }
   void send(() => addRate(sent), t("taxes.rateAdded", { name: sent.name }));
-}
-
-function closed(): void {
-  if (answer) {
-    emit("saved", answer.page, answer.said, answer.detail);
-    answer = null;
-  }
 }
 </script>
 

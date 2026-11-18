@@ -6,6 +6,8 @@ import { useRoute, useRouter } from "vue-router";
 
 import BaseChip from "@/components/BaseChip.vue";
 import { useAction } from "@/composables/useAction";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { Customer } from "@/features/customers/api";
 import SupportCodeModal from "@/features/customers/components/SupportCodeModal.vue";
 import TurnOffAutopayModal from "@/features/customers/components/TurnOffAutopayModal.vue";
@@ -15,7 +17,6 @@ import { useAutopayWords } from "@/features/payments/composables/useAutopayWords
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
-import { useToastsStore } from "@/stores/toasts";
 
 // A customer's Payment methods tab, as the drawing's cards have it. The first is the cards, bank accounts and PayPal
 // account they saved in the portal, the newest first, each with its mark and its name ("Visa ••4242", "PayPal"),
@@ -46,11 +47,12 @@ const props = defineProps<{
   turnOn: boolean;
 }>();
 const emit = defineEmits<{ removed: []; autopay: [autopay: StaffAutopay] }>();
+const tell = useLateEmit(emit);
 const { t, te, locale } = useI18n();
 const words = usePaymentWords();
 const autopayWords = useAutopayWords();
 const subscriptionWords = useSubscriptionWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 
 const name = (m: KeptMethod): string => words.how(wayOf(m));
 // The payment provider that keeps m, by its name in a sentence: a PayPal account's is not the card's.
@@ -112,7 +114,7 @@ const remove = useAction(async (m: KeptMethod) => {
       ? t(waits, { method: name(m), who: autopayWords.who(props.customer.contact, props.customer.name) })
       : t("customers.methods.removed", { method: name(m) }),
   );
-  emit("removed");
+  tell("removed");
 });
 
 // What the Autopay card says, by where autopay stands, with whom a sentence calls the customer by once named.
@@ -290,15 +292,15 @@ watch(
       v-model:open="coding"
       :customer="customer"
       :autopay="autopay"
-      @sent="(a) => emit('autopay', a)"
-      @done="(a) => emit('autopay', a)"
+      @sent="(a) => tell('autopay', a)"
+      @done="(a) => tell('autopay', a)"
     />
     <TurnOffAutopayModal
       v-if="autopay && removable"
       v-model:open="turning"
       :customer="customer"
       :autopay="autopay"
-      @done="(a) => emit('autopay', a)"
+      @done="(a) => tell('autopay', a)"
     />
   </div>
 </template>

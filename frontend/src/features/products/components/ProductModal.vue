@@ -6,6 +6,7 @@ import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
 import {
   addProduct,
   archiveProduct,
@@ -19,6 +20,7 @@ import {
   type TaxBy,
 } from "@/features/products/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
@@ -30,6 +32,10 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // had is said under it, and the window asks whether the subscriptions that bill the product at that price change with
 // it: unticked, as it starts, they keep it. A name or a SKU another product has is refused under its field, with the
 // way to that product. For a role that may not change products, the window shows the product and changes nothing.
+//
+// The window closes once the product is saved or archived, and stays open as its address goes from one product to
+// another. So what is asked of one, and answered once the person has gone on to the next, neither closes the window on
+// that one nor says there why it was refused: a notice does, and names the product.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ product: Opened | null; currency: string; taxBy: TaxBy; canEdit: boolean }>();
 const emit = defineEmits<{
@@ -38,6 +44,8 @@ const emit = defineEmits<{
   restored: [product: Product];
   closed: [];
 }>();
+const tell = useLateEmit(emit);
+const toasts = useToastsStore();
 const { t, locale } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
@@ -77,8 +85,11 @@ const busy = ref(false);
 const currency = computed(() => props.product?.currency ?? props.currency);
 const symbol = computed(() => currencySymbol(currency.value, locale.value));
 
-// The form starts again each time the window opens, and when it is given another product.
+// The form starts again each time the window opens, and when it is given another product: not the same one brought back,
+// which leaves what has been typed as it is. starts counts the times.
+let starts = 0;
 function fill(): void {
+  starts++;
   const p = props.product;
   Object.assign(form, {
     name: p?.name ?? "",
@@ -93,11 +104,7 @@ function fill(): void {
   Object.assign(error, { field: "", message: "" });
   other.value = null;
 }
-watch(
-  () => [open.value, props.product] as const,
-  ([isOpen]) => isOpen && fill(),
-  { immediate: true },
-);
+watch([open, () => props.product?.slug], ([isOpen]) => isOpen && fill(), { immediate: true });
 
 const title = computed(() => {
   const p = props.product;
@@ -142,6 +149,32 @@ const FIELDS = new Set(["name", "sku", "kind", "unit", "price", "taxable", "desc
 const fieldError = (field: string): string => (error.field === field ? error.message : "");
 const formError = computed(() => (error.message && !FIELDS.has(error.field) ? error.message : ""));
 
+// ask asks the server for something to be done with the product in the window, and says whether the window is still that
+// product's once it has been. By then the person may have closed it, opened it afresh, or gone on to another product.
+async function ask(call: () => Promise<void>): Promise<boolean> {
+  const name = props.product?.name ?? (form.name.trim() || t("products.new"));
+  const [path, start] = [route.path, starts];
+  const still = (): boolean => open.value && route.path === path && starts === start;
+  busy.value = true;
+  try {
+    await call();
+    return still();
+  } catch (e) {
+    if (!still()) {
+      toasts.error(name, errorMessage(e));
+      return false;
+    }
+    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    const d = isRefusal(e, "conflict") ? e.details : {};
+    if (typeof d.slug === "string" && typeof d.name === "string" && d.slug !== props.product?.slug) {
+      other.value = { slug: d.slug, name: d.name };
+    }
+    return false;
+  } finally {
+    busy.value = false;
+  }
+}
+
 async function save(): Promise<void> {
   if (!props.canEdit || busy.value) {
     return;
@@ -167,18 +200,10 @@ async function save(): Promise<void> {
     description: form.description,
     subscriptions: also.value !== null && form.subscriptions,
   };
-  busy.value = true;
-  try {
-    const p = props.product;
-    emit("saved", p ? await saveProduct(p.slug, sent) : await addProduct(sent), p === null);
-  } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
-    const d = isRefusal(e, "conflict") ? e.details : {};
-    if (typeof d.slug === "string" && typeof d.name === "string" && d.slug !== props.product?.slug) {
-      other.value = { slug: d.slug, name: d.name };
-    }
-  } finally {
-    busy.value = false;
+  const p = props.product;
+  const kept = async (): Promise<Product> => (p ? saveProduct(p.slug, sent) : addProduct(sent));
+  if (await ask(async () => tell("saved", await kept(), p === null))) {
+    open.value = false;
   }
 }
 
@@ -188,19 +213,12 @@ async function setArchived(archived: boolean): Promise<void> {
   if (!p || busy.value) {
     return;
   }
-  busy.value = true;
   Object.assign(error, { field: "", message: "" });
   other.value = null;
-  try {
-    if (archived) {
-      emit("archived", await archiveProduct(p.slug));
-    } else {
-      emit("restored", await restoreProduct(p.slug));
-    }
-  } catch (e) {
-    error.message = errorMessage(e);
-  } finally {
-    busy.value = false;
+  if (!archived) {
+    await ask(async () => tell("restored", await restoreProduct(p.slug)));
+  } else if (await ask(async () => tell("archived", await archiveProduct(p.slug)))) {
+    open.value = false;
   }
 }
 

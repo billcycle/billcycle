@@ -3,8 +3,11 @@
 import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { type Applied, applyCredit, type Credit } from "@/features/payments/api";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
@@ -29,13 +32,14 @@ const props = defineProps<{
   currency: string;
 }>();
 const emit = defineEmits<{ applied: [invoice: Applied, amount: number] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const ids = { amount: useId(), help: useId() };
 
 const typedText = ref("");
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: { invoice: Applied; amount: number } | null = null;
 
 const symbol = computed(() => currencySymbol(props.currency, locale.value));
 const amount = (minor: number): string => money(minor, props.currency, locale.value);
@@ -66,7 +70,6 @@ watch(open, (now) => {
   if (now) {
     typedText.value = moneyTyped(most.value, props.currency, locale.value);
     refusal.value = null;
-    done = null;
   }
 });
 
@@ -78,25 +81,11 @@ async function submit(): Promise<void> {
   refusal.value = null;
   const asked = typed.value ?? 0;
   try {
-    done = { invoice: await applyCredit({ invoice: props.number, amount: asked }), amount: asked };
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while it was being applied: it was applied all the same, and is told of now, or the page would offer the
-      // credit again.
-      closed();
-    }
+    handOn("applied", await applyCredit({ invoice: props.number, amount: asked }), asked);
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e), seen: typedText.value };
+    refusal.value = { field: refusedField(e), message: whyNot(e), seen: typedText.value };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("applied", done.invoice, done.amount);
-    done = null;
   }
 }
 </script>

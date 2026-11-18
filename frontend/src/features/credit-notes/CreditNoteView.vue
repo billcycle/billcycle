@@ -1,21 +1,22 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { errorMessage } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { creditNotePDF, getCreditNote, sendCreditNote, type CreditNote } from "@/features/credit-notes/api";
 import RefundNoteModal from "@/features/credit-notes/components/RefundNoteModal.vue";
 import VoidNoteModal from "@/features/credit-notes/components/VoidNoteModal.vue";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndTime, dayAndYear, longDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
@@ -34,41 +35,16 @@ import { startSentence } from "@/utils/words";
 // is the not-found page, at the address asked for.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => n.value?.number);
 const words = useCreditNoteWords();
 const taxWords = useTaxWords();
 
-const number = computed(() => String(route.params.number ?? ""));
-const note = useLoad(async () => {
-  try {
-    return await getCreditNote(number.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const number = String(route.params.number);
+const note = useLoad(() => router.orNotFound(getCreditNote(number)));
 const n = computed(() => note.data.value);
-// The credit note is read again when the address names another, and not at all once it names none, as it does for the
-// moment the not-found page takes this one's place.
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void note.load();
-    }
-  },
-  { immediate: true },
-);
+void note.load();
 usePageTitle(() => n.value?.number ?? "");
 
 const amount = (minor: number): string => words.amount(minor, n.value?.currency ?? "USD");

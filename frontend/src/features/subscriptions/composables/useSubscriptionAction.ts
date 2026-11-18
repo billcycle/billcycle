@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 import { computed, ref, type Ref } from "vue";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { SubscriptionPage } from "@/features/subscriptions/api";
 
 // useSubscriptionAction is what each window acting on a subscription shares. send sends the action, one at a time, and
-// closes the window once it is done; the page as the action left it is handed on (done) only once the window has gone
-// (closed), so that what the page says next is not hidden behind it; at once, when the window had been closed before the
-// answer came. What the server refuses is said under the field it names, of fields, while that field still holds what
-// was refused (held), and anything else under the fields (formError). reset starts the window afresh, each time it opens.
+// hands the page as the action left it on (done) once the window has gone (useHandOn). What the server refuses is said
+// under the field it names, of fields, while that field still holds what was refused (held), and anything else under
+// the fields (formError). reset starts the window afresh, each time it opens.
 export function useSubscriptionAction(
   open: Ref<boolean>,
   fields: string[],
   held: (field: string) => string,
-  done: (page: SubscriptionPage) => void,
+  emit: (event: "done", page: SubscriptionPage) => void,
 ) {
   const busy = ref(false);
   const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-  let page: SubscriptionPage | null = null;
+  const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+  const whyNot = useWhyNot(open);
 
   const standing = computed(() => {
     const r = refusal.value;
@@ -35,17 +38,10 @@ export function useSubscriptionAction(
     busy.value = true;
     refusal.value = null;
     try {
-      page = await action();
-      if (open.value) {
-        open.value = false;
-      } else {
-        // Closed before the answer came: it was done all the same, and is handed on now, or the page would go on
-        // showing the subscription as it was.
-        closed();
-      }
+      handOn("done", await action());
     } catch (e) {
       const field = refusedField(e);
-      refusal.value = { field, message: errorMessage(e), seen: held(field) };
+      refusal.value = { field, message: whyNot(e), seen: held(field) };
     } finally {
       busy.value = false;
     }
@@ -53,14 +49,6 @@ export function useSubscriptionAction(
 
   function reset(): void {
     refusal.value = null;
-    page = null;
-  }
-
-  function closed(): void {
-    if (page) {
-      done(page);
-      page = null;
-    }
   }
 
   return { busy, fieldError, formError, send, reset, closed };

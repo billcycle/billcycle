@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getPaid } from "@/features/portal-paid/api";
@@ -38,36 +38,13 @@ import { money } from "@/utils/money";
 const { t, locale } = useI18n();
 const words = usePaymentWords();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 
-const load = useLoad(async () => {
-  try {
-    return await getPaid(number.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const load = useLoad(() => router.orNotFound(getPaid(number)));
 const p = computed(() => load.data.value);
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void load.load();
-    }
-  },
-  { immediate: true },
-);
+void load.load();
 const byBank = computed(() => p.value?.method === "bank_account");
 const payPal = computed(() => p.value?.method === "paypal");
 const clearing = computed(() => byBank.value && p.value?.status === "pending");

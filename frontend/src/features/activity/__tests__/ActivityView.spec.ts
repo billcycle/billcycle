@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
+import { held } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import BasePager from "@/components/BasePager.vue";
 import ActivityView from "@/features/activity/ActivityView.vue";
@@ -504,6 +505,21 @@ describe("Activity", () => {
       "Autopay now tries 4 times in all. Tries already made stay as they were, and each invoice autopay is retrying " +
         "takes the days left of the new ones, counted from its first try.",
     );
+  });
+
+  it("keeps an entry the list has when one read before it was opened comes late", async () => {
+    const late = held();
+    serve(page(trail));
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith("/admin/activity/9") ? Promise.resolve(late.answer()) : served(input, init),
+    );
+    await open("/activity?entry=9");
+    await router.push("/activity?entry=5");
+    await flushPromises();
+    expect(panelTitle()).toBe("Changed the time zone and date format");
+    await late.give(entry(9, "staff.signed_in"));
+    expect(panelTitle()).toBe("Changed the time zone and date format");
   });
 
   it("reads an entry the list does not have, says when there is none, and leaves the address when closed", async () => {

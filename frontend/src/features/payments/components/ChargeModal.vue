@@ -3,8 +3,11 @@
 import { computed, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { charge, type Charged, type Kept, type KeptMethod } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { expiry, kindsOf, wayOf } from "@/features/portal-pay/saved";
@@ -38,6 +41,8 @@ const props = defineProps<{
   methods: KeptMethod[];
 }>();
 const emit = defineEmits<{ charged: [charged: Charged, method: KeptMethod] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, te, locale } = useI18n();
 const words = usePaymentWords();
 const ids = { which: useId(), agreed: useId(), agreedHelp: useId() };
@@ -49,7 +54,6 @@ const busy = ref(false);
 // refused it for.
 const declined = ref<{ code: string; kind: string } | null>(null);
 const problem = ref("");
-let done: { charged: Charged; method: KeptMethod } | null = null;
 
 const chosen = computed(() => props.methods.find((m) => m.id === chosenID.value) ?? props.methods[0] ?? null);
 const named = (m: KeptMethod): string => words.how(wayOf(m));
@@ -114,7 +118,6 @@ watch(open, (now) => {
     agreed.value = false;
     declined.value = null;
     problem.value = "";
-    done = null;
   }
 });
 // Another chosen, what the bank said of the last is said no more.
@@ -132,29 +135,16 @@ async function submit(): Promise<void> {
   declined.value = null;
   problem.value = "";
   try {
-    done = { charged: await charge({ invoice: props.number, method: m.id, agreed: true }), method: m };
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the charge was being made, before there was anything to say: it was made all the same, and is
-      // told of now, or the page would offer to charge it again.
-      closed();
-    }
+    handOn("charged", await charge({ invoice: props.number, method: m.id, agreed: true }), m);
   } catch (e) {
+    const message = whyNot(e);
     if (isRefusal(e, "payment_failed")) {
       declined.value = { code: typeof e.details.code === "string" ? e.details.code : "", kind: m.method };
     } else {
-      problem.value = errorMessage(e);
+      problem.value = message;
     }
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("charged", done.charged, done.method);
-    done = null;
   }
 }
 </script>

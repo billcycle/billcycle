@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
+import { RouterLink, useRoute, type LocationQuery } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
@@ -10,12 +10,13 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getProduct, getProducts, kinds, type Kind, type Opened, type Product } from "@/features/products/api";
 import ProductModal from "@/features/products/components/ProductModal.vue";
 import ProductTable from "@/features/products/components/ProductTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Products: the price list, by name, a page at a time, which invoice lines are filled in from. A search finds words in
 // the name or the SKU, Kind narrows it to one kind, and Show archived lists the archived with the rest. The filters
@@ -30,9 +31,9 @@ import { useToastsStore } from "@/stores/toasts";
 // chosen, for those who may import (Admins), and goes beside New product where there are none yet.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 
 const LIMIT = 50;
 const canEdit = computed(() => session.can("products.edit"));
@@ -152,30 +153,17 @@ watch(
         windowOpen.value = false;
         return;
       }
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
+      await router.notFound();
     }
   },
   { immediate: true },
 );
 
-// The window closed by the person (its Cancel, its close button, Escape, or a click beside it) goes back to the list's
-// address, which is where every way of closing it ends.
-function closed(open: boolean): void {
-  if (!open) {
-    windowOpen.value = false;
-    backToList();
-  }
-}
-
-function backToList(): void {
-  if (route.name !== "admin-products") {
-    void router.push({ name: "admin-products", query: route.query });
-  }
+// The window closed by the person (its Cancel, its close button, Escape, or a click beside it), or once its product is
+// saved or archived, goes back to the list's address, which is where every way of closing it ends.
+function closed(): void {
+  windowOpen.value = false;
+  void router.push({ name: "admin-products", query: route.query });
 }
 
 // The tab names the product in the window, or the new one, so that a product's address is told apart in the browser's
@@ -186,16 +174,17 @@ usePageCrumb(() => t("products.title"));
 function saved(p: Product, added: boolean): void {
   toasts.success(t(added ? "products.added" : "products.saved", { name: p.name }));
   void list.load();
-  backToList();
 }
 function archivedIt(p: Product): void {
   toasts.success(t("products.archivedToast", { name: p.name }), t("products.archivedToastMore"));
   void list.load();
-  backToList();
 }
 function restored(p: Product): void {
-  // Brought back, it bills the subscriptions it billed while it was archived.
-  shown.value = { ...p, subscriptions: shown.value?.subscriptions ?? 0 };
+  // Brought back, it bills the subscriptions it billed while it was archived. The window may be another product's by
+  // now, or a new one's.
+  if (shown.value?.slug === p.slug) {
+    shown.value = { ...p, subscriptions: shown.value.subscriptions };
+  }
   toasts.success(t("products.restored", { name: p.name }));
   void list.load();
 }

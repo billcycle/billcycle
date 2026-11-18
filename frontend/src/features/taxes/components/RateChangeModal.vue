@@ -3,8 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { changeRate, type Region, type TaxPage } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { calendarDay } from "@/utils/dates";
@@ -20,6 +23,8 @@ import { calendarDay } from "@/utils/dates";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ region: Region | null; today: string }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = useTaxWords();
 const ids = { rate: useId(), rateHelp: useId(), from: useId(), fromHelp: useId() };
@@ -74,9 +79,6 @@ function said(r: Region): [string, string] {
   return [t("taxes.rateChanged", { state: state.value, rate, date }), ""];
 }
 
-// What the change answered, kept until the window has gone.
-let answer: { page: TaxPage; said: string; detail: string } | null = null;
-
 async function change(): Promise<void> {
   const r = props.region;
   if (!r || busy.value) {
@@ -86,24 +88,11 @@ async function change(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    answer = { page: await changeRate(r.id, { rate: typed(), from: form.from }), said: message, detail };
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the change was being saved: it was saved all the same, and the page shows it now.
-      closed();
-    }
+    handOn("saved", await changeRate(r.id, { rate: typed(), from: form.from }), message, detail);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (answer) {
-    emit("saved", answer.page, answer.said, answer.detail);
-    answer = null;
   }
 }
 </script>

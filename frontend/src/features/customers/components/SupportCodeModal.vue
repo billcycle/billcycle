@@ -6,11 +6,14 @@ import { I18nT, useI18n } from "vue-i18n";
 import BaseModal from "@/components/BaseModal.vue";
 import { isRefusal } from "@/api/http";
 import { useAction } from "@/composables/useAction";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { Customer } from "@/features/customers/api";
 import { enterCode, sendCode, type StaffAutopay } from "@/features/payments/api";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
-import { useToastsStore } from "@/stores/toasts";
 import { longDay, timeOfDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -28,18 +31,26 @@ import { money } from "@/utils/money";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ customer: Customer; autopay: StaffAutopay }>();
 const emit = defineEmits<{ sent: [autopay: StaffAutopay]; done: [autopay: StaffAutopay] }>();
+const tell = useLateEmit(emit);
 const { t, locale } = useI18n();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const words = useAutopayWords();
+const whyNot = useWhyNot(open);
 const subscriptionWords = useSubscriptionWords();
 const ids = { code: useId(), help: useId(), wrong: useId() };
 const field = useTemplateRef<HTMLInputElement>("field");
+const { handOn, closed } = useHandOn(open, (autopay: StaffAutopay) => {
+  toasts.success(
+    t("customers.code.done", { name: props.customer.name }),
+    t("customers.code.doneMore", { contact: autopay.contact }),
+  );
+  tell("done", autopay);
+});
 
 // The autopay the window goes by: the page's as it opens, and as each code sent leaves it.
 const now = ref<StaffAutopay>(props.autopay);
 const typed = ref("");
 const wrong = ref("");
-let done: StaffAutopay | null = null;
 
 watch(open, (opening) => {
   if (opening) {
@@ -48,7 +59,6 @@ watch(open, (opening) => {
     wrong.value = "";
     send.error.value = "";
     enter.error.value = "";
-    done = null;
   }
 });
 
@@ -56,50 +66,39 @@ const code = computed(() => now.value.code);
 const offer = computed(() => now.value.by_code);
 const who = computed(() => words.who(props.customer.contact, props.customer.name));
 
-const send = useAction(async () => {
-  const resending = code.value !== null;
-  const a = await sendCode(props.customer.slug);
-  now.value = a;
-  typed.value = "";
-  wrong.value = "";
-  enter.error.value = "";
-  emit("sent", a);
-  if (resending) {
-    toasts.success(t("customers.code.resent", { to: a.code?.sent_to ?? "" }));
-  }
-  await nextTick();
-  field.value?.focus();
-});
-
-const enter = useAction(async () => {
-  wrong.value = "";
-  try {
-    done = await enterCode(props.customer.slug, typed.value);
-  } catch (e) {
-    if (isRefusal(e, "support_code_wrong")) {
-      wrong.value = e.message;
-      return;
+const send = useAction(
+  async () => {
+    const resending = code.value !== null;
+    const a = await sendCode(props.customer.slug);
+    now.value = a;
+    typed.value = "";
+    wrong.value = "";
+    enter.error.value = "";
+    tell("sent", a);
+    if (resending) {
+      toasts.success(t("customers.code.resent", { to: a.code?.sent_to ?? "" }));
     }
-    throw e;
-  }
-  if (open.value) {
-    open.value = false;
-  } else {
-    // Closed while the code was being checked: autopay is on all the same, and the page says so now.
-    closed();
-  }
-});
+    await nextTick();
+    field.value?.focus();
+  },
+  { seen: open },
+);
 
-function closed(): void {
-  if (done) {
-    toasts.success(
-      t("customers.code.done", { name: props.customer.name }),
-      t("customers.code.doneMore", { contact: done.contact }),
-    );
-    emit("done", done);
-    done = null;
-  }
-}
+const enter = useAction(
+  async () => {
+    wrong.value = "";
+    try {
+      handOn(await enterCode(props.customer.slug, typed.value));
+    } catch (e) {
+      if (isRefusal(e, "support_code_wrong")) {
+        wrong.value = whyNot(e);
+        return;
+      }
+      throw e;
+    }
+  },
+  { seen: open },
+);
 
 // The facts both windows show: what it pays, with what, what is charged, when, and the first charge.
 const pays = computed(() =>

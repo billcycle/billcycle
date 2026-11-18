@@ -2,15 +2,17 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { errorMessage } from "@/api/http";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -36,7 +38,6 @@ import {
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, daysAgo, fromToday, longDay, monthAndYear, monthName, shortDay, timeOfDay } from "@/utils/dates";
 
 // One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
@@ -75,10 +76,10 @@ import { calendarDay, daysAgo, fromToday, longDay, monthAndYear, monthName, shor
 // nor the quote that made it (services/portal/roles.go).
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = usePortalSubscriptionWords();
 const subWords = useSubscriptionWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => sub.value?.name);
 const invoiceWords = useInvoiceWords();
 const paymentWords = usePaymentWords();
 const autopayWords = useAutopayWords();
@@ -86,7 +87,7 @@ const business = useBusinessStore();
 const session = usePortalSessionStore();
 const viewing = computed(() => session.me?.viewing != null);
 
-const id = computed(() => String(route.params.id ?? ""));
+const id = String(route.params.id);
 
 // payPalBack is the customer back from PayPal's page, until autopay changes: then it has been asked after, and a card
 // made again later does not ask again.
@@ -98,29 +99,13 @@ if (payPalBack.value) {
   void router.replace({ query: {} });
 }
 
-async function notFound(): Promise<null> {
-  await router.replace({
-    name: "not-found",
-    params: { pathMatch: route.path.slice(1).split("/") },
-    query: route.query,
-    hash: route.hash,
-  });
-  return null;
-}
-
 const page = useLoad(async () => {
-  if (!/^\d+$/.test(id.value)) {
-    return notFound();
+  if (!/^\d+$/.test(id)) {
+    await router.notFound();
+    return null;
   }
-  try {
-    const [one, autopay] = await Promise.all([getSubscription(Number(id.value)), getAutopay()]);
-    return { one, autopay };
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    return notFound();
-  }
+  const read = await router.orNotFound(Promise.all([getSubscription(Number(id)), getAutopay()]));
+  return read && { one: read[0], autopay: read[1] };
 });
 const sub = computed(() => page.data.value?.one ?? null);
 // autopay is the customer's, as it was read with the page, or as a change to it answered since, which the account card
@@ -162,15 +147,7 @@ const charges = computed(() => {
     ? t(`portalAutopay.willChargePayPalFee.${a.charge_on}`, said)
     : t(`portalAutopay.willChargeFee.${a.charge_on}`, said);
 });
-watch(
-  id,
-  (now) => {
-    if (now) {
-      void page.load();
-    }
-  },
-  { immediate: true },
-);
+void page.load();
 usePageTitle(() => sub.value?.name ?? "");
 
 const amount = (minor: number): string => words.amount(minor, sub.value!.currency);

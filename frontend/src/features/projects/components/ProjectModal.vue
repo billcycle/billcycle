@@ -6,6 +6,8 @@ import { I18nT, useI18n } from "vue-i18n";
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields, type CustomField } from "@/features/custom-fields/api";
 import {
   addProject,
@@ -44,6 +46,8 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ project: Opened | null }>();
 const emit = defineEmits<{ saved: [project: Opened, added: boolean]; closed: [] }>();
+const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const ids = {
@@ -353,9 +357,9 @@ async function save(done: boolean | null = null): Promise<void> {
   busy.value = true;
   try {
     const p = props.project;
-    emit("saved", p ? await saveProject(p.id, sent) : await addProject(sent), p === null);
+    tell("saved", p ? await saveProject(p.id, sent) : await addProject(sent), p === null);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

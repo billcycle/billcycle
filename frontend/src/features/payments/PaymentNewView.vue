@@ -2,20 +2,22 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer } from "@/features/customers/api";
 import { getChoices, getOpen, recordPayment, type LeftOver, type Method, type Open } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
-import { useToastsStore } from "@/stores/toasts";
 import type { FieldValues } from "@/utils/customFields";
 import { calendarDay, daysApart, fromToday } from "@/utils/dates";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
@@ -55,8 +57,9 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // read as they are chosen, only when a field on payments depends on one. The server refuses one left empty under it.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
-const toasts = useToastsStore();
+const router = usePageRouter();
+const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const overdue = useOverdueStore();
 const words = usePaymentWords();
 const session = useAdminSessionStore();
@@ -305,7 +308,7 @@ async function submit(): Promise<void> {
     void overdue.load();
     await router.push({ name: "admin-payment", params: { number: p.number } });
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }

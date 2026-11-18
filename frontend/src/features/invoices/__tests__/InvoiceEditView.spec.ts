@@ -3,8 +3,10 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
 import { accountManager, drawn, poNumber, poRequired } from "@/features/custom-fields/__tests__/fields";
 import type { CustomField } from "@/features/custom-fields/api";
@@ -135,7 +137,9 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: each draft is a page of its own, and so is a new invoice's, which stays as it takes the
+  // address of the draft it is first saved as.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await settle();
   return router;
 }
@@ -325,6 +329,30 @@ describe("a new invoice", () => {
     expect(chips()).toEqual([]);
     expect(field("Send to").attributes("placeholder")).toBe("Filled in with the customer");
     expect(linesSub()).toContain("the customer’s address sets the rate.");
+  });
+
+  it("keeps the terms, the due day and the addresses set while the chosen customer is read", async () => {
+    const slow = pending();
+    await open("/invoices/new", { "GET /admin/customers/harbor-pine-dental": slow.answer });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Terms", "select").setValue("45");
+    await field("Due").setValue("2027-02-01");
+    slow.release(json(harbor));
+    await settle();
+    expect(value("Terms", "select")).toBe("45");
+    expect(value("Due")).toBe("2027-02-01");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    wrapper!.unmount();
+
+    const late = pending();
+    await open("/invoices/new", { "GET /admin/customers/harbor-pine-dental": late.answer });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Send to").setValue("ap@harborpine.example");
+    await field("Send to").trigger("keydown", { key: "Enter" });
+    late.release(json(harbor));
+    await settle();
+    expect(chips()).toEqual(["ap@harborpine.example"]);
+    expect(value("Terms", "select")).toBe("15");
   });
 
   it("starts with the customer a customer's page asks for, and with none it cannot invoice", async () => {
@@ -780,6 +808,25 @@ describe("a draft", () => {
     );
   });
 
+  it("says whose draft was saved once the page has been left", async () => {
+    const put = pending();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    put.release(json(draft));
+    await flushPromises();
+    expect(notices()).toEqual(["Harbor & Pine Dental Draft saved."]);
+  });
+
+  it("says whose draft was not saved, and why, once the page has been left", async () => {
+    const put = held();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    await put.give(json({ error: "This invoice was sent, and is kept as it was sent.", code: "conflict" }, 409));
+    expect(notices()).toEqual(["Harbor & Pine Dental This invoice was sent, and is kept as it was sent."]);
+  });
+
   it("opens left out of reminders when it was kept so, and is put back in them", async () => {
     await open("/invoices/drafts/4", {
       [WORK]: draftWorked,
@@ -798,20 +845,38 @@ describe("a draft", () => {
     expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ reminders: true });
   });
 
-  it("keeps what is typed while it is being saved, and is saved once at a time", async () => {
+  it("keeps what is typed while it is being saved, takes the rest as kept, and is saved once at a time", async () => {
     const put = pending();
     await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await field("Note to the customer").setValue("  Thank you. ");
     await saveButton().trigger("click");
     await flushPromises();
     expect(saveButton().attributes("disabled")).toBeDefined();
     await wrapper!.get("form").trigger("submit");
     await field("Title").setValue("Typed meanwhile");
-    put.release(json({ ...draft, title: "Kept" }));
+    put.release(json({ ...draft, title: "Kept", note: "Thank you." }));
     await settle();
     expect(asked(fetchMock).filter((a) => a === `PUT ${DRAFT}`)).toHaveLength(1);
     expect(value("Title")).toBe("Typed meanwhile");
+    expect(value("Note to the customer")).toBe("Thank you.");
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Harbor & Pine Dental · Kept · no number until it is sent");
     expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
+  it("keeps the lines typed and the customer chosen while it is being saved, and works out what they come to", async () => {
+    const put = pending();
+    await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await field("Customer").setValue("kestrel-law");
+    await tableRows()[0]!.get('[data-part="description"]').setValue("Website care, two sites");
+    answer(fetchMock, answers({ [WORK]: worked([100_000, 62_000, -16_200]) }));
+    put.release(json(draft));
+    await settle(400);
+    expect(value("Customer")).toBe("kestrel-law");
+    expect(chips()).toEqual(["billing@kestrel.example"]);
+    expect(descriptions()).toEqual(["Website care, two sites", "Desktop workstation", "Discount"]);
+    expect(amounts()).toEqual(["$1,000.00", "$620.00", "−$162.00"]);
+    expect(sent(fetchMock, WORK)).toMatchObject({ customer: "kestrel-law" });
   });
 
   it("says what the server refused under the field it names, until the field is changed", async () => {
@@ -1263,44 +1328,23 @@ describe("a draft", () => {
     expect(wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text()).toBe("New invoice: Website care, January");
   });
 
-  it("leaves an email asked for an older draft where it is, and one refused for it too", async () => {
-    const slow = pending();
-    const router = await open(
-      "/invoices/drafts/4?view=preview",
-      { [WORK]: draftWorked, [`GET ${DRAFT}/email`]: slow.answer },
-      sender,
-    );
-    answer(
-      fetchMock,
-      answers({
-        [WORK]: draftWorked,
-        "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting" },
-        "GET /admin/invoices/drafts/5/email": { ...email, subject: "New invoice: Hosting" },
-      }),
-    );
-    await router.push("/invoices/drafts/5?view=preview");
-    await settle();
-    slow.release(json(email));
-    await settle();
-    expect(wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text()).toBe("New invoice: Hosting");
-
-    const refused = pending();
-    answer(fetchMock, answers({ [WORK]: draftWorked, [`GET ${DRAFT}/email`]: refused.answer }));
-    await router.push("/invoices/drafts/4?view=preview");
-    await settle();
-    answer(
-      fetchMock,
-      answers({
-        [WORK]: draftWorked,
-        "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting" },
-        "GET /admin/invoices/drafts/5/email": { ...email, subject: "New invoice: Hosting" },
-      }),
-    );
-    await router.push("/invoices/drafts/5?view=preview");
-    await settle();
-    refused.release(json({ error: "There is no draft 4.", code: "not_found" }, 404));
-    await settle();
-    expect(wrapper!.find(".col-xl-4 .alert-danger").exists()).toBe(false);
+  it("leaves an email asked for before the draft was kept again where it is, and one refused for it too", async () => {
+    const kept = { [WORK]: draftWorked, [`PUT ${DRAFT}`]: { ...draft, title: "Website care, January" } };
+    const newer = { ...kept, [`GET ${DRAFT}/email`]: { ...email, subject: "New invoice: Website care, January" } };
+    const subject = () => wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text();
+    for (const late of [() => json(email), () => json({ error: "internal error", code: "internal_error" }, 500)]) {
+      const slow = pending();
+      await open("/invoices/drafts/4?view=preview", { ...kept, [`GET ${DRAFT}/email`]: slow.answer }, sender);
+      answer(fetchMock, answers(newer));
+      await saveButton().trigger("click");
+      await settle();
+      expect(subject()).toBe("New invoice: Website care, January");
+      slow.release(late());
+      await settle();
+      expect(subject()).toBe("New invoice: Website care, January");
+      expect(wrapper!.find(".col-xl-4 .alert-danger").exists()).toBe(false);
+      wrapper!.unmount();
+    }
   });
 
   it("is sent from Send, which keeps it first, quietly, and then goes to the invoice it now is", async () => {
@@ -1341,6 +1385,23 @@ describe("a draft", () => {
     expect(toasts()).toEqual(["Sent INV-2026-0004 to billing@harborpine.example and dana@harborpine.example."]);
     expect(asked(fetchMock)).toContain("GET /admin/invoices/overdue");
     expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0004");
+  });
+
+  it("keeps again what is typed while Send keeps it, before the window opens on it", async () => {
+    const puts = [pending(), pending()];
+    const [first, second] = puts;
+    await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: () => puts.shift()!.answer() }, sender);
+    await wrapper!.findAll(".bc-head .bc-acts > button")[1]!.trigger("click");
+    await field("Title").setValue("Website care, January");
+    first!.release(json(draft));
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ title: "Website care, January" });
+    expect(document.body.querySelector(".modal.show")).toBeNull();
+    second!.release(json({ ...draft, title: "Website care, January" }));
+    await settle();
+    expect((await opened()).get(".modal-title").text()).toBe("Send the invoice to Harbor & Pine Dental");
+    expect(asked(fetchMock).filter((a) => a === `PUT ${DRAFT}`)).toHaveLength(2);
+    expect(toasts()).toEqual([]);
   });
 
   it("is sent from the checks beside its preview, as from the head", async () => {
@@ -1429,11 +1490,25 @@ describe("a draft", () => {
     await win().get("form").trigger("submit");
     await flushPromises();
     expect(asked(fetchMock)).toContain(`DELETE ${DRAFT}`);
-    expect(toasts()).toEqual(["Draft deleted."]);
-    // The list once the window has gone.
-    expect(router.currentRoute.value.name).toBe("admin-invoice-draft");
+    // The list, which says so, once the window has gone.
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-invoice-draft"]);
     await hidden;
-    expect(router.currentRoute.value.name).toBe("admin-invoices");
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Draft deleted."], "admin-invoices"]);
+  });
+
+  it("goes to the list all the same when the window was closed before the draft was deleted", async () => {
+    const late = held();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`DELETE ${DRAFT}`]: late.answer });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-invoice-draft"]);
+    await late.give(new Response(null, { status: 204 }));
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Draft deleted."], "admin-invoices"]);
   });
 
   it("is kept when the window is closed without deleting it", async () => {
@@ -1460,6 +1535,23 @@ describe("a draft", () => {
     await settle();
     expect(win().get(".alert-danger").text()).toBe("Only a draft can be deleted.");
     expect(toasts()).toEqual([]);
+  });
+
+  it("says in a notice when it could not be deleted, once the window was closed", async () => {
+    const late = held();
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked, [`DELETE ${DRAFT}`]: late.answer });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    await late.give(json({ error: "Only a draft can be deleted.", code: "conflict" }, 409));
+    expect([toasts(), router.currentRoute.value.name]).toEqual([
+      ["Only a draft can be deleted."],
+      "admin-invoice-draft",
+    ]);
   });
 
   it("is the not-found page, at the address asked for, for a draft nobody has", async () => {
@@ -1506,43 +1598,6 @@ describe("a draft", () => {
     expect(value("Customer")).toBe("");
     expect(descriptions()).toEqual([""]);
     expect(wrapper!.get("h1").text()).toBe("New invoice");
-  });
-
-  it("reads only the draft its address names once what the editor offers has been read", async () => {
-    const offered = pending();
-    const router = await open("/invoices/drafts/4", {
-      [WORK]: draftWorked,
-      "GET /admin/invoices/choices": offered.answer,
-      "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting, December" },
-    });
-    await router.push("/invoices/drafts/5");
-    await settle();
-    offered.release(json(choices));
-    await settle();
-    expect(asked(fetchMock)).toContain("GET /admin/invoices/drafts/5");
-    expect(asked(fetchMock)).not.toContain(`GET ${DRAFT}`);
-    expect(value("Title")).toBe("Hosting, December");
-  });
-
-  // What comes of a draft whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json(draft)],
-    ["not found", () => json({ error: "There is no draft 4.", code: "not_found" }, 404)],
-    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
-  ])("keeps to the draft its address names when the one before it is %s late", async (_what, late) => {
-    const before = pending();
-    const router = await open("/invoices/drafts/4", {
-      [WORK]: draftWorked,
-      [`GET ${DRAFT}`]: before.answer,
-      "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting, December" },
-    });
-    await router.push("/invoices/drafts/5");
-    await settle();
-    before.release(late());
-    await settle();
-    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/5");
-    expect(value("Title")).toBe("Hosting, December");
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 
   it("asks nothing more once it is gone", async () => {
@@ -2299,6 +2354,39 @@ describe("the editor's project time", () => {
     // Saved again, the line carries its reference back, so the time stays on the draft.
     await saveButton().trigger("click");
     await settle();
+    expect(
+      (sent(fetchMock, `PUT ${DRAFT}`) as { lines: { time_ref?: string }[] }).lines.map((l) => l.time_ref),
+    ).toEqual([undefined, undefined, undefined, ref]);
+  });
+
+  it("puts the time under lines typed after its window was closed, and keeps what was typed before it opened", async () => {
+    const reading = held();
+    const adding = held();
+    await open(
+      `${DRAFT.replace("/admin", "")}`,
+      {
+        "GET /admin/customers/harbor-pine-dental/projects": reading.answer,
+        "GET /admin/projects/9/unbilled": unbilled,
+        [`POST ${DRAFT}/time`]: adding.answer,
+        [WORK]: draftWorked,
+      },
+      invoicer,
+    );
+    await chooseTime();
+    await field("Title").setValue("Typed meanwhile");
+    await reading.give(projects);
+    const w = await opened();
+    await w.find("button[type=submit]").trigger("submit");
+    const hidden = new Promise((resolve) => w.element.addEventListener("hidden.bs.modal", resolve, { once: true }));
+    await w.get(".modal-footer [data-bs-dismiss=modal]").trigger("click");
+    await hidden;
+    await tableRows()[0]!.get('[data-part="description"]').setValue("Website care, two sites");
+    await adding.give(withTime);
+    expect(value("Title")).toBe("Typed meanwhile");
+    expect(descriptions()).toEqual(["Website care, two sites", "Desktop workstation", "Discount", "Web development"]);
+    await saveButton().trigger("click");
+    await settle();
+    // The time stays on the draft, by the reference its line carries.
     expect(
       (sent(fetchMock, `PUT ${DRAFT}`) as { lines: { time_ref?: string }[] }).lines.map((l) => l.time_ref),
     ).toEqual([undefined, undefined, undefined, ref]);

@@ -3,11 +3,12 @@
 import "bootstrap/js/dist/dropdown";
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
 import BrandLogo from "@/components/BrandLogo.vue";
 import NoticeBand from "@/components/NoticeBand.vue";
+import PageView from "@/components/PageView.vue";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import PortalSwitcher from "@/components/PortalSwitcher.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
@@ -272,9 +273,7 @@ function signOut(): void {
         </nav>
       </aside>
       <main id="main" class="min-w-0" tabindex="-1">
-        <RouterView v-slot="{ Component }">
-          <component :is="Component" :key="session.me.customer.slug" />
-        </RouterView>
+        <PageView :of="session.me.customer.slug" />
       </main>
     </div>
     <footer class="bc-pfoot">

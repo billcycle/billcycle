@@ -1,12 +1,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { reactive, ref, useId, useTemplateRef } from "vue";
+import { reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { addMember, type WithTemporary } from "@/features/team/api";
 import { roles, useAdminSessionStore, type Role } from "@/stores/adminSession";
 
@@ -20,8 +23,12 @@ import { roles, useAdminSessionStore, type Role } from "@/stores/adminSession";
 const props = withDefaults(defineProps<{ directory?: boolean }>(), { directory: false });
 const open = defineModel<boolean>("open", { required: true });
 const emit = defineEmits<{ added: [given: WithTemporary] }>();
+// The person added is said once this window has gone, so that the window with their temporary password does not open
+// while this one is still closing: Bootstrap's windows are one at a time.
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const session = useAdminSessionStore();
-const withRecent = useRecent();
+const { withRecent } = useRecent();
 const { t } = useI18n();
 const ids = {
   name: useId(),
@@ -47,9 +54,14 @@ const form = reactive(empty());
 const busy = ref(false);
 const error = reactive({ field: "", message: "" });
 
-// The person added is said once this window has gone, so that the window with their temporary password does not open
-// while this one is still closing: Bootstrap's windows are one at a time.
-let given: WithTemporary | null = null;
+// Each time it opens, it starts afresh.
+watch(open, (now) => {
+  if (now) {
+    via.value = "local";
+    Object.assign(form, empty());
+    Object.assign(error, { field: "", message: "" });
+  }
+});
 
 async function add(): Promise<void> {
   if (props.directory && via.value === "directory") {
@@ -58,30 +70,21 @@ async function add(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    given = await withRecent(() =>
-      addMember({ name: form.name.trim(), username: form.username.trim(), email: form.email.trim(), role: form.role }),
+    handOn(
+      "added",
+      await withRecent(() =>
+        addMember({
+          name: form.name.trim(),
+          username: form.username.trim(),
+          email: form.email.trim(),
+          role: form.role,
+        }),
+      ),
     );
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while they were being added: they were all the same, and are told of now, with the temporary password that
-      // is shown only once.
-      closed();
-    }
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  via.value = "local";
-  Object.assign(form, empty());
-  Object.assign(error, { field: "", message: "" });
-  if (given) {
-    emit("added", given);
-    given = null;
   }
 }
 </script>

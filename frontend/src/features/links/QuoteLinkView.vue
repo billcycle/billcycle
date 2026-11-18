@@ -1,14 +1,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import {
   approveQuoteLink,
@@ -57,14 +58,14 @@ import { calendarDay, fromToday, localDay, longDay, timeOfDay } from "@/utils/da
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = useQuoteWords();
 const { starts } = useQuoteStarts();
 const portal = computed(() => useBusinessStore().portal);
 // Whether the quote can be approved and declined here, by its link.
 const answers = computed(() => portal.value.approve_from_link && opened.value?.answers === true);
 
-const token = computed(() => String(route.params.token ?? ""));
+const token = String(route.params.token);
 const opened = ref<OpenedQuote | null>(null);
 const stopped = ref<Stopped | null>(null);
 const loadError = ref("");
@@ -75,40 +76,20 @@ function stoppedOf(e: ApiError): Stopped {
   return { number: text(e.details.number), stopped_at: text(e.details.stopped_at), sent_to: text(e.details.sent_to) };
 }
 
-watch(
-  token,
-  async (now) => {
-    if (!now) {
-      return;
+async function open(): Promise<void> {
+  try {
+    opened.value = await getQuoteLink(token);
+  } catch (e) {
+    if (isRefusal(e, "link_expired")) {
+      stopped.value = stoppedOf(e);
+    } else if (isRefusal(e, "not_found")) {
+      await router.notFound();
+    } else {
+      loadError.value = errorMessage(e);
     }
-    opened.value = null;
-    stopped.value = null;
-    loadError.value = "";
-    try {
-      const o = await getQuoteLink(now);
-      if (token.value === now) {
-        opened.value = o;
-      }
-    } catch (e) {
-      if (token.value !== now) {
-        return;
-      }
-      if (isRefusal(e, "link_expired")) {
-        stopped.value = stoppedOf(e);
-      } else if (isRefusal(e, "not_found")) {
-        await router.replace({
-          name: "not-found",
-          params: { pathMatch: route.path.slice(1).split("/") },
-          query: route.query,
-          hash: route.hash,
-        });
-      } else {
-        loadError.value = errorMessage(e);
-      }
-    }
-  },
-  { immediate: true },
-);
+  }
+}
+void open();
 
 usePageTitle(() =>
   opened.value ? t("links.quote.title", { number: opened.value.number }) : stopped.value ? t("links.expired") : "",
@@ -166,7 +147,7 @@ const declining = ref(false);
 async function reload(): Promise<void> {
   loadError.value = "";
   try {
-    opened.value = await getQuoteLink(token.value);
+    opened.value = await getQuoteLink(token);
   } catch (e) {
     // The quote stays as it was read before, and the page says so: the refusal alone would pass it off as the quote
     // that changed.
@@ -175,7 +156,7 @@ async function reload(): Promise<void> {
 }
 const approving = useApproving(
   () => opened.value,
-  (a) => approveQuoteLink(token.value, a),
+  (a) => approveQuoteLink(token, a),
   (q) => {
     opened.value = q;
     mode.value = "";
@@ -196,7 +177,7 @@ function decline(): void {
   declining.value = true;
 }
 const sendDecline = (reason: string): Promise<OpenedQuote> =>
-  declineQuoteLink(token.value, { version: opened.value?.version ?? 0, reason });
+  declineQuoteLink(token, { version: opened.value?.version ?? 0, reason });
 
 // Who answered and when, as the box says it: "Dana Whitlock approved it on December 6, 2026 at 10:14 AM. Fjord Works
 // has been told."; a yes given to staff, how it was given: "… approved it on December 6, 2026, by phone."
@@ -231,7 +212,7 @@ const changedMind = computed(() => {
 // Email me a new link sends one, once; the page then says where it went.
 const sentTo = ref("");
 const renewing = useAction(async () => {
-  sentTo.value = (await renewQuoteLink(token.value)).sent_to;
+  sentTo.value = (await renewQuoteLink(token)).sent_to;
 });
 </script>
 

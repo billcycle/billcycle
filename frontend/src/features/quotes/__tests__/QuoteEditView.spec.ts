@@ -3,8 +3,10 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
 import { drawn, poRequired, wantedBy } from "@/features/custom-fields/__tests__/fields";
 import type { CustomField } from "@/features/custom-fields/api";
@@ -217,7 +219,9 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: each quote's editor is a page of its own, and so is a new quote's, which stays as it
+  // takes the address of the draft it is first saved as.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await settle();
   return router;
 }
@@ -390,6 +394,17 @@ describe("a new quote", () => {
     wrapper!.unmount();
     await open("/quotes/new?customer=gone-co");
     expect(value("Customer")).toBe("");
+  });
+
+  it("keeps the addresses typed while the chosen customer is read", async () => {
+    const slow = pending();
+    await open("/quotes/new", { "GET /admin/customers/harbor-pine-dental": slow.answer });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Send to").setValue("ap@harborpine.example");
+    await field("Send to").trigger("keydown", { key: "Enter" });
+    slow.release(json(harbor));
+    await settle();
+    expect(chips()).toEqual(["ap@harborpine.example"]);
   });
 
   it("says when the customer could not be read, under the field, until another is chosen", async () => {
@@ -697,22 +712,23 @@ describe("a new quote", () => {
     expect(deposit.get<HTMLInputElement>('input[aria-label="Deposit, percent"]').element.value).toBe("40");
   });
 
+  it("asks for nothing until the quote it is a copy of has been read, which would write over it", async () => {
+    const late = held();
+    await open("/quotes/new?from=QUO-2026-0093", { [`GET ${QUOTE}`]: () => late.answer() });
+    expect(wrapper!.get("h1").text()).toBe("New quote");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(saveButton().attributes("disabled")).toBeDefined();
+    await late.give(kept);
+    expect(value("Title")).toBe("Second office");
+    expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
   it("says when the quote it is a copy of could not be read", async () => {
     await open("/quotes/new?from=QUO-2026-0093", {
       [`GET ${QUOTE}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(value("Customer")).toBe("");
-  });
-
-  it("leaves a copy read too late alone once another quote is open", async () => {
-    const slow = pending();
-    const router = await open("/quotes/new?from=QUO-2026-0088", { "GET /admin/quotes/QUO-2026-0088": slow.answer });
-    await router.push("/quotes/QUO-2026-0093/edit");
-    await settle();
-    slow.release(json({ ...kept, title: "Copied" }));
-    await settle();
-    expect(value("Title")).toBe("Second office");
   });
 
   it("previews nothing before a customer is chosen", async () => {
@@ -820,20 +836,67 @@ describe("a draft quote", () => {
     expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Second office, phones too");
   });
 
-  it("keeps what is typed while it is being saved, and is saved once at a time", async () => {
+  it("says which quote was saved once the page has been left", async () => {
+    const put = pending();
+    const router = await open("/quotes/QUO-2026-0093/edit", { [WORK]: keptWorked, [`PUT ${QUOTE}`]: put.answer });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    put.release(json(kept));
+    await flushPromises();
+    expect(notices()).toEqual(["QUO-2026-0093 Draft saved."]);
+  });
+
+  it("says whose quote was saved once the page of a new one has been left, before it had a number", async () => {
+    const post = pending();
+    const router = await open("/quotes/new?customer=harbor-pine-dental", {
+      [WORK]: keptWorked,
+      "POST /admin/quotes": post.answer,
+    });
+    await saveButton().trigger("click");
+    await router.push("/nowhere");
+    post.release(json(kept, 201));
+    await flushPromises();
+    expect(notices()).toEqual(["Harbor & Pine Dental Draft saved."]);
+  });
+
+  it("keeps what is typed while it is being saved, takes the rest as kept, and is saved once at a time", async () => {
     const put = pending();
     await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked, [`PUT ${QUOTE}`]: put.answer });
+    await field("Note to the customer").setValue("  Thank you. ");
     await saveButton().trigger("click");
     await flushPromises();
     expect(saveButton().attributes("disabled")).toBeDefined();
     await wrapper!.get("form").trigger("submit");
     await field("Title").setValue("Typed meanwhile");
-    put.release(json({ ...kept, title: "Kept" }));
+    put.release(json({ ...kept, title: "Kept", note: "Thank you." }));
     await settle();
     expect(asked(fetchMock).filter((a) => a === `PUT ${QUOTE}`)).toHaveLength(1);
     expect(value("Title")).toBe("Typed meanwhile");
+    expect(value("Note to the customer")).toBe("Thank you.");
     expect(head().get(".bc-sub").text()).toBe("Harbor & Pine Dental · Kept");
     expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
+  it("keeps the lines typed and the customer chosen while it is being saved, and works out what they come to", async () => {
+    const put = pending();
+    await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked, [`PUT ${QUOTE}`]: put.answer });
+    expect(amounts()).toEqual(["$2,400.00", "$150.00/mo", "$1,240.00", "−$364.00"]);
+    await saveButton().trigger("click");
+    await field("Customer").setValue("kestrel-law");
+    await tableRows()[0]!.get('[data-part="description"]').setValue("Network setup, two floors");
+    put.release(json(kept));
+    await settle(400);
+    expect(value("Customer")).toBe("kestrel-law");
+    expect(chips()).toEqual(["billing@kestrel.example"]);
+    expect(descriptions()[0]).toBe("Network setup, two floors");
+    // Kestrel Law is billed in a currency of its own.
+    expect(amounts().map((a) => a.replace("ZZZ\u00a0", "$"))).toEqual([
+      "$2,400.00",
+      "$150.00/mo",
+      "$1,240.00",
+      "−$364.00",
+    ]);
+    expect(sent(fetchMock, WORK)).toMatchObject({ customer: "kestrel-law" });
   });
 
   it("says what the server refused under the field it names, until the field is changed", async () => {
@@ -1038,11 +1101,25 @@ describe("a draft quote", () => {
     await win().get("form").trigger("submit");
     await flushPromises();
     expect(asked(fetchMock)).toContain(`DELETE ${QUOTE}`);
-    expect(toasts()).toEqual(["Deleted QUO-2026-0093."]);
-    // The list once the window has gone.
-    expect(router.currentRoute.value.name).toBe("admin-quote-edit");
+    // The list, which says so, once the window has gone.
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-quote-edit"]);
     await hidden;
-    expect(router.currentRoute.value.name).toBe("admin-quotes");
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Deleted QUO-2026-0093."], "admin-quotes"]);
+  });
+
+  it("goes to the list all the same when the window was closed before the draft was deleted", async () => {
+    const late = held();
+    const router = await open(`/quotes/QUO-2026-0093/edit`, { [WORK]: keptWorked, [`DELETE ${QUOTE}`]: late.answer });
+    const shown = once("shown.bs.modal");
+    await head().get(".dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    expect([toasts(), router.currentRoute.value.name]).toEqual([[], "admin-quote-edit"]);
+    await late.give(new Response(null, { status: 204 }));
+    expect([toasts(), router.currentRoute.value.name]).toEqual([["Deleted QUO-2026-0093."], "admin-quotes"]);
   });
 
   it("is kept when the window is closed without deleting it", async () => {
@@ -1113,20 +1190,6 @@ describe("a draft quote", () => {
     expect(wrapper!.find("form").exists()).toBe(false);
   });
 
-  it("reads only the quote its address names once what every quote needs has come", async () => {
-    const slow = pending();
-    const router = await open(`/quotes/QUO-2026-0093/edit`, {
-      "GET /admin/quotes/choices": slow.answer,
-      "GET /admin/quotes/QUO-2026-0095": { ...kept, number: "QUO-2026-0095", title: "Phones" },
-    });
-    await router.push("/quotes/QUO-2026-0095/edit");
-    await settle();
-    slow.release(json(choices));
-    await settle();
-    expect(value("Title")).toBe("Phones");
-    expect(asked(fetchMock)).not.toContain(`GET ${QUOTE}`);
-  });
-
   it("reads another quote when the address names it, and starts afresh at a new quote's", async () => {
     const router = await open(`/quotes/QUO-2026-0093/edit`, {
       [WORK]: keptWorked,
@@ -1142,24 +1205,6 @@ describe("a draft quote", () => {
     expect(value("Customer")).toBe("");
     expect(descriptions()).toEqual([""]);
     expect(wrapper!.get("h1").text()).toBe("New quote");
-  });
-
-  // What comes of a quote whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json({ ...kept, number: "QUO-2026-0095", title: "Hosting" })],
-    ["not found", () => json({ error: "There is no quote QUO-2026-0095.", code: "not_found" }, 404)],
-    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
-  ])("keeps to the quote its address names when the one before it is %s late", async (_what, late) => {
-    const slow = pending();
-    const router = await open("/quotes/new", { "GET /admin/quotes/QUO-2026-0095": slow.answer });
-    await router.push("/quotes/QUO-2026-0095/edit");
-    await router.push("/quotes/QUO-2026-0093/edit");
-    await settle();
-    slow.release(late());
-    await settle();
-    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0093/edit");
-    expect(value("Title")).toBe("Second office");
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 
   it("asks nothing more once it is gone", async () => {
@@ -1659,6 +1704,29 @@ describe("what approving a quote does", () => {
     failing.release(json({ error: "internal error", code: "internal_error" }, 500));
     await settle();
     expect(groups()[1]![0]).toMatch(/^\(•\) Add it to Retainer/);
+  });
+
+  it("keeps a subscription of its own chosen while the customer's are read", async () => {
+    const slow = pending();
+    const draft = {
+      ...kept,
+      monthly_as: "add" as const,
+      subscription: { id: 5, name: "Website care", monthly: 7900, charges: null },
+    };
+    await open("/quotes/QUO-2026-0093/edit", {
+      [`GET ${QUOTE}`]: draft,
+      [WORK]: worked([100_000], { monthly: 15_000 }),
+      "GET /admin/subscriptions?customer=kestrel-law&limit=100": slow.answer,
+    });
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    await pick("Start a subscription of its own");
+    slow.release(json(subscriptionList([listed(12, { name: "Retainer", currency: "ZZZ" })])));
+    await settle();
+    expect(groups()[1]!.map((o) => o.slice(0, 32))).toEqual([
+      "( ) Add it to Retainer, which be",
+      "(•) Start a subscription of its ",
+    ]);
   });
 
   it("previews the deposit under the total, and says so in the checks", async () => {

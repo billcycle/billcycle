@@ -2,15 +2,15 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
 
 import BarePage from "@/components/BarePage.vue";
 import RecentPasswordModal from "@/components/RecentPasswordModal.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
 import TwoStepSteps from "@/features/two-step/components/TwoStepSteps.vue";
 import { useTwoStepSetUp } from "@/features/two-step/composables/useTwoStepSetUp";
 import { stepFor, useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Setting two-step sign-in up at the first sign-in after an Admin turned it on for all staff, Admins among them: the
 // last step of signing in, after the password, and after a password of their own in place of a temporary one, and the
@@ -22,8 +22,8 @@ import { useToastsStore } from "@/stores/toasts";
 // and left the page for a while is asked for it in a window here, as on any other page. Somebody who is not who the
 // session says signs out, and signs in as themselves.
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
-const router = useRouter();
+const toasts = usePageToasts();
+const router = usePageRouter();
 const { t } = useI18n();
 const setUp = useTwoStepSetUp();
 const { begun, code, error, failed, ended, busy } = setUp;

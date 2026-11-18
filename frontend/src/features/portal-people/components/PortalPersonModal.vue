@@ -3,8 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { MemberRole } from "@/features/customers/api";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import {
@@ -15,7 +18,6 @@ import {
   type PortalPersonForm,
 } from "@/features/portal-people/api";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 
 // Add someone, and Edit, one window, as the drawing's portal-people:add has it: their name and address side by side;
 // what they can do, each role with what it allows, Pays invoices first, as a bookkeeper is who is added most; what they
@@ -31,8 +33,10 @@ import { useToastsStore } from "@/stores/toasts";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ person: PortalPerson | null }>();
 const emit = defineEmits<{ saved: [person: PortalPerson]; removed: [person: PortalPerson] }>();
+const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const business = useBusinessStore();
 const { named } = usePersonWords();
 const ids = { name: useId(), nameHelp: useId(), email: useId(), emailHelp: useId(), can: useId(), gets: useId() };
@@ -112,7 +116,7 @@ async function run(act: () => Promise<void>): Promise<void> {
   try {
     await act();
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }
@@ -132,7 +136,7 @@ const save = () =>
       toasts.success(t("portalPeople.added", { name: named(done) }));
     }
     open.value = false;
-    emit("saved", done);
+    tell("saved", done);
   });
 
 const remove = () =>
@@ -141,7 +145,7 @@ const remove = () =>
     await removePerson(p.id);
     toasts.success(t("portalPeople.removed", { name: named(p) }));
     open.value = false;
-    emit("removed", p);
+    tell("removed", p);
   });
 </script>
 

@@ -3,8 +3,11 @@
 import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { agreeAutopay, getAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
 import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
@@ -21,7 +24,6 @@ import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
 
@@ -48,9 +50,11 @@ import { money } from "@/utils/money";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; business: string; back?: PayPalBack | null }>();
 const emit = defineEmits<{ changed: [a: Autopay] }>();
+const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t, locale } = useI18n();
 const words = useAutopayWords();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const ids = { when: useId(), ways: useId(), with: useId() };
 
 const a = computed(() => props.autopay);
@@ -164,7 +168,7 @@ async function done(now: Autopay): Promise<void> {
   away = false;
   open.value = false;
   toasts.success(t("portalAutopay.turnedOn", { method: now.method ? words.method(now.method) : "" }));
-  emit("changed", now);
+  tell("changed", now);
 }
 function changedWords(now: string): void {
   if (now) {
@@ -175,7 +179,7 @@ function changedWords(now: string): void {
 const saving = useSaveMethod(
   {
     saved: async () => done(await getAutopay()),
-    changed: async () => emit("changed", await getAutopay()),
+    changed: async () => tell("changed", await getAutopay()),
     away: () => {
       away = true;
       open.value = false;
@@ -186,6 +190,7 @@ const saving = useSaveMethod(
       }
     },
     wordsChanged: changedWords,
+    seen: () => open.value,
   },
   () => (a.value.provider === "stripe" ? a.value.publishable_key : ""),
 );
@@ -199,13 +204,14 @@ watch(saving.declined, (code) => {
 // Back from it saved, autopay is on with it, as the server agreed once the account was saved.
 const savingPal = useSavePayPal({
   saved: async () => done(await getAutopay()),
-  changed: async () => emit("changed", await getAutopay()),
+  changed: async () => tell("changed", await getAutopay()),
   back: () => {
     if (!open.value) {
       palBack = true;
       open.value = true;
     }
   },
+  seen: () => open.value,
 });
 // A card the bank declined, or a PayPal account PayPal did not save, said with what else there is to try.
 const notSavedSaid = computed(
@@ -260,7 +266,7 @@ async function submit(): Promise<void> {
   try {
     await done(await agreeAutopay(choice.value, agreed));
   } catch (e) {
-    problem.value = errorMessage(e);
+    problem.value = whyNot(e);
     if (isRefusal(e, "words_changed") && typeof e.details.words === "string") {
       changedWords(e.details.words);
     }

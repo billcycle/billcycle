@@ -3,8 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import { isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   addCustomField,
   editCustomField,
@@ -32,6 +35,8 @@ import { KINDS, RECORDS, listed, varName, type FieldKind, type FieldOn } from "@
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ field: CustomField | null; fields: CustomField[] }>();
 const emit = defineEmits<{ saved: [fields: CustomField[], said: string] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const templates = useTemplateWords();
 const ids = {
@@ -102,22 +107,13 @@ const variable = computed(() => {
   return `{{${form.on}.${name || "…"}}}`;
 });
 
-// What the change answered, kept until the window has gone.
-let answer: { fields: CustomField[]; said: string } | null = null;
-
 async function send(change: () => Promise<CustomField[]>, said: string): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    answer = { fields: await change(), said };
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed before the answer came: the change was made all the same, and the page shows it now.
-      closed();
-    }
+    handOn("saved", await change(), said);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: written(e) || errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e, written(e)) });
   } finally {
     busy.value = false;
   }
@@ -164,13 +160,6 @@ function save(): void {
     return;
   }
   void send(() => addCustomField(sent), t("customFields.added", { name: sent.name }));
-}
-
-function closed(): void {
-  if (answer) {
-    emit("saved", answer.fields, answer.said);
-    answer = null;
-  }
 }
 </script>
 

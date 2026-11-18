@@ -3,7 +3,8 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { asked, sent } from "@/__tests__/answer";
+import { answer, asked, held, sent } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import type { Member } from "@/features/team/api";
 import TeamMember from "@/features/team/components/TeamMember.vue";
@@ -167,6 +168,16 @@ describe("a person on Team", () => {
       ["danger", "The last Admin stays an Admin."],
     ]);
     expect(w.emitted("changed")).toHaveLength(1);
+  });
+
+  it("says whose reset link could not be sent once Team has been left", async () => {
+    const late = held();
+    answer(fetchMock, { "POST /admin/team/2/password-resets": late.answer });
+    const w = open(member());
+    await w.get('[role="group"] button').trigger("click");
+    w.unmount();
+    await late.give(json({ error: "internal error", code: "internal_error" }, 500));
+    expect(notices()).toEqual(["Lee Chen Something went wrong on the server. Try again in a moment."]);
   });
 
   it("offers Admin to those who may make one, and keeps an Admin's own role in the list", () => {

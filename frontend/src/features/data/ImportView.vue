@@ -2,13 +2,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRouter } from "vue-router";
+import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import BaseSteps from "@/components/BaseSteps.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   cancelImport,
   dryRun,
@@ -28,8 +31,6 @@ import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { about, inOrder, spoken, stageOf, STEPS, stepOf, type Stage } from "@/features/data/steps";
 import { getSettings, type Health } from "@/features/settings/api";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndYear, localDay } from "@/utils/dates";
 
 // The import's four steps, at one address, as the drawing has them: upload the file, see what was found, a dry run
@@ -56,10 +57,10 @@ const FILES = ".zip,application/zip";
 const OPEN = ["counting", "counted", "ready", "problems", "failed"];
 
 const { t, locale } = useI18n();
-const router = useRouter();
-const session = useAdminSessionStore();
-const toasts = useToastsStore();
-const withRecent = useRecent();
+const router = usePageRouter();
+const toasts = usePageToasts();
+const whyNot = useWhyNot();
+const { withRecent, typedLately } = useRecent();
 const ids = {
   box: useId(),
   from: useId(),
@@ -165,12 +166,6 @@ onMounted(async () => {
   poll.follow();
 });
 
-// asksFirst says whether the password is asked for before what needs it is sent: a file is sent whole, and sent once.
-function asksFirst(): boolean {
-  const until = session.me?.recent_until;
-  return !until || new Date(until).getTime() <= Date.now();
-}
-
 // run asks the server for the next step, and follows what it answers.
 async function run(next: () => Promise<Import>): Promise<void> {
   busy.value = true;
@@ -180,7 +175,7 @@ async function run(next: () => Promise<Import>): Promise<void> {
     looking.value = null;
     poll.follow();
   } catch (e) {
-    error.value = errorMessage(e);
+    error.value = whyNot(e);
   } finally {
     busy.value = false;
   }
@@ -200,7 +195,7 @@ async function readAndCount(): Promise<void> {
     looking.value = null;
     return;
   }
-  if (asksFirst() && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   await run(() => withRecent(() => uploadImport(chosen, chosen.name, source.value)));
@@ -218,7 +213,7 @@ async function cancel(): Promise<void> {
     try {
       await cancelImport(i.id);
     } catch (e) {
-      error.value = errorMessage(e);
+      error.value = whyNot(e);
       busy.value = false;
       return;
     }
@@ -335,7 +330,7 @@ const next = computed(() =>
   NEXT.filter((n) => (n.key !== "connect" || !connected.value) && (n.key !== "subscriptions" || subscribed.value)),
 );
 async function undo(): Promise<void> {
-  if (asksFirst() && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   await run(() => withRecent(() => undoImport(imp.value!.id)));

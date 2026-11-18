@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, toRefs, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
@@ -13,7 +13,9 @@ import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb, usePageTrail } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   addCustomer,
   archiveCustomer,
@@ -31,6 +33,7 @@ import {
   uploadExemptionCopy,
 } from "@/features/customers/api";
 import { usePortalLengths } from "@/composables/usePortalLengths";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
@@ -47,11 +50,11 @@ import { getPlace, type Tax } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 import { type FieldValues, needsWords } from "@/utils/customFields";
 import { monthAndYear, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
+import { keepTyped } from "@/utils/typed";
 
 // Adding a customer, at /customers/new, or changing one, at /customers/{slug}/edit: who they are and how they are
 // billed, with what saving does beside it. Only the name and the email are needed. A name or an email another customer
@@ -83,10 +86,11 @@ import { money } from "@/utils/money";
 const { t, te, locale } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
 const business = useBusinessStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => c.value?.name);
+const whyNot = useWhyNot();
 const words = useCustomerWords();
 const feeWords = useLateFeeWords();
 const taxWords = useTaxWords();
@@ -135,7 +139,8 @@ const ids = {
   inviteHelp: useId(),
 };
 
-const slug = computed(() => String(route.params.slug ?? ""));
+// The customer being changed, "" for a new one until they are added.
+const slug = ref(String(route.params.slug ?? ""));
 const editing = computed(() => slug.value !== "");
 
 const blank = () => ({
@@ -196,22 +201,7 @@ const fieldHelp = computed(() =>
   ),
 );
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
-const customer = useLoad(async () => {
-  try {
-    return await getCustomer(slug.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const customer = useLoad(() => router.orNotFound(getCustomer(slug.value)));
 const c = computed(() => customer.data.value);
 // The form is drawn once what it offers has been read, with the custom fields, and, for a customer being changed, the
 // customer.
@@ -230,11 +220,17 @@ const { clashes } = useClashCheck(() => ({
 const error = reactive({ field: "", message: "" });
 const busy = ref(false);
 
-// fill puts a customer in the form as they are kept. Invoices that go to the email alone show no recipients, so that
-// they follow the email when it is changed; the server keeps the email as the one recipient when none is given.
-function fill(x: Customer): void {
+// typed is all that is typed and chosen, the form with the certificate's copy and the business's own fields, and take
+// puts what the server kept of it in it, but for what has been typed since that was asked for (keepTyped).
+const typed = reactive({ ...toRefs(form), copy, values });
+let take = keepTyped(typed, "values");
+
+// fill puts a customer in the form as they are kept, and gives the fields that keep what has been typed since. Invoices
+// that go to the email alone show no recipients, so that they follow the email when it is changed; the server keeps the
+// email as the one recipient when none is given.
+function fill(x: Customer): string[] {
   const toEmailAlone = x.send_to.length === 1 && x.send_to[0]!.toLowerCase() === x.email.toLowerCase();
-  Object.assign(form, {
+  const since = take({
     name: x.name,
     contact: x.contact,
     email: x.email,
@@ -256,38 +252,32 @@ function fill(x: Customer): void {
     reminders: x.reminders,
     lateFees: x.late_fees,
     fees: x.fees,
+    copy: x.exemption_copy ?? null,
+    values: { ...x.fields },
   });
-  copy.value = x.exemption_copy ?? null;
-  copyError.value = "";
-  values.value = { ...x.fields };
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
-  // is asked for, as a new customer's is.
-  if (x.tax && x.tax.none !== "exempt") {
+  // is asked for, as a new customer's is, and as an address typed since is.
+  const elsewhere = since.some((name) => ["country", "region", "city"].includes(name));
+  if (x.tax && x.tax.none !== "exempt" && !elsewhere) {
     place.value = x.tax;
     asked = placeKey();
   } else {
-    place.value = null;
-    asked = "";
     askPlace();
   }
+  return since;
 }
 
 // A new customer starts with what the business bills in and writes in, its terms for new customers, and the country
 // the browser is set for, which is where most of the business's customers are likely to be.
 function startNew(): void {
   const o = choices.data.value!;
-  Object.assign(form, blank(), {
+  Object.assign(form, {
     terms: o.terms_days,
     currency: o.currency,
     language: o.language,
     invite: o.invite,
     country: o.countries.includes(browserCountry()) ? browserCountry() : "",
   });
-  copy.value = null;
-  copyError.value = "";
-  values.value = {};
-  place.value = null;
-  asked = "";
   askPlace();
 }
 
@@ -305,38 +295,20 @@ const autopay = useLoad(() => getAutopay(slug.value));
 // Where they stand, for the side card's balance, read beside the customer and not waited for, as autopay is.
 const account = useLoad(() => getAccount(slug.value));
 
-// The form starts again whenever the address names another customer, or a new one, as New › Customer does from a
-// customer's form: what was typed, what was refused and who clashed are the last customer's, not this one's.
-watch(
-  slug,
-  async (now) => {
-    customer.data.value = null;
-    autopay.data.value = null;
-    autopay.error.value = "";
-    account.data.value = null;
-    account.error.value = "";
-    clashes.value = [];
-    Object.assign(error, { field: "", message: "" });
-    if (now) {
-      void autopay.load();
-      void account.load();
-    }
-    await Promise.all([
-      choices.data.value ? undefined : choices.load(),
-      customFields.data.value ? undefined : customFields.load(),
-      now ? customer.load() : undefined,
-    ]);
-    if (slug.value !== now) {
-      return;
-    }
-    if (now && c.value) {
-      fill(c.value);
-    } else if (!now && choices.data.value) {
-      startNew();
-    }
-  },
-  { immediate: true },
-);
+// The form is filled once what it offers has been read, with the customer when it changes one.
+async function start(): Promise<void> {
+  if (editing.value) {
+    void autopay.load();
+    void account.load();
+  }
+  await Promise.all([choices.load(), customFields.load(), editing.value ? customer.load() : undefined]);
+  if (c.value) {
+    fill(c.value);
+  } else if (!editing.value && choices.data.value) {
+    startNew();
+  }
+}
+void start();
 
 // ---- what the page says of itself
 usePageTitle(() =>
@@ -601,18 +573,38 @@ function sent(): CustomerForm {
   };
 }
 
+// save keeps the customer and goes to their page, unless more has been typed since it was asked for: that is still to be
+// saved, so the form stays with it, and says why. It is then the customer's own form, for one just added too, whom
+// another save changes.
 async function save(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
+  take = keepTyped(typed, "values");
+  const adding = !editing.value;
   try {
-    const saved = editing.value ? await saveCustomer(slug.value, sent()) : await addCustomer(sent());
-    toasts.success(t(editing.value ? "customers.saved" : "customers.added", { name: saved.name }));
-    await router.push({ name: "admin-customer", params: { slug: saved.slug } });
+    const saved = adding ? await addCustomer(sent()) : await saveCustomer(slug.value, sent());
+    const more = fill(saved).length > 0;
+    toasts.success(
+      t(adding ? "customers.added" : "customers.saved", { name: saved.name }),
+      more ? t("toasts.typedSince") : undefined,
+    );
+    if (!more) {
+      await router.push({ name: "admin-customer", params: { slug: saved.slug } });
+      return;
+    }
+    customer.data.value = saved;
+    slug.value = saved.slug;
+    if (adding) {
+      void autopay.load();
+      void account.load();
+      await router.become({ name: "admin-customer-edit", params: { slug: saved.slug } });
+    }
   } catch (e) {
+    const message = whyNot(e);
     if (isRefusal(e, "conflict") && Array.isArray(e.details.clashes)) {
       clashes.value = e.details.clashes as Clash[];
     } else {
-      Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+      Object.assign(error, { field: refusedField(e), message });
     }
   } finally {
     busy.value = false;

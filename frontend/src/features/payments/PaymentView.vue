@@ -1,16 +1,18 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { errorMessage } from "@/api/http";
 import CustomFieldList from "@/components/CustomFieldList.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import {
   getPayment,
@@ -30,7 +32,6 @@ import { receipted } from "@/features/payments/receipt";
 import { expiry } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndTime, dayAndYear, dayYearAndTime, longDay, shortDay } from "@/utils/dates";
 import { feeName } from "@/utils/fees";
 import { startSentence } from "@/utils/words";
@@ -103,45 +104,24 @@ import { startSentence } from "@/utils/words";
 // "Not set", as a customer's Details card lists theirs; with no such fields, nothing is said of them.
 const { t, te, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = usePaymentWords();
 const eventWords = useEventWords();
 const business = useBusinessStore();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => p.value?.number);
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 const recent = useOpened();
 const payment = useLoad(async () => {
-  try {
-    const read = await getPayment(number.value);
+  const read = await router.orNotFound(getPayment(number));
+  if (read) {
     recent.note(`payment:${read.number}`);
-    return read;
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "admin-not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
   }
+  return read;
 });
 const p = computed(() => payment.data.value);
-// The payment is read again when the address names another, and not at all once it names none, as it does for the
-// moment the not-found page takes this one's place.
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void payment.load();
-    }
-  },
-  { immediate: true },
-);
+void payment.load();
 usePageTitle(() => p.value?.number ?? "");
 
 // The list takes fields by their variables, which a payment's are not sent with: each is known by its place instead.

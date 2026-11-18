@@ -474,7 +474,7 @@ export const adminRoutes: RouteRecordRaw[] = [
         path: "products/:slug",
         name: "admin-product",
         component: () => import("@/features/products/ProductsView.vue"),
-        meta: { title: "products.title", permission: "customers.read" },
+        meta: { title: "products.title", permission: "customers.read", stays: true },
       },
       // Reports: a tab to each report at an address of its own, for whoever reads the records; Reports alone opens the
       // first, Revenue.
@@ -483,7 +483,7 @@ export const adminRoutes: RouteRecordRaw[] = [
         path: "reports/:report(revenue|aging|mrr|methods|tax|fees|time)",
         name: "admin-reports",
         component: () => import("@/features/reports/ReportsView.vue"),
-        meta: { title: "reports.title", permission: "records.read" },
+        meta: { title: "reports.title", permission: "records.read", stays: true },
       },
       {
         path: "emails",
@@ -498,7 +498,7 @@ export const adminRoutes: RouteRecordRaw[] = [
         path: "payment-events/:event?",
         name: "admin-payment-events",
         component: () => import("@/features/payment-events/PaymentEventsView.vue"),
-        meta: { title: "paymentEvents.title", permission: "records.read" },
+        meta: { title: "paymentEvents.title", permission: "records.read", stays: true },
       },
       {
         path: "activity",

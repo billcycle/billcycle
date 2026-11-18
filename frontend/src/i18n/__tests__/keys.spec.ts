@@ -367,4 +367,36 @@ describe("the words", () => {
   ])("%s, which a payment's pages put together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
+
+  // A word nothing reaches was left behind by the page that said it. One is reached by its key written whole, wherever
+  // that is, by a key with parts put in it (`payments.methods.${m}`), whatever the parts, or by a key written whole with
+  // more put after it (`${key}NoName`).
+  it("are each reached by the source", () => {
+    const whole = new Set<string>();
+    const built = new Set<string>();
+    const endings = new Set<string>();
+    for (const { text } of sources) {
+      for (const match of text.matchAll(/["'`]([A-Za-z]\w*(?:\.\w+)+)["'`]/g)) {
+        whole.add(match[1]!);
+      }
+      for (const match of text.matchAll(/`((?:[\w.]|\$\{(?:[^{}`]|`[^`]*`|\{[^{}]*\})*\})+)`/g)) {
+        const [first, ...rest] = match[1]!.split(/\$\{(?:[^{}`]|`[^`]*`|\{[^{}]*\})*\}/);
+        if (first!.includes(".") && rest.length > 0) {
+          built.add([first!, ...rest].map((part) => part.replaceAll(".", "\\.")).join("[\\w.-]*"));
+        } else if (first === "" && rest.length === 1 && rest[0]) {
+          endings.add(rest[0]);
+        }
+      }
+    }
+    const shape = new RegExp(`^(?:${[...built].join("|")})$`);
+    const reached = (key: string): boolean =>
+      whole.has(key) ||
+      shape.test(key) ||
+      [...endings].some((end) => key.endsWith(end) && whole.has(key.slice(0, -end.length)));
+    const leaves = (at: object, before: string): string[] =>
+      Object.entries(at).flatMap(([name, said]: [string, unknown]) =>
+        typeof said === "object" && said !== null ? leaves(said, `${before}${name}.`) : [`${before}${name}`],
+      );
+    expect(leaves(en, "").filter((key) => !reached(key))).toEqual([]);
+  });
 });

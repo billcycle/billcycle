@@ -3,6 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { onePage } from "@/__tests__/onPage";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
 import type { LinkPay } from "@/features/links/api";
@@ -75,6 +76,7 @@ function box(
   answer(fetchMock, more);
   wrapper = mount(LinkPaying, {
     props: { token: "4-Hq2Lk7", number: "INV-2026-0406", pay, returning, ...back },
+    global: { plugins: [onePage()] },
     attachTo: document.body,
   });
   return wrapper;

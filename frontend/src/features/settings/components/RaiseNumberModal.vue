@@ -3,8 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { raiseCounter, type Count } from "@/features/settings/api";
 import { around, formatNumber, padded } from "@/utils/numbering";
 
@@ -17,6 +20,8 @@ import { around, formatNumber, padded } from "@/utils/numbering";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ count: Count; form: string; digits: number }>();
 const emit = defineEmits<{ raised: [count: Count] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { next: useId(), help: useId() };
 const field = useTemplateRef<HTMLInputElement>("field");
@@ -50,9 +55,6 @@ const help = computed(() => {
   return t("invoicing.skips", { first, last: padded(to.value - 1, props.digits) });
 });
 
-// What the raise answered, kept until the window has gone.
-let answer: Count | null = null;
-
 async function raise(): Promise<void> {
   if (busy.value) {
     return;
@@ -64,24 +66,11 @@ async function raise(): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    answer = await raiseCounter(props.count.kind, to.value);
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the number was being raised: it was raised all the same, and the page shows it now.
-      closed();
-    }
+    handOn("raised", await raiseCounter(props.count.kind, to.value));
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (answer) {
-    emit("raised", answer);
-    answer = null;
   }
 }
 </script>

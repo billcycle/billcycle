@@ -2,7 +2,9 @@
 import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
+import { onPage } from "@/__tests__/onPage";
 import { json } from "@/__tests__/staff";
 import { en } from "@/content/locales/en";
 import { useSaveMethod } from "@/features/portal-methods/composables/useSaveMethod";
@@ -48,11 +50,20 @@ const approval = () =>
 const declinedWith = (code: string) =>
   json({ error: "Your card was declined. Nothing was saved.", code: "payment_failed", details: { code } }, 402);
 
-// saving is the composable over a server answering answers, under Stripe's key key ("" for the stand-in).
+// saving is the composable over a server answering answers, under Stripe's key key ("" for the stand-in), on a page
+// whose window is open.
 function saving(answers: Answers, key = "pk_test_1") {
   answer(fetchMock, answers);
-  const hooks = { saved: vi.fn(), changed: vi.fn(), away: vi.fn(), back: vi.fn(), wordsChanged: vi.fn() };
-  return { hooks, s: useSaveMethod(hooks, () => key) };
+  const hooks = {
+    saved: vi.fn(),
+    changed: vi.fn(),
+    away: vi.fn(),
+    back: vi.fn(),
+    wordsChanged: vi.fn(),
+    seen: vi.fn(() => true),
+  };
+  const { made: s, leave } = onPage(() => useSaveMethod(hooks, () => key));
+  return { hooks, s, leave };
 }
 
 // What Dana agreed to for autopay, and where it waits while her bank's own page is open.
@@ -137,6 +148,45 @@ describe("saving a card or bank account", () => {
     expect(s.problem.value).toBe("Choose a way to pay that is offered.");
     expect(hooks.changed).toHaveBeenCalledTimes(1);
     expect(hooks.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("says in a notice what was refused once its window was closed, or its page left", async () => {
+    const [closed, gone] = [held(), held()];
+    const first = saving({ [SAVE]: closed.answer });
+    void first.s.save("card", 0, () => Promise.resolve("ctok_1"));
+    await flushPromises();
+    first.hooks.seen.mockReturnValue(false);
+    await closed.give(declinedWith(""));
+    expect(first.s.declined.value).toBe("card_declined");
+    expect(notices()).toEqual(["Your card was declined. Nothing was saved."]);
+
+    const second = saving({ [SAVE]: gone.answer });
+    void second.s.save("bank_account", 0, () => Promise.resolve("ctok_2"));
+    await flushPromises();
+    second.leave();
+    await gone.give(json({ error: "Bank accounts can't be saved just now.", code: "unavailable" }, 503));
+    expect(notices().slice(1)).toEqual(["Bank accounts can't be saved just now."]);
+  });
+
+  it("says in the window alone what was refused when the page brings it back for that", async () => {
+    const { hooks, s } = saving({ [SAVE]: () => declinedWith("") });
+    hooks.seen.mockReturnValue(false);
+    hooks.back.mockImplementation(() => void hooks.seen.mockReturnValue(true));
+    await s.save("card", 0, () => Promise.resolve("ctok_1"));
+    expect(s.declined.value).toBe("card_declined");
+    expect(notices()).toEqual([]);
+  });
+
+  it("says in a notice that a card was not checked, when it was left while the field checked it", async () => {
+    const { s, leave } = saving({});
+    const checks: ((token: string | null) => void)[] = [];
+    const choose = () => new Promise<string | null>((resolve) => checks.push(resolve));
+    const going = s.save("card", 0, choose);
+    leave();
+    checks[0]!(null);
+    await going;
+    expect(notices()).toEqual([en.stripeField.unchecked.card]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("puts the page's window away and opens the bank's with Stripe.js under Stripe, then asks after the setup", async () => {

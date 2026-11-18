@@ -2,12 +2,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, refusedField } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { issueCreditNote, workOut, type CreditNoteForm, type Worked } from "@/features/credit-notes/api";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { getChoices } from "@/features/invoices/api";
@@ -16,7 +19,6 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay } from "@/utils/dates";
 import { currencySymbol, moneyTyped, parseMoney } from "@/utils/money";
 
@@ -41,8 +43,9 @@ import { currencySymbol, moneyTyped, parseMoney } from "@/utils/money";
 // one's place.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
-const toasts = useToastsStore();
+const router = usePageRouter();
+const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const overdue = useOverdueStore();
 const session = useAdminSessionStore();
 const words = useCreditNoteWords();
@@ -312,6 +315,7 @@ async function issue(): Promise<void> {
     void overdue.load();
     await router.push({ name: "admin-credit-note", params: { number: n.number } });
   } catch (e) {
+    whyNot(e);
     issueRefusal.value = refusalOf(e);
   } finally {
     busy.value = false;

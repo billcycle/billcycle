@@ -3,8 +3,10 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   addPerson,
   changePerson,
@@ -16,7 +18,7 @@ import {
 } from "@/features/customers/api";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 
 // Add a person, and Edit, one window (the drawing's Add someone, as staff have it): their name and address side by
 // side, then their title there and their firm, each optional; what they can do, each role with what it allows; and what
@@ -36,10 +38,12 @@ import { useToastsStore } from "@/stores/toasts";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ slug: string; customer: string; person: Person | null }>();
 const emit = defineEmits<{ saved: [person: Person]; removed: [] }>();
+const tell = useLateEmit(emit);
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const lengths = usePortalLengths();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const ids = {
   name: useId(),
   email: useId(),
@@ -130,7 +134,7 @@ async function run(act: () => Promise<void>): Promise<void> {
   try {
     await act();
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }
@@ -156,7 +160,7 @@ const save = () =>
       toasts.success(t("customers.people.added", { name: named(done) }));
     }
     open.value = false;
-    emit("saved", done);
+    tell("saved", done);
   });
 
 const remove = () =>
@@ -165,7 +169,7 @@ const remove = () =>
     await removePerson(props.slug, p.id);
     toasts.success(t("customers.people.removed", { name: named(p), customer: props.customer }));
     open.value = false;
-    emit("removed");
+    tell("removed");
   });
 
 // A sign-in link leaves the window open, with what was typed in it.

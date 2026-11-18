@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, toRefs, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
@@ -10,10 +10,14 @@ import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
+import { useHandOn } from "@/composables/useHandOn";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
@@ -57,10 +61,10 @@ import InvoiceTimeModal from "@/features/projects/components/InvoiceTimeModal.vu
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
-import { useToastsStore } from "@/stores/toasts";
 import type { FieldValues } from "@/utils/customFields";
 import { addDays, calendarDay, longDay, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { keepTyped } from "@/utils/typed";
 import { either, every, wayNames } from "@/utils/ways";
 import { upperFirst } from "@/utils/words";
 
@@ -125,8 +129,9 @@ import { upperFirst } from "@/utils/words";
 // draft is sent.
 const { t, te, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
-const toasts = useToastsStore();
+const router = usePageRouter();
+const toasts = usePageToasts(() => chosen.value?.name);
+const whyNot = useWhyNot();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
 const feeWords = useLateFeeWords();
@@ -152,7 +157,9 @@ const ids = {
   autopayHelp: useId(),
 };
 
-const id = computed(() => (route.name === "admin-invoice-draft" ? Number(route.params.id) : 0));
+// id is the draft's, and 0 for a new invoice until it is first saved, which gives it the draft's, and the page the
+// draft's address.
+const id = ref(route.name === "admin-invoice-draft" ? Number(route.params.id) : 0);
 const editing = computed(() => id.value > 0);
 // In Preview the form is hidden rather than taken away, so that Save draft still reads its rows. It is hidden with
 // d-none, as the fieldset its fields are laid out in (which keeps a scheduled draft's from being changed) is shown with
@@ -193,6 +200,10 @@ const form = reactive({
   autopay: false,
 });
 const rows = ref<Row[]>([]);
+// typed is all that is typed in, the form with its lines and the business's own fields, and take puts what the server
+// kept of it in it, but for what has been typed since that was asked for (keepTyped).
+const typed = reactive({ ...toRefs(form), rows, values });
+let take = keepTyped(typed, "values");
 // The chosen customer, as their page has them: who the sheet is to, their address for the tax's words, and their
 // currency.
 const chosen = ref<Customer | null>(null);
@@ -254,24 +265,8 @@ const termsShown = computed(() => form.termsText || termsFollow.value);
 // A new invoice is dated today, on the terms new customers start with, with one empty line to type on.
 function startNew(): void {
   const c = choices.data.value!;
-  Object.assign(form, {
-    customer: "",
-    sendTo: [],
-    title: "",
-    issuedOn: c.today,
-    termsDays: c.terms_days,
-    dueOn: "",
-    note: "",
-    termsText: "",
-    reminders: true,
-    lateFees: true,
-    autopay: false,
-  });
-  values.value = {};
+  Object.assign(form, { issuedOn: c.today, termsDays: c.terms_days });
   rows.value = [blankRow(locale.value)];
-  chosen.value = null;
-  autopay.value = null;
-  worked.value = null;
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (asked && c.customers.some((x) => x.slug === asked)) {
     void choose(asked);
@@ -280,10 +275,12 @@ function startNew(): void {
 
 // fill puts a draft in the form as it was kept, with the totals it was kept with until the server has worked them out
 // again, which also says why there is no tax when there is none: a draft does not keep that, so it stays as the server
-// last said until it says again. A draft kept with no lines has an empty one to type on, as a new invoice has.
-function fill(d: Draft): void {
+// last said until it says again. A draft kept with no lines has an empty one to type on, as a new invoice has. What was
+// typed while it was being kept stays as typed (take), and fill returns what that was in.
+function fill(d: Draft): string[] {
   draft.value = d;
-  Object.assign(form, {
+  const lines = d.lines.map((l) => rowOf(l, d.currency, locale.value));
+  const since = take({
     customer: d.customer.slug,
     sendTo: [...d.send_to],
     title: d.title,
@@ -295,28 +292,31 @@ function fill(d: Draft): void {
     reminders: d.reminders,
     lateFees: d.late_fees,
     autopay: d.autopay,
+    values: { ...d.fields },
+    rows: lines.length > 0 ? lines : [blankRow(locale.value)],
   });
-  values.value = { ...d.fields };
-  rows.value = d.lines.length > 0 ? d.lines.map((l) => rowOf(l, d.currency, locale.value)) : [blankRow(locale.value)];
-  worked.value = {
-    lines: d.lines.map((l) => l.amount),
-    subtotal: d.subtotal,
-    taxes: d.taxes,
-    tax_total: d.tax_total,
-    // What the lines come to with their tax, as the server works it out: before the deposit a draft for the rest of a
-    // quote takes off, which its total kept is less.
-    total: d.total + (d.deposit?.amount ?? 0),
-    none: worked.value?.none ?? "",
-    by: worked.value?.by ?? "",
-    including_tax: worked.value?.including_tax ?? false,
-  };
-  workedKeys.value = d.lines.length > 0 ? rows.value.map((r) => r.key) : [];
-  if (chosen.value?.slug !== d.customer.slug) {
+  if (!since.includes("rows")) {
+    worked.value = {
+      lines: d.lines.map((l) => l.amount),
+      subtotal: d.subtotal,
+      taxes: d.taxes,
+      tax_total: d.tax_total,
+      // What the lines come to with their tax, as the server works it out: before the deposit a draft for the rest of a
+      // quote takes off, which its total kept is less.
+      total: d.total + (d.deposit?.amount ?? 0),
+      none: worked.value?.none ?? "",
+      by: worked.value?.by ?? "",
+      including_tax: worked.value?.including_tax ?? false,
+    };
+    workedKeys.value = lines.map((r) => r.key);
+  }
+  if (form.customer === d.customer.slug && chosen.value?.slug !== d.customer.slug) {
     chosen.value = null;
     autopay.value = null;
     void readAutopay(d.customer.slug);
     void readCustomer(d.customer.slug);
   }
+  return since;
 }
 
 async function readCustomer(slug: string): Promise<Customer | null> {
@@ -335,7 +335,8 @@ async function readCustomer(slug: string): Promise<Customer | null> {
   }
 }
 
-// choose is a customer chosen: the invoice goes where theirs go, on their terms, due as the terms say.
+// choose is a customer chosen: the invoice goes where theirs go, on their terms, due as the terms say, but for what is
+// set here while they are being read.
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
@@ -347,11 +348,10 @@ async function choose(slug: string): Promise<void> {
     return;
   }
   void readAutopay(slug);
+  const takeTheirs = keepTyped(form);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
-    form.sendTo = [...c.send_to];
-    form.termsDays = c.terms_days;
-    form.dueOn = "";
+    takeTheirs({ sendTo: [...c.send_to], termsDays: c.terms_days, dueOn: "" });
   }
 }
 
@@ -624,8 +624,15 @@ async function addTime(): Promise<void> {
   }
   timing.value = true;
 }
+// sendTime puts the time chosen on the draft, under its lines, and under those typed since the draft was kept: a draft
+// saved without the time's lines lets go of the time.
 async function sendTime(project: number, time: TimeChosen): Promise<void> {
-  fill(await addDraftTime(id.value, { project, ...time }));
+  const d = await addDraftTime(id.value, { project, ...time });
+  if (fill(d).includes("rows")) {
+    const here = rows.value.map((r) => r.timeRef);
+    const added = d.lines.filter((l) => l.time_ref && !here.includes(l.time_ref));
+    rows.value = [...rows.value, ...added.map((l) => rowOf(l, d.currency, locale.value))];
+  }
   timing.value = false;
   toasts.success(t("invoices.timeAdded"));
 }
@@ -761,10 +768,10 @@ function sent(lines: Line[]): InvoiceForm {
   };
 }
 
-// save keeps the draft as it is, and says whether it did; quiet, it says nothing of it, as when Send keeps it first. A
-// number that cannot be read is said under it already, and the save waits until it is changed. The draft as kept is
-// put back in the form when nothing was typed while it was being kept, before a new one's address becomes the draft's,
-// so that the form stays as it is while the address changes.
+// save keeps the draft as it is, and says whether it did; quiet, it says nothing of it, as when Send keeps it first, and
+// keeps again what was typed meanwhile, as what follows is done with the draft as kept. A number that cannot be read is
+// said under it already, and the save waits until it is changed. The draft as kept is put back in the form, before a new
+// one's address becomes the draft's, so that the form stays as it is while the address changes.
 async function save(quiet = false): Promise<boolean> {
   const read = rows.value.map((r) => readRow(r, currency.value, locale.value));
   if (busy.value || !ready.value || read.some((r) => r.unread.length > 0)) {
@@ -774,28 +781,25 @@ async function save(quiet = false): Promise<boolean> {
   saveRefusal.value = null;
   const keys = rows.value.map((r) => r.key);
   const out = sent(read.map((r) => r.line));
-  const asSent = JSON.stringify([form, rows.value, values.value]);
+  take = keepTyped(typed, "values");
+  let since: string[];
   try {
     const kept = editing.value ? await saveDraft(id.value, out) : await createDraft(out);
     if (!quiet) {
       toasts.success(t("invoices.saved"));
     }
-    if (JSON.stringify([form, rows.value, values.value]) === asSent) {
-      fill(kept);
-    } else {
-      draft.value = kept;
-    }
+    since = fill(kept);
     if (!editing.value) {
-      justMade = kept.id;
+      id.value = kept.id;
       recent.note(`invoice:${kept.id}`);
-      await router.replace({
+      await router.become({
         name: "admin-invoice-draft",
         params: { id: String(kept.id) },
         query: previewing.value ? { view: "preview" } : {},
       });
     }
-    return true;
   } catch (e) {
+    whyNot(e);
     saveRefusal.value = refusalOf(e, keys);
     // Autopay was turned off since it was read: what the card offers is read again.
     if (isRefusal(e, "autopay_off")) {
@@ -805,6 +809,7 @@ async function save(quiet = false): Promise<boolean> {
   } finally {
     busy.value = false;
   }
+  return quiet && since.length > 0 ? save(true) : true;
 }
 
 // ---- sending
@@ -970,18 +975,17 @@ const checks = computed(() => {
 // A draft deleted goes back to the list once its window has closed: a window taken away while it closes is left half
 // closed, the page under it held still.
 const confirming = ref(false);
-let deleted = false;
-const deleting = useAction(async () => {
-  await deleteDraft(id.value);
-  deleted = true;
+const { handOn: deleted, closed: confirmClosed } = useHandOn(confirming, () => {
   toasts.success(t("invoices.deleted"));
-  confirming.value = false;
+  void router.push({ name: "admin-invoices" });
 });
-function confirmClosed(): void {
-  if (deleted) {
-    void router.push({ name: "admin-invoices" });
-  }
-}
+const deleting = useAction(
+  async () => {
+    await deleteDraft(id.value);
+    deleted();
+  },
+  { seen: confirming },
+);
 
 // ---- what the page says of itself
 const heading = computed(() => (editing.value ? t("invoices.draftTitle") : t("invoices.newTitle")));
@@ -1047,66 +1051,30 @@ const sheetFields = computed(() =>
 
 // ---- reading what the page needs
 // This runs as the page is set up, so it comes after everything it touches.
-// The draft just made is in the form already: its address changing to the draft's reads nothing.
-let justMade = 0;
-watch(
-  id,
-  async (now) => {
-    if (now !== 0 && now === justMade) {
-      justMade = 0;
-      return;
+async function start(): Promise<void> {
+  await Promise.all([choices.load(), customFields.load()]);
+  if (!editing.value) {
+    if (choices.data.value) {
+      startNew();
     }
-    draft.value = null;
-    worked.value = null;
-    loadError.value = "";
-    saveRefusal.value = null;
-    workRefusal.value = null;
-    await Promise.all([
-      choices.data.value ? undefined : choices.load(),
-      customFields.data.value ? undefined : customFields.load(),
-    ]);
-    if (id.value !== now) {
-      return;
-    }
-    if (now === 0) {
-      if (choices.data.value) {
-        startNew();
-      }
-      return;
-    }
-    try {
-      const d = await getDraft(now);
-      if (id.value !== now) {
-        return;
-      }
-      // The deposit a quote holds is changed with the quote, whose page it opens in its place, at the draft's address
-      // replaced, from wherever it was linked.
-      if (d.held_by) {
-        await router.replace({ name: "admin-quote", params: { number: d.held_by } });
-        return;
-      }
+    return;
+  }
+  try {
+    // A draft nobody has, or one sent since, is the not-found page, at the address asked for.
+    const d = await router.orNotFound(getDraft(id.value));
+    // The deposit a quote holds is changed with the quote, whose page it opens in its place, at the draft's address
+    // replaced, from wherever it was linked.
+    if (d?.held_by) {
+      await router.replace({ name: "admin-quote", params: { number: d.held_by } });
+    } else if (d) {
       fill(d);
       recent.note(`invoice:${d.id}`);
-    } catch (e) {
-      // What became of one whose address has been left is not said of the one here now.
-      if (id.value !== now) {
-        return;
-      }
-      if (!isRefusal(e, "not_found")) {
-        loadError.value = errorMessage(e);
-        return;
-      }
-      // A draft nobody has, or one sent since, is the not-found page, at the address asked for.
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
     }
-  },
-  { immediate: true },
-);
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+void start();
 </script>
 
 <template>

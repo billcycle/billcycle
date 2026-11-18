@@ -4,10 +4,11 @@ import { computed, reactive, ref, useId } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { changePassword, type Session } from "@/features/profile/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
 
 // Your password: the current one, then the new one twice. Changing it signs you out everywhere else, and the notice
@@ -19,7 +20,8 @@ import { shortDay } from "@/utils/dates";
 const props = defineProps<{ me: Staff }>();
 const emit = defineEmits<{ changed: [signedOut: Session[]] }>();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const { t } = useI18n();
 const ids = { current: useId(), next: useId(), nextHelp: useId(), again: useId() };
 
@@ -62,7 +64,7 @@ async function change(): Promise<void> {
     const field = refusedField(e);
     Object.assign(error, {
       field: field === "current_password" ? "current" : field === "new_password" ? "next" : "",
-      message: errorMessage(e),
+      message: whyNot(e),
     });
   } finally {
     busy.value = false;

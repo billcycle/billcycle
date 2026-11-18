@@ -3,8 +3,10 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { depositSlip, drawn, poNumber } from "@/features/custom-fields/__tests__/fields";
 import type { Account, Clash, Customer, ListedSubscription, Saving } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
@@ -81,7 +83,8 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: a new customer's form, and each customer's, is a page of its own.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
@@ -960,6 +963,20 @@ describe("the form for a customer being changed", () => {
     expect(card().find("button").exists()).toBe(false);
   });
 
+  it("says whose contact a sign-in link went to once the page has been left", async () => {
+    const late = held();
+    const router = await open("/customers/harbor-pine-dental/edit", admin, {
+      [`POST ${HARBOR}/sign-in-links`]: late.answer,
+    });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    await card.get("button").trigger("click");
+    await router.push("/nowhere");
+    await late.give(harbor);
+    expect(notices()).toEqual([
+      "Harbor & Pine Dental A sign-in link is on its way to billing@harborpine.example. It works once, within 15 minutes.",
+    ]);
+  });
+
   it("is the not-found page, at the address asked for, for a customer nobody has", async () => {
     const router = await open("/customers/nobody/edit", admin, {
       "GET /admin/customers/nobody": () => json({ error: "There is no customer nobody.", code: "not_found" }, 404),
@@ -985,10 +1002,83 @@ describe("the form for a customer being changed", () => {
     expect(wrapper!.find("h1").text()).toBe("New customer");
     expect(field("Company name").element.value).toBe("");
     expect(wrapper!.findAll(".bc-admin-to .badge")).toHaveLength(0);
-    expect(asked(fetchMock).filter((a) => a === "GET /admin/customers/choices")).toHaveLength(1);
     await router.push("/customers/harbor-pine-dental/edit");
     await flushPromises();
     expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
+  });
+});
+
+describe("what is typed while the form is being saved", () => {
+  const EDIT = "/customers/harbor-pine-dental/edit";
+  const PUT = `PUT ${HARBOR}`;
+  const at = (router: Router) => router.currentRoute.value.fullPath;
+
+  it("stays on the form, still to be saved, with the rest as the server keeps it", async () => {
+    const first = held();
+    const router = await open(EDIT, admin, { [PUT]: first.answer });
+    await field("Company name").setValue(" Harbor  Dental ");
+    await save().trigger("click");
+    await field("Phone").setValue("555 0199");
+    await first.give({ ...harbor, name: "Harbor Dental", phone: "555 0100" });
+    expect(at(router)).toBe(EDIT);
+    expect(field("Company name").element.value).toBe("Harbor Dental");
+    expect(field("Phone").element.value).toBe("555 0199");
+    expect(wrapper!.get("h1").text()).toContain("Harbor Dental");
+    expect(notices()).toEqual(["Saved Harbor Dental. What you changed since is not saved yet."]);
+
+    answer(fetchMock, answers({ [PUT]: { ...harbor, name: "Harbor Dental", phone: "555 0199" } }));
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, PUT)).toMatchObject({ name: "Harbor Dental", phone: "555 0199" });
+    expect(at(router)).toBe("/customers/harbor-pine-dental");
+    expect(notices()).toEqual([
+      "Saved Harbor Dental. What you changed since is not saved yet.",
+      "Saved Harbor Dental.",
+    ]);
+  });
+
+  it("keeps a customer just added on their own form, so that they are not added twice", async () => {
+    const adding = held();
+    const router = await open("/customers/new", admin, { "POST /admin/customers": adding.answer });
+    await field("Company name").setValue(harbor.name);
+    await field("Email").setValue(harbor.email);
+    await save().trigger("click");
+    await field("Phone").setValue("555 0199");
+    expect(asked(fetchMock)).not.toContain(ACCOUNT);
+    await adding.give(json({ ...harbor, phone: "" }, 201));
+    expect(at(router)).toBe(EDIT);
+    expect(field("Phone").element.value).toBe("555 0199");
+    expect(wrapper!.get("h1").text()).toContain(harbor.name);
+    expect(notices()).toEqual([`Added ${harbor.name}. What you changed since is not saved yet.`]);
+    expect(asked(fetchMock)).toEqual(expect.arrayContaining([ACCOUNT, AUTOPAY]));
+
+    answer(fetchMock, answers({ [PUT]: harbor }));
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, PUT)).toMatchObject({ name: harbor.name, phone: "555 0199" });
+    expect(asked(fetchMock).filter((a) => a === "POST /admin/customers")).toHaveLength(1);
+    expect(at(router)).toBe("/customers/harbor-pine-dental");
+  });
+
+  it("asks what a new address pays, and leaves the one just saved as it was read", async () => {
+    const PLACE = "GET /admin/taxes/place";
+    const placed = () => asked(fetchMock).filter((a) => a.startsWith(PLACE)).length;
+    const tax: Tax = { by: "location", rates: [], none: "no_rate" };
+    for (const [label, more] of [
+      ["Phone", 0],
+      ["City", 1],
+    ] as const) {
+      const saving = held();
+      await open(EDIT, admin, { [PUT]: saving.answer, [`GET ${HARBOR}`]: { ...harbor, tax } });
+      const before = placed();
+      await save().trigger("click");
+      await field(label).setValue("Bangor");
+      await saving.give({ ...harbor, tax });
+      expect(placed() - before).toBe(more);
+      wrapper!.unmount();
+      wrapper = null;
+      fetchMock.mockClear();
+    }
   });
 });
 
@@ -1524,21 +1614,9 @@ describe("the side card's balance", () => {
     expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
   });
 
-  it("reads none for a new customer, and the next customer's when the form moves to them", async () => {
-    const router = await open("/customers/new", admin, {
-      "GET /admin/customers/juniper-ridge-veterinary": juniper,
-    });
+  it("reads none for a new customer", async () => {
+    await open("/customers/new");
     expect(asked(fetchMock).filter((a) => a.endsWith("/account"))).toEqual([]);
-    await router.push(EDIT);
-    await flushPromises();
-    expect(amounts()).toEqual(["$3,607.50"]);
-    await router.push("/customers/juniper-ridge-veterinary/edit");
-    await flushPromises();
-    expect(amounts()).toEqual(["$0.00"]);
-    expect(asked(fetchMock).filter((a) => a.endsWith("/account"))).toEqual([
-      ACCOUNT,
-      "GET /admin/customers/juniper-ridge-veterinary/account",
-    ]);
   });
 });
 
@@ -1660,17 +1738,6 @@ describe("the side card's subscription", () => {
       expect(said.exists() && said.find(".bi-lock").exists()).toBe(held);
       wrapper!.unmount();
     }
-  });
-
-  it("says the next customer's when the form moves to them", async () => {
-    const router = await open(EDIT, admin, {
-      [ACCOUNT]: { ...harborAccount, subscription: care },
-      "GET /admin/customers/juniper-ridge-veterinary": juniper,
-    });
-    expect(line().text()).toBe("Subscription$950.00 a month");
-    await router.push("/customers/juniper-ridge-veterinary/edit");
-    await flushPromises();
-    expect(line().exists()).toBe(false);
   });
 });
 

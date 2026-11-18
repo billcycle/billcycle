@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import ProductsView from "@/features/products/ProductsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -362,6 +363,108 @@ describe("a product's window", () => {
     expect(win().get(".bg-body-tertiary label").text()).toBe(
       "Also change the 2 subscriptions that bill Domain renewal",
     );
+  });
+
+  it("keeps what is typed in the form of an archived product that is brought back meanwhile", async () => {
+    await open("/products/domain-renewal?archived=1", {
+      "GET /admin/products/domain-renewal": { ...renewal, subscriptions: 2 },
+      "DELETE /admin/products/domain-renewal/archive": { ...renewal, archived_at: null },
+    });
+    await vi.waitFor(() => expect(shownNow()).toBe(true));
+    await win().get("input.form-control").setValue("Domain renewal, a year");
+    await button("Bring back").trigger("click");
+    await flushPromises();
+    expect(win().find(".alert-secondary").exists()).toBe(false);
+    expect(win().get<HTMLInputElement>("input.form-control").element.value).toBe("Domain renewal, a year");
+  });
+
+  // The window stays open as its address goes from one product to another, by the browser's Back or by a link to the
+  // product with the name typed.
+  it.each([
+    ["saved", "Save product", "PUT /admin/products/web-care", care, "Saved Website care."],
+    [
+      "archived",
+      "Archive",
+      "PUT /admin/products/web-care/archive",
+      { ...care, archived_at: "2026-12-08T17:00:00Z" },
+      "Website care is archived. Show archived lists it, to bring it back.",
+    ],
+    [
+      "brought back",
+      "Bring back",
+      "DELETE /admin/products/web-care/archive",
+      care,
+      "Website care is back on the price list.",
+    ],
+  ])("stays on the product opened since when the one before is %s late", async (_, label, call, answered, said) => {
+    let late = held();
+    const router = await open("/products/web-care", {
+      "GET /admin/products/web-care": { ...care, archived_at: label === "Bring back" ? "2026-12-08T16:00:00Z" : null },
+      "GET /admin/products/hw-7020": workstation,
+      [call]: () => late.answer(),
+    });
+    const other = async (): Promise<void> => {
+      await vi.waitFor(() => expect(shownNow()).toBe(true));
+      await button(label).trigger(label === "Save product" ? "submit" : "click");
+      await router.push("/products/hw-7020");
+      await vi.waitFor(() => expect(win().get(".modal-title").text()).toBe("Edit Desktop workstation 7020"));
+      await win().get("input.form-control").setValue("Desktop workstation 7030");
+    };
+    const typed = () => win().get<HTMLInputElement>("input.form-control").element.value;
+    await other();
+    await late.give(answered);
+    expect(notices()).toEqual([said]);
+    expect(router.currentRoute.value.fullPath).toBe("/products/hw-7020");
+    expect(win().get(".modal-title").text()).toBe("Edit Desktop workstation 7020");
+    expect(typed()).toBe("Desktop workstation 7030");
+
+    late = held();
+    await router.push("/products/web-care");
+    await vi.waitFor(() => expect(win().get(".modal-title").text()).toBe("Edit Website care"));
+    await other();
+    await late.give(
+      json({ error: "Another product was saved at the same moment. Save again.", code: "conflict" }, 409),
+    );
+    expect(notices().at(-1)).toBe("Website care Another product was saved at the same moment. Save again.");
+    expect(win().find(".alert-danger").exists()).toBe(false);
+    expect(typed()).toBe("Desktop workstation 7030");
+  });
+
+  it("leaves the next new product open when the one before is added late", async () => {
+    const late = held();
+    const router = await open("/products/new", { "POST /admin/products": () => late.answer() });
+    await vi.waitFor(() => expect(shownNow()).toBe(true));
+    await win().get("input.form-control").setValue("IT support");
+    await win().get("input.text-end").setValue("125");
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await button("Cancel").trigger("click");
+    await hidden;
+    const shown = once("shown.bs.modal");
+    await router.push("/products/new");
+    await shown;
+    await win().get("input.form-control").setValue("Cabling");
+    await late.give(json({ ...care, slug: "it-hr", name: "IT support" }, 201));
+    expect(notices()).toEqual(["Added IT support."]);
+    expect(router.currentRoute.value.fullPath).toBe("/products/new");
+    expect(win().get<HTMLInputElement>("input.form-control").element.value).toBe("Cabling");
+  });
+
+  it.each([
+    ["IT support", "Another product is called that.", "IT support Another product is called that."],
+    ["", "A product needs a name.", "New product A product needs a name."],
+  ])("says why a new product was refused once its window is closed, by the name typed: %o", async (name, why, said) => {
+    const late = held();
+    await open("/products/new", { "POST /admin/products": () => late.answer() });
+    await vi.waitFor(() => expect(shownNow()).toBe(true));
+    await win().get("input.form-control").setValue(name);
+    await win().get("input.text-end").setValue("125");
+    await win().get("form").trigger("submit");
+    const hidden = once("hidden.bs.modal");
+    await button("Cancel").trigger("click");
+    await hidden;
+    await late.give(json({ error: why, code: "validation_failed", details: { field: "name" } }, 422));
+    expect(notices()).toEqual([said]);
   });
 
   it("is the not-found page for a product nobody has", async () => {

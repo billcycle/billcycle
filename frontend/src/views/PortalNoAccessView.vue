@@ -2,13 +2,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Translation, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { leaveFor } from "@/utils/leave";
 
 // What somebody signed in to the portal sees at a page their role at the customer does not open, at the address they
 // asked for (router/portalGuards.ts), drawn in the bare shell as every system page is: who is signed in, and for which
@@ -23,7 +23,7 @@ import { leaveFor } from "@/utils/leave";
 const session = usePortalSessionStore();
 const business = useBusinessStore();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const { t } = useI18n();
 
 const me = computed(() => session.me);
@@ -51,7 +51,7 @@ async function signOut(): Promise<void> {
   const viewing = me.value?.viewing;
   if (viewing) {
     await session.stopViewing().catch(() => undefined);
-    leaveFor(viewing.back);
+    await router.leaveFor(viewing.back);
     return;
   }
   await session.signOut().catch(() => undefined);

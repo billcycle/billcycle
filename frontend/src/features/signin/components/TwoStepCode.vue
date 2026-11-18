@@ -6,8 +6,8 @@ import { useI18n } from "vue-i18n";
 import { ApiError, errorMessage, isRefusal, refusedField } from "@/api/http";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { shortDay, timeOfDay } from "@/utils/dates";
 
 // The second step of signing in while two-step sign-in is on, as the drawing has it: who the password said is signing
@@ -20,7 +20,7 @@ import { shortDay, timeOfDay } from "@/utils/dates";
 // then. Text that cannot be a code, or a code used already, is said under the field, and counts for nothing.
 const emit = defineEmits<{ in: [me: Staff] }>();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const { t } = useI18n();
 const ids = { code: useId(), help: useId(), error: useId() };
 const field = useTemplateRef<HTMLInputElement>("field");

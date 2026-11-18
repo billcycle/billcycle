@@ -1,15 +1,17 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
@@ -24,6 +26,7 @@ import {
 } from "@/features/links/api";
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { receiptNumber } from "@/features/payments/receipt";
 import type { PayWay } from "@/features/portal-pay/api";
 import { useBusinessStore } from "@/stores/business";
 import { daysApart, localDay, longDay, monthDay, weekdayAndDay } from "@/utils/dates";
@@ -64,15 +67,16 @@ import { feeTerms } from "@/utils/fees";
 const { t, locale } = useI18n();
 const lengths = usePortalLengths();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();
 const business = useBusinessStore();
 
-const token = computed(() => String(route.params.token ?? ""));
+const token = String(route.params.token);
 const opened = ref<Linked | null>(null);
 const stopped = ref<Stopped | null>(null);
 const loadError = ref("");
+const toasts = usePageToasts(() => opened.value?.number);
 
 // stoppedOf is what a link that has run out said of itself, read for the types it should be.
 function stoppedOf(e: ApiError): Stopped {
@@ -89,52 +93,30 @@ const from = ref<PayWay>("card");
 const left = ref(false);
 const paid = ref<LinkTried | null>(null);
 
-watch(
-  token,
-  async (now) => {
-    if (!now) {
-      return;
+async function open(): Promise<void> {
+  const back = route.query.paying;
+  if (typeof back === "string" && back) {
+    // PayPal adds a query of its own to the address the server gave it (its token), and cancelled=1 is the server's
+    // own, on the address for giving up.
+    returning.value = back;
+    from.value = typeof route.query.token === "string" ? "paypal" : "card";
+    left.value = route.query.cancelled === "1";
+    paying.value = true;
+    await router.replace({ query: {} });
+  }
+  try {
+    opened.value = await getLink(token);
+  } catch (e) {
+    if (isRefusal(e, "link_expired")) {
+      stopped.value = stoppedOf(e);
+    } else if (isRefusal(e, "not_found")) {
+      await router.notFound();
+    } else {
+      loadError.value = errorMessage(e);
     }
-    opened.value = null;
-    stopped.value = null;
-    loadError.value = "";
-    paying.value = false;
-    paid.value = null;
-    const back = route.query.paying;
-    if (typeof back === "string" && back) {
-      // PayPal adds a query of its own to the address the server gave it (its token), and cancelled=1 is the
-      // server's own, on the address for giving up.
-      returning.value = back;
-      from.value = typeof route.query.token === "string" ? "paypal" : "card";
-      left.value = route.query.cancelled === "1";
-      paying.value = true;
-      await router.replace({ query: {} });
-    }
-    try {
-      const o = await getLink(now);
-      if (token.value === now) {
-        opened.value = o;
-      }
-    } catch (e) {
-      if (token.value !== now) {
-        return;
-      }
-      if (isRefusal(e, "link_expired")) {
-        stopped.value = stoppedOf(e);
-      } else if (isRefusal(e, "not_found")) {
-        await router.replace({
-          name: "not-found",
-          params: { pathMatch: route.path.slice(1).split("/") },
-          query: route.query,
-          hash: route.hash,
-        });
-      } else {
-        loadError.value = errorMessage(e);
-      }
-    }
-  },
-  { immediate: true },
-);
+  }
+}
+void open();
 
 usePageTitle(() =>
   opened.value ? t("links.title", { number: opened.value.number }) : stopped.value ? t("links.expired") : "",
@@ -174,6 +156,12 @@ const line = computed(() => {
 
 // Once paid on the page, the invoice is read again, for what it owes now and how it was paid.
 async function madePayment(tried: LinkTried): Promise<void> {
+  if (toasts.gone()) {
+    // Whoever paid has gone on, to sign in, say, and is told there, by the number of the receipt.
+    const said = tried.status === "processing" ? "paymentDone.onItsWay" : "paymentDone.title";
+    toasts.success(t(said), receiptNumber(tried.number));
+    return;
+  }
   paid.value = tried;
   paying.value = false;
   returning.value = "";
@@ -181,13 +169,9 @@ async function madePayment(tried: LinkTried): Promise<void> {
   await reread();
 }
 async function reread(): Promise<void> {
-  const now = token.value;
   loadError.value = "";
   try {
-    const o = await getLink(now);
-    if (token.value === now) {
-      opened.value = o;
-    }
+    opened.value = await getLink(token);
   } catch (e) {
     loadError.value = errorMessage(e);
   }
@@ -297,7 +281,7 @@ const payOff = computed(() => {
 // Email me a new link sends one, once; the page then says where it went.
 const sentTo = ref("");
 const renewing = useAction(async () => {
-  sentTo.value = (await renewLink(token.value)).sent_to;
+  sentTo.value = (await renewLink(token)).sent_to;
 });
 </script>
 

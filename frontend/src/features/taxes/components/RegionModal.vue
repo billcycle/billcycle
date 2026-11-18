@@ -3,8 +3,11 @@
 import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { usStates } from "@/content/places";
 import { addRegion, editRegion, removeRegion, type Local, type Region, type TaxPage } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
@@ -20,6 +23,8 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ region: Region | null; page: TaxPage }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const words = useTaxWords();
 const ids = {
@@ -88,22 +93,13 @@ function takeOff(i: number): void {
   }
 }
 
-// What the change answered, kept until the window has gone.
-let answer: { page: TaxPage; said: string; detail: string } | null = null;
-
 async function send(change: () => Promise<TaxPage>, said: string, detail: string): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    answer = { page: await change(), said, detail };
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed before the answer came: the change was made all the same, and the page shows it now.
-      closed();
-    }
+    handOn("saved", await change(), said, detail);
   } catch (e) {
-    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
     busy.value = false;
   }
@@ -150,13 +146,6 @@ function remove(): void {
     t("taxes.regionRemoved", { state: words.state(r.region) }),
     t("taxes.regionRemovedMore"),
   );
-}
-
-function closed(): void {
-  if (answer) {
-    emit("saved", answer.page, answer.said, answer.detail);
-    answer = null;
-  }
 }
 </script>
 

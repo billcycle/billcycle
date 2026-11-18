@@ -4,19 +4,19 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import TwoStepSteps from "@/features/two-step/components/TwoStepSteps.vue";
 import { useTwoStepSetUp } from "@/features/two-step/composables/useTwoStepSetUp";
 import type { Staff } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Setting two-step sign-in up from the profile, in the drawing's window: on a new phone, for somebody who has set it up,
 // whose old phone and old backup codes go on working until it is finished; or now, for somebody signed in since before
 // it was turned on. A new key is made each time it opens. Finished, it closes, and says so.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ me: Staff }>();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const { t } = useI18n();
-const setUp = useTwoStepSetUp();
+const setUp = useTwoStepSetUp(open);
 const { begun, code, error, failed, ended, busy } = setUp;
 
 // Whether it is a new phone, as the window opens: finishing sets it up, and the window keeps its words as it closes.

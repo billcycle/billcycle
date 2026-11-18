@@ -3,6 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
+import { held } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, lee, sam } from "@/__tests__/staff";
 import BasePager from "@/components/BasePager.vue";
 import type { ComingTry, ComingUp, Email, EmailPage, EmailRecord } from "@/features/emails/api";
@@ -137,7 +139,7 @@ function serve(
   list: EmailPage | ((query: URLSearchParams) => EmailPage),
   byId: Record<number, EmailRecord> = records,
   coming: ComingUp[] | (() => Response) = [],
-  act?: (method: string, path: string, body: unknown) => Response,
+  act?: (method: string, path: string, body: unknown) => Response | Promise<Response>,
 ) {
   fetchMock.mockImplementation(async (input, init) => {
     const url = new URL(String(input), "http://billcycle.test");
@@ -1341,6 +1343,29 @@ describe("Failures", () => {
     expect(w.find("tbody .btn").exists()).toBe(false);
   });
 
+  it("opens the window for the row pressed last, with the address of that one", async () => {
+    const lost = { ...bounced, id: 9, to_address: "pat@juniperstreet.example", to_name: "Pat Reyes" };
+    const reads: Record<string, ReturnType<typeof held>> = { 8: held(), 9: held() };
+    serve(page([bounced, lost], { counts: { all: 4, queued: 0, failed: 2 } }));
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      const read = reads[String(input).split("/").pop()!];
+      return read ? Promise.resolve(read.answer()) : served(input, init);
+    });
+    const w = await open("/emails?status=failed", resender);
+    const [first, second] = w.findAll("tbody .btn");
+    await first!.trigger("click");
+    await second!.trigger("click");
+    await reads[8]!.give(bouncedRecord);
+    expect(w.findComponent(ResendModal).exists()).toBe(false);
+    await reads[9]!.give({ ...bouncedRecord, ...lost });
+    await opened();
+    expect(w.getComponent(ResendModal).props("record").id).toBe(9);
+    expect(document.querySelector<HTMLInputElement>(".modal input[type=email]")!.value).toBe(
+      "pat@juniperstreet.example",
+    );
+  });
+
   it("says when the record for the window cannot be read", async () => {
     serve(failedPage);
     const w = await open("/emails?status=failed", resender);
@@ -1458,6 +1483,28 @@ describe("Failures", () => {
     await w.findAll("tbody tr")[1]!.get("a").trigger("click");
     await flushPromises();
     expect(panel().querySelector(".alert-danger")).toBeNull();
+  });
+
+  it("keeps what came of marking one handled out of the record opened since, and names it", async () => {
+    let mark = held();
+    serve(failedPage, withBounce, [], () => mark.answer());
+    await open("/emails?status=failed&email=8", resender);
+    action("Mark as handled").click();
+    await flushPromises();
+    await router.push("/emails?status=failed&email=4");
+    await flushPromises();
+    await mark.give(dealt({ handled_by: "Sam Ortiz" }));
+    expect(record()[0]).toEqual(["To", "jordan@harborpine.example"]);
+    expect(notices()).toEqual(["New invoice: Website redesign Marked as handled."]);
+
+    mark = held();
+    action("Mark as handled").click();
+    await flushPromises();
+    await router.push("/emails?status=failed&email=8");
+    await flushPromises();
+    await mark.give(json({ error: "Lee Chen dealt with this email already.", code: "conflict" }, 409));
+    expect(panel().querySelector(".alert-danger")).toBeNull();
+    expect(notices().at(-1)).toBe("Choose a new password for BillCycle Lee Chen dealt with this email already.");
   });
 
   it("marks one handled once however often it is asked while marking", async () => {

@@ -3,8 +3,10 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { app } from "@/content/app";
 import { visaKept } from "@/features/payments/__tests__/payments";
 import type { Joins, Quote, QuoteEmail, StartedInvoice } from "@/features/quotes/api";
@@ -346,6 +348,15 @@ describe("a quote waiting on its customer", () => {
     await summary().get(".d-grid > button").trigger("click");
     await flushPromises();
     expect(asked(fetchMock).filter((a) => a === `POST ${QUOTE}/reminders`)).toHaveLength(2);
+  });
+
+  it("says which quote a reminder was for, once the page has been left", async () => {
+    const late = held();
+    const router = await open("/quotes/QUO-2026-0090", { [`POST ${QUOTE}/reminders`]: late.answer });
+    await summary().get(".d-grid > button").trigger("click");
+    await router.push("/nowhere");
+    await late.give(sentQuote({ send_to: ["office@harborpine.example"] }));
+    expect(notices()).toEqual(["QUO-2026-0090 Sent a reminder to office@harborpine.example."]);
   });
 
   it("says why a reminder was not sent", async () => {
@@ -1350,6 +1361,21 @@ describe("the quote's address", () => {
     expect(wrapper!.text()).toBe("editor");
   });
 
+  it("takes nobody to a draft's editor who has gone on to another quote before it was read", async () => {
+    const router = await open("/quotes/QUO-2026-0086");
+    wrapper!.unmount();
+    wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
+    let release: (r: Response) => void = () => {};
+    const held = () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response;
+    answer(fetchMock, { [`GET ${QUOTE}`]: held, "GET /admin/quotes/QUO-2026-0086": ranOut });
+    await router.push("/quotes/QUO-2026-0090");
+    await router.push("/quotes/QUO-2026-0086");
+    release(json(sentQuote({ status: "draft" })));
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/quotes/QUO-2026-0086");
+    expect(wrapper.get("h1").text()).toContain("QUO-2026-0086");
+  });
+
   it("is the not-found page for a quote nobody has, and says what else went wrong", async () => {
     const router = await open("/quotes/QUO-2026-0999", {
       "GET /admin/quotes/QUO-2026-0999": () =>
@@ -1365,13 +1391,6 @@ describe("the quote's address", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
     expect(wrapper!.find(".bc-head").exists()).toBe(false);
-  });
-
-  it("reads the quote again when the address names another", async () => {
-    const router = await open();
-    await router.push("/quotes/QUO-2026-0086");
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("QUO-2026-0086Expired");
   });
 });
 

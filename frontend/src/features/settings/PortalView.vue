@@ -8,6 +8,7 @@ import NoticeBand from "@/components/NoticeBand.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLengthWords } from "@/composables/useLengthWords";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getPortalFacts, type Revoked, type Setting, type Value } from "@/features/settings/api";
 import RevokeLinksModal from "@/features/settings/components/RevokeLinksModal.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
@@ -15,7 +16,6 @@ import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, shortDay } from "@/utils/dates";
 import { todayIn } from "@/utils/zones";
 
@@ -70,7 +70,7 @@ const ROWS = [
 
 const { t } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const lengthWords = useLengthWords();
 const form = useSettingsForm("portal");
 const { values, settings, refused } = form;

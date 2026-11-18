@@ -4,10 +4,11 @@ import Dropdown from "bootstrap/js/dist/dropdown";
 import Offcanvas from "bootstrap/js/dist/offcanvas";
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch, type Component } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, RouterView, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 import AdminRail from "@/components/AdminRail.vue";
 import BaseLogo from "@/components/BaseLogo.vue";
+import PageView from "@/components/PageView.vue";
 import RecentPasswordModal from "@/components/RecentPasswordModal.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import ThemeChoice from "@/components/ThemeChoice.vue";
@@ -276,7 +277,7 @@ function signOut(): void {
         </div>
       </header>
       <main id="main" class="bc-content" tabindex="-1">
-        <RouterView />
+        <PageView />
       </main>
     </div>
   </div>

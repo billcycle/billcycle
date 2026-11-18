@@ -6,6 +6,9 @@ import { I18nT, useI18n } from "vue-i18n";
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import FileDrop from "@/components/FileDrop.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { approveQuote, type Given, type Proof, type Quote, uploadProof } from "@/features/quotes/api";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { callName } from "@/utils/names";
@@ -27,6 +30,8 @@ import { callName } from "@/utils/names";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ quote: Quote }>();
 const emit = defineEmits<{ approved: [quote: Quote] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const words = useQuoteWords();
 const ids = { by: useId(), how: useId(), on: useId(), proof: useId(), proofError: useId() };
@@ -36,7 +41,6 @@ const WAYS: Given[] = ["phone", "email", "in_person", "paper"];
 const form = reactive({ by: "", how: "email" as Given, on: "" });
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: Quote | null = null;
 
 // The proof uploaded, while it is being, and what was wrong with the last file chosen.
 const proof = ref<Proof | null>(null);
@@ -97,7 +101,6 @@ watch(open, (now) => {
   if (now) {
     Object.assign(form, { by: contact.value, how: "email", on: props.quote.today });
     refusal.value = null;
-    done = null;
     proof.value = null;
     proofError.value = "";
   }
@@ -122,32 +125,21 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = null;
   try {
-    done = await approveQuote(props.quote.number, {
-      by: form.by.trim(),
-      how: form.how,
-      on: form.on,
-      version: props.quote.version,
-      proof: proof.value?.id ?? 0,
-    });
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while it was being approved, before there was anything to say: it was approved all the same, and is
-      // told of now, or the page would offer to approve it again.
-      closed();
-    }
+    handOn(
+      "approved",
+      await approveQuote(props.quote.number, {
+        by: form.by.trim(),
+        how: form.how,
+        on: form.on,
+        version: props.quote.version,
+        proof: proof.value?.id ?? 0,
+      }),
+    );
   } catch (e) {
     const field = refusedField(e);
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("approved", done);
-    done = null;
   }
 }
 </script>

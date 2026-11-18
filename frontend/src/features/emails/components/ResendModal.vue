@@ -3,8 +3,11 @@
 import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { resend, type EmailRecord } from "@/features/emails/api";
 
 // Resending a failed invoice email, in the drawing's window: where it failed, then the address to send the invoice to,
@@ -17,6 +20,8 @@ import { resend, type EmailRecord } from "@/features/emails/api";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ record: EmailRecord }>();
 const emit = defineEmits<{ resent: [record: EmailRecord, to: string] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = { to: useId(), billing: useId(), billingHelp: useId() };
 const toInput = useTemplateRef<HTMLInputElement>("toInput");
@@ -25,7 +30,6 @@ const to = ref("");
 const billing = ref(false);
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
-let done: { record: EmailRecord; to: string } | null = null;
 
 const typed = computed(() => to.value.trim());
 const same = computed(() => typed.value.toLowerCase() === props.record.to_address.toLowerCase());
@@ -51,7 +55,6 @@ watch(
       to.value = props.record.to_address;
       billing.value = false;
       refusal.value = null;
-      done = null;
     }
   },
   { immediate: true },
@@ -69,24 +72,11 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = null;
   try {
-    done = { record: await resend(props.record.id, typed.value, billing.value && !same.value), to: typed.value };
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the email was being sent again: it went all the same, and the page says so now.
-      closed();
-    }
+    handOn("resent", await resend(props.record.id, typed.value, billing.value && !same.value), typed.value);
   } catch (e) {
-    refusal.value = { field: refusedField(e), message: errorMessage(e), seen: to.value };
+    refusal.value = { field: refusedField(e), message: whyNot(e), seen: to.value };
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("resent", done.record, done.to);
-    done = null;
   }
 }
 </script>

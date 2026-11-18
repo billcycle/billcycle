@@ -111,32 +111,4 @@ describe("a receipt opened from its email", () => {
     expect(useTitleStore().own).toBe("");
     expect(replaceWith).not.toHaveBeenCalled();
   });
-
-  it("opens the receipt another link names, and leaves an answer for the link before it where it is", async () => {
-    let first: (r: Response) => void = () => {};
-    const router = await open({
-      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
-      "GET /receipt-links/5-Zx9": { number: "RCT-2026-0416" },
-    });
-    await router.push("/r/5-Zx9");
-    await flushPromises();
-    first(json({ number: "RCT-2026-0415" }));
-    await flushPromises();
-    expect(wrapper!.get("h1").text()).toBe("Opening receipt RCT-2026-0416…");
-    expect(vi.mocked(replaceWith).mock.calls).toEqual([["/api/v1/receipt-links/5-Zx9/pdf"]]);
-  });
-
-  it("leaves a refusal for the link before it where it is", async () => {
-    let first: (r: Response) => void = () => {};
-    const router = await open({
-      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
-      "GET /receipt-links/5-Zx9": { number: "RCT-2026-0416" },
-    });
-    await router.push("/r/5-Zx9");
-    await flushPromises();
-    first(expired());
-    await flushPromises();
-    expect(wrapper!.find(".bc-entry-icon.bg-warning-subtle").exists()).toBe(false);
-    expect(wrapper!.get("h1").text()).toBe("Opening receipt RCT-2026-0416…");
-  });
 });

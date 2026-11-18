@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, useId, useTemplateRef } from "vue";
+import { computed, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
@@ -9,8 +9,9 @@ import { useStaffLengths } from "@/composables/useStaffLengths";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // The password asked for again, for a change the server makes only when it was typed lately, for as long as the
-// session's rules say (composables/useRecent.ts). It opens over whatever page asked; typed, the change goes ahead, and put aside, it does
-// not. A wrong password is said here, and counts towards the account's lock as any other.
+// session's rules say (composables/useRecent.ts). It opens over the page that asked, and goes with it; typed, the change
+// goes ahead, and put aside, it does not. A wrong password is said here, and counts towards the account's lock as any
+// other.
 const session = useAdminSessionStore();
 const { t } = useI18n();
 const { recentFor } = useStaffLengths();
@@ -32,14 +33,17 @@ const { run, busy, error } = useAction(async () => {
   session.answered(true);
 });
 
-function closed(): void {
+// Nothing typed stays in the page once the window has gone. It starts afresh as it opens too: a wrong password can be
+// refused after it was put aside.
+function clear(): void {
   password.value = "";
   error.value = "";
 }
+watch(open, (now) => now && clear());
 </script>
 
 <template>
-  <BaseModal v-model:open="open" :title="t('recent.title')" @submit="run" @shown="field?.focus()" @closed="closed">
+  <BaseModal v-model:open="open" :title="t('recent.title')" @submit="run" @shown="field?.focus()" @closed="clear">
     <p class="text-body-secondary">{{ t("recent.body", { length: recentFor }) }}</p>
     <label class="form-label" :for="id">{{ t("recent.password") }}</label>
     <input

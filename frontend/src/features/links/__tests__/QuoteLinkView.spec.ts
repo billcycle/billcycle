@@ -701,31 +701,4 @@ describe("a quote opened from its email", () => {
     expect(dialog().find(".form-text").exists()).toBe(false);
     expect(dialog().get("textarea").attributes("aria-describedby")).toBeUndefined();
   });
-
-  it("reads the quote again when the address names another link, and leaves a late answer alone", async () => {
-    let late: (r: Response) => void = () => {};
-    const router = await open({
-      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (late = resolve)) as unknown as Response,
-      "GET /quote-links/other": opened({ number: "QUO-2026-0091" }),
-    });
-    await router.push("/q/other");
-    await flushPromises();
-    late(json(opened()));
-    await flushPromises();
-    expect(useTitleStore().own).toBe("Quote QUO-2026-0091");
-  });
-
-  it("leaves a late refusal of the link before alone", async () => {
-    let late: (r: Response) => void = () => {};
-    const router = await open({
-      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (late = resolve)) as unknown as Response,
-      "GET /quote-links/other": opened({ number: "QUO-2026-0091" }),
-    });
-    await router.push("/q/other");
-    await flushPromises();
-    late(expired("d•••a@harborpine.example")());
-    await flushPromises();
-    expect(wrapper!.find(".bc-entry-icon").exists()).toBe(false);
-    expect(useTitleStore().own).toBe("Quote QUO-2026-0091");
-  });
 });

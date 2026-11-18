@@ -3,7 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Setting, Settings, StripeCheck } from "@/features/settings/api";
 import StripeConnection from "@/features/settings/components/StripeConnection.vue";
@@ -304,6 +304,21 @@ describe("Stripe's connection", () => {
     expect(toasts()).toContain("The key is saved.");
   });
 
+  it("keeps the signing secret typed while the keys are saved, and no key typed then, whose box has gone", async () => {
+    const late = held();
+    const w = await open("none", { [CHECK]: answered(), [SAVE]: late.answer });
+    await checked(w);
+    await button(w, "Save").trigger("click");
+    await w.get(SIGNING).setValue("whsec_example");
+    await w.get(PUBLISHABLE).setValue("pk_test_another");
+    await late.give({ changed: [], cleared: [], settings: settings("unsigned") });
+    expect(toasts()).toEqual(["Stripe is connected."]);
+    expect(w.get<HTMLInputElement>(SIGNING).element.value).toBe("whsec_example");
+    await button(w, "Save secret").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({ stripe_webhook_secret: "whsec_example" });
+  });
+
   it("asks for the signing secret when the keys were saved without one", async () => {
     const w = await open("unsigned", {
       [SAVE]: () => json({ changed: ["stripe_webhook_secret"], cleared: [], settings: settings("connected") }),
@@ -449,6 +464,20 @@ describe("Stripe's connection", () => {
     expect(toasts()).toEqual([]);
   });
 
+  it("says in a notice what the server refused of a new key once the window was closed", async () => {
+    const late = held();
+    const w = await open("connected", { [CHECK]: answered(), [SAVE]: late.answer });
+    const win = await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51Other");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    await inWindow("Save key").trigger("click");
+    await closing("Cancel");
+    await late.give(refused("The key is of another Stripe account.", "stripe_secret_key"));
+    expect(toasts()).toEqual(["The key is of another Stripe account."]);
+    expect(w.find(".alert-danger").exists()).toBe(false);
+  });
+
   it("forgets what Stripe said of a new key once the window is put aside", async () => {
     let taken = false;
     const w = await open("connected", {
@@ -471,6 +500,31 @@ describe("Stripe's connection", () => {
     expect(w.find(".alert-success").exists()).toBe(false);
     await closing("Cancel");
     expect(w.find(".alert-success").exists()).toBe(false);
+  });
+
+  it("saves the signing secret alone after a new key that was not saved is put aside", async () => {
+    let reached = false;
+    const w = await open("unsigned", {
+      [CHECK]: answered(),
+      [SAVE]: () =>
+        reached
+          ? json({ changed: ["stripe_webhook_secret"], cleared: [], settings: settings("connected") })
+          : json({ error: "Stripe could not be reached. Try again in a moment.", code: "unavailable" }, 503),
+    });
+    const win = await replacing(w, 2);
+    await win.get("input[type=password]").setValue("sk_test_51Other");
+    await inWindow("Check with Stripe").trigger("click");
+    await flushPromises();
+    await inWindow("Save key").trigger("click");
+    await flushPromises();
+    expect(win.get(".invalid-feedback").text()).toBe("Stripe could not be reached. Try again in a moment.");
+    await closing("Cancel");
+
+    reached = true;
+    await w.get(SIGNING).setValue("whsec_Example");
+    await button(w, "Save secret").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, SAVE)).toEqual({ stripe_webhook_secret: "whsec_Example" });
   });
 
   it("says under the signing secret what the server refused in it", async () => {

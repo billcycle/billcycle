@@ -2,6 +2,7 @@
 // A server for the tests of admin's pages: each request answered by its method and address, as many times as it is
 // asked, so that a page that reads in another order still gets its answers.
 
+import { flushPromises } from "@vue/test-utils";
 import type { Mock } from "vitest";
 
 import { json } from "@/__tests__/staff";
@@ -37,4 +38,19 @@ export function sent(fetchMock: Mock<typeof fetch>, key: string): unknown {
   );
   const body = calls.at(-1)?.[1]?.body;
   return body === undefined ? undefined : JSON.parse(String(body));
+}
+
+// held is an answer the test keeps back until it gives it, for what a page says while it waits, or does once it has
+// been left. answer goes in the answers; give answers with a response, or with the body of a 200, and waits until the
+// page has done what it does with it.
+export function held(): { answer: () => Response; give: (a: unknown) => Promise<void> } {
+  let resolve!: (r: Response) => void;
+  const kept = new Promise<Response>((r) => (resolve = r));
+  return {
+    answer: () => kept as unknown as Response,
+    give: async (a) => {
+      resolve(a instanceof Response ? a : json(a));
+      await flushPromises();
+    },
+  };
 }

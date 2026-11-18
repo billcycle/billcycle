@@ -1,18 +1,18 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch, type WritableComputedRef } from "vue";
+import { computed, onMounted, useId, type WritableComputedRef } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useDayList } from "@/composables/useDayList";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { Setting, Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay } from "@/utils/dates";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
@@ -60,7 +60,7 @@ type Get = (name: string) => Value | null | undefined;
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("late_fees");
 const { values, settings, refused } = form;
 const ids = { before: useId(), skipAutopay: useId(), skipClearing: useId(), add: useId(), tell: useId() };
@@ -99,74 +99,38 @@ const joined = (boxes: string[]): string =>
     .map((b) => b.trim())
     .filter(Boolean)
     .join(",");
-const boxes = ref<string[]>(Array<string>(BOXES).fill(""));
-function fill(v: Value | null | undefined): void {
-  const items = itemsOf(v);
-  boxes.value = Array.from({ length: BOXES }, (_, i) => items[i] ?? "");
-}
-watch(
-  () => values.remind_after,
+const boxes = form.boxOf(
+  "remind_after",
   (v) => {
-    if (itemsOf(v).join(",") !== joined(boxes.value)) {
-      fill(v);
-    }
+    const items = itemsOf(v);
+    return Array.from({ length: BOXES }, (_, i) => items[i] ?? "");
   },
-  { immediate: true },
+  joined,
 );
 function typed(i: number, e: Event): void {
-  boxes.value[i] = (e.target as HTMLInputElement).value;
-  values.remind_after = joined(boxes.value);
+  boxes.value = boxes.value.map((b, at) => (at === i ? (e.target as HTMLInputElement).value : b));
 }
 
 // A percent as it is typed and read: with the reader's decimal mark, two places at most. An amount is the business's
-// currency, and a count of days or fees a whole number.
+// currency, and a count of days or fees a whole number. What reads as none of them is sent as typed.
 const decimalMark = computed(
   () => new Intl.NumberFormat(locale.value).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".",
 );
 const percentTyped = (v: Value | null | undefined): string =>
   new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2, useGrouping: false }).format(Number(v ?? 0));
-function percentRead(s: string): number | null {
+function percentRead(s: string): Value {
   const plain = s.trim().replace(decimalMark.value, ".");
-  return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : null;
+  return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : s;
 }
 const amountTyped = (v: Value | null | undefined): string => moneyTyped(Number(v ?? 0), currency.value, locale.value);
-const amountRead = (s: string): number | null => parseMoney(s, currency.value, locale.value);
+const amountRead = (s: string): Value => parseMoney(s, currency.value, locale.value) ?? s;
 const wholeTyped = (v: Value | null | undefined): string => String(Number(v ?? 0));
-const wholeRead = (s: string): number | null => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : null);
-
-// boxOf is a figure's box: it holds what is typed, and the setting what that reads as, or the text itself when it
-// reads as nothing. What changes the setting otherwise fills the box afresh, and so does a save, which writes each
-// figure as the page would: 25 typed is 25.00 saved.
-const refills: (() => void)[] = [];
-function boxOf(
-  name: string,
-  write: (v: Value | null | undefined) => string,
-  read: (s: string) => number | null,
-): WritableComputedRef<string> {
-  const box = ref("");
-  refills.push(() => (box.value = write(values[name])));
-  watch(
-    () => values[name],
-    (v) => {
-      if (read(box.value) !== v) {
-        box.value = write(v);
-      }
-    },
-    { immediate: true },
-  );
-  return computed({
-    get: () => box.value,
-    set: (s: string) => {
-      box.value = s;
-      values[name] = read(s) ?? s;
-    },
-  });
-}
-const percent = boxOf("fee_percent", percentTyped, percentRead);
-const least = boxOf("fee_least", amountTyped, amountRead);
-const after = boxOf("fee_after", wholeTyped, wholeRead);
-const every = boxOf("fee_every", wholeTyped, wholeRead);
-const most = boxOf("fee_most", wholeTyped, wholeRead);
+const wholeRead = (s: string): Value => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : s);
+const percent = form.boxOf("fee_percent", percentTyped, percentRead);
+const least = form.boxOf("fee_least", amountTyped, amountRead);
+const after = form.boxOf("fee_after", wholeTyped, wholeRead);
+const every = form.boxOf("fee_every", wholeTyped, wholeRead);
+const most = form.boxOf("fee_most", wholeTyped, wholeRead);
 
 // The settings in words, as the source lines say them: "3 days before", "3, 7 and 14 days after", "both kinds of
 // invoice", "1.5%, at least $25.00", "after 14 days, every 30, 3 times at most". Said of only some of a row's settings,
@@ -319,8 +283,6 @@ async function submit(): Promise<void> {
     return;
   }
   if (await form.save()) {
-    fill(values.remind_after);
-    refills.forEach((r) => r());
     toasts.success(t("settings.save.saved"));
   }
 }

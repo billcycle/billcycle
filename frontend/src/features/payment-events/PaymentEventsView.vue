@@ -4,12 +4,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
-import { errorMessage } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
 import BasePanel from "@/components/BasePanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
+import { useBeside, type Say } from "@/composables/useBeside";
 import { useLoad } from "@/composables/useLoad";
 import {
   getEvent,
@@ -30,7 +30,6 @@ import EventTable from "@/features/payment-events/components/EventTable.vue";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEventsStore } from "@/stores/failedEvents";
-import { useToastsStore } from "@/stores/toasts";
 import { csv, download } from "@/utils/csv";
 import { dayAndTime, localDay, localTime, shortDay } from "@/utils/dates";
 
@@ -58,7 +57,6 @@ const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
 const words = useEventWords();
 
 const LIMIT = 50;
@@ -195,19 +193,7 @@ const opening = (e: PaymentEvent): RouteLocationRaw => ({
   params: { event: e.event },
   query: route.query,
 });
-const panelOpen = ref(false);
-const record = useLoad(() => getEvent(opened.value!));
-watch(
-  opened,
-  (id) => {
-    panelOpen.value = id !== null;
-    if (id !== null) {
-      record.data.value = null;
-      void record.load();
-    }
-  },
-  { immediate: true },
-);
+const { open: panelOpen, record, busy, refused, act } = useBeside(opened, getEvent, () => void list.load());
 // Closed by its own button, Escape or a click beside it, the panel leaves the address too.
 function closed(): void {
   if (opened.value !== null) {
@@ -215,91 +201,45 @@ function closed(): void {
   }
 }
 
-// Replaying, from a row or from the opened event, and marking the opened one handled: acting is the event being dealt
-// with. What the server refuses (somebody dealt with it first, say) is said in the panel, over the event read again, or
-// as a toast from a row.
-const acting = ref("");
-const actionError = ref("");
-watch(opened, () => (actionError.value = ""));
-
-async function replaying(id: string): Promise<void> {
-  if (acting.value) {
-    return;
-  }
-  acting.value = id;
-  actionError.value = "";
-  try {
-    const r = await replay(id);
-    if (record.data.value?.event === r.event) {
-      record.data.value = r;
-    }
-    replayed(r);
-  } catch (e) {
-    if (opened.value === id) {
-      actionError.value = errorMessage(e);
-      void record.load();
-    } else {
-      toasts.error(errorMessage(e));
-    }
-  } finally {
-    acting.value = "";
-  }
-  void list.load();
+// Replaying, from a row or from the opened event, and marking the opened one handled. What the server refuses (somebody
+// dealt with it first, say) is said in the panel, over the event read again, or in a notice from a row.
+function replaying(e: PaymentEvent): void {
+  void act({ id: e.event, name: e.type }, () => replay(e.event), replayed);
 }
-
-// replayOpened replays the event opened beside the list.
-function replayOpened(): void {
-  const r = record.data.value;
-  if (r) {
-    void replaying(r.event);
-  }
+function handling(e: PaymentEvent): void {
+  void act(
+    { id: e.event, name: e.type },
+    () => markHandled(e.event),
+    (_, say) => say.success(t("paymentEvents.marked")),
+  );
 }
 
 // replayed says what came of a replay: what is now on the payment, or why it failed again.
-function replayed(r: Detail): void {
+function replayed(r: Detail, say: Say): void {
   const done = t("paymentEvents.replayed");
   const number = r.payment?.number ?? "";
   switch (true) {
     case r.status === "failed":
-      toasts.error(t("paymentEvents.failedAgain"), r.last_error);
+      say.error(t("paymentEvents.failedAgain"), r.last_error);
       break;
     case r.status === "ignored":
-      toasts.success(done, t("paymentEvents.replayedIgnored"));
+      say.success(done, t("paymentEvents.replayedIgnored"));
       break;
     case r.status === "pending":
-      toasts.success(done, t("paymentEvents.replayedWaiting"));
+      say.success(done, t("paymentEvents.replayedWaiting"));
       break;
     case number !== "" && r.kind === "disputed" && r.customer !== null:
-      toasts.success(done, t("paymentEvents.replayedDispute", { number, customer: r.customer?.name }));
+      say.success(done, t("paymentEvents.replayedDispute", { number, customer: r.customer?.name }));
       break;
     case number !== "" && r.kind === "refunded":
-      toasts.success(done, t("paymentEvents.replayedRefund", { number }));
+      say.success(done, t("paymentEvents.replayedRefund", { number }));
       break;
     case number !== "":
-      toasts.success(done, t("paymentEvents.replayedPayment", { number }));
+      say.success(done, t("paymentEvents.replayedPayment", { number }));
       break;
     default:
-      toasts.success(done, t("paymentEvents.replayedDone"));
+      say.success(done, t("paymentEvents.replayedDone"));
   }
-}
-
-async function handling(): Promise<void> {
-  const r = record.data.value;
-  if (!r || acting.value) {
-    return;
-  }
-  acting.value = r.event;
-  actionError.value = "";
-  try {
-    record.data.value = await markHandled(r.event);
-    toasts.success(t("paymentEvents.marked"));
-  } catch (e) {
-    actionError.value = errorMessage(e);
-    void record.load();
-  } finally {
-    acting.value = "";
-  }
-  void list.load();
 }
 
 // Every event the filters choose, as a CSV in the page's words. An event that comes in while the log is read moves the
@@ -467,8 +407,8 @@ const exporting = useAction(async () => {
       <EventTable
         :events="page.items"
         :empty="t('paymentEvents.noMatch')"
-        :busy="acting"
-        @replay="(e) => replaying(e.event)"
+        :busy="busy ?? undefined"
+        @replay="replaying"
       />
       <BasePager v-model:offset="offset" :total="page.total" :limit="LIMIT" what="events" />
     </template>
@@ -484,8 +424,13 @@ const exporting = useAction(async () => {
     </template>
     <div v-if="record.error.value" class="alert alert-danger" role="alert">{{ record.error.value }}</div>
     <template v-else-if="record.data.value">
-      <div v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</div>
-      <EventRecord :record="record.data.value" :busy="acting !== ''" @replay="replayOpened" @handle="handling" />
+      <div v-if="refused" class="alert alert-danger" role="alert">{{ refused }}</div>
+      <EventRecord
+        :record="record.data.value"
+        :busy="busy !== null"
+        @replay="replaying(record.data.value)"
+        @handle="handling(record.data.value)"
+      />
     </template>
   </BasePanel>
 </template>

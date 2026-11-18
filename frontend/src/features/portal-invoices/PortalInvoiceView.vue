@@ -1,14 +1,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
@@ -69,42 +69,18 @@ import { every } from "@/utils/ways";
 const { t, te, locale } = useI18n();
 const payWords = usePaymentWords();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const account = usePortalAccountStore();
 const session = usePortalSessionStore();
 const business = useBusinessStore();
 const words = useInvoiceWords();
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 
-const invoice = useLoad(async () => {
-  try {
-    return await getInvoice(number.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const invoice = useLoad(() => router.orNotFound(getInvoice(number)));
 const inv = computed(() => invoice.data.value);
 
-// The invoice is read again when the address names another, as it does when one is opened from Also open.
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void invoice.load();
-    }
-  },
-  { immediate: true },
-);
+void invoice.load();
 
 usePageTitle(() => (inv.value ? t("portalInvoice.title", { number: inv.value.number }) : ""));
 
@@ -327,13 +303,13 @@ const manage = computed((): RouteLocationRaw =>
 );
 
 // The other invoices open, from where the customer stands, which the frame has asked for.
-const others = computed(() => (account.overview?.open ?? []).filter((o) => o.number !== number.value));
+const others = computed(() => (account.overview?.open ?? []).filter((o) => o.number !== number));
 
 // The one button over them, which pays every invoice that can be paid online, this one too while it is owed: "Pay
 // both, $4,294.80" for two, "Pay all 3, $5,250.00" for more, and "Pay $1,957.50" for one other once this is paid.
 const payOthers = computed(() => {
   const o = offer.value;
-  if (!account.payable || !o || !o.invoices.some((i) => i.number !== number.value)) {
+  if (!account.payable || !o || !o.invoices.some((i) => i.number !== number)) {
     return "";
   }
   const n = o.invoices.length;

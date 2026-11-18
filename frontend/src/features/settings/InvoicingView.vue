@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getCustomers } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { payingNote } from "@/features/invoices/paying";
@@ -16,7 +17,6 @@ import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
 import { fileName } from "@/utils/fileNames";
 import { formatNumber } from "@/utils/numbering";
@@ -65,7 +65,7 @@ const NUMBERING = [...NUMBER, ...QUOTE, ...CREDIT_NOTE, ...PAYMENT, "restart_eac
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const customerWords = useCustomerWords();
 const form = useSettingsForm("invoicing");
 const { values, settings, refused } = form;

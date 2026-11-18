@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import type { Opened } from "@/features/projects/api";
 import ProjectView from "@/features/projects/ProjectView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -53,7 +55,7 @@ async function open(p: Opened, answers: Answers = {}, me: Staff = manager, at = 
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
@@ -557,56 +559,6 @@ describe("a project", () => {
     expect(card("tasks").find(".bc-acts").exists()).toBe(false);
   });
 
-  // A window is of the project it was opened on, and none names the one it would be of next.
-  it.each<[string, () => DOMWrapper<Element>]>([
-    ["Edit project", () => wrapper!.find(".bc-head .bc-acts button")],
-    ["Add a task", () => card("tasks").find(".bc-acts button")],
-  ])("puts %s away as the address goes to another project", async (_what, from) => {
-    const router = await open(openedMove, { [`GET /admin/projects/${openedBackups.id}`]: openedBackups });
-    const opened = next("shown.bs.modal");
-    await from().trigger("click");
-    await opened;
-    await router.push(`/projects/${openedBackups.id}`);
-    await flushPromises();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(wrapper!.get("h1 > span").text()).toBe(openedBackups.name);
-    expect(document.body.querySelector(".modal.show")).toBeNull();
-    expect(document.body.classList).not.toContain("modal-open");
-  });
-
-  // What was refused of the project left is not said of the one here now.
-  it.each<[string, Opened, string, () => DOMWrapper<Element>]>([
-    [
-      "a task's mark",
-      openedMove,
-      "PUT /admin/projects/4/tasks/12",
-      () => card("tasks").findAll("li button[aria-pressed]")[1]!,
-    ],
-    [
-      "a milestone's invoice",
-      openedPortal,
-      "POST /admin/projects/2/milestones/21/invoices",
-      () => card("milestones").find("tbody button"),
-    ],
-  ])("says nothing of %s refused once the address goes to another project", async (_what, of, key, from) => {
-    let refused: (r: Response) => void = () => {};
-    const router = await open(
-      of,
-      {
-        [`GET /admin/projects/${openedBackups.id}`]: openedBackups,
-        [key]: () => new Promise<Response>((resolve) => (refused = resolve)),
-      },
-      { ...manager, permissions: [...manager.permissions, "time.invoice"] },
-    );
-    await from().trigger("click");
-    await router.push(`/projects/${openedBackups.id}`);
-    await flushPromises();
-    refused(json({ code: "conflict", error: "It is refused." }, 409));
-    await flushPromises();
-    expect(wrapper!.get("h1 > span").text()).toBe(openedBackups.name);
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
-  });
-
   it("is the not-found page for a project nobody has, and says why one could not be read", async () => {
     const router = await open(openedMove, {
       "GET /admin/projects/4": () => json({ code: "not_found", error: "There is no project 4." }, 404),
@@ -620,26 +572,6 @@ describe("a project", () => {
     });
     expect(wrapper!.find(".alert-danger").exists()).toBe(true);
     expect(wrapper!.find("[data-test=details]").exists()).toBe(false);
-  });
-
-  // What comes of a project whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json(openedMove)],
-    ["not found", () => json({ code: "not_found", error: "There is no project 4." }, 404)],
-    ["refused", () => json({ code: "internal_error", error: "internal error" }, 500)],
-  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
-    let before: (r: Response) => void = () => {};
-    const router = await open(openedMove, {
-      "GET /admin/projects/4": () => new Promise<Response>((resolve) => (before = resolve)),
-      [`GET /admin/projects/${openedBackups.id}`]: openedBackups,
-    });
-    await router.push(`/projects/${openedBackups.id}`);
-    await flushPromises();
-    before(late());
-    await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe(`/projects/${openedBackups.id}`);
-    expect(wrapper!.get("h1 > span").text()).toBe(openedBackups.name);
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
   });
 });
 
@@ -1007,7 +939,7 @@ describe("invoicing a project", () => {
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/81");
   });
 
-  it("says a draft was made after the address went to another project, and stays there", async () => {
+  it("says of which project a draft was made after the address went to another, and stays there", async () => {
     let made: (r: Response) => void = () => {};
     const router = await open(
       openedPortal,
@@ -1023,7 +955,7 @@ describe("invoicing a project", () => {
     made(json({ id: 81 }));
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe(`/projects/${openedBackups.id}`);
-    expect(useToastsStore().items.at(-1)?.message).toBe("Made a draft for Design. Nothing is sent until you send it.");
+    expect(notices()).toEqual(["Client portal Made a draft for Design. Nothing is sent until you send it."]);
   });
 
   it("says why a milestone's invoice was refused", async () => {

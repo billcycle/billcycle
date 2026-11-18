@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
+import PageView from "@/components/PageView.vue";
 import { harbor } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import { choices, product } from "@/features/invoices/__tests__/invoices";
@@ -106,7 +108,8 @@ async function open(at: string, more: Answers = {}, me: Staff = sender): Promise
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  // Shown as the frame shows it: each subscription's form is a page of its own, and so is a new one's.
+  wrapper = mount(PageView, { global: { plugins: [router] }, attachTo: document.body });
   await settle();
   return router;
 }
@@ -630,6 +633,22 @@ describe("a new subscription", () => {
     expect(save().attributes("disabled")).toBeUndefined();
   });
 
+  it("takes the terms of the customer chosen, unless others are set while they are read", async () => {
+    for (const set of ["7", ""]) {
+      const reading = held();
+      await open("/subscriptions/new", { "GET /admin/customers/kestrel-law": reading.answer });
+      await field("Customer").setValue("kestrel-law");
+      if (set) {
+        await field("Payment terms").setValue(set);
+      }
+      reading.release(json(kestrel));
+      await settle();
+      expect(value("Payment terms")).toBe(set || "30");
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
   it("waits for a price that cannot be read, said under it already, before saving", async () => {
     await open("/subscriptions/new");
     await typeLine(0, "Website care", "nine fifty");
@@ -766,6 +785,16 @@ describe("changing a subscription", () => {
     expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
   });
 
+  it("says which was saved once the page has been left", async () => {
+    const put = held();
+    const router = await open("/subscriptions/7/edit", { [WORK]: worked([95_000]), [`PUT ${ONE}`]: put.answer });
+    await save().trigger("click");
+    await router.push("/nowhere");
+    put.release(json(subscription()));
+    await flushPromises();
+    expect(notices()).toEqual(["Website care Subscription saved"]);
+  });
+
   it("keeps a day typed apart from its start, a kept end and its note, as they were kept", async () => {
     await open("/subscriptions/7/edit", {
       [`GET ${ONE}`]: subscription({ on_day: 15, ends: "after", ends_after: 12, lines: [], note: "Thank you." }),
@@ -870,54 +899,72 @@ describe("changing a subscription", () => {
     expect(value("Name")).toBe("");
     expect(wrapper!.get("h1").text()).toBe("New subscription");
   });
+});
 
-  it("asks for no runs of one while another is being read", async () => {
-    const router = await open("/subscriptions/7/edit");
-    const before = works().length;
-    const other = held();
-    answer(fetchMock, answers({ "GET /admin/subscriptions/8": other.answer }));
-    await router.push("/subscriptions/8/edit");
-    await settle(300);
-    expect(works()).toHaveLength(before);
-    other.release(json(subscription({ id: 8, name: "Managed hosting" })));
+describe("what is typed while a subscription is being saved", () => {
+  const PUT = `PUT ${ONE}`;
+  const POST = "POST /admin/subscriptions";
+  const at = (router: Router) => router.currentRoute.value.fullPath;
+
+  it("stays in the editor, still to be saved, with the rest as the server keeps it", async () => {
+    const saving = held();
+    const router = await open("/subscriptions/7/edit", { [PUT]: saving.answer, [WORK]: worked([95_000]) });
+    await field("Name").setValue(" Website  care, yearly ");
+    await save().trigger("click");
+    await field(NOTE).setValue("Thank you.");
+    await named("Unit").setValue("years");
+    saving.release(json({ ...subscription(), name: "Website care, yearly", note: "" }));
     await settle();
-    expect(value("Name")).toBe("Managed hosting");
-    expect(works()).toHaveLength(before + 1);
+    expect(at(router)).toBe("/subscriptions/7/edit");
+    expect([value("Name"), value(NOTE), named("Unit").element.value]).toEqual([
+      "Website care, yearly",
+      "Thank you.",
+      "years",
+    ]);
+    // What its line comes to is as it was kept, and the next runs wait for the schedule typed since to be worked out.
+    expect(amounts()).toEqual(["$950.00"]);
+    expect(card("The next three")!.find(".card-body p").exists()).toBe(true);
+    expect(wrapper!.get("h1").text()).toContain("Website care, yearly");
+    expect(notices()).toEqual(["Subscription saved What you changed since is not saved yet."]);
+
+    answer(fetchMock, answers({ [PUT]: subscription() }));
+    await save().trigger("click");
+    await settle();
+    expect(sent(fetchMock, PUT)).toMatchObject({ note: "Thank you.", every_unit: "years" });
+    expect(at(router)).toBe("/subscriptions/7");
   });
 
-  it("reads only the one its address names once what the editor offers has been read", async () => {
-    const offered = held();
-    const router = await open("/subscriptions/7/edit", {
-      "GET /admin/invoices/choices": offered.answer,
-      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
-    });
-    await router.push("/subscriptions/8/edit");
+  it("keeps a line typed in since as it is typed", async () => {
+    const saving = held();
+    await open("/subscriptions/7/edit", { [PUT]: saving.answer, [WORK]: worked([95_000]) });
+    await save().trigger("click");
+    await typeLine(0, "Website care and hosting", "1200");
+    saving.release(json(subscription()));
     await settle();
-    offered.release(json(choices));
-    await settle();
-    expect(asked(fetchMock)).toContain("GET /admin/subscriptions/8");
-    expect(asked(fetchMock)).not.toContain(`GET ${ONE}`);
-    expect(value("Name")).toBe("Managed hosting");
+    const description = tableRows()[0]!.get<HTMLTextAreaElement>('[data-part="description"]');
+    expect(description.element.value).toBe("Website care and hosting");
+    expect(save().attributes("disabled")).toBeUndefined();
   });
 
-  // What comes of a subscription whose address has been left is about a page that is not there any more.
-  it.each<[string, () => Response]>([
-    ["found", () => json(subscription())],
-    ["not found", () => json({ error: "There is no subscription 7.", code: "not_found" }, 404)],
-    ["refused", () => json({ error: "internal error", code: "internal_error" }, 500)],
-  ])("keeps to the one its address names when the one before it is %s late", async (_what, late) => {
-    let before: (r: Response) => void = () => {};
-    const router = await open("/subscriptions/7/edit", {
-      [`GET ${ONE}`]: () => new Promise<Response>((resolve) => (before = resolve)),
-      "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }),
-    });
-    await router.push("/subscriptions/8/edit");
+  it("goes on with one just made as its own, so that it is not made twice", async () => {
+    const making = held();
+    const router = await open("/subscriptions/new?customer=harbor-pine-dental", { [POST]: making.answer });
+    await field("Name").setValue("Website care");
+    await typeLine(0, "Website care, {month} {year}", "950");
+    await save().trigger("click");
+    await field(NOTE).setValue("Thank you.");
+    making.release(json(subscription(), 201));
     await settle();
-    before(late());
+    expect(at(router)).toBe("/subscriptions/7/edit");
+    expect(value(NOTE)).toBe("Thank you.");
+    expect(wrapper!.get("h1").text()).toBe("Website careScheduled");
+
+    answer(fetchMock, answers({ [PUT]: subscription() }));
+    await save().trigger("click");
     await settle();
-    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/8/edit");
-    expect(value("Name")).toBe("Managed hosting");
-    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(sent(fetchMock, PUT)).toMatchObject({ name: "Website care", note: "Thank you." });
+    expect(asked(fetchMock).filter((a) => a === POST)).toHaveLength(1);
+    expect(at(router)).toBe("/subscriptions/7");
   });
 });
 

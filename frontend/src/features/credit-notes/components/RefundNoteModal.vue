@@ -3,8 +3,10 @@
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 
-import { errorMessage } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { refundCreditNote, type Back, type CreditNote } from "@/features/credit-notes/api";
 import { useCreditNoteWords } from "@/features/credit-notes/composables/useCreditNoteWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -19,13 +21,14 @@ import { calendarDay } from "@/utils/dates";
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ number: string; currency: string; unused: number; back: Back }>();
 const emit = defineEmits<{ refunded: [note: CreditNote] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const words = useCreditNoteWords();
 const pay = usePaymentWords();
 
 const busy = ref(false);
 const refusal = ref("");
-let done: CreditNote | null = null;
 
 const amount = (minor: number): string => words.amount(minor, props.currency);
 // What goes back is what is left, as far as the payment has room (back.amount); the rest stays.
@@ -49,7 +52,6 @@ const goesTo = computed(() => {
 watch(open, (now) => {
   if (now) {
     refusal.value = "";
-    done = null;
   }
 });
 
@@ -60,25 +62,11 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = "";
   try {
-    done = await refundCreditNote(props.number);
-    if (open.value) {
-      open.value = false;
-    } else {
-      // Closed while the money was being given back: it went all the same, and the page says so now, or it would go on
-      // offering to give it back.
-      closed();
-    }
+    handOn("refunded", await refundCreditNote(props.number));
   } catch (e) {
-    refusal.value = errorMessage(e);
+    refusal.value = whyNot(e);
   } finally {
     busy.value = false;
-  }
-}
-
-function closed(): void {
-  if (done) {
-    emit("refunded", done);
-    done = null;
   }
 }
 </script>

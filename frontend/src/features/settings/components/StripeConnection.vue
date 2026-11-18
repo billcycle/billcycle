@@ -8,12 +8,12 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import BaseModal from "@/components/BaseModal.vue";
 import BaseSteps from "@/components/BaseSteps.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useStaffLengths } from "@/composables/useStaffLengths";
 import { checkStripe, type Changes, type StripeCheck } from "@/features/settings/api";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndTime, shortDay } from "@/utils/dates";
 
 // Stripe's connection, at the top of Settings › Payments' Stripe section: its keys, the account they belong to, and
@@ -35,7 +35,7 @@ const PRESENT = "https://dashboard.stripe.com/test/apikeys";
 const { t } = useI18n();
 const { recentFor } = useStaffLengths();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("stripe");
 const { values, settings, refused } = form;
 const ids = { publishable: useId(), secret: useId(), signing: useId(), secretHelp: useId(), field: useId() };
@@ -103,6 +103,9 @@ const steps = computed(() => STEPS.map((s) => t(`stripeSettings.steps.${s}`)));
 async function connect(): Promise<void> {
   if (await form.save()) {
     checked.value = null;
+    // The boxes of the two keys go once they are saved, and with them what was typed there meanwhile, for the next save
+    // not to send what nobody sees. The signing secret's box stays, with what is typed in it.
+    Object.assign(values, { stripe_publishable_key: textOf("stripe_publishable_key"), stripe_secret_key: null });
     toasts.success(t("stripeSettings.connected"));
   }
 }
@@ -129,11 +132,12 @@ function replace(kind: "secret" | "signing"): void {
   replacing.value = kind;
 }
 watch(typed, () => (replaceChecked.value = false));
-// What Stripe said of a new key is the window's, and goes with it.
+// A new key, and what Stripe said of it, are the window's, and go with it: one put aside is not sent with the next save.
 watch(replacing, (kind) => {
   if (!kind) {
     checked.value = null;
     checkError.value = "";
+    form.discard();
   }
 });
 async function checkReplacement(): Promise<void> {
@@ -141,7 +145,7 @@ async function checkReplacement(): Promise<void> {
 }
 async function saveReplacement(): Promise<void> {
   values[name.value] = typed.value.trim();
-  if (await form.save()) {
+  if (await form.save(open)) {
     replacing.value = "";
     toasts.success(t("stripeSettings.savedKey"));
   }

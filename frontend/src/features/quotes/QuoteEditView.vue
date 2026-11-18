@@ -1,19 +1,23 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, toRefs, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
+import { useHandOn } from "@/composables/useHandOn";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { getCustomFields } from "@/features/custom-fields/api";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { getSubscriptions, type Charges, type Listed as Subscription } from "@/features/subscriptions/api";
@@ -48,12 +52,12 @@ import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import type { SheetQuote } from "@/features/quotes/sheet";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import type { FieldValues } from "@/utils/customFields";
 import { addDays, longDay } from "@/utils/dates";
 import { savedName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 import { callName } from "@/utils/names";
+import { keepTyped, type Take } from "@/utils/typed";
 
 // Writing a quote, at /quotes/new, or changing a draft, at /quotes/{number}/edit, as the drawing's editor: who it is
 // for and its days, in Customer and dates; its lines, each billed once or every month and taxable or not, with the
@@ -98,8 +102,9 @@ import { callName } from "@/utils/names";
 // for.
 const { t, te, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
-const toasts = useToastsStore();
+const router = usePageRouter();
+const toasts = usePageToasts(() => number.value || chosen.value?.name);
+const whyNot = useWhyNot();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
 const quoteWords = useQuoteWords();
@@ -123,7 +128,9 @@ const ids = {
   signedCopy: useId(),
 };
 
-const number = computed(() => (route.name === "admin-quote-edit" ? String(route.params.number) : ""));
+// number is the quote's, and "" for a new one until it is first saved, which gives it one, and the page the quote's
+// address.
+const number = ref(route.name === "admin-quote-edit" ? String(route.params.number) : "");
 const editing = computed(() => number.value !== "");
 const canSend = computed(() => session.can("quotes.send"));
 // In Preview the form is hidden rather than taken away, so that Save draft still reads its rows. It is hidden with
@@ -141,8 +148,16 @@ const fieldHelp = computed(() => Object.fromEntries(ownFields.value.map((f) => [
 // The quote as it was last kept, which the head says; null for a new quote, and while it is read.
 const kept = ref<Quote | null>(null);
 const loadError = ref("");
+// The quote a new one is a copy of, which the address names (?from=), or "". The form waits for it to be read, as it
+// writes over whatever is in the form.
+const from = !editing.value && typeof route.query.from === "string" ? route.query.from : "";
+const copying = ref(from !== "");
 const ready = computed(
-  () => choices.data.value !== null && customFields.data.value !== null && (!editing.value || kept.value !== null),
+  () =>
+    choices.data.value !== null &&
+    customFields.data.value !== null &&
+    !copying.value &&
+    (!editing.value || kept.value !== null),
 );
 
 const form = reactive({
@@ -163,6 +178,10 @@ const form = reactive({
   signedCopy: true,
 });
 const rows = ref<Row[]>([]);
+// typed is all that is typed in, the form with its lines and the business's own fields, and take puts what the server
+// kept of it in it, but for what has been typed since that was asked for (keepTyped).
+const typed = reactive({ ...toRefs(form), rows, values });
+let take = keepTyped(typed, "values");
 // The chosen customer, as their page has them: who the sheet is prepared for, their address for the tax's words, and
 // their language and currency.
 const chosen = ref<Customer | null>(null);
@@ -188,43 +207,26 @@ const me = (): number => {
 function startNew(): void {
   const c = choices.data.value!;
   Object.assign(form, {
-    customer: "",
-    sendTo: [],
-    title: "",
     issuedOn: c.today,
-    validUntil: "",
-    note: "",
     preparedBy: me(),
     oneTimeAs: c.deposit > 0 ? "deposit" : "invoice",
     depositPercent: c.deposit > 0 ? String(c.deposit) : "",
-    monthlyAs: "own",
-    subscription: 0,
-    signedCopy: true,
   });
-  values.value = {};
   rows.value = [blankRow(locale.value)];
-  chosen.value = null;
-  offered.value = [];
-  worked.value = null;
-  workedKeys.value = [];
-  const from = typeof route.query.from === "string" ? route.query.from : "";
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (from) {
-    void copyFrom(from);
+    void copy();
   } else if (asked && c.customers.some((x) => x.slug === asked)) {
     void choose(asked);
   }
 }
 
-// copyFrom fills a new quote in from another: its customer, recipients, title, lines and note, what approving it does
-// with what it bills once, and whether it emails the signed copy. What it does with what it bills every month is chosen
-// afresh, as for a customer chosen.
-async function copyFrom(from: string): Promise<void> {
+// copy fills a new quote in from the one it is a copy of: its customer, recipients, title, lines and note, what
+// approving it does with what it bills once, and whether it emails the signed copy. What it does with what it bills
+// every month is chosen afresh, as for a customer chosen.
+async function copy(): Promise<void> {
   try {
     const q = await getQuote(from);
-    if (editing.value) {
-      return;
-    }
     Object.assign(form, {
       customer: q.customer.slug,
       sendTo: [...q.send_to],
@@ -235,18 +237,22 @@ async function copyFrom(from: string): Promise<void> {
       signedCopy: q.signed_copy,
     });
     rows.value = q.lines.length > 0 ? q.lines.map((l) => rowOf(l, q.currency, locale.value)) : [blankRow(locale.value)];
-    void readCustomer(q.customer.slug).then(() => offer(q.customer.slug, true));
+    const pick = keepTyped(form);
+    void readCustomer(q.customer.slug).then(() => offer(q.customer.slug, pick));
   } catch (e) {
     loadError.value = errorMessage(e);
+  } finally {
+    copying.value = false;
   }
 }
 
-// fill puts a quote in the form as it was kept, with the totals it was kept with until the server has worked them out
-// again, which also says why there is no tax when there is none.
+// fill puts a quote in the form as it was kept, but for what was typed while it was being kept (take), with the totals
+// it was kept with until the server has worked them out again, which also says why there is no tax when there is none.
 function fill(q: Quote): void {
   kept.value = q;
   const days = choices.data.value?.days ?? 0;
-  Object.assign(form, {
+  const lines = q.lines.map((l) => rowOf(l, q.currency, locale.value));
+  const since = take({
     customer: q.customer.slug,
     sendTo: [...q.send_to],
     title: q.title,
@@ -259,26 +265,28 @@ function fill(q: Quote): void {
     monthlyAs: q.monthly_as,
     subscription: q.subscription?.id ?? 0,
     signedCopy: q.signed_copy,
+    values: { ...q.fields },
+    rows: lines.length > 0 ? lines : [blankRow(locale.value)],
   });
-  values.value = { ...q.fields };
-  rows.value = q.lines.length > 0 ? q.lines.map((l) => rowOf(l, q.currency, locale.value)) : [blankRow(locale.value)];
-  worked.value = {
-    lines: q.lines.map((l) => l.amount),
-    subtotal: q.subtotal,
-    taxes: q.taxes,
-    tax_total: q.tax_total,
-    total: q.total,
-    monthly: q.monthly_total,
-    none: worked.value?.none ?? "",
-    by: worked.value?.by ?? "",
-    including_tax: worked.value?.including_tax ?? false,
-  };
-  workedKeys.value = q.lines.length > 0 ? rows.value.map((r) => r.key) : [];
-  if (chosen.value?.slug !== q.customer.slug) {
+  if (!since.includes("rows")) {
+    worked.value = {
+      lines: q.lines.map((l) => l.amount),
+      subtotal: q.subtotal,
+      taxes: q.taxes,
+      tax_total: q.tax_total,
+      total: q.total,
+      monthly: q.monthly_total,
+      none: worked.value?.none ?? "",
+      by: worked.value?.by ?? "",
+      including_tax: worked.value?.including_tax ?? false,
+    };
+    workedKeys.value = lines.map((r) => r.key);
+  }
+  if (form.customer === q.customer.slug && chosen.value?.slug !== q.customer.slug) {
     chosen.value = null;
     offered.value = [];
     void readCustomer(q.customer.slug);
-    void offer(q.customer.slug, false);
+    void offer(q.customer.slug);
   }
 }
 
@@ -299,7 +307,7 @@ async function readCustomer(slug: string): Promise<Customer | null> {
 }
 
 // choose is a customer chosen: the quote goes where their invoices go, with their contact while the contact takes
-// quotes by email, as the portal's Quotes switch says.
+// quotes by email, as the portal's Quotes switch says, but for what is set here while they are being read.
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
@@ -310,19 +318,20 @@ async function choose(slug: string): Promise<void> {
     Object.assign(form, { monthlyAs: "own", subscription: 0 });
     return;
   }
+  const takeTheirs = keepTyped(form);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
-    form.sendTo = [...c.quotes_to];
-    await offer(slug, true);
+    takeTheirs({ sendTo: [...c.quotes_to] });
+    await offer(slug, takeTheirs);
   }
 }
 
 // ---- what approving does
-// The customer's subscriptions, as their page lists them, read when they are chosen; pick chooses the first that can take
-// the monthly lines, or one of their own when none can. One that cannot be read leaves a subscription of its own to
-// choose, and the server says what is wrong with one chosen before.
+// The customer's subscriptions, as their page lists them, read when they are chosen; pick, given then, takes the first
+// that can take the monthly lines, or one of their own when none can, unless another was chosen meanwhile. One that
+// cannot be read leaves a subscription of its own to choose, and the server says what is wrong with one chosen before.
 const offered = ref<Subscription[]>([]);
-async function offer(slug: string, pick: boolean): Promise<void> {
+async function offer(slug: string, pick?: Take<typeof form>): Promise<void> {
   try {
     const page = await getSubscriptions({ customer: slug, limit: 100 });
     if (form.customer !== slug) {
@@ -336,7 +345,7 @@ async function offer(slug: string, pick: boolean): Promise<void> {
   }
   if (pick && form.customer === slug) {
     const first = takers.value[0];
-    Object.assign(form, first ? { monthlyAs: "add", subscription: first.id } : { monthlyAs: "own", subscription: 0 });
+    pick(first ? { monthlyAs: "add", subscription: first.id } : { monthlyAs: "own", subscription: 0 });
   }
 }
 
@@ -663,8 +672,8 @@ const workError = computed(() => {
 // ---- saving
 const busy = ref(false);
 // save keeps the quote as it is. A number that cannot be read is said under it already, and the save waits until it
-// is changed. The quote as kept is put back in the form when nothing was typed while it was being kept, before a new
-// one's address becomes the draft's, so that the form stays as it is while the address changes.
+// is changed. The quote as kept is put back in the form before a new one's address becomes the draft's, so that the form
+// stays as it is while the address changes.
 // formOut is the editor as a quote takes it, every field.
 const formOut = (): QuoteForm => ({
   customer: form.customer,
@@ -696,19 +705,15 @@ async function save(): Promise<boolean> {
   saveRefusal.value = null;
   const keys = rows.value.map((r) => r.key);
   const out = formOut();
-  const asSent = JSON.stringify([form, rows.value, values.value]);
+  take = keepTyped(typed, "values");
   try {
     const q = editing.value ? await saveQuote(number.value, out) : await createQuote(out);
     toasts.success(t("quotes.saved"));
-    if (JSON.stringify([form, rows.value, values.value]) === asSent) {
-      fill(q);
-    } else {
-      kept.value = q;
-    }
+    fill(q);
     if (!editing.value) {
+      number.value = q.number;
       recent.note(`quote:${q.number}`);
-      justMade = q.number;
-      await router.replace({
+      await router.become({
         name: "admin-quote-edit",
         params: { number: q.number },
         query: previewing.value ? { view: "preview" } : {},
@@ -716,6 +721,7 @@ async function save(): Promise<boolean> {
     }
     return true;
   } catch (e) {
+    whyNot(e);
     saveRefusal.value = refusalOf(e, keys);
     return false;
   } finally {
@@ -746,18 +752,17 @@ function sent(q: Quote): void {
 // A draft deleted goes back to the list once its window has closed: a window taken away while it closes is left half
 // closed, the page under it held still.
 const confirming = ref(false);
-let deleted = false;
-const deleting = useAction(async () => {
-  await deleteQuote(number.value);
-  deleted = true;
+const { handOn: deleted, closed: confirmClosed } = useHandOn(confirming, () => {
   toasts.success(t("quotes.deleted", { number: number.value }));
-  confirming.value = false;
+  void router.push({ name: "admin-quotes" });
 });
-function confirmClosed(): void {
-  if (deleted) {
-    void router.push({ name: "admin-quotes" });
-  }
-}
+const deleting = useAction(
+  async () => {
+    await deleteQuote(number.value);
+    deleted();
+  },
+  { seen: confirming },
+);
 
 // ---- what the page says of itself
 const heading = computed(() => (editing.value ? number.value : t("quotes.new")));
@@ -837,64 +842,28 @@ const checks = computed(() => {
 
 // ---- reading what the page needs
 // This runs as the page is set up, so it comes after everything it touches.
-// The quote just made is in the form already: its address changing to the draft's reads nothing.
-let justMade = "";
-watch(
-  number,
-  async (now) => {
-    if (now !== "" && now === justMade) {
-      justMade = "";
-      return;
+async function start(): Promise<void> {
+  await Promise.all([choices.load(), customFields.load()]);
+  if (!editing.value) {
+    if (choices.data.value) {
+      startNew();
     }
-    kept.value = null;
-    worked.value = null;
-    loadError.value = "";
-    saveRefusal.value = null;
-    workRefusal.value = null;
-    await Promise.all([
-      choices.data.value ? undefined : choices.load(),
-      customFields.data.value ? undefined : customFields.load(),
-    ]);
-    if (number.value !== now) {
-      return;
-    }
-    if (now === "") {
-      if (choices.data.value) {
-        startNew();
-      }
-      return;
-    }
-    try {
-      const q = await getQuote(now);
-      if (number.value !== now) {
-        return;
-      }
-      if (q.status !== "draft" && q.status !== "pending") {
-        await router.replace({ name: "admin-quote", params: { number: q.number } });
-        return;
-      }
+    return;
+  }
+  try {
+    // A quote nobody has is the not-found page, at the address asked for, and one that is changed no more has its page.
+    const q = await router.orNotFound(getQuote(number.value));
+    if (q && q.status !== "draft" && q.status !== "pending") {
+      await router.replace({ name: "admin-quote", params: { number: q.number } });
+    } else if (q) {
       recent.note(`quote:${q.number}`);
       fill(q);
-    } catch (e) {
-      // What became of one whose address has been left is not said of the one here now.
-      if (number.value !== now) {
-        return;
-      }
-      if (!isRefusal(e, "not_found")) {
-        loadError.value = errorMessage(e);
-        return;
-      }
-      // A quote nobody has is the not-found page, at the address asked for.
-      await router.replace({
-        name: "admin-not-found",
-        params: { pathMatch: route.path.slice(1).split("/") },
-        query: route.query,
-        hash: route.hash,
-      });
     }
-  },
-  { immediate: true },
-);
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+void start();
 </script>
 
 <template>

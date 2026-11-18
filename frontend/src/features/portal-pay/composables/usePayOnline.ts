@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ref } from "vue";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { answerForBank, type PayChoice, type PayWay, type Tried } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { t } from "@/i18n";
-import { leaveFor } from "@/utils/leave";
 
 // Waiting is a payment the customer's bank wants them to approve: what the bank's window opens with, and the reference
 // the page asks after the payment with once the window has been answered.
@@ -74,6 +75,8 @@ export async function bankWindow(key: string, secret: string): Promise<boolean> 
 // the server's answer gives the address of: the browser goes there, busy until it has left, and PayPal sends it back
 // to the page with ?paying=, which asks after the payment (returned), and so captures it.
 export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: PayCalls<T>) {
+  const router = usePageRouter();
+  const whyNot = useWhyNot();
   const busy = ref(false);
   const declined = ref("");
   const waiting = ref<Waiting | null>(null);
@@ -100,14 +103,17 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
   }
 
   async function refused(e: unknown): Promise<void> {
+    if (isRefusal(e, "payment_requires_action")) {
+      waiting.value = { secret: text(e.details.client_secret), reference: text(e.details.reference) };
+      return;
+    }
+    const message = whyNot(e);
     if (isRefusal(e, "payment_failed")) {
       declined.value = text(e.details.code) || "card_declined";
     } else if (isRefusal(e, "card_details")) {
       declined.value = "card_details";
-    } else if (isRefusal(e, "payment_requires_action")) {
-      waiting.value = { secret: text(e.details.client_secret), reference: text(e.details.reference) };
     } else {
-      problem.value = errorMessage(e);
+      problem.value = message;
       if (isRefusal(e, "validation_failed")) {
         await hooks.changed();
       }
@@ -139,7 +145,7 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
           const away = payPalPage(e);
           if (away) {
             leaving = true;
-            leaveFor(away);
+            await router.leaveFor(away);
             return;
           }
           const w = approval(e);
@@ -166,7 +172,8 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
 
   // pay pays by way what choose says is chosen, with the token the field of that way made of the card or the account;
   // choose answers null when the field could not make one, and has said why. Pay waits while the field checks what was
-  // typed, as it does while paying. PayPal's choice has no token, as PayPal's page takes the account.
+  // typed, as it does while paying. PayPal's choice has no token, as PayPal's page takes the account. A field left while
+  // it checks makes none, and what it says then nobody reads.
   async function pay(way: PayWay, choose: () => Promise<PayChoice | null>): Promise<void> {
     forget();
     method.value = way;
@@ -179,6 +186,7 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
     }
     if (!choice) {
       busy.value = false;
+      whyNot(null, t(`stripeField.unchecked.${way}`));
       return;
     }
     const chosen = choice;

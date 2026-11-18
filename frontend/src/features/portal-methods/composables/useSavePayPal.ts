@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ref } from "vue";
 
-import { errorMessage, isRefusal } from "@/api/http";
+import { isRefusal } from "@/api/http";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { Agreeing } from "@/features/portal-autopay/api";
 import { saveMethod, setupReturned } from "@/features/portal-methods/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
-import { leaveFor } from "@/utils/leave";
 
 // NOT_SAVED is the code a PayPal account is said not saved with when the server names none.
 export const NOT_SAVED = "not_saved";
@@ -20,11 +21,13 @@ export interface PayPalBack {
 // What the page is told: that the PayPal account was saved; that the server refused it because the ways offered, or
 // the words agreed to for autopay, have changed since the page read them, for the page to read them again; and that a
 // try ended with nothing saved, or that the customer came back from PayPal's page without saving, for the page to
-// bring its window back with why.
+// bring its window back with why. The page says whether that window is open (seen): a customer who has closed it before
+// PayPal's address came has put PayPal aside, and is not taken there.
 export interface SavePayPalHooks {
   saved: (m: SavedMethod) => void | Promise<void>;
   changed: () => void | Promise<void>;
   back: () => void;
+  seen: () => boolean;
 }
 
 // useSavePayPal is saving a PayPal account as Payment methods and Turning autopay on do it, as useSaveMethod is saving a
@@ -42,6 +45,8 @@ export interface SavePayPalHooks {
 //
 // Each try starts by forgetting what came of the last.
 export function useSavePayPal(hooks: SavePayPalHooks) {
+  const router = usePageRouter();
+  const whyNot = useWhyNot();
   const busy = ref(false);
   const declined = ref("");
   const problem = ref("");
@@ -57,23 +62,26 @@ export function useSavePayPal(hooks: SavePayPalHooks) {
     left.value = false;
   }
 
-  // run asks, and leaves for PayPal's page when the answer is that PayPal is to take the account; any other refusal is
-  // said in the page's window.
-  async function run(ask: () => Promise<SavedMethod>): Promise<void> {
+  // run asks, and leaves for PayPal's page when the answer is that PayPal is to take the account and that is still
+  // wanted; any other refusal is said in the page's window.
+  async function run(ask: () => Promise<SavedMethod>, wanted: () => boolean = () => true): Promise<void> {
     busy.value = true;
     try {
       await hooks.saved(await ask());
     } catch (e) {
       const away = isRefusal(e, "payment_requires_action") ? text(e.details.approve_url) : "";
       if (away) {
-        leaving = true;
-        leaveFor(away);
+        if (wanted()) {
+          leaving = true;
+          await router.leaveFor(away);
+        }
         return;
       }
+      const message = whyNot(e);
       if (isRefusal(e, "payment_failed")) {
         declined.value = text(e.details.code) || NOT_SAVED;
       } else {
-        problem.value = errorMessage(e);
+        problem.value = message;
         if (isRefusal(e, "validation_failed") || isRefusal(e, "words_changed")) {
           await hooks.changed();
         }
@@ -89,14 +97,16 @@ export function useSavePayPal(hooks: SavePayPalHooks) {
   // sends them back to, 0 for Payment methods.
   function start(autopay?: Agreeing, subscription = 0): Promise<void> {
     forget();
-    return run(() =>
-      saveMethod({
-        method: "paypal",
-        token: "",
-        replaces: 0,
-        ...(autopay ? { autopay } : {}),
-        ...(subscription ? { subscription } : {}),
-      }),
+    return run(
+      () =>
+        saveMethod({
+          method: "paypal",
+          token: "",
+          replaces: 0,
+          ...(autopay ? { autopay } : {}),
+          ...(subscription ? { subscription } : {}),
+        }),
+      hooks.seen,
     );
   }
 

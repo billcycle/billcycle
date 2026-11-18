@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
+import { RouterLink, useRoute, type LocationQuery } from "vue-router";
 
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
@@ -10,13 +10,14 @@ import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getProjects, statuses, type Opened, type Status, type Sum } from "@/features/projects/api";
 import ProjectModal from "@/features/projects/components/ProjectModal.vue";
 import ProjectTable from "@/features/projects/components/ProjectTable.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -40,9 +41,9 @@ import { money } from "@/utils/money";
 // projects; a project started opens its page. Time opens the team's week, for the roles that log time.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const say = useProjectWords();
 
 const LIMIT = 50;

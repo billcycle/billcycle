@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { Setting, Value } from "@/features/settings/api";
 import CurrencyChoice from "@/features/settings/components/CurrencyChoice.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
@@ -12,7 +13,6 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import TimeZoneModal from "@/features/settings/components/TimeZoneModal.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { writeDate } from "@/utils/dateFormats";
 import { businessToday } from "@/utils/dates";
 import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
@@ -26,7 +26,7 @@ import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 // Languages offered joins with the second language.
 const { t, te, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("general");
 const { values, settings, refused } = form;
 onMounted(() => void form.load());

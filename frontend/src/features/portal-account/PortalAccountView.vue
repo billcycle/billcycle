@@ -1,14 +1,16 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, toRefs } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import { errorMessage, refusedField } from "@/api/http";
+import { refusedField } from "@/api/http";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import {
   addAddress,
@@ -23,9 +25,9 @@ import {
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { type FieldValue, type FieldValues, heldAlike, shownValue } from "@/utils/customFields";
 import { longDay, timeOfDay } from "@/utils/dates";
+import { keepTyped } from "@/utils/typed";
 import { inSentence } from "@/utils/words";
 
 // The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
@@ -61,7 +63,8 @@ const words = useCustomerWords();
 const business = useBusinessStore();
 const standing = usePortalAccountStore();
 const session = usePortalSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
+const whyNot = useWhyNot();
 const viewing = computed(() => session.me?.viewing != null);
 
 // The Company card's fields, in the order the form has them, and the card as it was last saved.
@@ -92,14 +95,16 @@ const changes = computed(
     editable.value.filter((f) => !heldAlike(f.kind, values.value[f.var], keptValues.value[f.var])).length,
 );
 
-// keep takes what the server said of the company as the way it stands, and the card's form with it. The frame's name
-// for the customer follows, so that the account card says what was saved.
+// keep takes what the server said of the company as the way it stands, and the card's form with it, but for what has
+// been typed since a save was asked for (keepTyped). The frame's name for the customer follows, so that the account card
+// says what was saved.
+const card = reactive({ ...toRefs(form), values });
+let take = keepTyped(card, "values");
 function keep(a: Account): void {
   load.data.value = a;
   kept.value = cardOf(a);
-  Object.assign(form, cardOf(a));
   keptValues.value = heldOf(a);
-  values.value = { ...keptValues.value };
+  take({ ...cardOf(a), values: heldOf(a) });
   session.renamed(a.name);
 }
 
@@ -208,6 +213,7 @@ async function save(): Promise<void> {
   busy.value = true;
   saveError.value = "";
   refused.value = null;
+  take = keepTyped(card, "values");
   try {
     const typed = Object.fromEntries(FIELDS.map((f) => [f, tidy(form[f])])) as unknown as CompanyCard;
     const parts = new Set(FIELDS.filter((f) => typed[f] !== tidy(kept.value[f])).map((f) => PART[f]));
@@ -223,11 +229,11 @@ async function save(): Promise<void> {
     savedAt.value = a.updated_at;
     toasts.success(savedNotice(parts, typed));
   } catch (e) {
-    const field = refusedField(e);
+    const [field, message] = [refusedField(e), whyNot(e)];
     if (placed(field)) {
-      refused.value = { field, message: errorMessage(e) };
+      refused.value = { field, message };
     } else {
-      saveError.value = errorMessage(e);
+      saveError.value = message;
     }
   } finally {
     busy.value = false;
@@ -274,7 +280,7 @@ async function change(
     load.data.value = a;
     done(a);
   } catch (e) {
-    error.value = errorMessage(e);
+    error.value = whyNot(e);
   } finally {
     changing.value = false;
   }

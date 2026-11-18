@@ -1,16 +1,17 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
-import { isRefusal } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { usePageToasts } from "@/composables/usePageToasts";
 import type { OpenedQuote } from "@/features/links/api";
 import { approveQuote, declineQuote, getQuote, quotePDF } from "@/features/portal-quotes/api";
 import QuoteApproveForm from "@/features/portal-quotes/components/QuoteApproveForm.vue";
@@ -23,7 +24,6 @@ import { useQuoteWords } from "@/features/quotes/composables/useQuoteWords";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalQuotesStore } from "@/stores/portalQuotes";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, fromToday, localDay, longDay, timeOfDay } from "@/utils/dates";
 
 // One of the customer's quotes in the portal, as the drawing's portal-quote has it in layout B: back to Quotes; the
@@ -46,43 +46,20 @@ import { calendarDay, dayAndYear, fromToday, localDay, longDay, timeOfDay } from
 // A number that is not one of the customer's quotes is the not-found page, at the address asked for.
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const words = useQuoteWords();
 const { starts } = useQuoteStarts();
 const session = usePortalSessionStore();
 const waiting = usePortalQuotesStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts(() => q.value?.number);
 const viewing = computed(() => session.me?.viewing != null);
 
-const number = computed(() => String(route.params.number ?? ""));
+const number = String(route.params.number);
 
-const quote = useLoad(async () => {
-  try {
-    return await getQuote(number.value);
-  } catch (e) {
-    if (!isRefusal(e, "not_found")) {
-      throw e;
-    }
-    await router.replace({
-      name: "not-found",
-      params: { pathMatch: route.path.slice(1).split("/") },
-      query: route.query,
-      hash: route.hash,
-    });
-    return null;
-  }
-});
+const quote = useLoad(() => router.orNotFound(getQuote(number)));
 const q = computed(() => quote.data.value);
 
-watch(
-  number,
-  (now) => {
-    if (now) {
-      void quote.load();
-    }
-  },
-  { immediate: true },
-);
+void quote.load();
 
 usePageTitle(() => (q.value ? t("portalQuote.title", { number: q.value.number }) : ""));
 
@@ -137,7 +114,7 @@ const approvingOpen = ref(false);
 const declining = ref(false);
 const approving = useApproving(
   () => q.value,
-  (a) => approveQuote(number.value, a),
+  (a) => approveQuote(number, a),
   (now) => {
     quote.data.value = now;
     approvingOpen.value = false;
@@ -149,6 +126,7 @@ const approving = useApproving(
     approvingOpen.value = false;
     await quote.load();
   },
+  approvingOpen,
 );
 // approvedToast says the quote is approved and the business told, and which invoice is on its way when the approval
 // sent one: by name, or, from a business with none yet, as staff.
@@ -176,7 +154,7 @@ function decline(): void {
   declining.value = true;
 }
 const sendDecline = (reason: string): Promise<OpenedQuote> =>
-  declineQuote(number.value, { version: q.value?.version ?? 0, reason });
+  declineQuote(number, { version: q.value?.version ?? 0, reason });
 async function declined(now: OpenedQuote): Promise<void> {
   toasts.success(
     business.value

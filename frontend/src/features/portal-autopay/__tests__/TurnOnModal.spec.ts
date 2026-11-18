@@ -3,6 +3,7 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { onePage } from "@/__tests__/onPage";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
 import { autopayOff, autopayOn, said as agreeTo, visa } from "@/features/portal-autopay/__tests__/autopay";
@@ -59,7 +60,10 @@ async function once(m: DOMWrapper<HTMLElement>, event: "shown.bs.modal" | "hidde
 
 async function open(autopay: Autopay, more: Answers = {}, sub = carePage): Promise<VueWrapper> {
   answer(fetchMock, more);
-  wrapper = mount(TurnOnModal, { props: { open: false, autopay, sub, business: "Fjord Works" } });
+  wrapper = mount(TurnOnModal, {
+    props: { open: false, autopay, sub, business: "Fjord Works" },
+    global: { plugins: [onePage()] },
+  });
   await flushPromises();
   const shown = once(dialog(), "shown.bs.modal");
   await wrapper.setProps({ open: true });

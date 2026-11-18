@@ -7,12 +7,13 @@ import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { usePortalLengths } from "@/composables/usePortalLengths";
 import { sendPersonLink, type Customer, type Person } from "@/features/customers/api";
 import PersonModal from "@/features/customers/components/PersonModal.vue";
 import { usePersonWords } from "@/features/customers/composables/usePersonWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
-import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
 
 // The customer's People tab, as drawn (admin-customer:people): who signs in to the portal for them, and what each gets
@@ -29,9 +30,10 @@ import { shortDay } from "@/utils/dates";
 // customer, has the list alone. What changed is said once it is done (changed), for the page to read it again.
 const props = defineProps<{ customer: Customer; people: Person[]; canEdit: boolean; canViewAs: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
+const tell = useLateEmit(emit);
 const { t } = useI18n();
 const lengths = usePortalLengths();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const list = useDayList();
 const viewing = useViewAsCustomer();
 
@@ -62,16 +64,14 @@ function edit(p: Person | null): void {
   editing.value = true;
 }
 
-const linking = useAction(async (p: Person) => {
-  await sendPersonLink(props.customer.slug, p.id);
-  toasts.success(t("customers.portal.sent", { email: p.email, length: lengths.linkFor.value }));
-  emit("changed");
-});
-async function link(p: Person): Promise<void> {
-  if (!(await linking.run(p))) {
-    toasts.error(linking.error.value);
-  }
-}
+const linking = useAction(
+  async (p: Person) => {
+    await sendPersonLink(props.customer.slug, p.id);
+    toasts.success(t("customers.portal.sent", { email: p.email, length: lengths.linkFor.value }));
+    tell("changed");
+  },
+  { seen: false },
+);
 </script>
 
 <template>
@@ -155,7 +155,7 @@ async function link(p: Person): Promise<void> {
                       type="button"
                       class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
                       :disabled="linking.busy.value"
-                      @click="link(p)"
+                      @click="linking.run(p)"
                     >
                       <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("customers.people.sendLink") }}
                     </button></span
@@ -166,7 +166,7 @@ async function link(p: Person): Promise<void> {
                       :title="t('customers.people.sendLink')"
                       :aria-label="t('customers.people.sendLink')"
                       :disabled="linking.busy.value"
-                      @click="link(p)"
+                      @click="linking.run(p)"
                     >
                       <i class="bi bi-envelope" aria-hidden="true"></i></button
                   ></span>
@@ -186,8 +186,8 @@ async function link(p: Person): Promise<void> {
       :slug="customer.slug"
       :customer="customer.name"
       :person="chosen"
-      @saved="emit('changed')"
-      @removed="emit('changed')"
+      @saved="tell('changed')"
+      @removed="tell('changed')"
     />
   </div>
 </template>

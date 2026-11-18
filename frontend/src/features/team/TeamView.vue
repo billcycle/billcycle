@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { groupName } from "@/features/settings/composables/useDirectoryWords";
@@ -15,7 +16,6 @@ import ResetTwoStepModal from "@/features/team/components/ResetTwoStepModal.vue"
 import TeamMember from "@/features/team/components/TeamMember.vue";
 import TemporaryPasswordModal from "@/features/team/components/TemporaryPasswordModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 
 // Who can sign in to admin, with what username and role. Every role that may see settings sees the team; only an Admin
 // changes it (Add a person, a role, turning somebody off or on, unlocking), and only an Admin sets a temporary password,
@@ -28,7 +28,7 @@ import { useToastsStore } from "@/stores/toasts";
 // the role each gives. While the directory is off, it is there only for those who signed in with it, to say that they
 // cannot sign in until it is on again. Add a person offers the directory only while it is on.
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const { t } = useI18n();
 const twoStep = computed(() => !!session.me?.two_step.on);
 
@@ -51,6 +51,11 @@ const given = ref<WithTemporary | null>(null);
 const added = ref(false);
 
 function show(answer: WithTemporary, isNew: boolean): void {
+  if (toasts.gone()) {
+    // It is shown once, and whoever would have seen it has gone on to another page.
+    toasts.error(t("team.temporaryUnseen", { name: answer.member.name }), t("team.temporaryUnseenMore"));
+    return;
+  }
   given.value = answer;
   added.value = isNew;
   showing.value = true;

@@ -7,11 +7,11 @@ import { RouterLink } from "vue-router";
 import EmptyState from "@/components/EmptyState.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getCustomFields, type CustomField } from "@/features/custom-fields/api";
 import CustomFieldModal from "@/features/custom-fields/components/CustomFieldModal.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { RECORDS, kindWords, showsWords } from "@/utils/customFields";
 import { shortDay } from "@/utils/dates";
 
@@ -24,7 +24,7 @@ import { shortDay } from "@/utils/dates";
 // those who may import (Admins), whose sentence alone says that an import brings fields.
 const { t } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const list = useLoad(() => getCustomFields());
 onMounted(() => void list.load());
 

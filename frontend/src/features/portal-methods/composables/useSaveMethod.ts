@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
+import { useWhyNot } from "@/composables/useWhyNot";
 import type { Agreeing } from "@/features/portal-autopay/api";
 import { saveMethod, setupReturned } from "@/features/portal-methods/api";
 import { answerForBank, type PayMethod, type SavedMethod } from "@/features/portal-pay/api";
@@ -32,13 +33,15 @@ function kept(): Agreeing | undefined {
 // for the page to read them again; that the bank's window is opening, for the page to put away its own window, whose
 // hold on the keyboard would keep the customer from answering their bank; and that a try ended with nothing saved, for
 // the page to bring its window back with why; and, for one saved for autopay, that the words agreed to have changed
-// since the page showed them, with the words as they are now, for the page to show and ask again.
+// since the page showed them, with the words as they are now, for the page to show and ask again. The page says whether
+// that window is open (seen): what is refused once the customer has closed it is said in a notice.
 export interface SaveHooks {
   saved: (m: SavedMethod, replaces: number, agreed: boolean) => void | Promise<void>;
   changed: () => void | Promise<void>;
   away: () => void;
   back: () => void;
   wordsChanged?: (words: string) => void;
+  seen: () => boolean;
 }
 
 // useSaveMethod is saving a card or bank account as Payment methods does it, as usePayOnline is paying: the field's
@@ -60,6 +63,7 @@ export interface SaveHooks {
 // asks after the setup with returned. What the customer agreed to for autopay is kept for it in the tab's session
 // storage until then, as the words they read are the words the server is to keep, and no address should carry them.
 export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
+  const whyNot = useWhyNot(hooks.seen);
   const busy = ref(false);
   const declined = ref("");
   const waiting = ref<Waiting | null>(null);
@@ -118,6 +122,9 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
       }
     }
     hooks.back();
+    // The window brought back is open once the page has been drawn again.
+    await nextTick();
+    whyNot(e);
   }
 
   // run asks, and while the answer is a card the bank wants approved under Stripe, opens the bank's window and asks
@@ -160,7 +167,8 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
   // save saves by way the token choose answers, made by the field of that way of what was typed or chosen, in the
   // place of the saved method with ID replacing, 0 for none, for autopay to charge once saved when autopay says what
   // the customer agreed to; choose answers null when the field could not make one, and has said why. The save button
-  // waits while the field checks what was typed, as it does while saving.
+  // waits while the field checks what was typed, as it does while saving. A field left while it checks makes none, and
+  // what it says then nobody reads.
   async function save(
     way: PayMethod,
     replacing: number,
@@ -181,6 +189,7 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
     }
     if (!token) {
       busy.value = false;
+      whyNot(null, t(`stripeField.unchecked.${way}`));
       return;
     }
     const made = token;

@@ -6,6 +6,9 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
+import { useHandOn } from "@/composables/useHandOn";
+import { useLateEmit } from "@/composables/useLateEmit";
+import { useWhyNot } from "@/composables/useWhyNot";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import type { Draft, Email, Later, Outgoing, Sent } from "@/features/invoices/api";
 import { addDays, wallTime, weekday } from "@/utils/dates";
@@ -54,6 +57,8 @@ const props = defineProps<{
   };
 }>();
 const emit = defineEmits<{ sent: [invoice: Sent]; scheduled: [draft: Draft] }>();
+const { handOn, closed } = useHandOn(open, useLateEmit(emit));
+const whyNot = useWhyNot(open);
 const { t } = useI18n();
 const ids = {
   to: useId(),
@@ -76,7 +81,6 @@ const moved = ref<{ was: string; now: string } | null>(null);
 const choosing = ref(false);
 const at = reactive({ day: "", time: "" });
 const dayField = useTemplateRef<HTMLInputElement>("dayField");
-let done: { sent: Sent } | { scheduled: Draft } | null = null;
 
 // held is what a field holds, as a refusal of it saw it.
 function held(field: string): string {
@@ -108,7 +112,6 @@ watch(
     if (!now) {
       return;
     }
-    done = null;
     email.value = null;
     loadError.value = "";
     refusal.value = null;
@@ -202,23 +205,24 @@ async function scheduleAt(when: string): Promise<void> {
   refusal.value = null;
   moved.value = null;
   try {
-    const draft = await l.schedule({
-      to: form.to,
-      subject: form.subject,
-      message: form.message,
-      attach_pdf: form.attach,
-      number: shown.number,
-      at: when,
-    });
-    done = { scheduled: draft };
-    away();
+    handOn(
+      "scheduled",
+      await l.schedule({
+        to: form.to,
+        subject: form.subject,
+        message: form.message,
+        attach_pdf: form.attach,
+        number: shown.number,
+        at: when,
+      }),
+    );
   } catch (e) {
     const field = refusedField(e);
     if (field === "at" && !choosing.value) {
       Object.assign(at, { day: when.slice(0, 10), time: when.slice(11, 16) });
       choosing.value = true;
     }
-    refusal.value = { field, message: errorMessage(e), seen: held(field) };
+    refusal.value = { field, message: whyNot(e), seen: held(field) };
   } finally {
     busy.value = false;
   }
@@ -251,9 +255,9 @@ async function submit(): Promise<void> {
     outgoing.number = shown.number;
   }
   try {
-    done = { sent: await props.send(outgoing) };
-    away();
+    handOn("sent", await props.send(outgoing));
   } catch (e) {
+    const message = whyNot(e);
     const now = numberNow(e);
     if (now && outgoing.number) {
       form.subject = swapped(form.subject, outgoing.number, now);
@@ -262,30 +266,11 @@ async function submit(): Promise<void> {
       shown.number = now;
     } else {
       const field = refusedField(e);
-      refusal.value = { field, message: errorMessage(e), seen: held(field) };
+      refusal.value = { field, message, seen: held(field) };
     }
   } finally {
     busy.value = false;
   }
-}
-
-// away takes the window away once the invoice is sent, or scheduled. Closed already, while that was being done, it hands
-// on what came of it at once, or the page would go on offering to send the invoice.
-function away(): void {
-  if (open.value) {
-    open.value = false;
-  } else {
-    closed();
-  }
-}
-
-function closed(): void {
-  if (done && "sent" in done) {
-    emit("sent", done.sent);
-  } else if (done) {
-    emit("scheduled", done.scheduled);
-  }
-  done = null;
 }
 </script>
 

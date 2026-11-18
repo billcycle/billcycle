@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ref, type Ref } from "vue";
+import { ref, type MaybeRefOrGetter, type Ref } from "vue";
 
 import { errorMessage, refusedField } from "@/api/http";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { beginTwoStep, type SetUp } from "@/features/two-step/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
@@ -28,10 +29,12 @@ export interface TwoStepSetUp {
 //
 // What the server refuses of the code is said under it (error). Anything else is said above the steps (failed): a
 // set-up that has ended, begun over an hour ago or in another browser, among it (ended), for which a new key begins
-// again.
-export function useTwoStepSetUp(): TwoStepSetUp {
+// again. seen is whether the steps are on show, as the profile's window's open is: why it was not finished is said in a
+// notice once they are not (useWhyNot), or somebody would put their old phone away with only that one set up.
+export function useTwoStepSetUp(seen: MaybeRefOrGetter<boolean> = true): TwoStepSetUp {
   const session = useAdminSessionStore();
-  const withRecent = useRecent();
+  const { withRecent } = useRecent();
+  const whyNot = useWhyNot(seen);
   const begun = ref<SetUp | null>(null);
   const code = ref("");
   const error = ref("");
@@ -65,11 +68,11 @@ export function useTwoStepSetUp(): TwoStepSetUp {
     try {
       return await withRecent(() => session.finishTwoStep(setUp, code.value.trim()));
     } catch (e) {
-      const field = refusedField(e);
+      const [field, message] = [refusedField(e), whyNot(e)];
       if (field === "code") {
-        error.value = errorMessage(e);
+        error.value = message;
       } else {
-        failed.value = errorMessage(e);
+        failed.value = message;
         ended.value = field === "set_up";
       }
       return null;

@@ -1,8 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-import { computed, reactive, ref, type ComputedRef, type Ref } from "vue";
+import {
+  computed,
+  reactive,
+  ref,
+  toValue,
+  watch,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  type Ref,
+  type WritableComputedRef,
+} from "vue";
 
 import { ApiError, errorMessage } from "@/api/http";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import {
   getSettings,
   saveSection,
@@ -23,6 +34,7 @@ import {
 } from "@/features/settings/api";
 import type { SentPaying } from "@/features/invoices/api";
 import { useBusinessStore } from "@/stores/business";
+import { keepTyped } from "@/utils/typed";
 
 export interface SettingsForm {
   // ready is true once the settings have been read.
@@ -37,6 +49,16 @@ export interface SettingsForm {
   // values are what the form holds, by name: what was read, as the person changes it. A secret is null while the one
   // saved is kept, and text once it is being replaced, "" removing it.
   values: Record<string, Value | null>;
+  // boxOf is the box of a setting that is typed as text and kept as something else, such as a percent, or the boxes of
+  // one that is typed in several, such as a list of days. It holds what is typed, as it is typed, and the setting what
+  // that reads as (read), which for what reads as nothing is the text itself, for the server to refuse. What changes
+  // the setting otherwise, such as Reset, fills the box afresh (write), and so do Discard and a save, which leave each
+  // as the page writes it: 25 typed is 25.00 saved.
+  boxOf: <T>(
+    name: string,
+    write: (v: Value | null | undefined) => T,
+    read: (typed: T) => Value,
+  ) => WritableComputedRef<T>;
   // dirty are the settings whose value differs from what is saved, in the server's order.
   dirty: ComputedRef<string[]>;
   isDirty: (name: string) => boolean;
@@ -93,23 +115,31 @@ export interface SettingsForm {
   reset: (name: string) => void;
   // discard puts back what is saved.
   discard: () => void;
-  // save sends the settings that changed, and says whether they were saved.
-  save: () => Promise<boolean>;
+  // save sends the settings that changed, and says whether they were saved. seen is whether what the server refuses can
+  // be read where the page says it, as a window's open is for what is typed in it (useWhyNot).
+  save: (seen?: MaybeRefOrGetter<boolean>) => Promise<boolean>;
 }
 
 // useSettingsForm is one section of the settings as a form. Every setting is read at once, as the server sends them,
 // and the section's are copied into the form; what differs from what is saved is what Save sends, and the answer, every
-// setting as it then stands, is copied in again. A secret is never sent to the page: the form holds null for it until
-// the person replaces it. A change that needs the password typed lately asks for it and is sent again (useRecent).
+// setting as it then stands, is copied in again. What is typed while the server is asked is not written over
+// (keepTyped): it differs from what is saved, and is what the next Save sends. A secret is never sent to the page: the
+// form holds null for it until the person replaces it. A change that needs the password typed lately asks for it and is
+// sent again (useRecent).
 export function useSettingsForm(section: SectionName): SettingsForm {
   const view = ref<Settings | null>(null);
   const loadError = ref("");
   const values = reactive<Record<string, Value | null>>({});
+  const boxes = reactive<Record<string, unknown>>({});
+  const writes = new Map<string, (v: Value | null | undefined) => unknown>();
   const cleared = ref<string[]>([]);
   const answered = ref<string[]>([]);
   const busy = ref(false);
   const refused = reactive({ setting: "", message: "", line: 0 });
-  const withRecent = useRecent();
+  const { withRecent } = useRecent();
+  // Whether what the last save asked for is refused with can be read, as save was told.
+  let place: MaybeRefOrGetter<boolean> = true;
+  const whyNot = useWhyNot(() => toValue(place));
   const business = useBusinessStore();
 
   const settings = computed<Record<string, Setting>>(() =>
@@ -134,34 +164,89 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   );
   const changes = computed<Changes>(() => Object.fromEntries(dirty.value.map((name) => [name, values[name] ?? null])));
 
+  function boxOf<T>(
+    name: string,
+    write: (v: Value | null | undefined) => T,
+    read: (typed: T) => Value,
+  ): WritableComputedRef<T> {
+    writes.set(name, write);
+    watch(
+      () => values[name],
+      (v) => {
+        if (!(name in boxes) || read(boxes[name] as T) !== v) {
+          boxes[name] = write(v);
+        }
+      },
+      { immediate: true },
+    );
+    return computed({
+      get: () => boxes[name] as T,
+      set: (typed) => {
+        boxes[name] = typed;
+        values[name] = read(typed);
+      },
+    });
+  }
+
+  // saved are the settings as the form holds them unchanged, and written their boxes as the page writes them.
+  const saved = (): Record<string, Value | null> =>
+    Object.fromEntries(Object.values(settings.value).map((s) => [s.name, s.secret ? (s.set ? null : "") : s.value]));
+  const written = (): Record<string, unknown> =>
+    Object.fromEntries([...writes].map(([name, write]) => [name, write(values[name])]));
+  // mark remembers the form as it stands, as something is asked of the server or put back, and fill puts what is saved
+  // in it, but for what has been typed since.
+  let take = keepTyped(values);
+  let takeWritten = keepTyped(boxes);
+  function mark(): void {
+    take = keepTyped(values);
+    takeWritten = keepTyped(boxes);
+  }
   function fill(): void {
-    for (const s of Object.values(settings.value)) {
-      values[s.name] = s.secret ? (s.set ? null : "") : s.value;
-    }
+    take(saved());
+    takeWritten(written());
+  }
+  // ask is called as the settings are read or saved, and gives whether the answer counts, which is while nothing has
+  // been asked since: a read that a save has overtaken says what stood before it.
+  let asked = 0;
+  function ask(): () => boolean {
+    const mine = ++asked;
+    mark();
+    return () => mine === asked;
   }
 
   async function load(): Promise<void> {
+    const counts = ask();
     try {
-      view.value = await getSettings();
-      loadError.value = "";
-      fill();
+      const read = await getSettings();
+      if (counts()) {
+        view.value = read;
+        loadError.value = "";
+        fill();
+      }
     } catch (e) {
-      loadError.value = errorMessage(e);
+      if (counts()) {
+        loadError.value = errorMessage(e);
+      }
     }
   }
 
+  // What is put back is not typed, so a save on its way still fills it in with what that leaves.
   function discard(): void {
-    fill();
+    Object.assign(values, saved());
+    Object.assign(boxes, written());
+    mark();
     Object.assign(refused, { setting: "", message: "", line: 0 });
   }
 
-  async function save(): Promise<boolean> {
+  async function save(seen: MaybeRefOrGetter<boolean> = true): Promise<boolean> {
     const sent = changes.value;
+    ask();
+    place = seen;
     busy.value = true;
     Object.assign(refused, { setting: "", message: "", line: 0 });
     try {
-      const saved = await withRecent(() => saveSection(section, sent));
-      const { health, in_use: inUse, expiring, late_fee_figures: fees, pictures, ...rest } = saved.settings;
+      const answer = await withRecent(() => saveSection(section, sent));
+      const { health, in_use: inUse, expiring, late_fee_figures: fees, pictures, ...rest } = answer.settings;
       view.value = {
         ...rest,
         health: health ?? view.value?.health ?? {},
@@ -181,8 +266,8 @@ export function useSettingsForm(section: SectionName): SettingsForm {
           autopay: rest.paypal.autopay ?? view.value?.paypal.autopay ?? null,
         },
       };
-      cleared.value = saved.cleared;
-      answered.value = saved.answered ?? [];
+      cleared.value = answer.cleared;
+      answered.value = answer.answered ?? [];
       fill();
       // The business's name, how to reach it and its time zone are General's: the feet of pages say the first two, and
       // every time is written in the last.
@@ -194,6 +279,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
       const named = e instanceof ApiError && typeof e.details.setting === "string" ? e.details.setting : "";
       const line = e instanceof ApiError && typeof e.details.line === "number" ? e.details.line : 0;
       Object.assign(refused, { setting: named, message: errorMessage(e), line });
+      whyNot(e);
       return false;
     } finally {
       busy.value = false;
@@ -207,6 +293,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     other: (other, name) =>
       view.value?.sections.find((s) => s.name === other)?.settings.find((s) => s.name === name) ?? null,
     values,
+    boxOf,
     dirty,
     isDirty: (name) => dirty.value.includes(name),
     changes,

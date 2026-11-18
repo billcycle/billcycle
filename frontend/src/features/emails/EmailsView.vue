@@ -9,7 +9,9 @@ import BasePager from "@/components/BasePager.vue";
 import BasePanel from "@/components/BasePanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import { useBeside } from "@/composables/useBeside";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   getComingUp,
   getEmail,
@@ -27,7 +29,6 @@ import EmailTable from "@/features/emails/components/EmailTable.vue";
 import ResendModal from "@/features/emails/components/ResendModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
-import { useToastsStore } from "@/stores/toasts";
 import { periodStart, shortDay } from "@/utils/dates";
 
 // Emails: everything BillCycle sends, and what became of it, so that staff can answer "did they get it?" and fix the
@@ -49,7 +50,7 @@ const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 
 const LIMIT = 50;
 // The kinds of email BillCycle sends, as the Kind filter offers them, in the drawing's order, each with the templates it
@@ -174,19 +175,7 @@ const opened = computed(() => {
   const id = Number(route.query.email);
   return Number.isInteger(id) && id > 0 ? id : null;
 });
-const panelOpen = ref(false);
-const record = useLoad(() => getEmail(opened.value!));
-watch(
-  opened,
-  (id) => {
-    panelOpen.value = id !== null;
-    if (id !== null) {
-      record.data.value = null;
-      void record.load();
-    }
-  },
-  { immediate: true },
-);
+const { open: panelOpen, record, busy, refused, act } = useBeside(opened, getEmail, () => void list.load());
 // Closed by its own button, Escape or a click beside it, the panel leaves the address too.
 function closed(): void {
   if (opened.value !== null) {
@@ -221,40 +210,30 @@ const warningTitle = (e: Email): string =>
 
 // Marking the opened failure handled. What the server refuses (somebody dealt with it first, say) is said in the panel,
 // over the record read again.
-const acting = ref(false);
-const actionError = ref("");
-watch(opened, () => (actionError.value = ""));
-async function handle(): Promise<void> {
-  const r = record.data.value;
-  if (!r || acting.value) {
-    return;
-  }
-  acting.value = true;
-  actionError.value = "";
-  try {
-    record.data.value = await markHandled(r.id);
-    toasts.success(t("emails.record.marked"));
-  } catch (e) {
-    actionError.value = errorMessage(e);
-    void record.load();
-  } finally {
-    acting.value = false;
-  }
-  void list.load();
+function handle(r: EmailDetail): void {
+  void act(
+    { id: r.id, name: r.subject },
+    () => markHandled(r.id),
+    (_, say) => say.success(t("emails.record.marked")),
+  );
 }
 
 // Resending, from the opened record or from a row of Failed, whose record is read for the window: whether the address
-// is one the customer's invoices go to is the record's alone.
+// is one the customer's invoices go to is the record's alone. The window is for the one asked for last (asked), whichever
+// record is read first: given another once it is open, it would send that one's invoice to the first one's address.
 const resending = ref<EmailDetail | null>(null);
 const resendOpen = ref(false);
-function resendOpened(): void {
-  resending.value = record.data.value;
-  resendOpen.value = true;
+let asked = 0;
+function resend(r: EmailDetail, mine = ++asked): void {
+  if (mine === asked) {
+    resending.value = r;
+    resendOpen.value = true;
+  }
 }
 async function resendRow(e: Email): Promise<void> {
+  const mine = ++asked;
   try {
-    resending.value = await getEmail(e.id);
-    resendOpen.value = true;
+    resend(await getEmail(e.id), mine);
   } catch (err) {
     toasts.error(errorMessage(err));
   }
@@ -262,7 +241,7 @@ async function resendRow(e: Email): Promise<void> {
 function resent(r: EmailDetail, to: string): void {
   if (record.data.value?.id === r.id) {
     record.data.value = r;
-    actionError.value = "";
+    refused.value = "";
   }
   toasts.success(t("emails.resending.sent", { number: r.invoice?.number ?? "", to }));
   void list.load();
@@ -463,13 +442,13 @@ function resent(r: EmailDetail, to: string): void {
     </template>
     <div v-if="record.error.value" class="alert alert-danger" role="alert">{{ record.error.value }}</div>
     <template v-else-if="record.data.value">
-      <div v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</div>
+      <div v-if="refused" class="alert alert-danger" role="alert">{{ refused }}</div>
       <EmailRecord
         :record="record.data.value"
         :held="!!page?.held"
-        :busy="acting"
-        @resend="resendOpened"
-        @handle="handle"
+        :busy="busy !== null"
+        @resend="resend(record.data.value)"
+        @handle="handle(record.data.value)"
       />
     </template>
   </BasePanel>

@@ -9,6 +9,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   getCustomers,
   type AutopayFilter,
@@ -21,7 +22,6 @@ import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 import InviteAllModal from "@/features/customers/components/InviteAllModal.vue";
 import { useCustomerCsv } from "@/features/customers/composables/useCustomerCsv";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { csv, download } from "@/utils/csv";
 import { everyPage } from "@/utils/everyPage";
 import { money } from "@/utils/money";
@@ -48,7 +48,7 @@ const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 
 const LIMIT = 50;
 const TABS: Tab[] = ["owing", "overdue", "autopay", "archived"];

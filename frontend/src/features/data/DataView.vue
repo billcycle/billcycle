@@ -4,10 +4,11 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import { errorMessage } from "@/api/http";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { useRecent } from "@/composables/useRecent";
+import { useWhyNot } from "@/composables/useWhyNot";
 import { csvKinds, getStanding, sampleURL, undoImport, type Import, type Open } from "@/features/data/api";
 import ExportSection from "@/features/data/components/ExportSection.vue";
 import RunProgress from "@/features/data/components/RunProgress.vue";
@@ -15,8 +16,6 @@ import { useImportPoll } from "@/features/data/composables/useImportPoll";
 import { inOrder, spoken } from "@/features/data/steps";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import { dayAndYear, localDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -32,9 +31,9 @@ import { money } from "@/utils/money";
 // CSV file leads to its page, with a sample of each kind to download beside it. Last, the drawing's section for taking
 // everything back out (ExportSection).
 const { t, locale } = useI18n();
-const session = useAdminSessionStore();
-const toasts = useToastsStore();
-const withRecent = useRecent();
+const toasts = usePageToasts();
+const whyNot = useWhyNot();
+const { withRecent, typedLately } = useRecent();
 const standing = useLoad(getStanding);
 const data = computed(() => standing.data.value);
 
@@ -137,8 +136,7 @@ const asking = ref(false);
 let following = false;
 async function undo(imp: Import): Promise<void> {
   undoError.value = "";
-  const until = session.me?.recent_until;
-  if ((!until || new Date(until).getTime() <= Date.now()) && !(await session.askForPassword())) {
+  if (!(await typedLately())) {
     return;
   }
   asking.value = true;
@@ -148,7 +146,7 @@ async function undo(imp: Import): Promise<void> {
     await standing.load();
     poll.follow();
   } catch (e) {
-    undoError.value = errorMessage(e);
+    undoError.value = whyNot(e);
   } finally {
     asking.value = false;
   }

@@ -2,14 +2,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageRouter } from "@/composables/usePageRouter";
+import { usePageToasts } from "@/composables/usePageToasts";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { receiptNumber } from "@/features/payments/receipt";
 import { askAfter, getPay, payOnline, type PayMethod, type PayWay, type SavedMethod } from "@/features/portal-pay/api";
 import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
 import PayElement from "@/features/portal-pay/components/PayElement.vue";
@@ -69,9 +72,10 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // saved is the server's to say (services/portal/roles.go): it lists none for a role that may not.
 const { t, locale } = useI18n();
 const route = useRoute();
-const router = useRouter();
+const router = usePageRouter();
 const business = useBusinessStore();
 const session = usePortalSessionStore();
+const toasts = usePageToasts();
 const viewing = computed(() => session.me?.viewing != null);
 const ids = { much: useId(), all: useId(), part: useId(), partBox: useId(), partHelp: useId(), how: useId() };
 // PAYPAL is what using is while PayPal is chosen, as no saved one has an ID below 1.
@@ -125,8 +129,13 @@ watch(pay, (p, before) => {
 const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
 const paying = usePayOnline(
   {
+    // The page after paying says what came of it. A customer who has gone on to another page meanwhile stays there, and
+    // is told in its first words, by the number of the receipt, as the portal names a payment.
     paid: async (tried) => {
-      await router.push({ name: "portal-paid", params: { number: tried.number } });
+      if (!(await router.push({ name: "portal-paid", params: { number: tried.number } }))) {
+        const said = tried.status === "processing" ? "paymentDone.onItsWay" : "paymentDone.title";
+        toasts.success(t(said), receiptNumber(tried.number));
+      }
     },
     changed: () => load.load(),
   },

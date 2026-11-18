@@ -12,6 +12,9 @@ declare module "vue-router" {
     // that has to read something to say it, such as which invoice, says it itself (usePageTitle), and this is what the
     // tab says until it does.
     title?: string;
+    // A page that has its list, or its tabs, beside what is open stays as it is while its address goes from one to the
+    // next. Any other is made anew for each thing its address names (components/PageView.vue).
+    stays?: boolean;
 
     // The site's alone: the page needs a customer's contact signed in to the portal (router/portalGuards.ts).
     customer?: boolean;

@@ -15,12 +15,7 @@ const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ sub: SubscriptionPage; to: string }>();
 const emit = defineEmits<{ done: [page: SubscriptionPage] }>();
 const { t } = useI18n();
-const { busy, formError, send, reset, closed } = useSubscriptionAction(
-  open,
-  [],
-  () => "",
-  (page) => emit("done", page),
-);
+const { busy, formError, send, reset, closed } = useSubscriptionAction(open, [], () => "", emit);
 
 const starting = computed(() => props.sub.status === "scheduled");
 // The run it makes: a scheduled one's first is today's, billing this month; an active one's next bills its own.

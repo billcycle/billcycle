@@ -2,11 +2,11 @@
 <script setup lang="ts">
 import { computed, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
 
 import BarePage from "@/components/BarePage.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
+import { usePageRouter } from "@/composables/usePageRouter";
 import { checkFirstPassword } from "@/features/signin/api";
 import PasswordRules from "@/features/signin/components/PasswordRules.vue";
 import { usePasswordCheck } from "@/features/signin/composables/usePasswordCheck";
@@ -20,7 +20,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 //
 // The drawing's foot names the business and the version, which join when there is a business and a version to name.
 const session = useAdminSessionStore();
-const router = useRouter();
+const router = usePageRouter();
 const { t } = useI18n();
 const ids = { password: useId(), again: useId(), error: useId(), mismatch: useId() };
 

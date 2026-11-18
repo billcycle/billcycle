@@ -8,13 +8,13 @@ import BaseChip from "@/components/BaseChip.vue";
 import BaseLogo from "@/components/BaseLogo.vue";
 import FileDrop from "@/components/FileDrop.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { uploadBrandingFile, type Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { useToastsStore } from "@/stores/toasts";
 import {
   DARK_SURFACE,
   INK,
@@ -44,7 +44,7 @@ import { rasterize, type Picture, type PictureFor } from "@/utils/rasterize";
 // that check never holds Save.
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const form = useSettingsForm("branding");
 const { values, settings, refused } = form;
 onMounted(() => void form.load());

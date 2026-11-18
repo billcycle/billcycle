@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ref, type Ref } from "vue";
+import { ref, type MaybeRefOrGetter, type Ref } from "vue";
 
-import { errorMessage } from "@/api/http";
+import { useWhyNot } from "@/composables/useWhyNot";
 
 export interface Action<Args extends unknown[]> {
   // run makes the call. It does not throw: what went wrong is in error, and run says whether it went well.
@@ -18,11 +18,19 @@ export interface Action<Args extends unknown[]> {
 // goes on, the error cleared as it begins, and what went wrong said in words rather than thrown at nobody. What is done
 // when it goes well is the call's own, and the function given can be as long as the page needs.
 //
+// What went wrong is said in a notice as well when error is not seen (useWhyNot): once the page has been left, and
+// while seen is false, as a window's open is once it is closed. A button with no room beside it for an alert has seen
+// false from the start, and error is not shown at all.
+//
 // A call that has to do something else when it fails, such as go to a page that says there is no such thing, is
 // written out with its own try and catch. This is for the ones that only say what went wrong.
-export function useAction<Args extends unknown[]>(call: (...args: Args) => Promise<unknown>): Action<Args> {
+export function useAction<Args extends unknown[]>(
+  call: (...args: Args) => Promise<unknown>,
+  { seen = true }: { seen?: MaybeRefOrGetter<boolean> } = {},
+): Action<Args> {
   const busy = ref(false);
   const error = ref("");
+  const whyNot = useWhyNot(seen);
 
   async function run(...args: Args): Promise<boolean> {
     busy.value = true;
@@ -31,7 +39,7 @@ export function useAction<Args extends unknown[]>(call: (...args: Args) => Promi
       await call(...args);
       return true;
     } catch (e) {
-      error.value = errorMessage(e);
+      error.value = whyNot(e);
       return false;
     } finally {
       busy.value = false;

@@ -11,6 +11,7 @@ import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
 import { useDayList } from "@/composables/useDayList";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import {
   getInvoices,
   invoicePDFs,
@@ -27,7 +28,6 @@ import { useInvoiceCsv } from "@/features/invoices/composables/useInvoiceCsv";
 import { useReminded } from "@/features/invoices/composables/useReminded";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
-import { useToastsStore } from "@/stores/toasts";
 import { csv, download } from "@/utils/csv";
 import { everyPage } from "@/utils/everyPage";
 import { money } from "@/utils/money";
@@ -148,7 +148,7 @@ const owed = computed(() =>
     .filter((inv) => chosen.value.includes(inv.id) && (inv.status === "due" || inv.status === "overdue"))
     .map((inv) => inv.id),
 );
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 const told = useReminded();
 // reminding is which of the two is sending reminders: those chosen, or every one overdue.
 const reminding = ref<"" | "chosen" | "overdue">("");

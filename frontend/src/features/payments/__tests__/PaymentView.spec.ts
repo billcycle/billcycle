@@ -3,7 +3,8 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
+import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import type { Payment, ProviderEvent, ReceiptEmail, Refund, TrailEntry } from "@/features/payments/api";
@@ -436,13 +437,11 @@ describe("a payment", () => {
     expect(useTitleStore().own).toBe("");
   });
 
-  it("reads the payment the address names when it names another, written as it is", async () => {
-    const router = await open("/payments/PAY-2026-0414", {
+  it("reads the payment the address names, written as it is", async () => {
+    await open("/payments/PAY%202026%2F5", {
       "GET /admin/payments/PAY%202026%2F5": payment({ number: "PAY 2026/5", status: "pending" }),
     });
-    await router.push({ name: "admin-payment", params: { number: "PAY 2026/5" } });
-    await flushPromises();
-    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments/PAY%202026%2F5");
+    expect(asked(fetchMock)[0]).toBe("GET /admin/payments/PAY%202026%2F5");
     expect(wrapper!.get("h1").text()).toBe("PAY 2026/5Pending");
     expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("pending");
     expect(useTitleStore().own).toBe("PAY 2026/5");
@@ -1498,6 +1497,16 @@ describe("money marked to give back", () => {
     ]);
     expect(acts()).toEqual(["Refund $75.00", "Keep as account credit"]);
     expect(waiting().findAll("button")[1]!.element.disabled).toBe(false);
+  });
+
+  it("says which could not be kept as account credit once the page has been left", async () => {
+    useAdminSessionStore().me = both;
+    const late = held();
+    const router = await open(undefined, { [`GET ${PAYMENT}`]: marked(), [KEEP]: late.answer });
+    await waiting().findAll("button")[1]!.trigger("click");
+    await router.push("/nowhere");
+    await late.give(json({ error: "internal error", code: "internal_error" }, 500));
+    expect(notices()).toEqual(["PAY-2026-0414 Something went wrong on the server. Try again in a moment."]);
   });
 });
 

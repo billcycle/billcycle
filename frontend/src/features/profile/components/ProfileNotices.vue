@@ -5,15 +5,15 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage } from "@/api/http";
 import { useLoad } from "@/composables/useLoad";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { getNotices, setNotices, type Notices } from "@/features/profile/api";
-import { useToastsStore } from "@/stores/toasts";
 
 // Emails to you, as drawn: a switch for each email to staff there is so far, each saved as it is turned: a customer
 // approving or declining a quote online, and autopay failing for good. The drawing's emails about bounces and failed
 // payment events, and its summary every Monday morning, join with what sends them. A switch that cannot be saved is
 // put back, with why in a notice, and the switches are read again, as what they showed may be out of date.
 const { t } = useI18n();
-const toasts = useToastsStore();
+const toasts = usePageToasts();
 
 const notices = useLoad(() => getNotices());
 onMounted(notices.load);

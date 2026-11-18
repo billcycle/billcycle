@@ -8,12 +8,12 @@
 import { useI18n } from "vue-i18n";
 
 import { useAction } from "@/composables/useAction";
+import { usePageToasts } from "@/composables/usePageToasts";
 import { askForCard, tryNow } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useTriesWords, type Failed } from "@/features/payments/composables/useTriesWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailingAutopayStore } from "@/stores/failingAutopay";
-import { useToastsStore } from "@/stores/toasts";
 
 // invoice is the number of the invoice tried; changed reads again what the page shows of it. A try counts whichever way
 // it goes, so the page is read again after one the bank declined as well as after one that went through, and the
@@ -21,7 +21,7 @@ import { useToastsStore } from "@/stores/toasts";
 // a subscription off it.
 export function useAutopayActions(invoice: () => string, changed: () => Promise<unknown>) {
   const { t } = useI18n();
-  const toasts = useToastsStore();
+  const toasts = usePageToasts(invoice);
   const session = useAdminSessionStore();
   const failing = useFailingAutopayStore();
   const payWords = usePaymentWords();
