@@ -1378,9 +1378,7 @@ export const en = {
     charged: "Charged to {card} · {when}",
     paidWithPayPal: "Paid with PayPal, {payer} · {when}",
     paidWithPayPalNoPayer: "Paid with PayPal · {when}",
-    // A line for each invoice it paid: "INV-2026-0406 · Workstation replacements". The fee's line and the total's are
-    // the Pay page's words, as the summary there said them before paying.
-    invoice: "{number} · {title}",
+    // The fee's line and the total's are the Pay page's words, as the summary there said them before paying.
     // "Receipt RCT-2026-0415 is on its way to office@harborpine.example."
     receiptTo: "Receipt {receipt} is on its way to {to}.",
     download: "Download receipt",
@@ -1924,10 +1922,8 @@ export const en = {
     reason: "“{reason}”",
     changedMind: "Changed your mind, or need something different? Ask for a new quote.",
     changedMindCall: "Changed your mind, or need something different? Ask for a new quote, or call {phone}.",
-    // A quote answered, in the portal's box: "Approved", "by Dana Whitlock", "December 6, 2026 at 10:14 AM, signed “Dana
-    // Whitlock”"; one approved for them by staff: "December 6, 2026, by phone".
-    approved: "Approved",
-    declined: "Declined",
+    // A quote answered, in the portal's box, under how it stands: "by Dana Whitlock", "December 6, 2026 at 10:14 AM,
+    // signed “Dana Whitlock”"; one approved for them by staff: "December 6, 2026, by phone".
     by: "by {by}",
     signedAt: "{date} at {time}, signed “{name}”",
     answeredAt: "{date} at {time}",
@@ -5070,8 +5066,6 @@ export const en = {
       creditFromNote: "From {number}: {reason}.",
       applyCredit: "Apply to this invoice",
       paidWord: "Paid in full",
-      // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
-      partLine: "{paid} of {total} paid",
       // Paid in full, the receipt of the payment that paid the last of it.
       downloadReceipt: "Download receipt",
       refund: "Refund",
@@ -10369,8 +10363,6 @@ export const en = {
       userFilter: "User filter",
       // The braces are written as vue-i18n writes a brace that is not a variable's.
       userFilterPlaceholder: "(&(objectClass=user)(sAMAccountName={'{'}username{'}'}))",
-      // An empty user filter finds people by the names Active Directory and OpenLDAP know them by.
-      usualFilter: "the usual filter",
       groups: "Groups and roles",
       groupsHelp:
         "Each group gives a role, Admin included. A directory user's role always comes from their groups, checked at every sign-in, so it is changed in the directory, never here. Members of none of these groups cannot sign in; someone in two gets the role that can do more.",
