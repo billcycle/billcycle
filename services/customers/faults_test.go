@@ -179,20 +179,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.PortalUse(t.Context())
 			return err
 		}, "count the customers never invited to the portal"},
-		{"autopay methods", testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
-			// The customer is read as if their autopay charged a card, which
-			// sends the list to the saved methods for it.
-			on, card := *c, uint64(1)
-			on.Autopay, on.AutopayMethodID = models.AutopayOn, &card
-			_, err := w.svc.AutopayMethods(t.Context(), []models.Customer{on})
-			return err
-		}, "read the methods autopay charges"},
 		{"autopay retrying", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
-			// The customer is read as if their autopay charged, which sends
-			// the list to the invoices it is retrying.
-			on := *c
-			on.Autopay = models.AutopayOn
-			_, err := w.svc.AutopayRetrying(t.Context(), []models.Customer{on})
+			// The customer is read as if their autopay charged a card, which
+			// sends the list to the invoices it is retrying.
+			_, err := w.svc.AutopayRetrying(t.Context(), map[uint64]models.PaymentMethod{c.ID: {}})
 			return err
 		}, "read the invoices autopay is retrying"},
 		{"balances", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {

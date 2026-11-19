@@ -101,12 +101,12 @@ func sources(t *testing.T, gdb *gorm.DB, st *rules) exports.Sources {
 	}
 	log := testsupport.Logger()
 	invoiceService := invoices.New(gdb, st, nil, invoices.Sending{Documents: docs}, invoices.Options{Now: clock}, log)
-	counterService := counters.New(gdb, st, counters.Options{Now: clock}, log)
+	paymentService := payments.New(gdb, st, counters.New(gdb, st, counters.Options{Now: clock}, log),
+		payments.Receipts{Documents: docs}, payments.Options{Now: clock}, log)
 	return exports.Sources{
 		Documents: mail.Drawers{
 			models.LinkInvoice: invoiceService,
-			models.LinkReceipt: payments.New(gdb, st, counterService, payments.Receipts{Documents: docs},
-				payments.Options{Now: clock}, log),
+			models.LinkReceipt: paymentService,
 			models.DocumentCreditNote: creditnotes.New(gdb, st, creditnotes.Needs{Documents: docs},
 				creditnotes.Options{Now: clock}, log),
 			models.LinkQuote: quotes.New(gdb, st, quotes.Needs{Documents: docs, Lines: invoiceService},
@@ -114,6 +114,7 @@ func sources(t *testing.T, gdb *gorm.DB, st *rules) exports.Sources {
 		},
 		Words:         docs,
 		Customers:     customers.New(gdb, st, customers.Options{Now: clock}, log),
+		Autopay:       paymentService,
 		Subscriptions: subscriptions.New(gdb, st, nil, subscriptions.Options{Now: clock}, log),
 	}
 }

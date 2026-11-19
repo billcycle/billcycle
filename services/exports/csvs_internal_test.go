@@ -594,7 +594,8 @@ func (f failing) BalancesIn(context.Context, *gorm.DB, []models.Customer) (map[u
 	return map[uint64]customers.Balance{}, f.answer("balances")
 }
 
-func (f failing) AutopayMethodsIn(context.Context, *gorm.DB, []models.Customer) (map[uint64]models.PaymentMethod, error) {
+func (f failing) AutopayMethodsIn(context.Context, *gorm.DB, ...models.Customer,
+) (map[uint64]models.PaymentMethod, error) {
 	return map[uint64]models.PaymentMethod{}, f.answer("methods")
 }
 
@@ -625,7 +626,7 @@ func TestEverythingThatCannotAsk(t *testing.T) {
 			if at == "stopping" {
 				f.first = stop
 			}
-			s.sources = Sources{Words: countries{}, Customers: f, Subscriptions: f}
+			s.sources = Sources{Words: countries{}, Customers: f, Autopay: f, Subscriptions: f}
 			err := s.everything(ctx, &models.Export{}, zip.NewWriter(io.Discard), &meter{s: s, id: 1})
 			want := errFailing
 			if at == "stopping" {

@@ -77,12 +77,12 @@ func (h *Handler) getCustomers(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	methods, err := h.customers.AutopayMethods(ctx, list)
+	methods, err := h.payments.AutopayMethods(ctx, list...)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	retrying, err := h.customers.AutopayRetrying(ctx, list)
+	retrying, err := h.customers.AutopayRetrying(ctx, methods)
 	if err != nil {
 		response.Fail(c, err)
 		return

@@ -101,6 +101,12 @@ func (s *Service) AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs ...models
 	return out, nil
 }
 
+// AutopayMethods is AutopayMethodsIn read through the service's own handle,
+// for the list of customers.
+func (s *Service) AutopayMethods(ctx context.Context, cs ...models.Customer) (map[uint64]models.PaymentMethod, error) {
+	return s.AutopayMethodsIn(ctx, s.db, cs...)
+}
+
 // AutopayStands has invs, invoices read through q for a page to show, an
 // email to tell of or a reminder to go by, say where autopay stands with
 // each now. One autopay waits to charge, or is trying again, whose customer

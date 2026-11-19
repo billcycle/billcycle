@@ -118,7 +118,7 @@ func (s *Service) besides(ctx context.Context, q *gorm.DB, r *records) (*beside,
 		if err != nil {
 			return nil, err
 		}
-		methods, err := s.sources.Customers.AutopayMethodsIn(ctx, q, cs)
+		methods, err := s.sources.Autopay.AutopayMethodsIn(ctx, q, cs...)
 		if err != nil {
 			return nil, err
 		}

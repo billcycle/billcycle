@@ -381,7 +381,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 			models.LinkInvoice: bills, models.LinkReceipt: pays, models.DocumentCreditNote: notes,
 			models.LinkQuote: quoted,
 		},
-		Words: drawer(t), Customers: people, Subscriptions: recurs,
+		Words: drawer(t), Customers: people, Autopay: pays, Subscriptions: recurs,
 	}, exports.Options{}, log)
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
