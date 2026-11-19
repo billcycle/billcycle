@@ -74,15 +74,19 @@ func offers(p settings.Payments, method string) bool {
 }
 
 // offered reports whether p offers method online for what is owed in
-// currency: a bank account pays only what is owed in models.BankCurrency,
-// and PayPal none of the currencies it refuses (models.PayPalRefuses).
+// currency.
 func offered(p settings.Payments, method, currency string) bool {
-	switch {
-	case !offers(p, method):
-		return false
-	case method == models.MethodBankAccount:
+	return offers(p, method) && paysIn(method, currency)
+}
+
+// paysIn reports whether method can pay what is owed in currency: a bank
+// account pays only what is owed in models.BankCurrency, and PayPal none of
+// the currencies it refuses (models.PayPalRefuses).
+func paysIn(method, currency string) bool {
+	switch method {
+	case models.MethodBankAccount:
 		return currency == models.BankCurrency
-	case method == models.MethodPayPal:
+	case models.MethodPayPal:
 		return !slices.Contains(models.PayPalRefuses, currency)
 	}
 	return true
@@ -355,9 +359,11 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer, withSaved bool) 
 				out.Saved = append(out.Saved, m)
 			}
 		}
-		if c.Autopay == models.AutopayOn && c.AutopayMethodID != nil {
-			out.AutopayMethod = *c.AutopayMethodID
+		charged, err := s.AutopayMethodsIn(ctx, s.db, c)
+		if err != nil {
+			return nil, err
 		}
+		out.AutopayMethod = charged[c.ID].ID
 	}
 	var open []models.Invoice
 	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).

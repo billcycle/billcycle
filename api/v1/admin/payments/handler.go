@@ -853,10 +853,15 @@ type autopayResponse struct {
 	Codes  bool            `json:"codes"`
 	Code   *codeResponse   `json:"code"`
 	ByCode *byCodeResponse `json:"by_code"`
-	// GaveUp is why it is paused: the number of the invoice whose last try
-	// was declined, when that paused it, and "" when the method it charged
-	// is gone, as it is while autopay is on or off.
-	GaveUp string `json:"gave_up"`
+	// GaveUp and LeftOut are why it is paused: the number of the invoice
+	// whose last try was declined, when that paused it; and what keeps
+	// autopay from the method they chose, which stays saved, when that pauses
+	// it: its kind, which Settings leaves out (bank_account or paypal), or
+	// that it can't pay the currency they are billed in (currency). Both are
+	// "" when the method it charged is gone, as they are while autopay is on
+	// or off.
+	GaveUp  string `json:"gave_up"`
+	LeftOut string `json:"left_out"`
 	// ThisYear is what its charges came to this year, which the customer's
 	// Autopay card says: "12 charges, none failed".
 	ThisYear autopayYearResponse `json:"this_year"`
@@ -963,7 +968,7 @@ func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
 	out := autopayResponse{
 		Status: a.Status, ChargeOn: a.ChargeOn, Fixed: a.Fixed, Subscriptions: make([]autopaidResponse, 0, len(subs)),
 		Contact: a.Customer.Contact, Retries: append([]int{}, a.Retries...),
-		Kinds: append([]string{}, a.Offer.Methods...), GaveUp: a.GaveUp,
+		Kinds: append([]string{}, a.Offer.Methods...), GaveUp: a.GaveUp, LeftOut: a.LeftOut,
 		ThisYear: autopayYearResponse{Charges: a.ThisYear.Charges, Failed: a.ThisYear.Failed},
 	}
 	if out.Contact == "" {

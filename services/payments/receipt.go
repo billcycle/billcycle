@@ -233,24 +233,21 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 
 // autopayNext is the day autopay next charges customer c an invoice the way
 // it charged p, read through tx, which the email with p's receipt names: ""
-// for a payment autopay did not make, while c's autopay is off or charges
-// another method now, while nothing is to come, and while the runs to come
-// are not given (ChargeWith). A method is the one p came from when it is of
-// the same kind and ends in the same four digits, as a PayPal account, which
-// has none, is the one saved.
+// for a payment autopay did not make, while c's autopay charges nothing now
+// or another method (AutopayMethodsIn), while nothing is to come, and while
+// the runs to come are not given (ChargeWith). A method is the one p came
+// from when it is of the same kind and ends in the same four digits, as a
+// PayPal account, which has none, is the one saved.
 func (s *Service) autopayNext(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 ) (string, error) {
-	if !p.Autopay || c.Autopay != models.AutopayOn || c.AutopayMethodID == nil || s.charging.Coming == nil {
+	if !p.Autopay || s.charging.Coming == nil {
 		return "", nil
 	}
-	var m models.PaymentMethod
-	err := tx.WithContext(ctx).Take(&m, *c.AutopayMethodID).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return "", nil
-	case err != nil:
-		return "", fmt.Errorf("find the method autopay charges: %w", err)
-	case m.Kind != p.Method || m.Last4 != p.Last4:
+	charged, err := s.AutopayMethodsIn(ctx, tx, c)
+	if err != nil {
+		return "", err
+	}
+	if m, on := charged[c.ID]; !on || m.Kind != p.Method || m.Last4 != p.Last4 {
 		return "", nil
 	}
 	return s.charging.Coming.AutopayNext(ctx, tx, c)

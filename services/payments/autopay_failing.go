@@ -56,17 +56,19 @@ type AutopayTry struct {
 }
 
 // InvoiceAutopay is where autopay is with an invoice, for its Autopay card:
-// the invoice and whose it is; its state (models.Invoice.AutopayState) and
-// the day it charges it; the tries it made, the first first; the next try's
-// day, "" when there is none; and how many tries there are in all, by the
-// retry days Settings › Autopay & retries sets now, or as many as were made
-// when it sets fewer since. Asked is whether autopay emails the customer to
+// the invoice and whose it is; its state (models.Invoice.AutopayState), as
+// autopay stands with it now (AutopayStands), and the day it charges it; the
+// tries it made, the first first; the next try's day, "" when there is none;
+// and how many tries there are in all, by the retry days Settings › Autopay &
+// retries sets now, or as many as were made when it sets fewer since. Asked
+// is whether autopay emails the customer to
 // update the card after a declined try, and AfterLast what it does with the
 // invoice after the last (settings.Autopay.AfterLast), as they are set now.
 // Method is the card, bank account or PayPal account autopay charges for the
-// customer now, which the next try charges, nil while there is none; Paused
-// is whether their autopay is paused, as the last try leaves it until they
-// choose another. Amount is what the next try charges, as a try's Amount
+// customer now, which the next try charges, nil while there is none
+// (AutopayMethodsIn); Paused is whether their autopay is paused, as the last
+// try leaves it until they choose another, and as it is while Settings keeps
+// autopay from theirs. Amount is what the next try charges, as a try's Amount
 // says what it charged: all that can be paid of the invoice now, with the
 // fee its method adds, a card's or PayPal's, which is Fee, as autopay's
 // tries work them out.
@@ -111,29 +113,28 @@ func (s *Service) sentInvoice(ctx context.Context, number string) (models.Invoic
 	return inv, nil
 }
 
-// autopayAt is where autopay is with inv.
+// autopayAt is where autopay is with inv, as it stands now (AutopayStands).
 func (s *Service) autopayAt(ctx context.Context, inv models.Invoice) (*InvoiceAutopay, error) {
 	number := numberOf(inv)
 	var c models.Customer
 	if err := s.db.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the customer of %s: %w", number, err)
 	}
+	charged, err := s.AutopayMethodsIn(ctx, s.db, c)
+	if err != nil {
+		return nil, err
+	}
+	m, on := charged[c.ID]
+	stands(&inv, on)
 	set := s.settings.Current().Autopay
 	retries := set.Retries()
 	out := &InvoiceAutopay{
 		Number: number, Customer: c, State: inv.AutopayState, On: inv.AutopayOn,
 		Of: max(len(retries)+1, inv.AutopayTries), Tries: []AutopayTry{}, Asked: set.EmailFailed,
-		AfterLast: set.AfterLast, Paused: c.Autopay == models.AutopayPaused,
+		AfterLast: set.AfterLast, Paused: c.AutopayStatus(on) == models.AutopayPaused,
 	}
-	if c.AutopayMethodID != nil {
-		var m models.PaymentMethod
-		err := s.db.WithContext(ctx).Where("id = ? AND customer_id = ?", *c.AutopayMethodID, c.ID).Take(&m).Error
-		switch {
-		case err == nil:
-			out.Method = &m
-		case !errors.Is(err, gorm.ErrRecordNotFound):
-			return nil, fmt.Errorf("find the method autopay charges for %s: %w", number, err)
-		}
+	if on {
+		out.Method = &m
 	}
 	if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying {
 		out.Next = next
@@ -197,9 +198,9 @@ func (s *Service) paymentNumbers(ctx context.Context, tries []models.PaymentTry)
 
 // FailedTry is a try of autopay's the bank declined, as Payments' Failed
 // tab lists it: the try, the invoice it was at and whose it is, and the
-// invoice's next try, while this was its latest and autopay is retrying it,
-// and how many tries there are at the invoice in all, as InvoiceAutopay
-// counts them ("the 3rd of 4").
+// invoice's next try, while this was its latest and autopay is retrying it
+// (AutopayStands), and how many tries there are at the invoice in all, as
+// InvoiceAutopay counts them ("the 3rd of 4").
 type FailedTry struct {
 	AutopayTry
 	Invoice  string
@@ -259,8 +260,9 @@ func (s *Service) SearchTries(ctx context.Context, text string, limit int) (Trie
 
 // NextTries are the days autopay tries the invoices of invs it is retrying
 // next, by the invoice's id, as the retry days Settings › Autopay & retries
-// sets now count them. One autopay is not retrying, or has no try left at,
-// has none.
+// sets now count them, invs having been read as autopay stands with them now
+// (AutopayStands). One autopay is not retrying, or has no try left at, has
+// none.
 func (s *Service) NextTries(invs []models.Invoice) map[uint64]string {
 	retries := s.settings.Current().Autopay.Retries()
 	out := map[uint64]string{}
@@ -327,9 +329,15 @@ func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset
 	for _, c := range cs {
 		customers[c.ID] = c
 	}
+	charged, err := s.AutopayMethodsIn(ctx, s.db, cs...)
+	if err != nil {
+		return nil, err
+	}
 	retries := s.settings.Current().Autopay.Retries()
 	for _, t := range tries {
 		inv := invoices[invoiceOf[t.ID]]
+		_, on := charged[inv.CustomerID]
+		stands(&inv, on)
 		f := FailedTry{
 			AutopayTry: autopayTryOf(t, nil), Invoice: numberOf(inv), Customer: customers[inv.CustomerID],
 			Of: max(len(retries)+1, inv.AutopayTries),
@@ -349,9 +357,10 @@ func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset
 // autopay is with it (models.Invoice.AutopayState): retrying, with the day
 // of its next try, "" when the retry days set now leave none, or given up on
 // after the last try, the invoice kept due or marked uncollectible, or after
-// one whose bank wanted the customer to approve it, kept due. Paused
-// is whether autopay is paused for the customer now, as the last try leaves
-// it until they choose another card or bank account.
+// one whose bank wanted the customer to approve it, kept due. Paused is
+// whether autopay is paused for the customer now, as the last try leaves it
+// until they choose another card or bank account, and as it is while Settings
+// keeps autopay from the one they chose.
 type FailingInvoice struct {
 	Number   string
 	Slug     string
@@ -370,7 +379,9 @@ type FailingInvoice struct {
 // is left out while its subscription, which its customer cancelled, runs to
 // its end: Home lists the cancellation, and what it still owes, by itself.
 // One autopay is still retrying is listed whatever its subscription, as
-// there are tries still to make at it, which may be seen to before they are.
+// there are tries still to make at it, which may be seen to before they are;
+// but not once autopay charges its customer nothing (AutopayStands), as no
+// try is made at it any more, and it waits to be paid by hand.
 func (s *Service) FailingInvoices(ctx context.Context) ([]FailingInvoice, error) {
 	var invs []models.Invoice
 	if err := s.db.WithContext(ctx).Joins("LEFT JOIN subscriptions ON subscriptions.id = invoices.subscription_id").
@@ -397,6 +408,15 @@ func (s *Service) FailingInvoices(ctx context.Context) ([]FailingInvoice, error)
 	for _, c := range cs {
 		customers[c.ID] = c
 	}
+	charged, err := s.AutopayMethodsIn(ctx, s.db, cs...)
+	if err != nil {
+		return nil, err
+	}
+	invs = slices.DeleteFunc(invs, func(inv models.Invoice) bool {
+		_, on := charged[inv.CustomerID]
+		stands(&inv, on)
+		return inv.AutopayState == models.AutopayStopped
+	})
 	retries := s.settings.Current().Autopay.Retries()
 	next := make(map[uint64]string, len(invs))
 	for _, inv := range invs {
@@ -420,10 +440,11 @@ func (s *Service) FailingInvoices(ctx context.Context) ([]FailingInvoice, error)
 	})
 	for _, inv := range invs {
 		c := customers[inv.CustomerID]
+		_, on := charged[c.ID]
 		out = append(out, FailingInvoice{
 			Number: numberOf(inv), Slug: c.Slug, Customer: c.Name, Currency: inv.Currency, Amount: inv.Balance(),
 			State: inv.AutopayState, Tries: inv.AutopayTries, Next: next[inv.ID],
-			Paused: c.Autopay == models.AutopayPaused,
+			Paused: c.AutopayStatus(on) == models.AutopayPaused,
 		})
 	}
 	return out, nil

@@ -373,7 +373,8 @@ func TestAutopayChargesAPayPalAccount(t *testing.T) {
 // A payment from the PayPal account autopay charges says, on its page, since
 // when the account is saved for autopay and who agreed, from the agreement
 // autopay charges it under; one without an agreement holding, or once
-// autopay is paused, says nothing of it.
+// autopay is paused, whether that is stored or Settings pauses it, says
+// nothing of it.
 func TestAPaymentFromThePayPalAccountAutopayCharges(t *testing.T) {
 	p := savingPal(t)
 	m, _ := p.autopaidByPayPal(t, stay)
@@ -410,14 +411,24 @@ func TestAPaymentFromThePayPalAccountAutopayCharges(t *testing.T) {
 		t.Fatalf("saved for autopay under %+v", got)
 	}
 
-	t.Run("failing", func(t *testing.T) {
-		testsupport.Fail(t, p.db, testsupport.Fault{Op: testsupport.Query, Table: "autopay_agreements"})
-		if _, err := p.svc.Get(t.Context(), number); !errors.Is(err, testsupport.ErrInjected) ||
-			!strings.Contains(err.Error(), "find the agreement autopay charges the PayPal account under") {
-			t.Fatalf("got %v", err)
-		}
-	})
+	for table, says := range map[string]string{
+		"payment_methods":    "find the method autopay charges",
+		"autopay_agreements": "find the agreement autopay charges the PayPal account under",
+	} {
+		t.Run("failing to read the "+table, func(t *testing.T) {
+			testsupport.Fail(t, p.db, testsupport.Fault{Op: testsupport.Query, Table: table})
+			if _, err := p.svc.Get(t.Context(), number); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), says) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
 
+	p.rules.v.Payments.PayPalSaving = false
+	if got := since(); got != nil {
+		t.Fatalf("saved for autopay under %+v, with Settings letting nobody save one", got)
+	}
+	p.rules.v.Payments.PayPalSaving = true
 	if err := p.db.Model(&models.Customer{}).Where("id = ?", p.harbor.ID).
 		Update("autopay", models.AutopayPaused).Error; err != nil {
 		t.Fatal(err)

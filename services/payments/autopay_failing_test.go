@@ -196,7 +196,8 @@ func TestSearchingAutopayTries(t *testing.T) {
 // whether autopay is paused for its customer. One given up on is left out
 // while its customer's cancelled subscription runs to its end, but not once
 // it has ended, nor while autopay still retries it; one waiting for its day,
-// one paid and one void are none of them.
+// one paid and one void are none of them. Nor is one it was retrying whose
+// customer it charges nothing now, until it charges them again.
 func TestTheInvoicesAutopayIsFailingToCharge(t *testing.T) {
 	w := newWorld(t)
 	svc, harbor, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
@@ -214,9 +215,12 @@ func TestTheInvoicesAutopayIsFailingToCharge(t *testing.T) {
 
 	w.setAutopay(t, harbor, map[string]any{"autopay": models.AutopayPaused})
 	osprey := w.customer(t, "Osprey Outfitters", "USD")
-	w.setAutopay(t, osprey, map[string]any{"autopay": models.AutopayOn})
+	visa := w.save(t, svc, osprey, models.MethodCard, card(cardPays))
+	w.setAutopay(t, osprey, map[string]any{"autopay": models.AutopayOn, "autopay_method_id": visa.ID})
 	backups := w.subscribe(t, harbor, "Backups", models.SubscriptionActive)
 	w.cancelled(t, backups.ID)
+	hosting := w.subscribe(t, osprey, "Hosting", models.SubscriptionActive)
+	w.cancelled(t, hosting.ID)
 	old := w.subscribe(t, harbor, "Old hosting", models.SubscriptionEnded)
 	w.cancelled(t, old.ID)
 	state := func(inv models.Invoice, set map[string]any) {
@@ -244,9 +248,9 @@ func TestTheInvoicesAutopayIsFailingToCharge(t *testing.T) {
 	given := w.invoice(t, harbor, "INV-2026-0444", 95000, "2026-12-20")
 	state(given, tried(models.AutopayKeptDue, 4, "2026-11-10", "2026-12-08"))
 	state(given, map[string]any{"subscription_id": backups.ID})
-	cancelled := w.invoice(t, harbor, "INV-2026-0445", 95000, "2027-01-09")
+	cancelled := w.invoice(t, osprey, "INV-2026-0445", 95000, "2027-01-09")
 	state(cancelled, tried(models.AutopayRetrying, 1, "2026-12-10", "2026-12-10"))
-	state(cancelled, map[string]any{"subscription_id": backups.ID})
+	state(cancelled, map[string]any{"subscription_id": hosting.ID})
 	state(w.invoice(t, harbor, "INV-2026-0446", 95000, "2027-01-09"),
 		map[string]any{"autopay_state": models.AutopayWaiting, "autopay_on": "2026-12-12"})
 	void := w.invoice(t, harbor, "INV-2026-0447", 95000, "2027-01-09")
@@ -270,14 +274,19 @@ func TestTheInvoicesAutopayIsFailingToCharge(t *testing.T) {
 	}
 	want := []payments.FailingInvoice{
 		ospreyIs("INV-2026-0440", 40000, 1, "2026-12-12"),
-		harborIs("INV-2026-0445", 95000, models.AutopayRetrying, 1, "2026-12-13"),
-		harborIs("INV-2026-0434", 125000, models.AutopayRetrying, 2, "2026-12-15"),
+		ospreyIs("INV-2026-0445", 95000, 1, "2026-12-13"),
 		ospreyIs("INV-2026-0441", 30000, 4, ""),
 		harborIs("INV-2026-0443", 95000, models.AutopayUncollectible, 4, ""),
 		harborIs("INV-2026-0442", 100000, models.AutopayKeptDue, 4, ""),
 	}
 	if got := failing(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("failing:\n%+v\nwant\n%+v", got, want)
+	}
+
+	w.setAutopay(t, harbor, map[string]any{"autopay": models.AutopayOn})
+	if got := failing(); len(got) != len(want)+1 || got[2].Number != "INV-2026-0434" || got[2].Next != "2026-12-15" ||
+		got[2].Paused {
+		t.Errorf("with autopay charging Harbor again: %+v", got)
 	}
 }
 
@@ -318,7 +327,7 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 		{"its customer", cardInsufficient, fault(testsupport.Query, "customers", 0), look,
 			"find the customer of INV-2026-0434"},
 		{"the card it charges", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), look,
-			"find the method autopay charges for INV-2026-0434"},
+			"find the method autopay charges"},
 		{"its tries", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), look,
 			"find autopay's tries at INV-2026-0434"},
 		{"the payments they made", cardPays, fault(testsupport.Query, "payments", 0), look,
@@ -333,12 +342,16 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"read the invoices autopay tried"},
 		{"whose they are", cardInsufficient, fault(testsupport.Query, "customers", 0), list,
 			"find whose invoices autopay tried"},
+		{"what it charges them", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), list,
+			"find the method autopay charges"},
 		{"searching them", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), searching,
 			"count autopay's failed tries"},
 		{"the invoices failing", cardInsufficient, fault(testsupport.Query, "invoices", 0), failing,
 			"find the invoices autopay is failing to charge"},
 		{"whose invoices are failing", cardInsufficient, fault(testsupport.Query, "customers", 0), failing,
 			"find whose invoices autopay is failing to charge"},
+		{"what it charges those failing", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), failing,
+			"find the method autopay charges"},
 		{"a declined try's invoice", cardInsufficient, fault(testsupport.Query, "invoices", 0), declined,
 			"find invoice INV-2026-0434"},
 		{"the declined try", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), declined,

@@ -155,7 +155,9 @@ type Customer struct {
 // The states a customer's autopay is in (Customer.Autopay). Paused is on, but
 // waiting for another method: the last try of a charge was declined, or the
 // method it charged was removed at the payment provider. It goes on again
-// when the customer chooses a method for it.
+// when the customer chooses a method for it. One stored as on is paused too
+// while Settings keeps autopay from the method it charges, which is worked
+// out and never stored (Customer.AutopayStatus).
 const (
 	AutopayOff    = "off"
 	AutopayOn     = "on"
@@ -177,6 +179,23 @@ func (Customer) TableName() string { return "customers" }
 // which charges again once they choose one. Only then may a subscription of
 // theirs charge itself (Subscription.ChargeItself).
 func (c *Customer) AutopayCharges() bool { return c.Autopay == AutopayOn || c.Autopay == AutopayPaused }
+
+// AutopayStatus is where the customer's autopay stands now, one of the
+// Autopay states, given whether it charges a saved method of theirs, which
+// services/payments says (AutopayMethodsIn): on while it does; paused while it
+// was turned on and charges none, waiting for them to choose another; and off
+// otherwise. Every page says this rather than the state stored, which stays
+// on while Settings keeps autopay from the method they chose, so that
+// autopay goes on as it was once Settings lets it.
+func (c *Customer) AutopayStatus(charging bool) string {
+	switch {
+	case !c.AutopayCharges():
+		return AutopayOff
+	case charging:
+		return AutopayOn
+	}
+	return AutopayPaused
+}
 
 // AutopayDay is the day autopay charges the customer's invoices, one of the
 // ChargeOn days, given fixed, the day Settings › Autopay fixes for everyone,
