@@ -15,18 +15,21 @@ package subscriptions
 
 import (
 	"context"
-	"fmt"
+	"maps"
+	"slices"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Charges is how autopay pays a subscription's invoices while it charges
-// itself: the customer's autopay, on or paused waiting for another method;
-// the saved card or bank account it charges, nil while it is paused; and the
-// day it charges each invoice, with whether Settings › Autopay fixes that day
-// for everyone rather than the customer choosing it.
+// itself: the customer's autopay now, on or paused waiting for another
+// method (models.Customer.AutopayStatus); the saved method it charges, nil
+// while it is paused; and the day it charges each invoice, with whether
+// Settings › Autopay fixes that day for everyone rather than the customer
+// choosing it.
 type Charges struct {
 	Status   string
 	Method   *models.PaymentMethod
@@ -42,55 +45,71 @@ type Charges struct {
 func (s *Service) chargesOf(ctx context.Context, tx *gorm.DB, subs []models.Subscription,
 	customers map[uint64]models.Customer,
 ) (map[uint64]*Charges, error) {
+	methods, err := s.autopayMethods(ctx, tx, slices.Collect(maps.Values(customers))...)
+	if err != nil {
+		return nil, err
+	}
 	out := map[uint64]*Charges{}
-	charged := func(sub models.Subscription) (models.Customer, bool) {
-		c := customers[sub.CustomerID]
-		return c, sub.ChargeItself && c.AutopayCharges()
-	}
-	var ids []uint64
 	for _, sub := range subs {
-		if c, ok := charged(sub); ok && c.AutopayMethodID != nil {
-			ids = append(ids, *c.AutopayMethodID)
+		if ch := s.charges(sub, customers[sub.CustomerID], methods); ch != nil {
+			out[sub.ID] = ch
 		}
-	}
-	methods := map[uint64]models.PaymentMethod{}
-	if len(ids) > 0 {
-		var found []models.PaymentMethod
-		if err := tx.WithContext(ctx).Where("id IN ?", ids).Find(&found).Error; err != nil {
-			return nil, fmt.Errorf("read the methods autopay charges: %w", err)
-		}
-		for _, m := range found {
-			methods[m.ID] = m
-		}
-	}
-	fixed := s.settings.Current().Autopay.ChargeOn
-	for _, sub := range subs {
-		c, ok := charged(sub)
-		if !ok {
-			continue
-		}
-		day, isFixed := c.AutopayDay(fixed)
-		ch := &Charges{Status: c.Autopay, ChargeOn: day, Fixed: isFixed}
-		if c.AutopayMethodID != nil {
-			if m, ok := methods[*c.AutopayMethodID]; ok {
-				ch.Method = &m
-			}
-		}
-		out[sub.ID] = ch
 	}
 	return out, nil
 }
 
-// withCharges fills in how autopay pays one's invoices, nil while they are
-// emailed to pay, reading through tx: a save's, so that a failure leaves
-// nothing saved.
+// charges is how autopay pays the invoices of sub, whose customer is c, given
+// the methods it charges now by customer (autopayMethods); nil while they are
+// emailed to pay.
+func (s *Service) charges(sub models.Subscription, c models.Customer, methods map[uint64]models.PaymentMethod,
+) *Charges {
+	if !sub.ChargeItself || !c.AutopayCharges() {
+		return nil
+	}
+	day, fixed := c.AutopayDay(s.settings.Current().Autopay.ChargeOn)
+	m, on := methods[c.ID]
+	ch := &Charges{Status: c.AutopayStatus(on), ChargeOn: day, Fixed: fixed}
+	if on {
+		ch.Method = &m
+	}
+	return ch
+}
+
+// autopayMethods are the saved methods autopay charges the invoices of each
+// of customers cs to now, by the customer's id, read through tx, as the
+// payments say (Autopay.AutopayMethodsIn): one whose autopay is off, or paused,
+// waiting for another method, for whatever reason, is not among them. Without
+// the payments nobody is.
+func (s *Service) autopayMethods(ctx context.Context, tx *gorm.DB, cs ...models.Customer,
+) (map[uint64]models.PaymentMethod, error) {
+	if s.autopay == nil {
+		return nil, nil
+	}
+	return s.autopay.AutopayMethodsIn(ctx, tx, cs...)
+}
+
+// autopayStands has invs, read through tx to be shown, say where autopay
+// stands with each now, as the payments say (Autopay.AutopayStands): one it
+// waits to charge, or tries again, whose customer it charges nothing now
+// reads as one to be paid by hand. None of them is to be saved as it then
+// reads.
+func (s *Service) autopayStands(ctx context.Context, tx *gorm.DB, invs []models.Invoice) error {
+	if s.autopay == nil {
+		return nil
+	}
+	return s.autopay.AutopayStands(ctx, tx, utils.Pointers(invs)...)
+}
+
+// withCharges fills in one's customer's autopay, and how it pays the
+// subscription's invoices, nil while they are emailed to pay, reading through
+// tx: a save's, so that a failure leaves nothing saved.
 func (s *Service) withCharges(ctx context.Context, tx *gorm.DB, one *One) error {
-	charges, err := s.chargesOf(ctx, tx, []models.Subscription{one.Subscription},
-		map[uint64]models.Customer{one.Customer.ID: one.Customer})
+	methods, err := s.autopayMethods(ctx, tx, one.Customer)
 	if err != nil {
 		return err
 	}
-	one.Charges = charges[one.Subscription.ID]
+	_, on := methods[one.Customer.ID]
+	one.Autopay, one.Charges = one.Customer.AutopayStatus(on), s.charges(one.Subscription, one.Customer, methods)
 	return nil
 }
 

@@ -350,7 +350,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Customers: people,
 	}, invoices.Options{Paying: pays, Credit: pays}, log)
 
-	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log)
+	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox, Autopay: pays}, log)
 	// Archiving a customer ends their subscriptions, as main has it.
 	people.ArchiveWith(recurs)
 	// Autopay knows the runs to come, as main has it, which Coming up lists

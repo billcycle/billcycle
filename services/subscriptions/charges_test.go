@@ -14,11 +14,13 @@
 package subscriptions_test
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,18 +37,31 @@ import (
 // autopay is set once.
 func (w *world) autopay(t *testing.T, c *models.Customer, status string) {
 	t.Helper()
-	c.Autopay, c.AutopayMethodID = status, nil
 	if status == models.AutopayOn {
-		m := models.PaymentMethod{
-			CustomerID: c.ID, Provider: "stripe", ProviderMethod: "pm_" + c.Slug, ProviderCustomer: "cus_" + c.Slug,
-			Kind: models.MethodCard, CardBrand: "visa", Last4: "4242", ExpMonth: 8, ExpYear: 2028, SavedBy: c.Name,
-			CreatedAt: w.clock,
-		}
-		if err := w.db.Create(&m).Error; err != nil {
-			t.Fatal(err)
-		}
-		c.AutopayMethodID = &m.ID
+		w.autopayBy(t, c, models.PaymentMethod{
+			Kind: models.MethodCard, CardBrand: "visa", Last4: "4242", ExpMonth: 8, ExpYear: 2028,
+		})
+		return
 	}
+	c.Autopay, c.AutopayMethodID = status, nil
+	w.keepAutopay(t, c)
+}
+
+// autopayBy has c's autopay on, charging m, which they saved in the portal.
+func (w *world) autopayBy(t *testing.T, c *models.Customer, m models.PaymentMethod) {
+	t.Helper()
+	m.CustomerID, m.Provider, m.ProviderMethod, m.ProviderCustomer = c.ID, "stripe", "pm_"+c.Slug, "cus_"+c.Slug
+	m.SavedBy, m.CreatedAt = c.Name, w.clock
+	if err := w.db.Create(&m).Error; err != nil {
+		t.Fatal(err)
+	}
+	c.Autopay, c.AutopayMethodID = models.AutopayOn, &m.ID
+	w.keepAutopay(t, c)
+}
+
+// keepAutopay writes down c's autopay as c has it.
+func (w *world) keepAutopay(t *testing.T, c *models.Customer) {
+	t.Helper()
 	if err := w.db.Model(&models.Customer{}).Where("id = ?", c.ID).
 		Updates(map[string]any{"autopay": c.Autopay, "autopay_method_id": c.AutopayMethodID}).Error; err != nil {
 		t.Fatal(err)
@@ -62,7 +77,7 @@ func charged(ch *subscriptions.Charges) string {
 	}
 	method := "no method"
 	if ch.Method != nil {
-		method = ch.Method.CardBrand + " ••" + ch.Method.Last4
+		method = cmp.Or(ch.Method.CardBrand, ch.Method.BankName) + " ••" + ch.Method.Last4
 	}
 	out := fmt.Sprintf("%s, %s, %s", ch.Status, method, ch.ChargeOn)
 	if ch.Fixed {
@@ -183,7 +198,8 @@ func TestChangeTurnsChargeItselfOnAndOff(t *testing.T) {
 
 // Autopay charges each invoice on the day its customer chose, the issue date
 // or the due date, unless Settings › Autopay fixes one day for everyone. A
-// method autopay names but can no longer find is no method.
+// method autopay names but can no longer find is no method: it is paused,
+// waiting for another.
 func TestChargesFollowTheirDay(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -196,7 +212,7 @@ func TestChargesFollowTheirDay(t *testing.T) {
 		{"their due date", models.ChargeOnDue, "customer", false, "on, visa ••4242, due"},
 		{"fixed on the issue date", models.ChargeOnDue, "issued", false, "on, visa ••4242, issued, fixed"},
 		{"fixed on the due date", models.ChargeOnIssued, "due", false, "on, visa ••4242, due, fixed"},
-		{"a method lost", models.ChargeOnIssued, "customer", true, "on, no method, issued"},
+		{"a method lost", models.ChargeOnIssued, "customer", true, "paused, no method, issued"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -349,11 +365,11 @@ func TestReadingWhatAutopayChargesThatFails(t *testing.T) {
 		do    call
 		says  string
 	}{
-		{"make", methods, makeOne, "read the methods autopay charges"},
-		{"change", methods, change, "read the methods autopay charges"},
-		{"change to nothing", methods, same, "read the methods autopay charges"},
-		{"get", methods, get, "read the methods autopay charges"},
-		{"list", methods, list, "read the methods autopay charges"},
+		{"make", methods, makeOne, "find the method autopay charges"},
+		{"change", methods, change, "find the method autopay charges"},
+		{"change to nothing", methods, same, "find the method autopay charges"},
+		{"get", methods, get, "find the method autopay charges"},
+		{"list", methods, list, "find the method autopay charges"},
 		{"billing", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"}, billing,
 			"list the customer's subscriptions"},
 	}
@@ -378,6 +394,153 @@ func TestReadingWhatAutopayChargesThatFails(t *testing.T) {
 			})
 			if after := w.snapshot(t); after != before {
 				t.Errorf("the failure changed what was there:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
+}
+
+// banked is a customer whose autopay charges a bank account, with a monthly
+// subscription it charges, which has made today's invoice: declined once, it
+// is tried again in three days, unless Settings keeps autopay from it.
+func banked(t *testing.T) (*world, *models.Customer, models.Subscription) {
+	t.Helper()
+	w := newWorld(t)
+	w.rules.v.Autopay.BankAccounts, w.rules.v.Autopay.RetryDays = true, "3,7,14"
+	w.product(t, "web-care", "Website care", 90000)
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	w.autopayBy(t, harbor, models.PaymentMethod{Kind: models.MethodBankAccount, BankName: "Chase", Last4: "6789"})
+	sub := w.charging(t, harbor, today)
+	w.runDue(t, today)
+	w.autopays(t, w.invoicesOf(t, sub.ID)[0], map[string]any{
+		"autopay_state": models.AutopayRetrying, "autopay_tries": 1, "autopay_first_on": today, "autopay_last_on": today,
+	})
+	return w, harbor, w.sub(t, sub.ID)
+}
+
+// While Settings keeps autopay from the bank account a customer chose, their
+// subscription reads as any whose customer's autopay is paused, waiting for
+// another method: on its page and the list, with no method; Home's next runs
+// count none of its runs as charged; no charge of its runs is to come, for
+// the email before each, for Coming up or for Settings › Server; and the
+// invoice it sent is the customer's to pay, on its page and in the portal,
+// with no try to come, so the subscription is not failing. Once Settings lets
+// autopay charge the account again, all of it is as it was.
+func TestASubscriptionAutopayNoLongerCharges(t *testing.T) {
+	charging := map[string]string{
+		"its page": "on: on, Chase ••6789, issued", "the list": "on, Chase ••6789, issued",
+		"next runs": "2027-01-01: 1, USD 95000, 1 charged", "before a charge": "1", "coming up": "1", "first": "1",
+		"its invoice": "retrying, next 2026-12-11", "the portal": "to charge 2026-12-11", "failing": "1, on its page true",
+	}
+	left := map[string]string{
+		"its page": "paused: paused, no method, issued", "the list": "paused, no method, issued",
+		"next runs": "2027-01-01: 1, USD 95000, 0 charged", "before a charge": "0", "coming up": "0", "first": "0",
+		"its invoice": "stopped, next ", "the portal": "nothing to charge", "failing": "0, on its page false",
+	}
+	tests := []struct {
+		name string
+		// banks are what Settings › Autopay says, one after another, of
+		// charging bank accounts.
+		banks []bool
+		want  map[string]string
+	}{
+		{"the setting on", []bool{true}, charging},
+		{"the setting off", []bool{false}, left},
+		{"off and on again", []bool{false, true}, charging},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, harbor, sub := banked(t)
+			for _, on := range tt.banks {
+				w.rules.v.Autopay.BankAccounts = on
+			}
+			ok := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := map[string]string{"next runs": strings.Join(w.upcoming(t, 1), "; ")}
+
+			one, err := w.svc.Get(t.Context(), sub.ID)
+			ok(err)
+			got["its page"] = one.Autopay + ": " + charged(one.Charges)
+			listed, _, err := w.svc.List(t.Context(), subscriptions.ListOptions{Limit: 10})
+			ok(err)
+			got["the list"] = charged(listed[0].Charges)
+
+			before, err := w.svc.AutopayComing(t.Context(), "2027-01-01")
+			ok(err)
+			coming, err := w.svc.AutopayCharges(t.Context(), today, "2027-01-31")
+			ok(err)
+			first, err := w.svc.AutopayFirst(t.Context())
+			ok(err)
+			got["before a charge"], got["coming up"], got["first"] =
+				strconv.Itoa(len(before)), strconv.Itoa(len(coming)), strconv.Itoa(len(first))
+
+			issued, err := w.svc.Issued(t.Context(), sub, 5)
+			ok(err)
+			got["its invoice"] = issued.Latest[0].AutopayState + ", next " + issued.NextTries[issued.Latest[0].ID]
+			theirs, err := w.svc.PortalOne(t.Context(), *harbor, sub.ID)
+			ok(err)
+			got["the portal"] = "nothing to charge"
+			if theirs.Pending != nil {
+				got["the portal"] = "to charge " + theirs.Pending.On
+			}
+			failing, err := w.svc.Failing(t.Context())
+			ok(err)
+			retrying, err := w.svc.RetryingOf(t.Context(), sub.ID)
+			ok(err)
+			got["failing"] = fmt.Sprintf("%d, on its page %v", failing, retrying != nil)
+
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("it reads\n%v\nwant\n%v", got, tt.want)
+			}
+			if kept := w.invoicesOf(t, sub.ID)[0].AutopayState; kept != models.AutopayRetrying {
+				t.Errorf("its invoice is kept as %q", kept)
+			}
+		})
+	}
+}
+
+// Without the payments, which say what autopay charges now, the invoices a
+// subscription issued read as they are kept.
+func TestItsInvoicesWithoutThePayments(t *testing.T) {
+	w, _, sub := banked(t)
+	svc := subscriptions.New(w.db, w.rules, w.invoices, subscriptions.Options{Now: func() time.Time { return w.clock }},
+		testsupport.Logger())
+	issued, err := svc.Issued(t.Context(), sub, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := issued.Latest[0].AutopayState; got != models.AutopayRetrying {
+		t.Errorf("its invoice reads %q, want %q, as it is kept", got, models.AutopayRetrying)
+	}
+}
+
+// Each reading of a subscription that goes by what autopay charges now fails
+// when that cannot be read, saying so.
+func TestWhatAutopayChargesCannotBeRead(t *testing.T) {
+	reads := map[string]func(w *world, c models.Customer, sub models.Subscription) error{
+		"next runs": func(w *world, _ models.Customer, _ models.Subscription) error {
+			_, err := w.svc.Upcoming(t.Context(), 4)
+			return err
+		},
+		"its invoices": func(w *world, _ models.Customer, sub models.Subscription) error {
+			_, err := w.svc.Issued(t.Context(), sub, 5)
+			return err
+		},
+		"the portal": func(w *world, c models.Customer, sub models.Subscription) error {
+			_, err := w.svc.PortalOne(t.Context(), c, sub.ID)
+			return err
+		},
+	}
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			w, harbor, sub := banked(t)
+			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"})
+			if err := read(w, *harbor, sub); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), "find the method autopay charges") {
+				t.Errorf("got %v, want the failure", err)
 			}
 		})
 	}

@@ -114,7 +114,8 @@ func newWorld(t *testing.T) *world {
 		testsupport.Logger())
 	w.jobs = jobs.New(gdb, jobs.Options{Now: clock}, testsupport.Logger())
 	w.svc = subscriptions.New(gdb, w.rules, w.invoices, subscriptions.Options{
-		Now: clock, Runs: w.jobs, Mailer: sending.Outbox, PortalPage: site, AdminPage: site + "/admin",
+		Now: clock, Runs: w.jobs, Mailer: sending.Outbox, Autopay: w.payments, PortalPage: site,
+		AdminPage: site + "/admin",
 	}, testsupport.Logger())
 	return w
 }

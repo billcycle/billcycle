@@ -258,15 +258,6 @@ func cancelledOf(sub models.Subscription) *cancelledResponse {
 	}
 }
 
-// autopayOf is customer c's autopay, as a subscription's page says why it
-// charges itself or not: on, paused, or off for anything else.
-func autopayOf(c models.Customer) string {
-	if c.AutopayCharges() {
-		return c.Autopay
-	}
-	return models.AutopayOff
-}
-
 // endsOf is how sub ends, as the editor's Ends offers it.
 func endsOf(sub models.Subscription) string {
 	switch {
@@ -288,7 +279,7 @@ func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		StartsOn: sub.StartsOn, NextRunOn: sub.NextRunOn, Ends: endsOf(sub), EndsOn: sub.EndsOn, EndsAfter: sub.EndsAfter,
 		TermsDays: sub.TermsDays, SendItself: sub.SendItself, ChargeItself: sub.ChargeItself, Note: sub.Note,
-		Charges: chargesOf(one.Charges), Autopay: autopayOf(one.Customer), Lines: linesOf(one), Amount: sub.Amount,
+		Charges: chargesOf(one.Charges), Autopay: one.Autopay, Lines: linesOf(one), Amount: sub.Amount,
 		Monthly: sub.Monthly, Next: billingsOf(subsvc.Bills(subsvc.Next(sub, shownRuns), one.Lines)), Runs: sub.Runs,
 		PausedUntil: sub.PausedUntil, PausedBy: sub.PausedBy, Cancelled: cancelledOf(sub), Today: today,
 		CreatedBy: sub.CreatedBy, CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,

@@ -110,6 +110,15 @@ type Mailer interface {
 	Queue(ctx context.Context, tx *gorm.DB, m mailer.Message) error
 }
 
+// Autopay says what autopay charges now (services/payments), which no
+// subscription works out for itself: AutopayMethodsIn is the saved method it
+// charges the invoices of each customer it charges at all, and AutopayStands
+// has invoices read say where it stands with each.
+type Autopay interface {
+	AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs ...models.Customer) (map[uint64]models.PaymentMethod, error)
+	AutopayStands(ctx context.Context, q *gorm.DB, invs ...*models.Invoice) error
+}
+
 // Options configure the service.
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
@@ -119,6 +128,8 @@ type Options struct {
 	// Mailer queues the customer's emails; nil sends none, as though
 	// nobody asked for one.
 	Mailer Mailer
+	// Autopay says what autopay charges now; nil means nothing.
+	Autopay Autopay
 	// PortalPage is the portal's address, which the email telling a
 	// customer their subscription is cancelled opens it at, to keep it;
 	// AdminPage is admin's, which the emails to staff open it at.
@@ -133,6 +144,7 @@ type Service struct {
 	invoices Invoices
 	runs     Runs
 	mailer   Mailer
+	autopay  Autopay
 	now      func() time.Time
 	log      *slog.Logger
 	// portalPage and adminPage are where the emails' links lead from
@@ -147,7 +159,7 @@ func New(gdb *gorm.DB, st Settings, inv Invoices, opts Options, log *slog.Logger
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, invoices: inv, runs: opts.Runs, mailer: opts.Mailer, now: now,
+		db: gdb, settings: st, invoices: inv, runs: opts.Runs, mailer: opts.Mailer, autopay: opts.Autopay, now: now,
 		log: log.With("component", "subscriptions"), portalPage: opts.PortalPage, adminPage: opts.AdminPage,
 	}
 }

@@ -43,8 +43,9 @@ type Day struct {
 // Each run counts at what it bills before tax, as the list's next run does.
 // Autopay charges its invoice, as things stand today, when the run sends the
 // invoice by itself and the subscription charges itself while its customer's
-// autopay is on: a draft is charged only once it is sent, and autopay paused
-// waiting for another method charges nothing.
+// autopay charges a method of theirs (autopayMethods): a draft is charged
+// only once it is sent, and autopay paused, waiting for another method,
+// charges nothing.
 func (s *Service) Upcoming(ctx context.Context, n int) ([]Day, error) {
 	running := []string{models.SubscriptionScheduled, models.SubscriptionActive, models.SubscriptionPaused}
 	var subs []models.Subscription
@@ -53,6 +54,10 @@ func (s *Service) Upcoming(ctx context.Context, n int) ([]Day, error) {
 		return nil, fmt.Errorf("find the subscriptions that run: %w", err)
 	}
 	customers, err := s.customersOf(ctx, subs)
+	if err != nil {
+		return nil, err
+	}
+	methods, err := s.autopayMethods(ctx, s.db, slices.Collect(maps.Values(customers))...)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +80,7 @@ func (s *Service) Upcoming(ctx context.Context, n int) ([]Day, error) {
 			}
 			day.Count++
 			sums[on][sub.Currency] += sub.Amount
-			if sub.SendItself && sub.ChargeItself && c.Autopay == models.AutopayOn {
+			if _, on := methods[c.ID]; on && sub.SendItself && sub.ChargeItself {
 				day.Charged++
 			}
 		}

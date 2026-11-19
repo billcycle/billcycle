@@ -245,6 +245,7 @@ func TestWhatAutopayIsStillToChargeInThePortal(t *testing.T) {
 	w.rules.v.Autopay.RetryDays = "3,7,14"
 	w.product(t, "web-care", "Website care", 90000)
 	harbor := w.customer(t, "Harbor & Pine Dental")
+	w.autopay(t, harbor, models.AutopayOn)
 	care := w.subscribeFor(t, harbor, from(today))
 	daily := w.subscribeFor(t, harbor, every(1, models.EveryDays), from(today), named("Daily backups"))
 	old := w.subscribeFor(t, harbor, every(1, models.EveryDays), from(today), named("Old hosting"))

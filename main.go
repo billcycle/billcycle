@@ -632,7 +632,8 @@ func runContext(ctx context.Context) error {
 	// told of a cancellation or a change asked for, are emailed through the
 	// outbox, with links into the portal and admin.
 	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{
-		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
+		Runs: runs, Mailer: outbox, Autopay: paymentService, PortalPage: cfg.App.PublicURL,
+		AdminPage: cfg.App.PublicURL + ui.AdminPath,
 	}, log)
 	// Archiving a customer ends their subscriptions, in the archive's
 	// transaction; the customers are built before the invoices that read

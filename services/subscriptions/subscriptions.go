@@ -32,13 +32,15 @@ import (
 )
 
 // One is a subscription as it is kept: the subscription, its lines in order,
-// who it bills, the slugs of the products its lines were filled in from, by
-// their IDs, and how autopay pays its invoices, nil while they are emailed to
-// pay.
+// who it bills, where their autopay stands now, on, paused or off
+// (models.Customer.AutopayStatus), the slugs of the products its lines were
+// filled in from, by their IDs, and how autopay pays its invoices, nil while
+// they are emailed to pay.
 type One struct {
 	Subscription models.Subscription
 	Lines        []models.SubscriptionLine
 	Customer     models.Customer
+	Autopay      string
 	Products     map[uint64]string
 	Charges      *Charges
 }

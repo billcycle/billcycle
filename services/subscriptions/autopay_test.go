@@ -185,6 +185,8 @@ func TestAutopayComingThatFails(t *testing.T) {
 			"find the customers the subscriptions bill"},
 		{"their lines", testsupport.Fault{Op: testsupport.Query, Table: "subscription_lines"},
 			"read the subscriptions' lines"},
+		{"what autopay charges", testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"},
+			"find the method autopay charges"},
 		{"what a run comes to", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "find the tax rates"},
 	}
 	for _, tt := range tests {
@@ -667,6 +669,8 @@ func TestAutopayFirstThatFails(t *testing.T) {
 			"find the customers the subscriptions bill"},
 		{"their lines", testsupport.Fault{Op: testsupport.Query, Table: "subscription_lines"},
 			"read the subscriptions' lines"},
+		{"what autopay charges", testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"},
+			"find the method autopay charges"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

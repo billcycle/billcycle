@@ -17,6 +17,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -39,14 +40,14 @@ func (s *Service) AutopayComing(ctx context.Context, on string) ([]payments.Comi
 // it), the soonest charged first, each with that day (ComingCharge.On), for
 // its email a few days before each charge, and for Emails' Coming up
 // (payments.ComingCharges): of each subscription that sends itself and
-// charges itself, whose customer's autopay is on with a method, each run not
-// yet made whose invoice autopay charges on such a day, which is the run's
-// own day for a customer charged on the day an invoice is issued, and the day
-// it is due for one charged on the due date, as the customer chose or
-// Settings › Autopay fixes. A paused one's runs are those from the day it
-// runs again from. Each comes to what its invoice would, worked out today
-// (invoices.WorkRun). A customer archived, or paying in another currency
-// now, is left out, as their runs wait.
+// charges itself, whose customer's autopay charges a method of theirs now
+// (autopayMethods), each run not yet made whose invoice autopay charges on
+// such a day, which is the run's own day for a customer charged on the day an
+// invoice is issued, and the day it is due for one charged on the due date,
+// as the customer chose or Settings › Autopay fixes. A paused one's runs are
+// those from the day it runs again from. Each comes to what its invoice
+// would, worked out today (invoices.WorkRun). A customer archived, or paying
+// in another currency now, is left out, as their runs wait.
 func (s *Service) AutopayCharges(ctx context.Context, from, through string) ([]payments.ComingCharge, error) {
 	var subs []models.Subscription
 	if err := s.db.WithContext(ctx).
@@ -64,11 +65,14 @@ func (s *Service) AutopayCharges(ctx context.Context, from, through string) ([]p
 	if err != nil {
 		return nil, err
 	}
+	methods, err := s.autopayMethods(ctx, s.db, slices.Collect(maps.Values(customers))...)
+	if err != nil {
+		return nil, err
+	}
 	fixed := s.settings.Current().Autopay.ChargeOn
 	for _, sub := range subs {
 		c := customers[sub.CustomerID]
-		if c.ArchivedAt != nil || c.Currency != sub.Currency || c.Autopay != models.AutopayOn ||
-			c.AutopayMethodID == nil {
+		if _, on := methods[c.ID]; !on || c.ArchivedAt != nil || c.Currency != sub.Currency {
 			continue
 		}
 		day, _ := c.AutopayDay(fixed)
@@ -113,7 +117,8 @@ func (s *Service) AutopayCharges(ctx context.Context, from, through string) ([]p
 // issues it or the day it is due, as AutopayComing has it. A run that bills
 // none of the lines, as none has started, makes no invoice, and the next run
 // that bills one is taken, among the next few; "" when none is to come. It
-// takes c's autopay to be on.
+// takes c's autopay to charge a method of theirs now, as the payments, which
+// ask, have found it does.
 func (s *Service) AutopayNext(ctx context.Context, tx *gorm.DB, c models.Customer) (string, error) {
 	var waiting []string
 	if err := tx.WithContext(ctx).Model(&models.Invoice{}).
@@ -204,11 +209,15 @@ func (s *Service) AutopayFirst(ctx context.Context) ([]payments.ComingCharge, er
 	if err != nil {
 		return nil, err
 	}
+	methods, err := s.autopayMethods(ctx, s.db, slices.Collect(maps.Values(customers))...)
+	if err != nil {
+		return nil, err
+	}
 	fixed := s.settings.Current().Autopay.ChargeOn
 	for _, sub := range subs {
 		c := customers[sub.CustomerID]
-		if c.ArchivedAt != nil || c.Currency != sub.Currency || c.Autopay != models.AutopayOn ||
-			c.AutopayMethodID == nil || sub.NextRunOn == nil || pausedForGood(sub) {
+		if _, on := methods[c.ID]; !on || c.ArchivedAt != nil || c.Currency != sub.Currency ||
+			sub.NextRunOn == nil || pausedForGood(sub) {
 			continue
 		}
 		from := *sub.NextRunOn
