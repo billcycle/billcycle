@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"maps"
 	"net/mail"
+	"slices"
 	"strconv"
 	"time"
 
@@ -235,16 +236,18 @@ func (s *Service) RemindDue(ctx context.Context) (int, error) {
 	}
 	listed := s.db.WithContext(ctx).Model(&models.Customer{}).Select("id").
 		Where("archived_at IS NULL AND reminders_off = ?", false)
-	var ids []uint64
-	if err := remindableIn(s.db.WithContext(ctx).Model(&models.Invoice{}), lf).
+	invs, err := s.remindableOf(ctx, s.db.WithContext(ctx).
+		Select("id", "customer_id", "status", "autopay_state", "amount_clearing").
 		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ?",
 			models.InvoiceDue, false, days, today.UTC()).
-		Where("customer_id IN (?)", listed).Order("due_on, id").Pluck("id", &ids).Error; err != nil {
+		Where("customer_id IN (?)", listed).Order("due_on, id"), lf)
+	if err != nil {
 		return 0, fmt.Errorf("find the invoices to remind: %w", err)
 	}
 	reminded := 0
 	var trouble error
-	for _, id := range ids {
+	for _, inv := range invs {
+		id := inv.ID
 		ok, err := s.remind(ctx, id, byDue, today)
 		if ctx.Err() != nil {
 			return reminded, ctx.Err()
@@ -284,8 +287,13 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 			return fmt.Errorf("find the invoice to remind: %w", err)
 		}
 		r, ok := steps[inv.DueOn]
-		if !ok || inv.Status != models.InvoiceDue || inv.RemindersOff || inv.SentAt == nil || !inv.SentAt.Before(today) ||
-			!remindable(s.settings.Current().LateFees, &inv) {
+		if !ok || inv.Status != models.InvoiceDue || inv.RemindersOff || inv.SentAt == nil || !inv.SentAt.Before(today) {
+			return nil
+		}
+		if err := s.autopayStands(ctx, tx, &inv); err != nil {
+			return err
+		}
+		if !remindable(s.settings.Current().LateFees, &inv) {
 			return nil
 		}
 		var c models.Customer
@@ -322,12 +330,15 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 }
 
 // remindable reports whether the daily reminders may go to inv, a due
-// invoice, as Settings › Late fees, l, says. One marked uncollectible after
-// autopay's last try never is, as it is no longer chased. Unless l says
-// otherwise, nor is one autopay is collecting, waiting for the day it charges
-// it or with tries left, whose customer is asked by autopay's own emails; nor
-// one a bank payment towards it is clearing, whose customer paid what they
-// meant to while the bank has yet to say whether it went through.
+// invoice read as autopay stands with it now (autopayStands), as Settings ›
+// Late fees, l, says. One marked uncollectible after autopay's last try never
+// is, as it is no longer chased. Unless l says otherwise, nor is one autopay
+// is collecting, waiting for the day it charges it or with tries left, whose
+// customer is asked by autopay's own emails; nor one a bank payment towards
+// it is clearing, whose customer paid what they meant to while the bank has
+// yet to say whether it went through. One autopay was to charge, whose
+// customer it charges nothing now, is reminded as any other, as nothing else
+// asks them for it.
 func remindable(l settings.LateFees, inv *models.Invoice) bool {
 	switch {
 	case inv.AutopayState == models.AutopayUncollectible:
@@ -339,18 +350,23 @@ func remindable(l settings.LateFees, inv *models.Invoice) bool {
 	}
 }
 
-// remindableIn narrows q, a query of due invoices, to those remindable says
-// the daily reminders may go to, as Settings › Late fees, l, says.
-func remindableIn(q *gorm.DB, l settings.LateFees) *gorm.DB {
-	quiet := []string{models.AutopayUncollectible}
-	if l.SkipAutopay {
-		quiet = models.AutopayQuietStates
-	}
-	q = q.Where("autopay_state NOT IN ?", quiet)
+// remindableOf are the invoices q finds, a query of due ones, that remindable
+// says the daily reminders may go to, as Settings › Late fees, l, says, in
+// q's order. Whether autopay is still collecting one is not in its state
+// alone (autopayStands), so those it may be are read, and left out here.
+func (s *Service) remindableOf(ctx context.Context, q *gorm.DB, l settings.LateFees) ([]models.Invoice, error) {
+	q = q.Where("autopay_state <> ?", models.AutopayUncollectible)
 	if l.SkipClearing {
 		q = q.Where("amount_clearing = ?", 0)
 	}
-	return q
+	var found []models.Invoice
+	if err := q.Find(&found).Error; err != nil {
+		return nil, err
+	}
+	if err := s.autopayStands(ctx, s.db, utils.Pointers(found)...); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(found, func(inv models.Invoice) bool { return !remindable(l, &inv) }), nil
 }
 
 // midnight is when today began where the business is, from which a reminder
@@ -450,7 +466,7 @@ func (s *Service) autopayParams(ctx context.Context, tx *gorm.DB, inv models.Inv
 	if s.payable(inv, c) == nil || inv.AutopayTrying() {
 		return nil, nil
 	}
-	a, err := autopayOf(ctx, tx, c)
+	a, err := s.autopayOf(ctx, tx, c)
 	if err != nil || a == nil {
 		return nil, err
 	}

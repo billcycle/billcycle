@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Statement is the account of the customer whose address name is slug, from
@@ -78,13 +79,16 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		Order("issued_on, id").Find(&sent).Error; err != nil {
 		return nil, fmt.Errorf("read the customer's invoices: %w", err)
 	}
+	if err := s.autopayStands(ctx, s.db, utils.Pointers(sent)...); err != nil {
+		return nil, err
+	}
 	v := s.settings.Current()
 	as := s.sentAs(v, c, c.Currency)
 	st := documents.Statement{
 		Business: as.Business, Customer: as.Customer, Paying: as.Paying, Language: c.Language, Currency: c.Currency,
 		Today: today, From: from,
 	}
-	if st.Autopay, err = autopayOf(ctx, s.db, c); err != nil {
+	if st.Autopay, err = s.autopayOf(ctx, s.db, c); err != nil {
 		return nil, err
 	}
 	ids := make([]uint64, len(sent))
@@ -203,12 +207,14 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 }
 
 // autopayOf is what autopay pays of customer c's account, read through tx,
-// as a statement's note on it says, and a reminder: while c's autopay is on
-// with a method, the method, and how many of c's subscriptions that have not
-// ended it charges; nil while it charges none.
-func autopayOf(ctx context.Context, tx *gorm.DB, c models.Customer) (*documents.StatementAutopay, error) {
-	if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
-		return nil, nil
+// as a statement's note on it says, and a reminder: while it charges a method
+// of c's (autopayCharges), the method, and how many of c's subscriptions that
+// have not ended it charges; nil while it charges none.
+func (s *Service) autopayOf(ctx context.Context, tx *gorm.DB, c models.Customer,
+) (*documents.StatementAutopay, error) {
+	m, err := s.autopayCharges(ctx, tx, c)
+	if err != nil || m == nil {
+		return nil, err
 	}
 	var n int64
 	if err := tx.WithContext(ctx).Model(&models.Subscription{}).
@@ -219,15 +225,7 @@ func autopayOf(ctx context.Context, tx *gorm.DB, c models.Customer) (*documents.
 	if n == 0 {
 		return nil, nil
 	}
-	var m models.PaymentMethod
-	err := tx.WithContext(ctx).Take(&m, *c.AutopayMethodID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("find the method autopay charges: %w", err)
-	}
-	return &documents.StatementAutopay{Method: m, Subscriptions: int(n)}, nil
+	return &documents.StatementAutopay{Method: *m, Subscriptions: int(n)}, nil
 }
 
 // openOn is inv, sent to c and still owed, as a statement's notes tell it:

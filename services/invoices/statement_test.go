@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,7 +217,9 @@ func TestAStatementWithALostDisputeReversed(t *testing.T) {
 // while the customer's autopay is on with a method and charges a
 // subscription of theirs that has not ended, the method and how many it
 // charges. Autopay off, waiting for a method, charging no subscription, or
-// only one ended, or its method gone, pays none of the account.
+// only one ended, or its method gone or left out by Settings, pays none of
+// the account; and while it charges the customer nothing, neither is the
+// invoice it waited to charge said to be one it charges.
 func TestAStatementOfACustomerOnAutopay(t *testing.T) {
 	type arrange func(t *testing.T, w *world, c *models.Customer, m *models.PaymentMethod)
 	charging := func(status string, charges bool) arrange {
@@ -237,25 +240,38 @@ func TestAStatementOfACustomerOnAutopay(t *testing.T) {
 			b(t, w, c, m)
 		}
 	}
+	bank := func(charges bool) arrange {
+		return func(t *testing.T, w *world, _ *models.Customer, m *models.PaymentMethod) {
+			w.rules.v.Autopay.BankAccounts = charges
+			if err := w.db.Model(m).Update("kind", models.MethodBankAccount).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	tests := []struct {
 		name    string
 		arrange arrange
 		autopay string
 		want    int
+		// charges is whether autopay is to charge the invoice it waits for.
+		charges bool
 	}{
-		{"a subscription autopay charges", charging(models.SubscriptionActive, true), models.AutopayOn, 1},
+		{"a subscription autopay charges", charging(models.SubscriptionActive, true), models.AutopayOn, 1, true},
 		{"two, one paused", both(charging(models.SubscriptionActive, true), charging(models.SubscriptionPaused, true)),
-			models.AutopayOn, 2},
-		{"autopay off", charging(models.SubscriptionActive, true), models.AutopayOff, 0},
-		{"autopay waiting for a method", charging(models.SubscriptionActive, true), models.AutopayPaused, 0},
-		{"a subscription autopay does not charge", charging(models.SubscriptionActive, false), models.AutopayOn, 0},
-		{"a subscription ended", charging(models.SubscriptionEnded, true), models.AutopayOn, 0},
+			models.AutopayOn, 2, true},
+		{"a bank account", both(charging(models.SubscriptionActive, true), bank(true)), models.AutopayOn, 1, true},
+		{"a bank account Settings leaves out", both(charging(models.SubscriptionActive, true), bank(false)),
+			models.AutopayOn, 0, false},
+		{"autopay off", charging(models.SubscriptionActive, true), models.AutopayOff, 0, false},
+		{"autopay waiting for a method", charging(models.SubscriptionActive, true), models.AutopayPaused, 0, false},
+		{"a subscription autopay does not charge", charging(models.SubscriptionActive, false), models.AutopayOn, 0, true},
+		{"a subscription ended", charging(models.SubscriptionEnded, true), models.AutopayOn, 0, true},
 		{"the method gone", both(charging(models.SubscriptionActive, true),
 			func(t *testing.T, w *world, _ *models.Customer, m *models.PaymentMethod) {
 				if err := w.db.Delete(m).Error; err != nil {
 					t.Fatal(err)
 				}
-			}), models.AutopayOn, 0},
+			}), models.AutopayOn, 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -312,14 +328,17 @@ func TestAStatementOfACustomerOnAutopay(t *testing.T) {
 				lines[0].Last4 != "4242" || !lines[0].Autopay {
 				t.Errorf("the payments are %+v", lines)
 			}
-			var charged []string
+			var charged, want []string
 			for _, o := range st.Open {
 				if o.Autopay {
 					charged = append(charged, o.Number)
 				}
 			}
-			if len(charged) != 1 || charged[0] != *sent[1].Number {
-				t.Errorf("autopay is to charge %q, want %s", charged, *sent[1].Number)
+			if tt.charges {
+				want = append(want, *sent[1].Number)
+			}
+			if !slices.Equal(charged, want) {
+				t.Errorf("autopay is to charge %q, want %q", charged, want)
 			}
 		})
 	}
@@ -338,19 +357,7 @@ func TestAStatementOfAutopayTheDatabaseFails(t *testing.T) {
 		t.Run(c.says, func(t *testing.T) {
 			w := newWorld(t)
 			customer := w.account(t)
-			if err := w.db.Create(&models.Subscription{
-				CustomerID: customer.ID, Name: "Website care", Status: models.SubscriptionActive,
-				Currency: customer.Currency, EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1,
-				StartsOn: "2027-01-01", TermsDays: 30, SendItself: true, ChargeItself: true, Amount: 90000,
-				Monthly: 90000, CreatedBy: "Sam Ortiz", CreatedAt: w.clock, UpdatedAt: w.clock,
-			}).Error; err != nil {
-				t.Fatal(err)
-			}
-			id := uint64(1)
-			if err := w.db.Model(customer).Updates(map[string]any{"autopay": models.AutopayOn, "autopay_method_id": id}).
-				Error; err != nil {
-				t.Fatal(err)
-			}
+			w.onAutopay(t, customer)
 			testsupport.Fail(t, w.db, c.fault)
 			if _, err := w.svc.Statement(t.Context(), customer.Slug, ""); !errors.Is(err, testsupport.ErrInjected) ||
 				!strings.Contains(err.Error(), c.says) {

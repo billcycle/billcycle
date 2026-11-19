@@ -65,13 +65,14 @@ func (s *Service) underRule(v settings.Values, inv *models.Invoice, c models.Cus
 	}
 }
 
-// feeable reports whether a late fee may be added to inv on today, whatever
-// its rule says of the day: it is due and overdue, was not left out of late
-// fees, and nothing else is collecting it. That is autopay, with tries left,
-// whose customer its own emails ask; or a bank payment clearing towards it,
-// whose customer paid what they meant to while the bank has yet to say
-// whether it went through. Nor is one autopay marked uncollectible after its
-// last try, which is no longer chased.
+// feeable reports whether a late fee may be added to inv, read as autopay
+// stands with it now (autopayStands), on today, whatever its rule says of the
+// day: it is due and overdue, was not left out of late fees, and nothing else
+// is collecting it. That is autopay, with tries left, whose customer its own
+// emails ask; or a bank payment clearing towards it, whose customer paid what
+// they meant to while the bank has yet to say whether it went through. Nor is
+// one autopay marked uncollectible after its last try, which is no longer
+// chased.
 func feeable(inv *models.Invoice, today string) bool {
 	return inv.IsOverdue(today) && !inv.LateFeesOff && inv.AmountClearing == 0 &&
 		!slices.Contains(models.AutopayQuietStates, inv.AutopayState)
@@ -123,14 +124,17 @@ func (s *Service) feesDue(ctx context.Context, today string) ([]uint64, error) {
 	listed := s.db.WithContext(ctx).Model(&models.Customer{}).Select("id").
 		Where("archived_at IS NULL AND late_fees_off = ?", false)
 	var overdue []models.Invoice
-	if err := s.db.WithContext(ctx).Select("id", "status", "due_on", "sent_as").
-		Where("status = ? AND late_fees_off = ? AND due_on < ? AND amount_clearing = ? AND autopay_state NOT IN ?",
-			models.InvoiceDue, false, today, 0, models.AutopayQuietStates).
+	if err := s.db.WithContext(ctx).Select("id", "customer_id", "status", "due_on", "sent_as", "autopay_state").
+		Where("status = ? AND late_fees_off = ? AND due_on < ? AND amount_clearing = ? AND autopay_state <> ?",
+			models.InvoiceDue, false, today, 0, models.AutopayUncollectible).
 		Where("customer_id IN (?)", listed).Order("due_on, id").Find(&overdue).Error; err != nil {
 		return nil, fmt.Errorf("find the overdue invoices: %w", err)
 	}
+	if err := s.autopayStands(ctx, s.db, utils.Pointers(overdue)...); err != nil {
+		return nil, err
+	}
 	overdue = slices.DeleteFunc(overdue, func(inv models.Invoice) bool {
-		return inv.SentAs == nil || inv.SentAs.LateFee == nil
+		return inv.SentAs == nil || inv.SentAs.LateFee == nil || !feeable(&inv, today)
 	})
 	ids := make([]uint64, len(overdue))
 	for i, inv := range overdue {
@@ -170,6 +174,9 @@ func (s *Service) addFee(ctx context.Context, id uint64, today string) (bool, er
 		}
 		if err != nil {
 			return fmt.Errorf("find the invoice to add a late fee to: %w", err)
+		}
+		if err := s.autopayStands(ctx, tx, &inv); err != nil {
+			return err
 		}
 		v := s.settings.Current()
 		if !v.LateFees.AddFees || !feeable(&inv, today) {

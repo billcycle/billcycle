@@ -35,8 +35,9 @@ type NextFee struct {
 	Amount int64
 }
 
-// nextFee is the late fee inv, sent to c, takes next if it stays unpaid, by
-// the rule it was sent under, as things stand: nil when none is to come.
+// nextFee is the late fee inv, sent to c and read as autopay stands with it
+// now (autopayStands), takes next if it stays unpaid, by the rule it was sent
+// under, as things stand: nil when none is to come.
 // fees are all of inv's fees, those removed too, the first added first, from
 // which its day is worked out (models.Invoice.NextLateFee).
 //

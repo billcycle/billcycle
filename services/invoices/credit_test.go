@@ -180,7 +180,8 @@ func TestSendingAnInvoiceAccountCreditPaysInFull(t *testing.T) {
 	w.vermont(t)
 	w.product(t, "design-day", "Design, one day", 120000, false)
 	both := []string{models.MethodCard, models.MethodBankAccount}
-	pay := w.credit(t, invoices.Options{Paying: &paysOnline{now: &models.SentPaying{Methods: both, FeeRate: 3000}}})
+	pay := w.credit(t, invoices.Options{
+		Paying: &paysOnline{Service: w.payments, now: &models.SentPaying{Methods: both, FeeRate: 3000}}})
 	c := w.fields(t)
 	credited(t, pay, c, 300000, "2026-12-01")
 	d := w.make(t, redesign(c))

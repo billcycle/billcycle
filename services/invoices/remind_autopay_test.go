@@ -29,18 +29,13 @@ import (
 // leave it.
 func (w *world) onAutopay(t *testing.T, c *models.Customer) {
 	t.Helper()
-	m := models.PaymentMethod{
-		CustomerID: c.ID, Provider: "stripe", ProviderMethod: "pm_" + c.Slug, ProviderCustomer: "cus_" + c.Slug,
-		Kind: models.MethodCard, CardBrand: "visa", Last4: "4242", ExpMonth: 8, ExpYear: 2028, SavedBy: c.Contact,
-		CreatedAt: w.clock,
-	}
-	if err := w.db.Create(&m).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := w.db.Model(c).Updates(map[string]any{"autopay": models.AutopayOn, "autopay_method_id": m.ID}).
-		Error; err != nil {
-		t.Fatal(err)
-	}
+	w.charges(t, c, models.MethodCard, models.ChargeOnIssued)
+	w.subscribe(t, c)
+}
+
+// subscribe gives c a subscription to Website care that charges itself.
+func (w *world) subscribe(t *testing.T, c *models.Customer) {
+	t.Helper()
 	if err := w.db.Create(&models.Subscription{
 		CustomerID: c.ID, Name: "Website care", Status: models.SubscriptionActive, Currency: c.Currency,
 		EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1, StartsOn: "2027-01-01", TermsDays: 30,
@@ -56,33 +51,39 @@ func (w *world) onAutopay(t *testing.T, c *models.Customer) {
 // says pays the subscription, as the drawing's does, while the invoice can
 // be paid online and is not one autopay is to charge; the email Coming up
 // opens says so too. The overdue email after the due date does not, nor
-// does a reminder while autopay is off.
+// does a reminder while autopay is off, or while Settings keeps autopay from
+// the bank account they chose.
 func TestARemindersSaysWhatAutopayPays(t *testing.T) {
+	const card, bank = models.MethodCard, models.MethodBankAccount
 	tests := []struct {
-		name    string
-		autopay bool
+		name string
+		// charges is the kind autopay charges, "" for a customer not on
+		// autopay.
+		charges string
 		trying  bool
 		online  bool
 		want    any
 	}{
-		{"on autopay", true, false, true, "Visa ••4242"},
-		{"an invoice autopay is to charge", true, true, true, nil},
-		{"nothing payable online", true, false, false, nil},
-		{"autopay off", false, false, true, nil},
+		{"on autopay", card, false, true, "Visa ••4242"},
+		{"an invoice autopay is to charge", card, true, true, nil},
+		{"nothing payable online", card, false, false, nil},
+		{"autopay off", "", false, true, nil},
+		{"a bank account Settings leaves out", bank, false, true, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := reminding(t)
 			w.rules.v.LateFees.SkipAutopay = false
-			online := &paysOnline{}
+			online := &paysOnline{Service: w.payments}
 			if tt.online {
 				online.now = &models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 3000}
 			}
 			w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
 				invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
 			c := w.fields(t)
-			if tt.autopay {
-				w.onAutopay(t, c)
+			if tt.charges != "" {
+				w.charges(t, c, tt.charges, models.ChargeOnIssued)
+				w.subscribe(t, c)
 			}
 			soon := w.owing(t, c, "Due in three days", "2026-12-11", []string{"billing@kestrel.example"})
 			late := w.owing(t, c, "Three days late", "2026-12-05", []string{"billing@kestrel.example"})
@@ -114,7 +115,8 @@ func TestARemindersSaysWhatAutopayPays(t *testing.T) {
 // A reminder that cannot read what autopay pays is not sent.
 func TestARemindThatCannotReadAutopay(t *testing.T) {
 	w := reminding(t)
-	online := &paysOnline{now: &models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}}}
+	online := &paysOnline{Service: w.payments,
+		now: &models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}}}
 	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
 		invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
 	c := w.fields(t)

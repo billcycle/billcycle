@@ -35,6 +35,7 @@ import (
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -61,6 +62,8 @@ type world struct {
 	rules    *rules
 	svc      *subscriptions.Service
 	invoices *invoices.Service
+	// payments say what autopay charges now, as they do for main's.
+	payments *payments.Service
 	jobs     *jobs.Runs
 	// keys seal what each email queued is written with, as the outbox does.
 	keys *secrets.Secrets
@@ -99,12 +102,16 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
 	sending := invoices.Sending{
-		Counters: counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger()),
-		Links:    links.New(gdb, keys, site, clock, nil), Documents: docs, Outbox: mail.NewOutbox(keys, renderer, clock),
-		Words: renderer, Customers: customers.New(gdb, w.rules, customers.Options{Now: clock}, testsupport.Logger()),
+		Counters: counts, Links: links.New(gdb, keys, site, clock, nil), Documents: docs,
+		Outbox: mail.NewOutbox(keys, renderer, clock),
+		Words:  renderer, Customers: customers.New(gdb, w.rules, customers.Options{Now: clock}, testsupport.Logger()),
 	}
-	w.invoices = invoices.New(gdb, w.rules, tx, sending, invoices.Options{Now: clock}, testsupport.Logger())
+	w.payments = payments.New(gdb, w.rules, counts, payments.Receipts{}, payments.Options{Now: clock},
+		testsupport.Logger())
+	w.invoices = invoices.New(gdb, w.rules, tx, sending, invoices.Options{Now: clock, Paying: w.payments},
+		testsupport.Logger())
 	w.jobs = jobs.New(gdb, jobs.Options{Now: clock}, testsupport.Logger())
 	w.svc = subscriptions.New(gdb, w.rules, w.invoices, subscriptions.Options{
 		Now: clock, Runs: w.jobs, Mailer: sending.Outbox, PortalPage: site, AdminPage: site + "/admin",

@@ -79,9 +79,17 @@ func (w *world) clearing(t *testing.T, s *invoices.Sent, amount int64) {
 	}
 }
 
-// autopayAt has autopay at state with s's invoice, as charging it leaves it.
+// autopayAt has autopay at state with s's invoice, as charging it leaves it,
+// its customer's autopay on with a saved card if it was not on before.
 func (w *world) autopayAt(t *testing.T, s *invoices.Sent, state string) {
 	t.Helper()
+	var c models.Customer
+	if err := w.db.Take(&c, s.Invoice.CustomerID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if c.Autopay != models.AutopayOn {
+		w.charges(t, &c, models.MethodCard, models.ChargeOnIssued)
+	}
 	if err := w.db.Model(&s.Invoice).Update("autopay_state", state).Error; err != nil {
 		t.Fatal(err)
 	}

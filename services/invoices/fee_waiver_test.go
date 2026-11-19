@@ -34,7 +34,7 @@ func TestAWaivedCustomersInvoicesSayNoFee(t *testing.T) {
 	ways := []string{models.MethodCard, models.MethodPayPal, models.MethodBankAccount}
 	fees := &models.SentPaying{Site: "billing.example", Methods: ways, FeeRate: 3000, FeeFixed: 30, PayPalFeeRate: 3500}
 	none := &models.SentPaying{Site: "billing.example", Methods: ways}
-	online := &paysOnline{now: fees}
+	online := &paysOnline{Service: w.payments, now: fees}
 	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
 		invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
 	w.vermont(t)

@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -83,6 +84,9 @@ type world struct {
 	sending  invoices.Sending
 	svc      *invoices.Service
 	keys     *secrets.Secrets
+	// payments say what autopay charges now, as they do for main's; with no
+	// provider, they offer no way to pay online.
+	payments *payments.Service
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
 }
@@ -115,7 +119,10 @@ func newWorld(t *testing.T) *world {
 		Counters: w.counters, Links: w.links, Documents: docs, Outbox: mail.NewOutbox(keys, renderer, clock),
 		Words: renderer, Customers: customers.New(gdb, w.rules, customers.Options{Now: clock}, testsupport.Logger()),
 	}
-	w.svc = invoices.New(gdb, w.rules, w.taxes, w.sending, invoices.Options{Now: clock}, testsupport.Logger())
+	w.payments = payments.New(gdb, w.rules, w.counters, payments.Receipts{}, payments.Options{Now: clock},
+		testsupport.Logger())
+	w.svc = invoices.New(gdb, w.rules, w.taxes, w.sending, invoices.Options{Now: clock, Paying: w.payments},
+		testsupport.Logger())
 	return w
 }
 
