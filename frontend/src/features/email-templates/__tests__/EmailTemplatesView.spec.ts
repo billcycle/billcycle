@@ -74,7 +74,7 @@ describe("Settings › Email templates", () => {
     const [customers, staff] = w.findAll("section.card");
     expect(customers!.get(".bc-sec-head h2").text()).toBe("Emails customers get");
     expect(customers!.get(".bc-sec-head p").text()).toBe(
-      "26 emails. Each one's HTML is yours to change, with one version for each language a customer can be offered (English). A customer gets the one in their language; until a version is changed, BillCycle's own is sent.",
+      "27 emails. Each one's HTML is yours to change, with one version for each language a customer can be offered (English). A customer gets the one in their language; until a version is changed, BillCycle's own is sent.",
     );
     expect(rows(w, 0)).toEqual([
       [
@@ -102,6 +102,10 @@ describe("Settings › Email templates", () => {
       ["Link to turn on autopay", "When staff send the customer a link to turn autopay on · Not sent yet"],
       ["Payment method asked for", "When staff ask the customer to add a payment method · Not sent yet"],
       ["PayPal account removed", "When the PayPal account autopay charges is removed in PayPal · Not sent yet"],
+      [
+        "Autopay paused",
+        "The morning after Settings stops autopay charging the customer's bank account or PayPal account · Not sent yet",
+      ],
       ["Subscription cancelled", "When the customer cancels a subscription · Last sent Dec 4, 7:12 PM"],
       ["Subscription run skipped", "When staff skip a run and ask for the customer to be told · Not sent yet"],
       ["Subscription ended", "When staff end a subscription and ask for the customer to be told · Not sent yet"],
@@ -145,7 +149,7 @@ describe("Settings › Email templates", () => {
   it("says when a template no longer works, as BillCycle's own goes out in its place, and a staff email edited", async () => {
     const list = drawn();
     list.items[2] = { ...list.items[2]!, edited: [{ ...samEdited, broken: "html, line 3: no {{invoice.gone}}" }] };
-    list.items[31] = { ...list.items[31]!, edited: [samEdited] };
+    list.items[32] = { ...list.items[32]!, edited: [samEdited] };
     const w = await open({ "GET /admin/email-templates": list });
     expect(rows(w, 0)[2]).toEqual([
       "Overdue reminder Edited",

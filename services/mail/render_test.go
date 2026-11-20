@@ -77,6 +77,14 @@ var samples = map[string]map[string]any{
 		},
 		"methods": "https://billing.fjord.example/payment-methods",
 	},
+	TemplateAutopayPaused: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "why": "bank_account", "method": "Chase ••6789",
+		"currency": "USD", "invoices": []map[string]any{
+			{"number": "INV-2027-0002", "amount": "$269.10", "due": "Jan 31, 2027"},
+			{"number": "INV-2027-0007", "amount": "$40.00", "due": "Feb 6, 2027"},
+		},
+		"methods": "https://billing.fjord.example/payment-methods",
+	},
 	TemplateAutopayStopped: {
 		"customer": "Harbor & Pine Dental", "number": "INV-2026-0434", "amount": "$1,250.00",
 		"reason": "Your card has insufficient funds.", "tried": []string{"Dec 8", "Dec 11", "Dec 15", "Dec 22"},
@@ -2464,6 +2472,29 @@ func TestAutopayEmails(t *testing.T) {
 			"Autopay is paused: your PayPal account was removed",
 			[]string{"Autopay is paused until you choose another method for it."},
 			[]string{"Until then"}},
+		{"bank accounts autopay charges no more", TemplateAutopayPaused, samples[TemplateAutopayPaused],
+			"Autopay is paused: please choose another method",
+			[]string{"Autopay is paused.", "Hi Dana,", "Fjord Works no longer charges bank accounts by autopay, so it " +
+				"won't charge Chase ••6789. Autopay is paused until you choose another method for it.",
+				"Until then, these invoices wait for you to pay them:", "INV-2027-0002", "$269.10, due Jan 31, 2027",
+				"INV-2027-0007", "$40.00, due Feb 6, 2027", "Choose another for autopay",
+				"https://billing.fjord.example/payment-methods", "autopay paid its subscription invoices."},
+			[]string{"removed"}},
+		{"PayPal accounts autopay charges no more, with one invoice waiting", TemplateAutopayPaused,
+			with(TemplateAutopayPaused, map[string]any{"why": "paypal", "method": "PayPal (dana@harborpine.example)",
+				"first": "", "invoices": []any{
+					map[string]any{"number": "INV-2027-0002", "amount": "$269.10", "due": "Jan 31, 2027"},
+				}}),
+			"Autopay is paused: please choose another method",
+			[]string{"Hello,", "Fjord Works no longer charges PayPal accounts by autopay, so it won't charge " +
+				"PayPal (dana@harborpine.example).", "Until then, this invoice waits for you to pay it:"},
+			[]string{"these invoices", "bank accounts"}},
+		{"a method that can't pay the currency, with nothing waiting", TemplateAutopayPaused,
+			with(TemplateAutopayPaused, map[string]any{"why": "currency", "currency": "CAD", "invoices": []any{}}),
+			"Autopay is paused: please choose another method",
+			[]string{"Chase ••6789 can't pay invoices in CAD, which Fjord Works bills you in now, so autopay won't charge " +
+				"it. Autopay is paused until you choose another method for it."},
+			[]string{"Until then", "no longer charges"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

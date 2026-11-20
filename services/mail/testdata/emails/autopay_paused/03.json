@@ -1,0 +1,12 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "currency": "CAD",
+  "customer": "Harbor & Pine Dental",
+  "first": "Dana",
+  "invoices": [],
+  "method": "Chase ••6789",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "why": "currency"
+ }
+}

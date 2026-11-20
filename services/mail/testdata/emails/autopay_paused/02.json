@@ -1,0 +1,18 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "currency": "USD",
+  "customer": "Blue Heron Inn",
+  "first": "",
+  "invoices": [
+   {
+    "amount": "$269.10",
+    "due": "Jan 31, 2027",
+    "number": "INV-2027-0002"
+   }
+  ],
+  "method": "PayPal (stay@blueheroninn.example)",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "why": "paypal"
+ }
+}

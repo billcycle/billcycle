@@ -89,9 +89,14 @@
     "approve": "Your bank wants you to approve this payment yourself.",
     "approve_paypal": "PayPal wants you to approve this payment yourself."
   },
-  "autopay_removed": {
-    "wait": "Until then, these invoices wait for you to pay them:",
-    "waits": "Until then, this invoice waits for you to pay it:"
+  "autopay_paused": {
+    "bank_account": "{business} no longer charges bank accounts by autopay, so it won't charge {method}.",
+    "paypal": "{business} no longer charges PayPal accounts by autopay, so it won't charge {method}.",
+    "currency": "{method} can't pay invoices in {currency}, which {business} bills you in now, so autopay won't charge it."
+  },
+  "left_to_pay": {
+    "one": "Until then, this invoice waits for you to pay it:",
+    "several": "Until then, these invoices wait for you to pay them:"
   },
   "quote": {
     "message": "{greeting}\n\nHere is our quote {number}.",
@@ -110,6 +115,7 @@
     "autopay": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay pays its subscription invoices.",
     "account_owner": "You get this because you are the account owner for {customer} with {business}, at {host}.",
     "autopay_removed": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay paid its subscription invoices with that PayPal account.",
+    "autopay_paused": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay paid its subscription invoices.",
     "subscription": "You get this because you are a billing contact for {customer}, which has a subscription with {business}, at {host}.",
     "subscription_ended": "You get this because you are a billing contact for {customer}, which had a subscription with {business}, at {host}.",
     "subscription_cancelled": "You get this because you are a billing contact for {customer}, whose subscription with {business}, at {host}, was cancelled.",

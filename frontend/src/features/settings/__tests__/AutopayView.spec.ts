@@ -882,7 +882,7 @@ describe("Settings › Autopay & retries", () => {
     // Turned off, it says so before it is saved; turned on again, there is nothing to say.
     await row(w, "Bank accounts").get("input").setValue(false);
     expect(said().text()).toBe(
-      "3 customers' autopay charges a bank account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then.",
+      "3 customers' autopay charges a bank account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then. They are emailed the next morning.",
     );
     expect(said().classes()).toContain("text-warning-emphasis");
     expect(said().find("i.bi-exclamation-triangle-fill").exists()).toBe(true);

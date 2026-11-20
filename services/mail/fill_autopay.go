@@ -27,6 +27,7 @@ var autopayFills = map[string]fillFunc{
 	TemplateAutopayNewCard: fillAutopayNewCard,
 	TemplateMethodRequest:  fillMethodRequest,
 	TemplateAutopayRemoved: fillAutopayRemoved,
+	TemplateAutopayPaused:  fillAutopayPaused,
 	TemplateAutopayStopped: fillAutopayStopped,
 }
 
@@ -155,6 +156,23 @@ func fillMethodRequest(f *fill) {
 
 func fillAutopayRemoved(f *fill) {
 	f.copyText("autopay.paypal_email", "email", "customer.methods_url", "methods")
+	f.leftToPay()
+	f.why("why.autopay_removed")
+}
+
+func fillAutopayPaused(f *fill) {
+	f.copyText("autopay.method", "method", "customer.methods_url", "methods")
+	business, _ := f.v["business.name"].(string)
+	f.set("autopay.paused_why", f.c.t("autopay_paused."+f.text("why"), "business", business, "method", f.text("method"),
+		"currency", f.text("currency")))
+	f.leftToPay()
+	f.why("why.autopay_paused")
+}
+
+// leftToPay lists the invoices autopay would have charged, which wait for the
+// customer to pay now that it is paused, with the words over them; both are
+// nothing when none waits.
+func (f *fill) leftToPay() {
 	var invoices []map[string]any
 	switch l := f.p["invoices"].(type) {
 	case []map[string]any:
@@ -177,11 +195,10 @@ func fillAutopayRemoved(f *fill) {
 	case 0:
 		f.set("autopay.waiting", "")
 	case 1:
-		f.set("autopay.waiting", f.c.t("autopay_removed.waits"))
+		f.set("autopay.waiting", f.c.t("left_to_pay.one"))
 	default:
-		f.set("autopay.waiting", f.c.t("autopay_removed.wait"))
+		f.set("autopay.waiting", f.c.t("left_to_pay.several"))
 	}
-	f.why("why.autopay_removed")
 }
 
 func fillAutopayStopped(f *fill) {

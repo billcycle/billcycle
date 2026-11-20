@@ -4,6 +4,7 @@
   "autopay_link": "Turn on autopay for {{subscription.name}}",
   "autopay_new_card": "{{#autopay.approve}}Please pay invoice {{invoice.number}}{{/autopay.approve}}{{^autopay.approve}}Please update the {{autopay.what}} autopay charges{{/autopay.approve}}",
   "autopay_on": "{{#autopay.moved}}Autopay now charges {{autopay.method}}{{/autopay.moved}}{{#autopay.day_changed}}Autopay now charges {{#autopay.on_due}}on each invoice's due date{{/autopay.on_due}}{{^autopay.on_due}}on the day each invoice is issued{{/autopay.on_due}}{{/autopay.day_changed}}{{#autopay.turned_on}}Autopay is on for your subscription{{/autopay.turned_on}}",
+  "autopay_paused": "Autopay is paused: please choose another method",
   "autopay_removed": "Autopay is paused: your PayPal account was removed",
   "autopay_stopped": "Autopay stopped for {{customer.name}}",
   "bank_returned": "Your bank payment was returned",

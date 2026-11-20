@@ -300,11 +300,11 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 		{"before: the invoices", fault(testsupport.Query, "invoices", 1), "before",
 			"find the invoices autopay charges on 2026-12-08"},
 		{"before: the invoice", fault(testsupport.Query, "invoices", 2), "before", "find invoice"},
-		{"before: its customer", fault(testsupport.Query, "customers", 0), "before", "find the customer of invoice"},
-		{"before: its method", fault(testsupport.Query, "payment_methods", 0), "before", "find the method"},
+		{"before: its customer", fault(testsupport.Query, "customers", 1), "before", "find the customer of invoice"},
+		{"before: its method", fault(testsupport.Query, "payment_methods", 1), "before", "find the method"},
 		{"before: its link", fault(testsupport.Create, "document_links", 0), "before", "link"},
 		{"before: its email", fault(testsupport.Create, "emails", 0), "before", "email"},
-		{"before: the run's customer", fault(testsupport.Query, "customers", 1), "before", "find customer"},
+		{"before: the run's customer", fault(testsupport.Query, "customers", 2), "before", "find customer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
