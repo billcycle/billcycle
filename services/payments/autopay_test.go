@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -655,64 +656,80 @@ func TestEveryAutopayStatementThatFails(t *testing.T) {
 	}
 }
 
-// Settings › Autopay & retries says how many customers autopay charges on
-// each day now: the day each chose while each chooses, and the day an Admin
-// fixes for everyone while one is fixed, though each choice is kept. Only
-// customers on the lists whose autopay is on are counted: not one whose
-// autopay is paused or off, nor one taken off the lists.
-func TestCountingTheCustomersByTheDayAutopayChargesThem(t *testing.T) {
-	w := newWorld(t)
-	count := func(t *testing.T, fixed string, want payments.ChargeDays) {
+// Settings says how many customers autopay charges now: on each day, the one
+// each chose while each chooses, and the one an Admin fixes for everyone
+// while one is fixed, though each choice is kept; and to a bank account and
+// to a PayPal account. Only customers on the lists whom autopay charges are
+// counted: not one whose autopay is paused or off, whose method is gone, or
+// whose method Settings keeps it from, nor one taken off the lists.
+func TestCountingTheCustomersAutopayCharges(t *testing.T) {
+	p := savingPal(t)
+	p.rules.v.Autopay.BankAccounts = true
+	count := func(t *testing.T, want payments.AutopayCounts) {
 		t.Helper()
-		w.rules.v.Autopay.ChargeOn = fixed
-		if got, err := w.svc.ChargeDaysNow(t.Context()); err != nil || got != want {
-			t.Fatalf("ChargeDaysNow = %+v, %v; want %+v", got, err, want)
+		if got, err := p.svc.AutopayCounts(t.Context()); err != nil || got != want {
+			t.Fatalf("AutopayCounts = %+v, %v; want %+v", got, err, want)
 		}
 	}
-	count(t, "customer", payments.ChargeDays{})
-	for i, c := range []struct {
-		autopay, day string
-		archived     bool
+	count(t, payments.AutopayCounts{})
+	issued, due := models.ChargeOnIssued, models.ChargeOnDue
+	for i, x := range []struct {
+		autopay, day, kind, currency string
+		archived                     bool
 	}{
-		{models.AutopayOn, models.ChargeOnIssued, false},
-		{models.AutopayOn, models.ChargeOnDue, false},
-		{models.AutopayOn, models.ChargeOnDue, false},
-		{models.AutopayPaused, models.ChargeOnDue, false},
-		{models.AutopayOff, models.ChargeOnIssued, false},
-		{models.AutopayOn, models.ChargeOnDue, true},
+		{models.AutopayOn, issued, models.MethodCard, "USD", false},
+		{models.AutopayOn, due, models.MethodCard, "EUR", false},
+		{models.AutopayOn, due, models.MethodBankAccount, "USD", false},
+		{models.AutopayOn, issued, models.MethodBankAccount, "", false},
+		{models.AutopayOn, due, models.MethodPayPal, "USD", false},
+		// Not one of these.
+		{models.AutopayOn, issued, models.MethodBankAccount, "EUR", false},
+		{models.AutopayOn, issued, models.MethodPayPal, "HUF", false},
+		{models.AutopayOn, issued, "", "USD", false},
+		{models.AutopayPaused, due, models.MethodCard, "USD", false},
+		{models.AutopayOff, issued, models.MethodPayPal, "USD", false},
+		{models.AutopayOn, due, models.MethodBankAccount, "USD", true},
 	} {
-		x := w.customer(t, fmt.Sprintf("Customer %d", i+1), "USD")
-		set := map[string]any{"autopay": c.autopay, "autopay_charge_on": c.day}
-		if c.archived {
-			set["archived_at"] = w.clock
+		c := p.customer(t, fmt.Sprintf("Customer %d", i+1), "USD")
+		set := map[string]any{"autopay": x.autopay, "autopay_charge_on": x.day, "currency": x.currency}
+		if x.kind != "" {
+			m := models.PaymentMethod{CustomerID: c.ID, Provider: "stand-in", ProviderMethod: fmt.Sprintf("pm_%d", i+1),
+				Kind: x.kind, SavedBy: c.Name, CreatedAt: p.clock}
+			if err := p.db.Create(&m).Error; err != nil {
+				t.Fatal(err)
+			}
+			set["autopay_method_id"] = m.ID
 		}
-		if err := w.db.Model(&models.Customer{}).Where("id = ?", x.ID).Updates(set).Error; err != nil {
-			t.Fatal(err)
+		if x.archived {
+			set["archived_at"] = p.clock
 		}
+		p.setAutopay(t, c, set)
 	}
 	tests := []struct {
-		name  string
-		fixed string
-		want  payments.ChargeDays
+		name string
+		set  func(v *settings.Values)
+		want payments.AutopayCounts
 	}{
-		{"each chooses", "customer", payments.ChargeDays{Issued: 1, Due: 2}},
-		{"nothing fixed, as each chooses", "", payments.ChargeDays{Issued: 1, Due: 2}},
-		{"fixed on the issue date", models.ChargeOnIssued, payments.ChargeDays{Issued: 3}},
-		{"fixed on the due date", models.ChargeOnDue, payments.ChargeDays{Due: 3}},
+		{"as each chose", func(*settings.Values) {}, payments.AutopayCounts{Issued: 2, Due: 3, Banks: 2, PayPal: 1}},
+		{"nothing fixed, as each chose", func(v *settings.Values) { v.Autopay.ChargeOn = "" },
+			payments.AutopayCounts{Issued: 2, Due: 3, Banks: 2, PayPal: 1}},
+		{"fixed on the issue date", func(v *settings.Values) { v.Autopay.ChargeOn = issued },
+			payments.AutopayCounts{Issued: 5, Banks: 2, PayPal: 1}},
+		{"fixed on the due date", func(v *settings.Values) { v.Autopay.ChargeOn = due },
+			payments.AutopayCounts{Due: 5, Banks: 2, PayPal: 1}},
+		{"kept from bank accounts", func(v *settings.Values) { v.Autopay.BankAccounts = false },
+			payments.AutopayCounts{Issued: 1, Due: 2, PayPal: 1}},
+		{"kept from PayPal accounts", func(v *settings.Values) { v.Payments.PayPalSaving = false },
+			payments.AutopayCounts{Issued: 2, Due: 2, Banks: 2}},
+		{"with PayPal not offered", func(v *settings.Values) { v.Payments.OfferPayPal = false },
+			payments.AutopayCounts{Issued: 2, Due: 2, Banks: 2}},
 	}
+	saved := p.rules.v
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) { count(t, tt.fixed, tt.want) })
+		t.Run(tt.name, func(t *testing.T) {
+			p.rules.v = saved
+			tt.set(&p.rules.v)
+			count(t, tt.want)
+		})
 	}
-
-	t.Run("failing", func(t *testing.T) {
-		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "customers"})
-		_, err := w.svc.ChargeDaysNow(t.Context())
-		if !errors.Is(err, testsupport.ErrInjected) ||
-			!strings.Contains(err.Error(), "count the customers autopay charges on each day") {
-			t.Fatalf("got %v, want the failure", err)
-		}
-		if _, ok := apierr.As(err); ok {
-			t.Errorf("the failure %v reads as the client's fault", err)
-		}
-	})
 }

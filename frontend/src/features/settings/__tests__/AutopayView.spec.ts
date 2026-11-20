@@ -122,6 +122,7 @@ function settings(
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: lastCode,
     charge_days: { issued: 19, due: 0 },
+    bank_autopay: 0,
   };
 }
 
@@ -852,6 +853,54 @@ describe("Settings › Autopay & retries", () => {
     many.unmount();
     const unread = await open({ "GET /admin/settings": { ...settings(), charge_days: null } });
     expect(row(unread, "When to charge").find("[data-test=charge-now]").exists()).toBe(false);
+  });
+
+  it("says how many customers' autopay charges a bank account, and what turning that off does to them", async () => {
+    const off = settings({ bank_accounts: { value: false, changed: now } });
+    const w = await open({
+      "GET /admin/settings": { ...settings(), bank_autopay: 3 },
+      [SAVE]: () => json({ changed: ["bank_accounts"], cleared: [], settings: { ...off, bank_autopay: 0 } }),
+    });
+    const said = () => row(w, "Bank accounts").get("[data-test=autopay-now]");
+    expect(said().text()).toBe("3 customers' autopay charges a bank account now.");
+    expect(said().classes()).toContain("text-body-secondary");
+    expect(said().find("i").exists()).toBe(false);
+
+    // Turned off, it says so before it is saved; turned on again, there is nothing to say.
+    await row(w, "Bank accounts").get("input").setValue(false);
+    expect(said().text()).toBe(
+      "3 customers' autopay charges a bank account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then.",
+    );
+    expect(said().classes()).toContain("text-warning-emphasis");
+    expect(said().find("i.bi-exclamation-triangle-fill").exists()).toBe(true);
+    await row(w, "Bank accounts").get("input").setValue(true);
+    expect(said().classes()).toContain("text-body-secondary");
+
+    await row(w, "Bank accounts").get("input").setValue(false);
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ bank_accounts: false });
+    expect(said().text()).toBe("No customer's autopay charges a bank account now.");
+    expect(said().classes()).toContain("text-body-secondary");
+    w.unmount();
+
+    // One customer is one, and many are written as numbers are; with none, turning it off does nothing to anyone; and
+    // a count never read is left out.
+    for (const [n, line] of [
+      [1, "1 customer's autopay charges a bank account now."],
+      [1200, "1,200 customers' autopay charges a bank account now."],
+    ] as const) {
+      const some = await open({ "GET /admin/settings": { ...settings(), bank_autopay: n } });
+      expect(row(some, "Bank accounts").get("[data-test=autopay-now]").text()).toBe(line);
+      some.unmount();
+    }
+    const none = await open();
+    await row(none, "Bank accounts").get("input").setValue(false);
+    expect(row(none, "Bank accounts").get("[data-test=autopay-now]").text()).toBe(
+      "No customer's autopay charges a bank account now.",
+    );
+    none.unmount();
+    const unread = await open({ "GET /admin/settings": { ...settings(), bank_autopay: null } });
+    expect(row(unread, "Bank accounts").find("[data-test=autopay-now]").exists()).toBe(false);
   });
 
   it("says when no saved card ends in the next two months", async () => {

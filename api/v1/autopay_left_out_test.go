@@ -66,14 +66,7 @@ func onAutopayEverywhere(t *testing.T, kind string) *autopaid {
 		t.Fatal(err)
 	}
 	p.customer = c.ID
-	a.chargesCard(t, c.ID)
-	if kind != models.MethodCard {
-		if err := a.db.Model(&models.PaymentMethod{}).Where("customer_id = ?", c.ID).Updates(map[string]any{
-			"kind": kind, "card_brand": "", "exp_month": 0, "exp_year": 0,
-		}).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
+	a.charges(t, c.ID, kind)
 	if err := a.db.Create(&models.PaymentMethod{
 		CustomerID: c.ID, Provider: devpay.Name, ProviderMethod: "pm_besides", ProviderCustomer: "cus_written",
 		Kind: models.MethodCard, CardBrand: "mastercard", Last4: "4444", ExpMonth: 12, ExpYear: 2030,

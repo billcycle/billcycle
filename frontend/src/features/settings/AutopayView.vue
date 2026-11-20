@@ -12,6 +12,7 @@ import { usePageToasts } from "@/composables/usePageToasts";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
 import type { ExpiringCard, Setting, Value } from "@/features/settings/api";
+import AutopayNow from "@/features/settings/components/AutopayNow.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
@@ -36,6 +37,9 @@ import { todayIn } from "@/utils/zones";
 // they are BillCycle's own again. While each customer chooses, they are the words of a customer who starts on the issue
 // date. While customers can save a PayPal account, as the server says they can in the business's currency, the words
 // name one, and PayPal's fee beside the card's.
+//
+// Under Charge bank accounts too is how many customers' autopay charges one now, and, once it is turned off but not
+// saved yet, what saving it does to them (AutopayNow).
 //
 // PayPal accounts are charged whenever customers can save one, which Payments decides (Saved PayPal accounts), so the
 // row has nothing to change: it says so, how many customers' autopay charges one now, and, before PayPal is connected,
@@ -455,6 +459,11 @@ async function submit(): Promise<void> {
               />
               <label class="form-check-label" :for="ids.banks">{{ t("autopaySettings.banksSwitch") }}</label>
             </div>
+            <AutopayNow
+              kind="bank_account"
+              :n="form.bankAutopay.value"
+              :stops="!banks && form.isDirty('bank_accounts')"
+            />
           </SettingRow>
           <SettingRow :title="t('autopaySettings.paypal')" :help="palHelp" data-test="paypal-accounts">
             <span v-if="!form.paypal.value?.ready" class="text-body-secondary">{{

@@ -7885,6 +7885,16 @@ export const en = {
     banksHelp:
       "A bank charge takes about four business days to clear, and the invoice shows it as clearing until then.",
     banksSwitch: "Charge bank accounts too",
+    // Under Charge bank accounts too, and under Let customers save a PayPal account in Payments, how many customers'
+    // autopay charges one now; and, once that is turned off but not saved yet, what saving it does to them.
+    now: {
+      bank_account:
+        "No customer's autopay charges a bank account now. | {n} customer's autopay charges a bank account now. | {n} customers' autopay charges a bank account now.",
+      paypal:
+        "No customer's autopay charges a PayPal account now. | {n} customer's autopay charges a PayPal account now. | {n} customers' autopay charges a PayPal account now.",
+    },
+    nowStops:
+      "Once you save, it waits for them to choose another method, and they pay their invoices by hand until then.",
     // PayPal accounts: "Charged", then "Customers save one when Payments allows it · 2 customers now", Payments a link
     // to its page; before PayPal is connected, that it waits for it.
     paypal: "PayPal accounts",

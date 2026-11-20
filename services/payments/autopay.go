@@ -304,51 +304,54 @@ func (s *Service) agreementWords(c models.Customer, m *models.PaymentMethod, kin
 	})
 }
 
-// OnPayPal counts the customers on the lists whose autopay charges a PayPal
-// account now, which Settings › Autopay & retries says under its PayPal
-// accounts.
-func (s *Service) OnPayPal(ctx context.Context) (int64, error) {
-	var n int64
-	if err := s.db.WithContext(ctx).Model(&models.Customer{}).
-		Joins("JOIN payment_methods ON payment_methods.id = customers.autopay_method_id").
-		Where("customers.autopay = ? AND customers.archived_at IS NULL AND payment_methods.kind = ?",
-			models.AutopayOn, models.MethodPayPal).
-		Count(&n).Error; err != nil {
-		return 0, fmt.Errorf("count the customers autopay charges a PayPal account: %w", err)
-	}
-	return n, nil
+// AutopayCounts are how many customers on the lists autopay charges now, as
+// Settings says beside what would change it: on the issue date of their
+// invoices and on the due date (Issued, Due), the day each chose or the one
+// Settings › Autopay fixes for everyone; and how many of them pay with a
+// bank account and with a PayPal account (Banks, PayPal), whose autopay
+// waits for another method once Settings keeps it from theirs.
+type AutopayCounts struct {
+	Issued, Due   int64
+	Banks, PayPal int64
 }
 
-// ChargeDays is how many customers on the lists autopay charges on each day
-// now, which Settings › Autopay & retries says under When to charge: on the
-// issue date, and on the due date.
-type ChargeDays struct {
-	Issued, Due int64
-}
-
-// ChargeDaysNow counts the customers on the lists whose autopay is on by the
-// day it charges their invoices now: the one each chose, or, while an Admin
-// fixes one for everyone, that one, though each choice is kept. One whose
-// autopay is paused is charged on no day until it has another method, as
-// the PayPal accounts' count leaves it out (OnPayPal).
-func (s *Service) ChargeDaysNow(ctx context.Context) (ChargeDays, error) {
+// AutopayCounts counts the customers on the lists autopay charges now. One
+// whose autopay is paused is counted nowhere, as it charges them on no day,
+// and nothing, until they choose another method, whether that is stored or
+// Settings keeps autopay from the method they chose (AutopayMethods).
+func (s *Service) AutopayCounts(ctx context.Context) (AutopayCounts, error) {
 	var rows []struct {
-		Chosen string
-		N      int64
+		Chosen   string
+		Currency string
+		Kind     string
+		N        int64
 	}
-	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Select("autopay_charge_on AS chosen, COUNT(*) AS n").
-		Where("autopay = ? AND archived_at IS NULL", models.AutopayOn).
-		Group("autopay_charge_on").Scan(&rows).Error; err != nil {
-		return ChargeDays{}, fmt.Errorf("count the customers autopay charges on each day: %w", err)
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).
+		Select("customers.autopay_charge_on AS chosen, customers.currency AS currency, payment_methods.kind AS kind, "+
+			"COUNT(*) AS n").
+		Joins("JOIN payment_methods ON payment_methods.id = customers.autopay_method_id AND "+
+			"payment_methods.customer_id = customers.id").
+		Where("customers.autopay = ? AND customers.archived_at IS NULL", models.AutopayOn).
+		Group("customers.autopay_charge_on, customers.currency, payment_methods.kind").Scan(&rows).Error; err != nil {
+		return AutopayCounts{}, fmt.Errorf("count the customers autopay charges: %w", err)
 	}
 	fixed := s.settings.Current().Autopay.ChargeOn
-	var out ChargeDays
+	var out AutopayCounts
 	for _, r := range rows {
-		c := models.Customer{AutopayChargeOn: r.Chosen}
+		c := models.Customer{Currency: r.Currency, AutopayChargeOn: r.Chosen}
+		if !s.autopayCharges(c, r.Kind) {
+			continue
+		}
 		if day, _ := c.AutopayDay(fixed); day == models.ChargeOnDue {
 			out.Due += r.N
 		} else {
 			out.Issued += r.N
+		}
+		switch r.Kind {
+		case models.MethodBankAccount:
+			out.Banks += r.N
+		case models.MethodPayPal:
+			out.PayPal += r.N
 		}
 	}
 	return out, nil

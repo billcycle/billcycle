@@ -112,10 +112,19 @@ func (a *api) kestrelTurnsOnAutopay(t *testing.T) methodBody {
 // that asks nothing of how it was turned on.
 func (a *api) chargesCard(t *testing.T, id uint64) {
 	t.Helper()
+	a.charges(t, id, models.MethodCard)
+}
+
+// charges is chargesCard with a saved method of kind: a Visa, or a bank
+// account or a PayPal account.
+func (a *api) charges(t *testing.T, id uint64, kind string) {
+	t.Helper()
 	m := models.PaymentMethod{
-		CustomerID: id, Provider: "stripe", ProviderMethod: "pm_written", ProviderCustomer: "cus_written",
-		Kind: models.MethodCard, CardBrand: "visa", Last4: "4242", ExpMonth: 12, ExpYear: 2030, SavedBy: "Nora Fields",
-		CreatedAt: time.Now().UTC(),
+		CustomerID: id, Provider: "stripe", ProviderMethod: fmt.Sprintf("pm_written_%d", id),
+		ProviderCustomer: "cus_written", Kind: kind, Last4: "4242", SavedBy: "Nora Fields", CreatedAt: time.Now().UTC(),
+	}
+	if kind == models.MethodCard {
+		m.CardBrand, m.ExpMonth, m.ExpYear = "visa", 12, 2030
 	}
 	if err := a.db.Create(&m).Error; err != nil {
 		t.Fatal(err)

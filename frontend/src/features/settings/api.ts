@@ -66,6 +66,9 @@ export interface Settings {
   // How many customers autopay charges on each day now, which Autopay & retries says under When to charge; null after a
   // save that could not count them.
   charge_days: ChargeDays | null;
+  // How many customers' autopay charges a bank account now, which Autopay & retries says under the switch that lets
+  // it, as it says of PayPal accounts (PayPalInfo.autopay); null after a save that could not count them.
+  bank_autopay: number | null;
   // The late fees added this year, and the invoice Late fees works its rule out on.
   late_fee_figures: LateFeeFigures;
   // Where the pictures Branding names are served.

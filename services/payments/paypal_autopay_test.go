@@ -296,31 +296,10 @@ func (p *palWorld) autopaidByPayPal(t *testing.T, payer string) (models.PaymentM
 	return m, p.reread(t, inv)
 }
 
-// Settings counts the customers whose autopay charges a PayPal account now:
-// not one whose autopay is paused, nor one taken off the lists. Customers can
-// save one while Payments allows it, and not in a currency PayPal is not
-// offered in.
-func TestCountingTheCustomersAutopayChargesAPayPalAccount(t *testing.T) {
+// Customers can save a PayPal account while Payments allows it, and not in a
+// currency PayPal is not offered in.
+func TestWhoCanSaveAPayPalAccount(t *testing.T) {
 	p := savingPal(t)
-	count := func(want int64) {
-		t.Helper()
-		if n, err := p.svc.OnPayPal(t.Context()); err != nil || n != want {
-			t.Fatalf("OnPayPal = %d, %v; want %d", n, err, want)
-		}
-	}
-	count(0)
-	p.autopaidByPayPal(t, stay)
-	count(1)
-	for _, change := range []map[string]any{
-		{"autopay": models.AutopayPaused},
-		{"autopay": models.AutopayOn, "archived_at": p.clock},
-	} {
-		if err := p.db.Model(&models.Customer{}).Where("id = ?", p.harbor.ID).Updates(change).Error; err != nil {
-			t.Fatal(err)
-		}
-		count(0)
-	}
-
 	if !p.svc.SavesPayPal("USD") || p.svc.SavesPayPal("HUF") {
 		t.Fatal("PayPal accounts are saved in the wrong currencies")
 	}

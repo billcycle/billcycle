@@ -95,6 +95,9 @@ export interface SettingsForm {
   // chargeDays is how many customers autopay charges on each day now, as the server last said (Settings › Autopay &
   // retries); null until the settings have been read.
   chargeDays: ComputedRef<ChargeDays | null>;
+  // bankAutopay is how many customers' autopay charges a bank account now, as the server last said (Settings › Autopay
+  // & retries); null until the settings have been read.
+  bankAutopay: ComputedRef<number | null>;
   // lateFeeFigures are the late fees added this year, and the invoice the rule is worked out on, as the server last
   // said (Settings › Late fees); null until the settings have been read.
   lateFeeFigures: ComputedRef<LateFeeFigures | null>;
@@ -256,8 +259,10 @@ export function useSettingsForm(section: SectionName): SettingsForm {
         pictures: pictures ?? view.value?.pictures ?? { logo: "", logo_dark: "", icon: "" },
         // Null after a save is the last code used unread, or none ever: either way, the page keeps what it had.
         last_code: rest.last_code ?? view.value?.last_code ?? null,
-        // So is a count of the customers autopay charges on each day that a save could not read.
+        // So are the counts of the customers autopay charges, on each day and to a bank account, that a save could not
+        // read.
         charge_days: rest.charge_days ?? view.value?.charge_days ?? null,
+        bank_autopay: rest.bank_autopay ?? view.value?.bank_autopay ?? null,
         // A count of PayPal's payments, or of the customers autopay charges a PayPal account, that a save could not
         // read is null too, and the page keeps the one it had.
         paypal: {
@@ -307,6 +312,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     expiring: computed(() => view.value?.expiring ?? []),
     lastCode: computed(() => view.value?.last_code ?? null),
     chargeDays: computed(() => view.value?.charge_days ?? null),
+    bankAutopay: computed(() => view.value?.bank_autopay ?? null),
     lateFeeFigures: computed(() => view.value?.late_fee_figures ?? null),
     pictures: computed(() => view.value?.pictures ?? null),
     cleared,

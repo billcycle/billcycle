@@ -79,6 +79,7 @@ function view(values: Record<string, Value> = {}, pictures: Pictures = none): Se
     late_fee_figures: { count: 0, totals: [], example: null },
     last_code: null,
     charge_days: { issued: 0, due: 0 },
+    bank_autopay: 0,
     pictures,
   };
 }
