@@ -38,9 +38,10 @@ func (p *palWorld) morning(t *testing.T, svc *payments.Service, want int) {
 
 // The contact of a customer whose autopay Settings pauses, or the currency
 // they are billed in, is emailed so by the next morning's pass: why, what it
-// charged, which invoices wait for them to pay, and where to choose another
-// method. They are told once, however many mornings it stays paused, and
-// again only when it is paused again after charging them meanwhile.
+// charged, which invoices wait for them to pay, but none a bank payment is
+// clearing for all of, and where to choose another method. They are told
+// once, however many mornings it stays paused, and again only when it is
+// paused again after charging them meanwhile.
 func TestACustomerIsToldTheirAutopayIsPaused(t *testing.T) {
 	tests := []struct {
 		name, kind            string
@@ -61,6 +62,12 @@ func TestACustomerIsToldTheirAutopayIsPaused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p := savingPal(t)
 			_, inv := p.chargesKind(t, tt.kind)
+			clears := p.invoice(t, p.harbor, "INV-2026-0499", 40000, "2027-01-20")
+			if err := p.db.Model(&clears).Updates(map[string]any{
+				"autopay_state": models.AutopayWaiting, "autopay_on": "2027-01-20", "amount_clearing": 40000,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
 			p.morning(t, p.svc, 0)
 
 			tt.charge(t, p, false)
