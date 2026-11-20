@@ -466,6 +466,19 @@ describe("Settings › Autopay & retries", () => {
     );
   });
 
+  it("says PayPal accounts are not charged while customers can save none, unless one billed otherwise has one", async () => {
+    const pal = { ready: true, saving: false, autopay: 0 };
+    const w = await open({ "GET /admin/settings": settings({}, true, [], null, pal) });
+    const paypal = row(w, "PayPal accounts");
+    expect(paypal.get(".d-inline-flex").text()).toBe("Not charged");
+    expect(paypal.find(".text-success").exists()).toBe(false);
+    expect(paypal.get(".small").text()).toBe("Customers save one when Payments allows it · 0 customers now");
+    w.unmount();
+
+    const other = await open({ "GET /admin/settings": settings({}, true, [], null, { ...pal, autopay: 1 }) });
+    expect(row(other, "PayPal accounts").get(".d-inline-flex").text()).toBe("Charged");
+  });
+
   it("says PayPal accounts are charged once PayPal is connected, following Payments, with how many autopay charges", async () => {
     const pal = { ready: true, saving: true, autopay: 2 };
     const w = await open({

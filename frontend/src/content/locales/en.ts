@@ -7941,8 +7941,9 @@ export const en = {
     },
     nowStops:
       "Once you save, it waits for them to choose another method, and they pay their invoices by hand until then.",
-    // PayPal accounts: "Charged", then "Customers save one when Payments allows it · 2 customers now", Payments a link
-    // to its page; before PayPal is connected, that it waits for it.
+    // PayPal accounts: "Charged", or "Not charged" while Payments lets nobody save one, then "Customers save one when
+    // Payments allows it · 2 customers now", Payments a link to its page; before PayPal is connected, that it waits for
+    // it.
     paypal: "PayPal accounts",
     paypalHelp:
       "A saved PayPal account is charged through PayPal, at once, as a card is, with PayPal's {fee} fee. If the customer removes {business} in their PayPal settings, autopay pauses and they are emailed.",
@@ -7951,6 +7952,7 @@ export const en = {
     yourBusiness: "your business",
     paypalWaits: "Once PayPal is connected",
     charged: "Charged",
+    notCharged: "Not charged",
     paypalSaved: "Customers save one when {payments} allows it",
     payments: "Payments",
     paypalNow: "{n} customers now | {n} customer now | {n} customers now",
