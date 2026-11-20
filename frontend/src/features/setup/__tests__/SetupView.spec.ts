@@ -151,6 +151,7 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
     charge_days: { issued: 0, due: 0 },
+    bank_autopay: 0,
   };
 }
 const named = () => settings({ name: "Harbor & Pine", email: "sam@harborpine.example" });

@@ -559,6 +559,9 @@ func runContext(ctx context.Context) error {
 		MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
 		Site: cfg.App.PublicSite(), Limits: limits, Runs: runs, Codes: keys,
 	}, log)
+	// The portal, built before the customers it invites and so before the
+	// payments, asks them whose autopay is on.
+	portalService.AutopayWith(paymentService)
 	// The stand-ins send their events to the payments, as Stripe and PayPal
 	// send their own to the webhook address: signed, and taken in as any
 	// provider's are.
@@ -632,7 +635,8 @@ func runContext(ctx context.Context) error {
 	// told of a cancellation or a change asked for, are emailed through the
 	// outbox, with links into the portal and admin.
 	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{
-		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
+		Runs: runs, Mailer: outbox, Autopay: paymentService, PortalPage: cfg.App.PublicURL,
+		AdminPage: cfg.App.PublicURL + ui.AdminPath,
 	}, log)
 	// Archiving a customer ends their subscriptions, in the archive's
 	// transaction; the customers are built before the invoices that read
@@ -669,7 +673,8 @@ func runContext(ctx context.Context) error {
 	// drawn as its email attaches it, what the lists show beside a record
 	// worked out as they work it out, and kept a day.
 	exportService = exports.New(gdb, store, exports.Sources{
-		Documents: drawers, Words: documentService, Customers: customerService, Subscriptions: subscriptionService,
+		Documents: drawers, Words: documentService, Customers: customerService, Autopay: paymentService,
+		Subscriptions: subscriptionService,
 	}, exports.Options{Version: cfg.App.Version}, log)
 
 	// The trail of who did what, which every service above writes to and

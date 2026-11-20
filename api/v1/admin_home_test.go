@@ -377,7 +377,9 @@ func TestHomeOnANormalDay(t *testing.T) {
 
 	// Autopay declined the invoice not yet due twice, three days ago and
 	// today, and tries again a week after the first, by the retry days
-	// Settings sets at first. That is written in too.
+	// Settings sets at first. That is written in too, with the card it
+	// charges.
+	a.chargesCard(t, p.CustomerID)
 	if err := a.db.Model(&models.Invoice{}).Where("id = ?", due.ID).Updates(map[string]any{
 		"autopay_state": models.AutopayRetrying, "autopay_tries": 2,
 		"autopay_first_on": today.AddDate(0, 0, -3).Format(time.DateOnly), "autopay_last_on": today.Format(time.DateOnly),

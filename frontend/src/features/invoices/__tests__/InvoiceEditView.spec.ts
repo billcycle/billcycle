@@ -2037,6 +2037,16 @@ describe("the editor's Autopay card", () => {
     );
   });
 
+  it("names no way while autopay is kept from the one it charged, as another like it would not do", async () => {
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: { ...draft, autopay: true },
+      [HARBOR_AUTOPAY]: staffAutopay({ status: "paused", method: null, left_out: "bank_account" }),
+    });
+    expect(body().text()).toBe(
+      "Autopay is paused for Harbor & Pine Dental until they choose another method: they pay this invoice from the email or the portal.",
+    );
+  });
+
   it("keeps the draft's tick as it is while the customer's autopay cannot be read, and says why", async () => {
     await open("/invoices/drafts/4", {
       [`GET ${DRAFT}`]: { ...draft, autopay: true },

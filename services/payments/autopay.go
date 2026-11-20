@@ -70,7 +70,8 @@ type AutopayChoice struct {
 
 // Autopay is a customer's autopay, as the portal shows it.
 type Autopay struct {
-	// Status is one of the models' Autopay states.
+	// Status is one of the models' Autopay states, as autopay stands now
+	// (models.Customer.AutopayStatus).
 	Status string
 	// Method is the saved card, bank account or PayPal account it charges,
 	// nil while it is off or paused.
@@ -106,12 +107,22 @@ type Autopay struct {
 	EmailBefore int
 	Retries     []int
 	EmailFailed bool
-	// GaveUp is why it waits while it is paused: the number of the invoice
-	// whose last try was declined, when that paused it, and "" when the
-	// method it charged was taken away, as it is while autopay is on or off.
-	// The portal and staff's pages of the customer say which.
-	GaveUp string
+	// GaveUp and LeftOut are why it waits while it is paused, which the
+	// portal and staff's pages of the customer say. GaveUp is the number of
+	// the invoice whose last try was declined, when that paused it. LeftOut
+	// is what keeps autopay from the method they chose, when that pauses it,
+	// though the method stays saved: its kind, models.MethodBankAccount or
+	// models.MethodPayPal, which Settings leaves out; or LeftOutCurrency.
+	// Both are "" when the method it charged was taken away, and while
+	// autopay is on or off.
+	GaveUp  string
+	LeftOut string
 }
+
+// LeftOutCurrency is Autopay.LeftOut while the method a customer chose can't
+// pay the currency they are billed in now, whatever Settings lets autopay
+// charge.
+const LeftOutCurrency = "currency"
 
 // AutopayOf is customer c's autopay, as the portal shows it.
 func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, error) {
@@ -122,28 +133,33 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 	if err != nil {
 		return nil, err
 	}
+	charged, err := s.chargedNow(ctx, s.db, c)
+	if err != nil {
+		return nil, err
+	}
+	now := charged[c.ID]
 	day, fixed := s.chargeDay(c)
 	set := s.settings.Current().Autopay
 	out := &Autopay{
-		Status: c.Autopay, ChargeOn: day, Fixed: fixed, Methods: []models.PaymentMethod{},
+		Status: c.AutopayStatus(now.method != nil), Method: now.method,
+		ChargeOn: day, Fixed: fixed, Methods: []models.PaymentMethod{},
 		Offer: s.savable(c, s.currencyOf(c)), Words: map[string]map[string]string{},
 		Retries: append([]int{}, set.Retries()...), EmailFailed: set.EmailFailed,
 	}
 	if set.EmailBefore {
 		out.EmailBefore = set.EmailBeforeDays
 	}
-	if out.Status != models.AutopayOn && out.Status != models.AutopayPaused {
-		out.Status = models.AutopayOff
-	}
-	if out.Status == models.AutopayPaused {
+	switch {
+	case now.leftOut != nil && !paysIn(now.leftOut.Kind, s.currencyOf(c)):
+		out.LeftOut = LeftOutCurrency
+	case now.leftOut != nil:
+		out.LeftOut = now.leftOut.Kind
+	case c.Autopay == models.AutopayPaused:
 		if out.GaveUp, err = s.gaveUpAt(ctx, c.ID); err != nil {
 			return nil, err
 		}
 	}
-	for i, m := range saved {
-		if c.AutopayMethodID != nil && m.ID == *c.AutopayMethodID {
-			out.Method = &saved[i]
-		}
+	for _, m := range saved {
 		if s.autopayCharges(c, m.Kind) {
 			out.Methods = append(out.Methods, m)
 		}
@@ -171,7 +187,7 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 	for _, kind := range []string{models.MethodCard, models.MethodBankAccount, models.MethodPayPal, methodEither} {
 		words(kind, nil, kind)
 	}
-	if c.Autopay == models.AutopayOn {
+	if out.Status == models.AutopayOn {
 		var a models.AutopayAgreement
 		err := s.db.WithContext(ctx).Where("customer_id = ? AND ended_at IS NULL", c.ID).Order("id DESC").
 			Limit(1).Find(&a).Error
@@ -229,7 +245,9 @@ func (s *Service) chargeDay(c models.Customer) (string, bool) {
 // the bank account can pay what c owes, in US dollars; and a PayPal account
 // while PayPal takes payments, Settings › Payments offers it for what c owes
 // and lets customers save one. Turning saving off stops autopay charging
-// the accounts saved, which stay listed, to pay with by hand.
+// the accounts saved, which stay listed, to pay with by hand. A customer
+// whose autopay charges a method of a kind it may no longer is paused until
+// it may again, or they choose another (chargedNow).
 func (s *Service) autopayCharges(c models.Customer, kind string) bool {
 	cur := s.settings.Current()
 	switch kind {
@@ -286,51 +304,54 @@ func (s *Service) agreementWords(c models.Customer, m *models.PaymentMethod, kin
 	})
 }
 
-// OnPayPal counts the customers on the lists whose autopay charges a PayPal
-// account now, which Settings › Autopay & retries says under its PayPal
-// accounts.
-func (s *Service) OnPayPal(ctx context.Context) (int64, error) {
-	var n int64
-	if err := s.db.WithContext(ctx).Model(&models.Customer{}).
-		Joins("JOIN payment_methods ON payment_methods.id = customers.autopay_method_id").
-		Where("customers.autopay = ? AND customers.archived_at IS NULL AND payment_methods.kind = ?",
-			models.AutopayOn, models.MethodPayPal).
-		Count(&n).Error; err != nil {
-		return 0, fmt.Errorf("count the customers autopay charges a PayPal account: %w", err)
-	}
-	return n, nil
+// AutopayCounts are how many customers on the lists autopay charges now, as
+// Settings says beside what would change it: on the issue date of their
+// invoices and on the due date (Issued, Due), the day each chose or the one
+// Settings › Autopay fixes for everyone; and how many of them pay with a
+// bank account and with a PayPal account (Banks, PayPal), whose autopay
+// waits for another method once Settings keeps it from theirs.
+type AutopayCounts struct {
+	Issued, Due   int64
+	Banks, PayPal int64
 }
 
-// ChargeDays is how many customers on the lists autopay charges on each day
-// now, which Settings › Autopay & retries says under When to charge: on the
-// issue date, and on the due date.
-type ChargeDays struct {
-	Issued, Due int64
-}
-
-// ChargeDaysNow counts the customers on the lists whose autopay is on by the
-// day it charges their invoices now: the one each chose, or, while an Admin
-// fixes one for everyone, that one, though each choice is kept. One whose
-// autopay is paused is charged on no day until it has another method, as
-// the PayPal accounts' count leaves it out (OnPayPal).
-func (s *Service) ChargeDaysNow(ctx context.Context) (ChargeDays, error) {
+// AutopayCounts counts the customers on the lists autopay charges now. One
+// whose autopay is paused is counted nowhere, as it charges them on no day,
+// and nothing, until they choose another method, whether that is stored or
+// Settings keeps autopay from the method they chose (AutopayMethods).
+func (s *Service) AutopayCounts(ctx context.Context) (AutopayCounts, error) {
 	var rows []struct {
-		Chosen string
-		N      int64
+		Chosen   string
+		Currency string
+		Kind     string
+		N        int64
 	}
-	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Select("autopay_charge_on AS chosen, COUNT(*) AS n").
-		Where("autopay = ? AND archived_at IS NULL", models.AutopayOn).
-		Group("autopay_charge_on").Scan(&rows).Error; err != nil {
-		return ChargeDays{}, fmt.Errorf("count the customers autopay charges on each day: %w", err)
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).
+		Select("customers.autopay_charge_on AS chosen, customers.currency AS currency, payment_methods.kind AS kind, "+
+			"COUNT(*) AS n").
+		Joins("JOIN payment_methods ON payment_methods.id = customers.autopay_method_id AND "+
+			"payment_methods.customer_id = customers.id").
+		Where("customers.autopay = ? AND customers.archived_at IS NULL", models.AutopayOn).
+		Group("customers.autopay_charge_on, customers.currency, payment_methods.kind").Scan(&rows).Error; err != nil {
+		return AutopayCounts{}, fmt.Errorf("count the customers autopay charges: %w", err)
 	}
 	fixed := s.settings.Current().Autopay.ChargeOn
-	var out ChargeDays
+	var out AutopayCounts
 	for _, r := range rows {
-		c := models.Customer{AutopayChargeOn: r.Chosen}
+		c := models.Customer{Currency: r.Currency, AutopayChargeOn: r.Chosen}
+		if !s.autopayCharges(c, r.Kind) {
+			continue
+		}
 		if day, _ := c.AutopayDay(fixed); day == models.ChargeOnDue {
 			out.Due += r.N
 		} else {
 			out.Issued += r.N
+		}
+		switch r.Kind {
+		case models.MethodBankAccount:
+			out.Banks += r.N
+		case models.MethodPayPal:
+			out.PayPal += r.N
 		}
 	}
 	return out, nil
@@ -406,14 +427,21 @@ func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, custom
 		Find(&was).Error; err != nil {
 		return fmt.Errorf("read customer %d's autopay agreement: %w", c.ID, err)
 	}
-	if c.Autopay == models.AutopayOn && was.ID != 0 && was.MethodID == m.ID && was.ChargeOn == day &&
-		was.Words == shown {
+	charged, err := s.AutopayMethodsIn(ctx, tx, c)
+	if err != nil {
+		return err
+	}
+	// Autopay that charges nothing now is turned on, whether it was off or
+	// paused, as the customer is told it was; one that does is moved, or has
+	// its day changed.
+	from, on := charged[c.ID]
+	if on && was.ID != 0 && was.MethodID == m.ID && was.ChargeOn == day && was.Words == shown {
 		return nil
 	}
 	action := ActionAutopayOn
 	switch {
-	case c.Autopay != models.AutopayOn:
-	case c.AutopayMethodID != nil && *c.AutopayMethodID != m.ID:
+	case !on:
+	case from.ID != m.ID:
 		action = ActionAutopayMoved
 	default:
 		action = ActionAutopayDay
@@ -608,13 +636,20 @@ func (s *Service) autopayLosesMethod(ctx context.Context, tx *gorm.DB, by audit.
 }
 
 // chargedByAutopay refuses the removal of customer c's saved method m while
-// autopay charges it: the customer moves autopay first, or turns it off.
+// autopay charges it: the customer moves autopay first, or turns it off. One
+// Settings keeps autopay from may be removed, as autopay waits for another in
+// its place already, and then waits on whatever Settings says
+// (autopayLosesMethod).
 func (s *Service) chargedByAutopay(ctx context.Context, c models.Customer, m models.PaymentMethod) error {
 	var now models.Customer
 	if err := s.db.WithContext(ctx).Take(&now, c.ID).Error; err != nil {
 		return fmt.Errorf("read customer %d: %w", c.ID, err)
 	}
-	if now.Autopay != models.AutopayOn || now.AutopayMethodID == nil || *now.AutopayMethodID != m.ID {
+	charged, err := s.AutopayMethodsIn(ctx, s.db, now)
+	if err != nil {
+		return err
+	}
+	if charged[now.ID].ID != m.ID {
 		return nil
 	}
 	what := "card"

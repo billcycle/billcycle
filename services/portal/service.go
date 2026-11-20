@@ -123,6 +123,13 @@ type Settings interface {
 	Current() settings.Values
 }
 
+// Autopay says what autopay charges now (services/payments): the saved
+// method it charges the invoices of each customer it charges at all, read
+// through q.
+type Autopay interface {
+	AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs ...models.Customer) (map[uint64]models.PaymentMethod, error)
+}
+
 // Options configure the service.
 type Options struct {
 	// Limits counts links asked for and wrong passwords by address, shared
@@ -161,7 +168,16 @@ type Service struct {
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
 	tries    *password.Tries
+	// autopay is what says what autopay charges now (AutopayWith).
+	autopay Autopay
 }
+
+// AutopayWith gives the service what says what autopay charges now, which
+// decides whether a customer is sent a link to turn it on
+// (SendAutopayLink). main gives it once the payments are built, before the
+// server takes a request: they come after the customers, whose service asks
+// the portal to invite them. Without it, autopay charges nobody.
+func (s *Service) AutopayWith(a Autopay) { s.autopay = a }
 
 // New returns the service.
 func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {

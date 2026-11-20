@@ -81,6 +81,7 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
     charge_days: { issued: 0, due: 0 },
+    bank_autopay: 0,
   };
 }
 

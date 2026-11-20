@@ -60,6 +60,9 @@ func (s *Service) PortalInvoice(ctx context.Context, c models.Customer, number s
 	if err != nil {
 		return nil, err
 	}
+	if err := s.autopayStands(ctx, s.db, &inv); err != nil {
+		return nil, err
+	}
 	lines, err := linesOf(ctx, s.db, inv.ID)
 	if err != nil {
 		return nil, err

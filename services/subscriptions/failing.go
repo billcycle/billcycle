@@ -40,7 +40,9 @@ type Retrying struct {
 // are paid.
 // Only a subscription that runs again is failing: one cancelled, or ended,
 // makes no invoice for autopay to fail at again, while the last it made is
-// still owed and still tried, which that invoice's own page tells.
+// still owed and still tried, which that invoice's own page tells. Nor is one
+// taken off autopay, or whose customer autopay charges nothing now, as it
+// will not try again (autopayStands): the invoice is theirs to pay.
 // The days come from the retry days Settings › Autopay & retries sets now,
 // as autopay's own do.
 func (s *Service) retrying(ctx context.Context) (map[uint64]Retrying, error) {
@@ -51,9 +53,15 @@ func (s *Service) retrying(ctx context.Context) (map[uint64]Retrying, error) {
 		Order("invoices.id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices autopay is retrying: %w", err)
 	}
+	if err := s.autopayStands(ctx, s.db, invs); err != nil {
+		return nil, err
+	}
 	retries := s.settings.Current().Autopay.Retries()
 	out := make(map[uint64]Retrying, len(invs))
 	for _, inv := range invs {
+		if inv.AutopayState != models.AutopayRetrying {
+			continue
+		}
 		r := Retrying{IssuedOn: inv.IssuedOn, CustomerID: inv.CustomerID, Tries: inv.AutopayTries}
 		if inv.Number != nil {
 			r.Invoice = *inv.Number

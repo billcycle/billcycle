@@ -12,6 +12,7 @@ import { usePageToasts } from "@/composables/usePageToasts";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
 import type { ExpiringCard, Setting, Value } from "@/features/settings/api";
+import AutopayNow from "@/features/settings/components/AutopayNow.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
@@ -37,9 +38,12 @@ import { todayIn } from "@/utils/zones";
 // date. While customers can save a PayPal account, as the server says they can in the business's currency, the words
 // name one, and PayPal's fee beside the card's.
 //
+// Under Charge bank accounts too is how many customers' autopay charges one now, and, once it is turned off but not
+// saved yet, what saving it does to them (AutopayNow).
+//
 // PayPal accounts are charged whenever customers can save one, which Payments decides (Saved PayPal accounts), so the
-// row has nothing to change: it says so, how many customers' autopay charges one now, and, before PayPal is connected,
-// that it waits for it.
+// row has nothing to change: it says so, or that they are not while nobody can save one, how many customers' autopay
+// charges one now, and, before PayPal is connected, that it waits for it.
 //
 // Telling the customer first is one row of two settings, whether and how long before, and so is what happens after the
 // last try, the invoice and the subscription: each row is changed when either of its settings is, and the bar counts it
@@ -191,6 +195,9 @@ const palHelp = computed(() => {
     : t("autopaySettings.paypalHelpNoFee", { business: named });
 });
 const palCount = computed(() => form.paypal.value?.autopay ?? null);
+// palCharged is whether it charges them at all: saving says it of the business's own currency, and a customer billed in
+// another may have one it charges all the same.
+const palCharged = computed(() => pal.value || !!palCount.value);
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 const chargeNow = computed(() => {
   const d = form.chargeDays.value;
@@ -455,6 +462,11 @@ async function submit(): Promise<void> {
               />
               <label class="form-check-label" :for="ids.banks">{{ t("autopaySettings.banksSwitch") }}</label>
             </div>
+            <AutopayNow
+              kind="bank_account"
+              :n="form.bankAutopay.value"
+              :stops="!banks && form.isDirty('bank_accounts')"
+            />
           </SettingRow>
           <SettingRow :title="t('autopaySettings.paypal')" :help="palHelp" data-test="paypal-accounts">
             <span v-if="!form.paypal.value?.ready" class="text-body-secondary">{{
@@ -462,8 +474,12 @@ async function submit(): Promise<void> {
             }}</span>
             <template v-else>
               <span class="d-inline-flex align-items-center gap-2">
-                <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i
-                >{{ t("autopaySettings.charged") }}
+                <i
+                  class="bi"
+                  :class="palCharged ? 'bi-check-circle-fill text-success' : 'bi-dash-circle text-body-secondary'"
+                  aria-hidden="true"
+                ></i
+                >{{ palCharged ? t("autopaySettings.charged") : t("autopaySettings.notCharged") }}
               </span>
               <div class="small text-body-secondary mt-2">
                 <I18nT keypath="autopaySettings.paypalSaved" scope="global">

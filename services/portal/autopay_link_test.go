@@ -14,6 +14,8 @@
 package portal
 
 import (
+	"context"
+	"errors"
 	"strconv"
 	"testing"
 
@@ -97,11 +99,24 @@ func TestSendingALinkToTurnOnAutopay(t *testing.T) {
 	}
 }
 
+// charging are the customers autopay charges now, by ID, as the payments
+// tell the portal (AutopayWith), or what asking them fails with.
+type charging struct {
+	methods map[uint64]models.PaymentMethod
+	err     error
+}
+
+func (c charging) AutopayMethodsIn(context.Context, *gorm.DB, ...models.Customer,
+) (map[uint64]models.PaymentMethod, error) {
+	return c.methods, c.err
+}
+
 // A link to turn autopay on is not sent for a subscription nobody has, nor
 // one of another customer's, nor one that has ended; nor to an archived
 // customer's contact, nor one whose autopay is on already; nor past the
 // bound on links to one address, which sign-in links count towards too. A
-// paused autopay may be turned on again with one.
+// paused autopay may be turned on again with one, though it is stored as on,
+// as it is while Settings keeps autopay from the method they chose.
 func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 	gdb, c, box := openDB(t), newClock(), &postbox{}
 	s := newService(gdb, c, box)
@@ -140,12 +155,11 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 	if err := gdb.Model(&models.Customer{}).Where("id = ?", cl.ID).Update("autopay", models.AutopayOn).Error; err != nil {
 		t.Fatal(err)
 	}
+	s.AutopayWith(charging{methods: map[uint64]models.PaymentMethod{cl.ID: {}}})
 	if _, err := s.SendAutopayLink(t.Context(), sam, cl.Slug, fleet.ID); codeOf(err) != apierr.CodeAutopayOn {
 		t.Fatalf("with autopay on: %v", err)
 	}
-	if err := gdb.Model(&models.Customer{}).Where("id = ?", cl.ID).Update("autopay", models.AutopayPaused).Error; err != nil {
-		t.Fatal(err)
-	}
+	s.AutopayWith(charging{})
 	if _, err := s.SendAutopayLink(t.Context(), sam, cl.Slug, fleet.ID); err != nil {
 		t.Fatalf("with autopay paused: %v", err)
 	}
@@ -173,6 +187,22 @@ func TestALinkToTurnOnAutopayStaffCannotSend(t *testing.T) {
 		t.Fatalf("a fourth: %v", err)
 	}
 	if n := len(linksOf(t, gdb, hp.ID)); n != 3 {
+		t.Fatalf("%d links", n)
+	}
+}
+
+// A link to turn autopay on is not sent when nothing can say whether autopay
+// is on.
+func TestALinkToTurnOnAutopayNobodyCanSayFor(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	care := subscribe(t, gdb, c, hp, "Website care", models.SubscriptionActive)
+	s.AutopayWith(charging{err: testsupport.ErrInjected})
+	if _, err := s.SendAutopayLink(t.Context(), sam, hp.Slug, care.ID); !errors.Is(err, testsupport.ErrInjected) {
+		t.Fatalf("got %v, want the failure", err)
+	}
+	if n := len(linksOf(t, gdb, hp.ID)); n != 0 {
 		t.Fatalf("%d links", n)
 	}
 }

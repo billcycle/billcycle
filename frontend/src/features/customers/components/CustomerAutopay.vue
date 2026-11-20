@@ -17,8 +17,8 @@ import { money } from "@/utils/money";
 // it charges, with a card's expiry or a PayPal account's address, and who saved it; the subscriptions it pays; its
 // next charge, with the card fee, or PayPal's, when the method adds one; and the charges it made this year, where the
 // business is, and how many of them failed, as the server counts its tries (this_year). Paused, it has no method, and
-// says why it waits for another: the one it charged is gone, or its last try at an invoice was declined; what it
-// charged this year still stands.
+// says why it waits for another: the one it charged is gone, its last try at an invoice was declined, or autopay is kept
+// from the one it charged, which stays saved; what it charged this year still stands.
 const props = defineProps<{ customer: Customer; autopay: StaffAutopay }>();
 const { t, locale } = useI18n();
 const words = useAutopayWords();
@@ -49,7 +49,10 @@ const savedLine = computed(() => {
 
 const waits = computed(() => {
   const who = words.who(props.customer.contact, props.customer.name);
-  const number = props.autopay.gave_up;
+  const { gave_up: number, left_out: by } = props.autopay;
+  if (by) {
+    return t("customers.autopay.waitsLeftOut", { why: words.leftOut(by), who });
+  }
   return number ? t("customers.autopay.waitsDeclined", { number, who }) : t("customers.autopay.waits", { who });
 });
 

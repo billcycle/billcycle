@@ -389,6 +389,24 @@ describe("the Autopay card", () => {
     },
   );
 
+  // Settings pauses it too, though the method it charged stays saved: the card says what it is kept from, by the
+  // business's name once it has one, and offers the same way on.
+  it.each([
+    ["bank accounts", "bank_account", "Fjord Works", "Fjord Works no longer charges bank accounts by autopay."],
+    ["PayPal accounts", "paypal", "Fjord Works", "Fjord Works no longer charges PayPal accounts by autopay."],
+    ["bank accounts, for a business with no name", "bank_account", "", "Autopay no longer charges bank accounts."],
+    ["PayPal accounts, for a business with no name", "paypal", "", "Autopay no longer charges PayPal accounts."],
+    ["a currency", "currency", "Fjord Works", "The method it charged can't pay invoices in your currency."],
+  ] as const)("says autopay waits for another method while it is kept from %s", async (_, by, business, why) => {
+    await open({ ...autopayOn, status: "paused", method: null, agreement: null, left_out: by });
+    await wrapper!.setProps({ business });
+    const choose = by === "currency" ? "Choose another" : "Choose another method";
+    expect(said(card().get(".card-body"))).toBe(
+      `Autopay is waiting for a method ${why} ${choose}, and autopay goes on paying each invoice. ` +
+        "Choose a method Turn off autopay",
+    );
+  });
+
   it("has nothing more to pay for a subscription that has ended, or that the customer cancelled", async () => {
     await open(autopayOn, {}, { ...carePage, status: "ended", next: null });
     expect(said(card().get(".card-body .fw-semibold"))).toBe("Autopay has nothing more to pay");

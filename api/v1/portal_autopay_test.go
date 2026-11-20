@@ -53,6 +53,7 @@ type autopayBody struct {
 	Retries        []int                        `json:"retries"`
 	EmailFailed    bool                         `json:"email_failed"`
 	GaveUp         string                       `json:"gave_up"`
+	LeftOut        string                       `json:"left_out"`
 }
 
 // autopayPath is where a customer's autopay is.

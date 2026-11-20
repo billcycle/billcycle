@@ -146,7 +146,9 @@ func TestTheCustomersListsSubscriptionsAndAutopay(t *testing.T) {
 
 // The list says whom autopay is failing for: nothing while it waits to
 // charge Kestrel Law's invoice, and once the bank declines the card, how
-// many times it did and the day of the next try, the invoice's own.
+// many times it did and the day of the next try, the invoice's own. Were it
+// a bank account, once Settings keeps autopay from those, they are on the tab
+// still, paused, with no method and nothing failing, as it tries no more.
 func TestTheCustomersListSaysWhomAutopayIsFailingFor(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -177,6 +179,19 @@ func TestTheCustomersListSaysWhomAutopayIsFailingFor(t *testing.T) {
 	tried := decode[invoiceAutopayBody](t, rec)
 	if f := kestrel().Autopay.Failing; f == nil || f.Tries != 1 || f.Next == "" || f.Next != tried.Next {
 		t.Errorf("failing after a try: %+v, want once, next on %q", f, tried.Next)
+	}
+
+	if err := a.db.Model(&models.PaymentMethod{}).Where("kind = ?", models.MethodCard).
+		Updates(map[string]any{"kind": models.MethodBankAccount, "card_brand": "", "bank_name": "Chase"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := kestrel().Autopay; got.Status != models.AutopayOn || got.Method == nil || got.Failing == nil {
+		t.Errorf("charging a bank account: %+v", got)
+	}
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/autopay", cookie: sam,
+		body: map[string]any{"bank_accounts": false}}), http.StatusOK, "")
+	if got := kestrel().Autopay; got.Status != models.AutopayPaused || got.Method != nil || got.Failing != nil {
+		t.Errorf("with bank accounts left out: %+v", got)
 	}
 }
 

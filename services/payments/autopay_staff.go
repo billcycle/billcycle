@@ -25,7 +25,7 @@ import (
 // StaffAutopay is a customer's autopay as staff see it, on the customer's
 // page and in the subscription editor: the customer, and their autopay as
 // the portal has it, with the agreement in force and how it was given, and
-// why it waits while it is paused (GaveUp); and what its charges came to
+// why it waits while it is paused (GaveUp, LeftOut); and what its charges came to
 // this year (ThisYear), which the customer's Autopay card says under its
 // next charge.
 //

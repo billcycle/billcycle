@@ -112,6 +112,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, paypal: PayPal 
     pictures: { logo: "", logo_dark: "", icon: "" },
     last_code: null,
     charge_days: { issued: 0, due: 0 },
+    bank_autopay: 0,
   };
 }
 
@@ -622,6 +623,31 @@ describe("PayPal's section", () => {
     // The setting stays as it was, for when PayPal does.
     expect(source(section(w, "PayPal"), "Saved PayPal accounts")).toBe("Default: on");
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
+  });
+
+  it("says how many customers' autopay charges a PayPal account, and what turning PayPal or saving off does to them", async () => {
+    const connected = settings({}, "connected");
+    const w = await open({
+      "GET /admin/settings": { ...connected, paypal: { ...connected.paypal, ready: true, autopay: 2 } },
+    });
+    const paypal = section(w, "PayPal");
+    const said = () => row(paypal, "Saved PayPal accounts").get("[data-test=autopay-now]");
+    expect(said().text()).toBe("2 customers' autopay charges a PayPal account now.");
+    expect(said().classes()).toContain("text-body-secondary");
+    for (const title of ["Saved PayPal accounts", "PayPal"]) {
+      await flip(paypal, title, false);
+      expect(said().text()).toBe(
+        "2 customers' autopay charges a PayPal account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then.",
+      );
+      expect(said().classes()).toContain("text-warning-emphasis");
+      await flip(paypal, title, true);
+      expect(said().classes()).toContain("text-body-secondary");
+    }
+    w.unmount();
+
+    // Before PayPal takes payments, there is nobody to count.
+    const before = await open();
+    expect(before.find("[data-test=autopay-now]").exists()).toBe(false);
   });
 
   it("turns PayPal's fee on as one change, with its words following it", async () => {

@@ -49,9 +49,13 @@ func NewHandler(s *paysvc.Service) *Handler {
 // the customer is emailed (email_before, 0 while they are not), the days
 // after a declined first try that it is tried again (retries, empty for one
 // try), and whether they are emailed when a try is declined (email_failed).
-// While it is paused, gave_up is the number of the invoice whose last try
-// was declined, when that paused it, and "" when the method it charged was
-// taken away, as it is while autopay is on or off.
+// While it is paused, gave_up and left_out say why: gave_up is the number of
+// the invoice whose last try was declined, when that paused it; left_out
+// what keeps autopay from the method they chose, which stays saved, when
+// that pauses it: its kind, which the business leaves out (bank_account or
+// paypal), or that it can't pay the currency they are billed in (currency).
+// Both are "" when the method it charged was taken away, and while autopay
+// is on or off.
 type autopayResponse struct {
 	Status         string                       `json:"status"`
 	Method         *methodResponse              `json:"method"`
@@ -72,6 +76,7 @@ type autopayResponse struct {
 	Retries        []int                        `json:"retries"`
 	EmailFailed    bool                         `json:"email_failed"`
 	GaveUp         string                       `json:"gave_up"`
+	LeftOut        string                       `json:"left_out"`
 }
 
 // methodResponse is a saved method, as Payment methods shows it: a PayPal
@@ -117,6 +122,7 @@ func newAutopayResponse(a *paysvc.Autopay) autopayResponse {
 		PayPalFee: feeResponse{Percent: a.Offer.PayPalFeePercent, Fixed: a.Offer.PayPalFeeFixed},
 		FeesOff:   a.Offer.FeesOff, Words: a.Words,
 		EmailBefore: a.EmailBefore, Retries: a.Retries, EmailFailed: a.EmailFailed, GaveUp: a.GaveUp,
+		LeftOut: a.LeftOut,
 	}
 	if a.Method != nil {
 		m := newMethodResponse(*a.Method)

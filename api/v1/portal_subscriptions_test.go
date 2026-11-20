@@ -134,7 +134,13 @@ func TestSubscriptionsInThePortal(t *testing.T) {
 		return decode[portalSubscriptionPageBody](t, rec)
 	}
 	sent := page().Invoices[0]
-	if err := a.db.Model(&models.Invoice{}).Where("number = ?", sent.Number).Updates(map[string]any{
+	var inv models.Invoice
+	if err := a.db.Where("number = ?", sent.Number).Take(&inv).Error; err != nil {
+		t.Fatal(err)
+	}
+	a.chargesCard(t, inv.CustomerID)
+	a.chargesItself(t, made.ID)
+	if err := a.db.Model(&inv).Updates(map[string]any{
 		"autopay_state": models.AutopayWaiting, "autopay_on": sent.DueOn,
 	}).Error; err != nil {
 		t.Fatal(err)

@@ -238,6 +238,10 @@ describe("autopay on the account card", () => {
       "Autopay paused",
       "Choose a card, bank account or PayPal account for it to pay your subscription again.",
     ]);
+    // While autopay is kept from the one it charged, another like it would not do, so none is named.
+    const kept = await glance({ ...on, status: "paused", method: null, left_out: "bank_account" });
+    expect(said(kept)).toEqual(["Autopay paused", "Choose another method for it to pay your subscription again."]);
+    expect(kept.get('[data-test="account-autopay"] a').text()).toBe("Choose another method");
     expect(w.find('[data-test="account-autopay"] .bi-exclamation-triangle-fill.text-warning').exists()).toBe(true);
   });
 

@@ -488,41 +488,41 @@ func (s *Service) newAutopayTry(ctx context.Context, tx *gorm.DB, inv models.Inv
 	return try, nil
 }
 
-// autopayMethod is the saved method autopay charges inv with now, read
-// through tx, or why it charges nothing: c's autopay off or paused, waiting
-// for another method; inv's subscription taken off autopay by staff; or a
-// bank account or PayPal account Settings no longer lets it charge.
+// autopayMethod is the saved method autopay charges inv, c's, with now, read
+// through tx, or why it charges nothing: c's autopay charges none
+// (chargedNow), being off, or paused waiting for another method, or theirs
+// one that is gone or that Settings keeps autopay from; or inv's
+// subscription was taken off autopay by staff.
 func (s *Service) autopayMethod(ctx context.Context, tx *gorm.DB, c models.Customer, inv models.Invoice,
 ) (models.PaymentMethod, string, error) {
-	var m models.PaymentMethod
-	if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
-		return m, fmt.Sprintf("Autopay is not on for %s, so %s is paid by hand.", c.Name, numberOf(inv)), nil
+	var none models.PaymentMethod
+	charged, err := s.chargedNow(ctx, tx, c)
+	if err != nil {
+		return none, "", err
+	}
+	now, number := charged[c.ID], numberOf(inv)
+	switch {
+	case now.gone:
+		return none, fmt.Sprintf("The method autopay charged is no longer saved, so %s is paid by hand.", number), nil
+	case now.leftOut != nil:
+		what := "bank accounts"
+		if now.leftOut.Kind == models.MethodPayPal {
+			what = "PayPal accounts"
+		}
+		return none, fmt.Sprintf("Autopay no longer charges %s, so %s is paid by hand.", what, number), nil
+	case now.method == nil:
+		return none, fmt.Sprintf("Autopay is not on for %s, so %s is paid by hand.", c.Name, number), nil
 	}
 	if inv.SubscriptionID != nil {
 		var sub models.Subscription
 		if err := tx.WithContext(ctx).Select("id", "charge_itself").Take(&sub, *inv.SubscriptionID).Error; err != nil {
-			return m, "", fmt.Errorf("find the subscription of %s: %w", numberOf(inv), err)
+			return none, "", fmt.Errorf("find the subscription of %s: %w", number, err)
 		}
 		if !sub.ChargeItself {
-			return m, fmt.Sprintf("Its subscription is no longer charged by autopay, so %s is paid by hand.",
-				numberOf(inv)), nil
+			return none, fmt.Sprintf("Its subscription is no longer charged by autopay, so %s is paid by hand.", number), nil
 		}
 	}
-	err := tx.WithContext(ctx).Where("id = ? AND customer_id = ?", *c.AutopayMethodID, c.ID).Take(&m).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return m, fmt.Sprintf("The method autopay charged is no longer saved, so %s is paid by hand.",
-			numberOf(inv)), nil
-	case err != nil:
-		return m, "", fmt.Errorf("find the method autopay charges: %w", err)
-	case !s.autopayCharges(c, m.Kind):
-		what := "bank accounts"
-		if m.Kind == models.MethodPayPal {
-			what = "PayPal accounts"
-		}
-		return m, fmt.Sprintf("Autopay no longer charges %s, so %s is paid by hand.", what, numberOf(inv)), nil
-	}
-	return m, "", nil
+	return *now.method, "", nil
 }
 
 // holdInvoice keeps autopay from the invoice with id until, through tx.

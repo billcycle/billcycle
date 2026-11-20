@@ -46,11 +46,6 @@ func (w *world) upcoming(t *testing.T, n int) []string {
 	return out
 }
 
-// autopayOn and autopayPaused are a customer's autopay as the payments
-// service would have left it, on or waiting for another method.
-func autopayOn(c *models.Customer)     { c.Autopay = models.AutopayOn }
-func autopayPaused(c *models.Customer) { c.Autopay = models.AutopayPaused }
-
 // inEuros bills a customer in euros.
 func inEuros(c *models.Customer) { c.Currency = "EUR" }
 
@@ -69,14 +64,19 @@ func typed(in *subscriptions.Input) { in.Lines[0].Product = "" }
 func TestUpcomingAreTheNextDaysSubscriptionsRunOn(t *testing.T) {
 	w := newWorld(t)
 	w.product(t, "web-care", "Website care", 90000)
-	harbor := w.subscribeFor(t, w.customer(t, "Harbor & Pine Dental", autopayOn), from("2026-12-15"))
+	autopaid := func(name, status string) *models.Customer {
+		c := w.customer(t, name)
+		w.autopay(t, c, status)
+		return c
+	}
+	harbor := w.subscribeFor(t, autopaid("Harbor & Pine Dental", models.AutopayOn), from("2026-12-15"))
 	w.set(t, harbor, "charge_itself", true)
 	w.subscribe(t, "Juniper Ridge Veterinary", from("2026-12-15"))
 	w.subscribe(t, "Copperline Logistics", every(1, models.EveryWeeks), from(today))
-	drafts := w.subscribeFor(t, w.customer(t, "Driftwood Marine Supply", autopayOn), from("2026-12-10"),
+	drafts := w.subscribeFor(t, autopaid("Driftwood Marine Supply", models.AutopayOn), from("2026-12-10"),
 		func(in *subscriptions.Input) { in.SendItself = false })
 	w.set(t, drafts, "charge_itself", true)
-	waiting := w.subscribeFor(t, w.customer(t, "Beacon Hill Tutoring", autopayPaused), from("2026-12-10"))
+	waiting := w.subscribeFor(t, autopaid("Beacon Hill Tutoring", models.AutopayPaused), from("2026-12-10"))
 	w.set(t, waiting, "charge_itself", true)
 	w.subscribeFor(t, w.customer(t, "Atelier Lumen", inEuros), from("2026-12-15"), typed)
 	paused := w.subscribe(t, "Larkspur Design Studio", every(1, models.EveryWeeks), from(today))

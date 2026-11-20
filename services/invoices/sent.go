@@ -137,7 +137,8 @@ func (s *Service) Sent(ctx context.Context, number string) (*Sent, error) {
 	return s.sent(ctx, s.db, &inv)
 }
 
-// sent is inv, which was sent, as its page shows it.
+// sent is inv, which was sent, as its page shows it, as autopay stands with
+// it now (autopayStands).
 func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*Sent, error) {
 	d, err := s.read(ctx, tx, inv)
 	if err != nil {
@@ -146,6 +147,9 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	out := &Sent{
 		Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Customer: d.Customer,
 		HandMethods: s.settings.Current().Payments.Hand(), Deposit: d.DepositNumber,
+	}
+	if err := s.autopayStands(ctx, tx, &out.Invoice); err != nil {
+		return nil, err
 	}
 	ls, err := s.sending.Links.Of(ctx, tx, models.LinkInvoice, inv.ID)
 	if err != nil {

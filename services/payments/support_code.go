@@ -138,7 +138,8 @@ func openCode(ctx context.Context, q *gorm.DB, customerID uint64, now time.Time)
 // offered when it was sent (EnterCode). It goes only to the address the
 // customer's details have, never to one typed by staff; only while Settings
 // lets staff turn autopay on with one; and only to a customer whose autopay
-// is not on and has a card or bank account to charge.
+// charges nothing now, off or paused for whatever reason (AutopayMethodsIn),
+// and who has a card or bank account it may charge.
 func (s *Service) SendCode(ctx context.Context, by audit.Actor, slug string) (*StaffAutopay, error) {
 	c, err := s.customerBySlug(ctx, slug)
 	if err != nil {
@@ -148,8 +149,8 @@ func (s *Service) SendCode(ctx context.Context, by audit.Actor, slug string) (*S
 		return nil, apierr.SupportCodesOff("Settings › Autopay & retries does not let staff turn autopay on with a " +
 			"support code.")
 	}
-	if c.Autopay == models.AutopayOn {
-		return nil, apierr.AutopayOn("Autopay is on for %s already.", c.Name)
+	if err := s.autopayNotOn(ctx, s.db, c); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(c.Email) == "" {
 		return nil, apierr.NoOwnerAddress("%s has no email address for the code to go to. Add one to their details.",
@@ -223,6 +224,21 @@ func (s *Service) SendCode(ctx context.Context, by audit.Actor, slug string) (*S
 	return s.AutopayFor(ctx, slug)
 }
 
+// autopayNotOn refuses to turn on the autopay of customer c, read through q,
+// that charges a method of theirs now (AutopayMethodsIn), and nothing else:
+// one that is paused, waiting for another method, goes on again as one that
+// is off does.
+func (s *Service) autopayNotOn(ctx context.Context, q *gorm.DB, c models.Customer) error {
+	charged, err := s.AutopayMethodsIn(ctx, q, c)
+	if err != nil {
+		return err
+	}
+	if _, on := charged[c.ID]; on {
+		return apierr.AutopayOn("Autopay is on for %s already.", c.Name)
+	}
+	return nil
+}
+
 // newCode is six random digits, each code as likely as any other: a random
 // number is taken only below the greatest multiple of a million it can be,
 // so that the remainder favours none. crypto/rand's Read never fails.
@@ -274,9 +290,8 @@ func (s *Service) EnterCode(ctx context.Context, by audit.Actor, slug, typed str
 		if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&locked, c.ID).Error; err != nil {
 			return fmt.Errorf("lock customer %d: %w", c.ID, err)
 		}
-		if locked.Autopay == models.AutopayOn {
-			refusal = apierr.AutopayOn("Autopay is on for %s already.", locked.Name)
-			return nil
+		if err := s.autopayNotOn(ctx, tx, locked); err != nil {
+			return err
 		}
 		code, err := openCode(ctx, tx, locked.ID, now)
 		if err != nil {

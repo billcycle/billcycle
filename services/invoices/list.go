@@ -283,11 +283,15 @@ func (s *Service) period(when string) (from, to string, err error) {
 		WithDetails(map[string]any{"field": "when"})
 }
 
-// withCustomers is each invoice with its customer.
+// withCustomers is each invoice with its customer, as autopay stands with it
+// now (autopayStands).
 func (s *Service) withCustomers(ctx context.Context, invs []models.Invoice) ([]Listed, error) {
 	out := make([]Listed, 0, len(invs))
 	if len(invs) == 0 {
 		return out, nil
+	}
+	if err := s.autopayStands(ctx, s.db, utils.Pointers(invs)...); err != nil {
+		return nil, err
 	}
 	var ids []uint64
 	for _, inv := range invs {

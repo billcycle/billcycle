@@ -314,6 +314,10 @@ const chargeHelp = computed(() => {
     });
   }
   if (!a.method) {
+    // Another like the one autopay is kept from would not mend it, so no way is named then.
+    if (a.left_out) {
+      return t("subscriptions.editor.chargePausedLeftOut", { who });
+    }
     // A PayPal account is named among the ways only while the customer can save one.
     return a.kinds.includes("paypal")
       ? t("subscriptions.editor.chargePausedPayPal", { who })

@@ -575,8 +575,10 @@ func TestOutgoing(t *testing.T) {
 // paysOnline answers how the tests' invoices can be paid online, as the
 // payment service does: now, or nil while nothing can be, with no fee for a
 // customer whose fees are waived; it keeps the currency it was last asked
-// about, and the customer.
+// about, and the customer. What autopay charges now is the world's payments'
+// to say.
 type paysOnline struct {
+	*payments.Service
 	now      *models.SentPaying
 	asked    string
 	customer *models.Customer
@@ -605,7 +607,7 @@ func TestAnInvoiceKeepsHowItCouldBePaidOnline(t *testing.T) {
 	w := newWorld(t)
 	drawn := w.drawing()
 	card := &models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 3000}
-	online := &paysOnline{now: card}
+	online := &paysOnline{Service: w.payments, now: card}
 	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
 		invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
 	w.vermont(t)
@@ -655,7 +657,8 @@ func TestAnInvoiceKeepsHowItCouldBePaidOnline(t *testing.T) {
 func TestAnInvoicesEmailsSayHowItCanBePaidOnline(t *testing.T) {
 	w := newWorld(t)
 	both := []string{models.MethodCard, models.MethodBankAccount}
-	online := &paysOnline{now: &models.SentPaying{Site: "billing.example", Methods: both, FeeRate: 3000}}
+	online := &paysOnline{Service: w.payments,
+		now: &models.SentPaying{Site: "billing.example", Methods: both, FeeRate: 3000}}
 	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
 		invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
 	w.vermont(t)

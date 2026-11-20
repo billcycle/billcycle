@@ -71,6 +71,8 @@ func TestFailingSubscriptionsThroughTheAPI(t *testing.T) {
 	if err := a.db.Take(&sub, made.ID).Error; err != nil {
 		t.Fatal(err)
 	}
+	a.chargesCard(t, sub.CustomerID)
+	a.chargesItself(t, sub.ID)
 	number, issued, now := "INV-2026-0412", "2026-12-01", time.Now().UTC()
 	if err := a.db.Create(&models.Invoice{
 		Number: &number, CustomerID: sub.CustomerID, Status: models.InvoiceDue, IssuedOn: issued, DueOn: issued,

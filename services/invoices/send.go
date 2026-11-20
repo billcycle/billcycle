@@ -307,22 +307,23 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 	return out, nil
 }
 
-// onAutopay puts inv, being sent to c, on autopay while c's autopay is on:
-// when a subscription that charges itself made it, or staff ticked it on the
-// draft, as c agreed (models.Invoice.AutopayAgreed). Autopay charges it on the
-// day it is issued or on its due date, as c chose or Settings › Autopay fixes
-// for everyone, and never before the day it is sent, as a run kept as a draft
-// may be sent days after its run. An invoice made by hand and not ticked, a
-// run of a subscription staff took off autopay, and one sent while c's
-// autopay is off or paused, waiting for another method, are paid by hand.
+// onAutopay puts inv, being sent to c, on autopay while c's autopay charges a
+// method of theirs (autopayCharges): when a subscription that charges itself
+// made it, or staff ticked it on the draft, as c agreed
+// (models.Invoice.AutopayAgreed). Autopay charges it on the day it is issued
+// or on its due date, as c chose or Settings › Autopay fixes for everyone, and
+// never before the day it is sent, as a run kept as a draft may be sent days
+// after its run. An invoice made by hand and not ticked, a run of a
+// subscription staff took off autopay, and one sent while c's autopay is off
+// or paused, waiting for another method, are paid by hand.
 func (s *Service) onAutopay(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer) error {
-	if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
+	if !inv.AutopayAgreed && inv.SubscriptionID == nil {
 		return nil
 	}
+	if m, err := s.autopayCharges(ctx, tx, c); err != nil || m == nil {
+		return err
+	}
 	if !inv.AutopayAgreed {
-		if inv.SubscriptionID == nil {
-			return nil
-		}
 		var sub models.Subscription
 		if err := tx.WithContext(ctx).Select("id", "charge_itself").Take(&sub, *inv.SubscriptionID).Error; err != nil {
 			return fmt.Errorf("find the subscription that made the invoice: %w", err)

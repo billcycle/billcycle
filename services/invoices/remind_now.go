@@ -58,6 +58,9 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*S
 		if r, err = reminderOn(inv.DueOn, today); err != nil {
 			return err
 		}
+		if err := s.autopayStands(ctx, tx, inv); err != nil {
+			return err
+		}
 		var c models.Customer
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the invoice's customer: %w", err)
@@ -195,6 +198,9 @@ func (s *Service) remindOne(ctx context.Context, by audit.Actor, id uint64, toda
 		}
 		if inv.Status != models.InvoiceDue {
 			return nil
+		}
+		if err := s.autopayStands(ctx, tx, &inv); err != nil {
+			return err
 		}
 		var c models.Customer
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {

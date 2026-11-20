@@ -83,6 +83,7 @@ const settings: Settings = {
     at: "2026-12-05T15:42:00Z",
   },
   charge_days: { issued: 19, due: 3 },
+  bank_autopay: 4,
   late_fee_figures: { count: 1, totals: [{ currency: "USD", total: 2500 }], example: null },
   pictures: { logo: "/files/logo.png", logo_dark: "", icon: "" },
 };
@@ -99,6 +100,7 @@ const said = (form: ReturnType<typeof useSettingsForm>) => ({
   expiring: form.expiring.value,
   lastCode: form.lastCode.value,
   chargeDays: form.chargeDays.value,
+  bankAutopay: form.bankAutopay.value,
   fees: form.lateFeeFigures.value,
   pictures: form.pictures.value,
 });
@@ -113,6 +115,7 @@ const everything = {
   expiring: settings.expiring,
   lastCode: settings.last_code,
   chargeDays: settings.charge_days,
+  bankAutopay: settings.bank_autopay,
   fees: settings.late_fee_figures,
   pictures: settings.pictures,
 };
@@ -131,6 +134,7 @@ describe("one section of the settings as a form", () => {
       expiring: [],
       lastCode: null,
       chargeDays: null,
+      bankAutopay: null,
       fees: null,
       pictures: null,
     };
@@ -170,6 +174,7 @@ describe("one section of the settings as a form", () => {
           expiring: null,
           last_code: null,
           charge_days: null,
+          bank_autopay: null,
           late_fee_figures: null,
           pictures: null,
           paypal: { ...settings.paypal, payments: null, autopay: null },

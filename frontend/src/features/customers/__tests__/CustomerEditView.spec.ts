@@ -1505,6 +1505,15 @@ describe("the form's autopay", () => {
           "Staff can turn it off.",
         "AutopayPaused",
       ],
+      [
+        "paused by Settings",
+        EDIT,
+        { [AUTOPAY]: staffAutopay({ status: "paused", method: null, left_out: "paypal" }) },
+        "Paused · waiting for another method",
+        "Settings › Payments doesn't let autopay charge PayPal accounts, so it waits for Dana to choose another " +
+          "method in the portal. Staff can turn it off.",
+        "AutopayPaused",
+      ],
     ];
     for (const [name, at, more, head, body, line] of cases) {
       await open(at, charger, more);

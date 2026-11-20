@@ -320,3 +320,39 @@ func TestBesideTheCustomersIsOfTheSameMoment(t *testing.T) {
 		t.Errorf("INV-2026-0017 was not voided meanwhile: %s (%v)", voided.Status, err)
 	}
 }
+
+// customers.csv says what autopay charges beside each customer now, as the
+// list does: the bank account theirs charges, and Paused while Settings keeps
+// autopay from it.
+func TestWhatAutopayChargesBesideACustomer(t *testing.T) {
+	w := newWorld(t, 0)
+	w.imported(t)
+	var c models.Customer
+	if err := w.db.Where("name = ?", "Copperline Logistics").Take(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	m := models.PaymentMethod{
+		CustomerID: c.ID, Provider: "stripe", ProviderMethod: "pm_bank", ProviderCustomer: "cus_bank",
+		Kind: models.MethodBankAccount, BankName: "Ledyard Bank", Last4: "3307", SavedBy: "Dana", CreatedAt: now,
+	}
+	if err := w.db.Create(&m).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&c).Updates(map[string]any{"autopay": models.AutopayOn, "autopay_method_id": m.ID}).
+		Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		banks bool
+		want  string
+	}{{true, "Ledyard Bank ••3307"}, {false, "Paused"}} {
+		w.rules.v.Autopay.BankAccounts = tt.banks
+		all := rows(t, w.everything(t)["customers.csv"])
+		autopay := slices.Index(all[0], "Autopay")
+		for _, row := range all[1:] {
+			if row[0] == c.Name && row[autopay] != tt.want {
+				t.Errorf("with bank accounts charged %t, autopay is %q, want %q", tt.banks, row[autopay], tt.want)
+			}
+		}
+	}
+}

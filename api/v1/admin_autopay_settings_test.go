@@ -143,12 +143,13 @@ func TestChangingAutopay(t *testing.T) {
 	}
 }
 
-// The settings say how many customers on the lists autopay charges on each
-// day now, for Autopay & retries to say under When to charge: the day each
-// chose, and, while an Admin fixes one for everyone, that one, which the
-// answer to the save says at once. A customer whose autopay is paused or
-// off is charged on neither day.
-func TestTheDaysAutopayChargesCustomersOn(t *testing.T) {
+// The settings say how many customers on the lists autopay charges now, for
+// Autopay & retries to say beside what changes it: on each day, the one each
+// chose, and, while an Admin fixes one for everyone, that one; and to a bank
+// account, whose autopay waits for another method once Settings keeps it from
+// bank accounts. The answer to the save says so at once. A customer whose
+// autopay is paused or off is charged on neither day.
+func TestTheCustomersAutopayChargesNow(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("pnguyen", "Pat Nguyen", models.RoleBilling, patPassword)
 	pat := a.signIn("pnguyen", patPassword, computerUA)
@@ -157,12 +158,14 @@ func TestTheDaysAutopayChargesCustomersOn(t *testing.T) {
 			Issued int64 `json:"issued"`
 			Due    int64 `json:"due"`
 		} `json:"charge_days"`
+		BankAutopay *int64 `json:"bank_autopay"`
 	}
 	said := func(got days) string {
-		if got.ChargeDays == nil {
+		if got.ChargeDays == nil || got.BankAutopay == nil {
 			return "none"
 		}
-		return fmt.Sprintf("%d on the issue date, %d on the due date", got.ChargeDays.Issued, got.ChargeDays.Due)
+		return fmt.Sprintf("%d on the issue date, %d on the due date, %d to a bank account", got.ChargeDays.Issued,
+			got.ChargeDays.Due, *got.BankAutopay)
 	}
 	read := func() string {
 		t.Helper()
@@ -170,43 +173,53 @@ func TestTheDaysAutopayChargesCustomersOn(t *testing.T) {
 		expect(t, rec, http.StatusOK, "")
 		return said(decode[days](t, rec))
 	}
-	if got := read(); got != "0 on the issue date, 0 on the due date" {
+	if got := read(); got != "0 on the issue date, 0 on the due date, 0 to a bank account" {
 		t.Fatalf("with nobody on autopay: %s", got)
 	}
 
-	for _, c := range []struct{ name, autopay, day string }{
-		{"Harbor & Pine Dental", models.AutopayOn, models.ChargeOnIssued},
-		{"Kestrel Law", models.AutopayOn, models.ChargeOnDue},
-		{"Juniper Ridge Veterinary", models.AutopayPaused, models.ChargeOnDue},
-		{"Copperline Logistics", models.AutopayOff, models.ChargeOnDue},
+	for _, c := range []struct{ name, autopay, day, kind string }{
+		{"Harbor & Pine Dental", models.AutopayOn, models.ChargeOnIssued, models.MethodCard},
+		{"Kestrel Law", models.AutopayOn, models.ChargeOnDue, models.MethodBankAccount},
+		{"Juniper Ridge Veterinary", models.AutopayPaused, models.ChargeOnDue, models.MethodBankAccount},
+		{"Copperline Logistics", models.AutopayOff, models.ChargeOnDue, models.MethodCard},
 	} {
 		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: pat,
 			body: map[string]any{"name": c.name, "email": "office@" + strings.Fields(c.name)[0] + ".example"}})
 		expect(t, rec, http.StatusCreated, "")
-		if err := a.db.Model(&models.Customer{}).Where("name = ?", c.name).
+		var found models.Customer
+		if err := a.db.Where("name = ?", c.name).Take(&found).Error; err != nil {
+			t.Fatal(err)
+		}
+		a.charges(t, found.ID, c.kind)
+		if err := a.db.Model(&found).
 			Updates(map[string]any{"autopay": c.autopay, "autopay_charge_on": c.day}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := read(); got != "1 on the issue date, 1 on the due date" {
+	if got := read(); got != "1 on the issue date, 1 on the due date, 1 to a bank account" {
 		t.Fatalf("as each chose: %s", got)
 	}
 
-	for _, tt := range []struct{ on, want string }{
-		{"due", "0 on the issue date, 2 on the due date"},
-		{"issued", "2 on the issue date, 0 on the due date"},
-		{"customer", "1 on the issue date, 1 on the due date"},
+	for _, tt := range []struct {
+		change map[string]any
+		want   string
+	}{
+		{map[string]any{"charge_on": "due"}, "0 on the issue date, 2 on the due date, 1 to a bank account"},
+		{map[string]any{"charge_on": "issued"}, "2 on the issue date, 0 on the due date, 1 to a bank account"},
+		{map[string]any{"charge_on": "customer"}, "1 on the issue date, 1 on the due date, 1 to a bank account"},
+		{map[string]any{"bank_accounts": false}, "1 on the issue date, 0 on the due date, 0 to a bank account"},
+		{map[string]any{"bank_accounts": true}, "1 on the issue date, 1 on the due date, 1 to a bank account"},
 	} {
 		rec := a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/autopay", cookie: pat,
-			body: map[string]any{"charge_on": tt.on}})
+			body: tt.change})
 		expect(t, rec, http.StatusOK, "")
 		if got := said(decode[struct {
 			Settings days `json:"settings"`
 		}](t, rec).Settings); got != tt.want {
-			t.Fatalf("the save of %s answered %s, want %s", tt.on, got, tt.want)
+			t.Fatalf("the save of %v answered %s, want %s", tt.change, got, tt.want)
 		}
 		if got := read(); got != tt.want {
-			t.Fatalf("after the save of %s: %s, want %s", tt.on, got, tt.want)
+			t.Fatalf("after the save of %v: %s, want %s", tt.change, got, tt.want)
 		}
 	}
 }

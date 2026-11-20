@@ -159,8 +159,9 @@ type Options struct {
 	// own memory.
 	Runs Runs
 	// Paying says how an invoice sent now can be paid online, which it
-	// keeps with what it said, and a statement says of today; nil means it
-	// cannot be.
+	// keeps with what it said, and a statement says of today, and what
+	// autopay charges now; nil means it cannot be, and that autopay charges
+	// nothing.
 	Paying Paying
 	// Credit is the customers' account credit, which comes off an invoice
 	// on its own as it is sent; nil means none does.
@@ -186,9 +187,16 @@ type Credit interface {
 // what the editor shows; PayingFor is for an invoice to customer c, whose
 // processing fees may be waived, what an invoice to them says and its
 // emails.
+//
+// It says what autopay charges now, too, which no invoice, statement or
+// reminder works out for itself: AutopayMethodsIn is the saved method it
+// charges the invoices of each customer it charges at all, and AutopayStands
+// has invoices read say where it stands with each.
 type Paying interface {
 	Paying(currency string) *models.SentPaying
 	PayingFor(c models.Customer, currency string) *models.SentPaying
+	AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs ...models.Customer) (map[uint64]models.PaymentMethod, error)
+	AutopayStands(ctx context.Context, q *gorm.DB, invs ...*models.Invoice) error
 }
 
 // Service keeps the invoices.

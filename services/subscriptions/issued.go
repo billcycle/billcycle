@@ -24,10 +24,11 @@ import (
 // Issued is what a subscription's page says of the invoices its runs made:
 // the latest, newest first, with the payment that paid each one paid; and
 // how many it issued this year where the business is, with what they came
-// to, drafts and void ones left out. NextTries are the days autopay next
-// tries those of the latest it is retrying, by id, as the retry days
-// Settings › Autopay & retries sets now, as autopay's own are; "" for one
-// the days cut short since leave no try for.
+// to, drafts and void ones left out. Each of the latest says where autopay
+// stands with it now (autopayStands), and NextTries are the days autopay next
+// tries those it is retrying, by id, as the retry days Settings › Autopay &
+// retries sets now, as autopay's own are; "" for one the days cut short since
+// leave no try for.
 type Issued struct {
 	Latest    []models.Invoice
 	PaidWith  map[uint64]invoices.PaidBy
@@ -45,6 +46,9 @@ func (s *Service) Issued(ctx context.Context, sub models.Subscription, limit int
 	if err := s.db.WithContext(ctx).Where("subscription_id = ?", sub.ID).
 		Order("run_on DESC").Order("id DESC").Limit(limit).Find(&out.Latest).Error; err != nil {
 		return Issued{}, fmt.Errorf("read the subscription's invoices: %w", err)
+	}
+	if err := s.autopayStands(ctx, s.db, out.Latest); err != nil {
+		return Issued{}, err
 	}
 	var paid []uint64
 	retries := s.settings.Current().Autopay.Retries()

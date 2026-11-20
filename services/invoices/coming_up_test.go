@@ -316,11 +316,13 @@ func TestRemindersComingWhenTheDatabaseFails(t *testing.T) {
 	}{
 		{"invoices", 0, "find the invoices to be reminded"},
 		{"activity", 0, "find the invoices reminded today"},
-		{"customers", 0, "find the invoices' customers"},
+		{"customers", 0, "find whose invoices autopay charges"},
+		{"payment_methods", 0, "find the method autopay charges"},
+		{"customers", 1, "find the invoices' customers"},
 		{"customer_people", 0, "read the customers' people"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.table, func(t *testing.T) {
+		t.Run(tt.says, func(t *testing.T) {
 			w := owedAndComing(t)
 			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: tt.table, After: tt.after})
 			_, err := w.svc.RemindersComing(t.Context(), 14*24*time.Hour)

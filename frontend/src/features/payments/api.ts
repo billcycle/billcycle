@@ -3,7 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { EventStatus } from "@/features/payment-events/api";
-import type { Agreement, AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
+import type { Agreement, AutopayStatus, ChargeOn, LeftOut } from "@/features/portal-autopay/api";
 import type { CardFee, PayWay, SavedMethod } from "@/features/portal-pay/api";
 import type { FieldShape, FieldValues, SentField } from "@/utils/customFields";
 
@@ -778,8 +778,9 @@ export interface ByCode {
 // the customer can save a method for it now (kinds), a PayPal account among them only while they can save one. Then
 // what turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works,
 // and what a code turns it on with, both null while there is none and while autopay is on. Then why it is paused
-// (gave_up): the number of the invoice whose last try was declined, when that paused it, and "" when the method it
-// charged is gone, as it is while autopay is on or off. Last, what its charges came to this year (AutopayYear).
+// (gave_up, left_out): the number of the invoice whose last try was declined, when that paused it, or what keeps autopay
+// from the method it charged, when that does; both "" when the method is gone, as they are while autopay is on or off.
+// Last, what its charges came to this year (AutopayYear).
 export interface StaffAutopay {
   status: AutopayStatus;
   method: KeptMethod | null;
@@ -795,6 +796,7 @@ export interface StaffAutopay {
   code: SupportCode | null;
   by_code: ByCode | null;
   gave_up: string;
+  left_out: LeftOut;
   this_year: AutopayYear;
 }
 

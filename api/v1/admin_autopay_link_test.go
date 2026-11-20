@@ -117,10 +117,7 @@ func TestSendingALinkToTurnOnAutopayThroughTheAPI(t *testing.T) {
 		})
 	}
 
-	if err := a.db.Model(&models.Customer{}).Where("id = ?", kestrel.ID).Update("autopay", models.AutopayOn).
-		Error; err != nil {
-		t.Fatal(err)
-	}
+	a.chargesCard(t, kestrel.ID)
 	expect(t, a.do(request{method: http.MethodPost, path: linkPath, cookie: sam,
 		body: map[string]any{"subscription": care.ID}}), http.StatusConflict, "autopay_on")
 }

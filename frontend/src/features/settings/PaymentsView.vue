@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageToasts } from "@/composables/usePageToasts";
 import type { Setting, Value } from "@/features/settings/api";
+import AutopayNow from "@/features/settings/components/AutopayNow.vue";
 import PayPalConnection from "@/features/settings/components/PayPalConnection.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
@@ -29,7 +30,8 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 //
 // Saving PayPal accounts needs PayPal to allow it for the business, which PayPal says when the keys are saved: while
 // it does not, the switch is off and cannot be turned on, and the line under it says why in amber. The setting itself
-// is kept as it was, for when PayPal does.
+// is kept as it was, for when PayPal does. Once PayPal takes payments, how many customers' autopay charges a saved
+// account is under it too, and what turning it off, or PayPal, does to them before that is saved (AutopayNow).
 //
 // The customer's words are BillCycle's own until somebody writes others, and BillCycle's follow the fee: the box shows
 // them, so that what the customer reads is always in front of whoever changes the fee. Written back exactly as BillCycle
@@ -103,6 +105,10 @@ const saving = computed({
   get: () => values.paypal_saving === true && !savingRefused.value,
   set: (on: boolean) => (values.paypal_saving = on),
 });
+// Not saved yet, either switch turned off stops autopay charging the PayPal accounts customers have saved.
+const paypalStops = computed(() =>
+  ["paypal_saving", "offer_paypal"].some((name) => values[name] !== true && form.isDirty(name)),
+);
 // The count of PayPal's payments this year is said once it is connected, as the drawing has it.
 const paypalSub = computed(() => {
   const n = form.paypal.value?.payments;
@@ -426,6 +432,12 @@ async function submit(): Promise<void> {
                 <i v-if="savingRefused" class="bi bi-exclamation-triangle-fill me-1" aria-hidden="true"></i
                 >{{ savingRefused ? t("paymentSettings.savingRefused") : t("paymentSettings.savingNeeds") }}
               </div>
+              <AutopayNow
+                v-if="form.paypal.value?.ready"
+                kind="paypal"
+                :n="form.paypal.value.autopay"
+                :stops="paypalStops"
+              />
             </SettingRow>
             <SettingRow
               v-slot="c"

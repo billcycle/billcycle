@@ -296,8 +296,9 @@ func (s *Service) waiting(ctx context.Context, c models.Customer, subs []models.
 // subscriptions with ids that has one, by its id: of the invoices it sent
 // that are due, waiting for autopay's day or being tried again, the one with
 // the soonest next try, by the retry days Settings › Autopay & retries sets
-// now. One a bank payment is clearing for all of has nothing to charge, and
-// one whose tries the retry days cut short has no try to come.
+// now. One a bank payment is clearing for all of has nothing to charge, one
+// whose tries the retry days cut short has no try to come, and one autopay
+// will not charge now is the customer's to pay (autopayStands).
 func (s *Service) pending(ctx context.Context, ids []uint64) (map[uint64]*Pending, error) {
 	var invs []models.Invoice
 	if err := s.db.WithContext(ctx).
@@ -305,6 +306,9 @@ func (s *Service) pending(ctx context.Context, ids []uint64) (map[uint64]*Pendin
 			[]string{models.AutopayWaiting, models.AutopayRetrying}).
 		Order("id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find what autopay is still to charge for the subscriptions: %w", err)
+	}
+	if err := s.autopayStands(ctx, s.db, invs); err != nil {
+		return nil, err
 	}
 	retries := s.settings.Current().Autopay.Retries()
 	out := map[uint64]*Pending{}

@@ -70,7 +70,8 @@ func (d *drawer) Statement(st documents.Statement, opt documents.Options) (*docu
 func (w *world) drawing() *drawer {
 	d := &drawer{real: w.sending.Documents}
 	w.sending.Documents = d
-	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending, invoices.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
+	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
+		invoices.Options{Now: func() time.Time { return w.clock }, Paying: w.payments}, testsupport.Logger())
 	return d
 }
 

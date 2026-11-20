@@ -255,16 +255,34 @@ describe("a customer's autopay on their Overview", () => {
   });
 
   it("says why it waits for another method while it is paused, and leaves it out while it is off", async () => {
-    const cases: [string, string, string][] = [
-      ["its method gone", "", "The method it charged is gone. It waits for Dana to choose another in the portal."],
+    const cases: [string, Partial<StaffAutopay>, string][] = [
+      ["its method gone", {}, "The method it charged is gone. It waits for Dana to choose another in the portal."],
       [
         "its last try declined",
-        "INV-2026-0434",
+        { gave_up: "INV-2026-0434" },
         "The last try at INV-2026-0434 was declined. It waits for Dana to choose another method in the portal.",
       ],
+      [
+        "kept from bank accounts",
+        { left_out: "bank_account" },
+        "Settings › Autopay & retries doesn't let autopay charge bank accounts. It waits for Dana to choose another " +
+          "method in the portal.",
+      ],
+      [
+        "kept from PayPal accounts",
+        { left_out: "paypal" },
+        "Settings › Payments doesn't let autopay charge PayPal accounts. It waits for Dana to choose another method " +
+          "in the portal.",
+      ],
+      [
+        "billed in a currency it can't pay",
+        { left_out: "currency" },
+        "The method it charged can't pay in the currency they are billed in. It waits for Dana to choose another " +
+          "method in the portal.",
+      ],
     ];
-    for (const [name, gaveUp, waits] of cases) {
-      const paused = staffAutopay({ status: "paused", method: null, next: null, gave_up: gaveUp });
+    for (const [name, why, waits] of cases) {
+      const paused = staffAutopay({ status: "paused", method: null, next: null, ...why });
       await open(OVERVIEW, viewer, { [`GET ${AUTOPAY}`]: paused });
       const a = card("Autopay")!;
       expect(a.get(".bc-sub").text(), name).toBe("Paused, waiting for another method");
@@ -438,6 +456,14 @@ describe("a customer's autopay on their Payment methods tab", () => {
         "Autopay is paused",
         "The last try at INV-2026-0434 was declined, so it waits for Dana to choose another method in the portal. " +
           "Until then, each invoice is emailed to pay.",
+        true,
+      ],
+      [
+        "paused by Settings",
+        { status: "paused", method: null, left_out: "bank_account" },
+        "Autopay is paused",
+        "Settings › Autopay & retries doesn't let autopay charge bank accounts, so it waits for Dana to choose " +
+          "another method in the portal. Until then, each invoice is emailed to pay.",
         true,
       ],
       [

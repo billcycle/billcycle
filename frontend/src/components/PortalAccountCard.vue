@@ -28,10 +28,10 @@ import { money } from "@/utils/money";
 // and the next charge, what the soonest invoice of a subscription that bills comes to with the card fee, or PayPal's,
 // and the day autopay charges it; or off, with Turn it on, which leads to the subscription, or to Subscriptions when
 // there are several. Waiting for a method (not drawn), it says so, with the way to choose one, a PayPal account among
-// them while autopay may charge one. Both ways are for a person whose role manages autopay (manage); anybody else is
-// told only where autopay stands, as the account's owners decide it. A customer with no subscription to pay hears
-// nothing of autopay while it is off. Once every subscription autopay would charge is cancelled, the next charge gives
-// way to no more, by the day the last ends, as drawn.
+// them while autopay may charge one, or only another while autopay is kept from the one it charged. Both ways are for a
+// person whose role manages autopay (manage); anybody else is told only where autopay stands, as the account's owners
+// decide it. A customer with no subscription to pay hears nothing of autopay while it is off. Once every subscription
+// autopay would charge is cancelled, the next charge gives way to no more, by the day the last ends, as drawn.
 //
 // An invoice a subscription sent that autopay is still to charge, waiting for its day or to be tried again, is a
 // charge to come as much as the next run's, and the sooner of the two is the next charge: so a cancelled or ended one's
@@ -64,7 +64,7 @@ const others = computed(() =>
 // glance is what the card says of autopay, or null when it says nothing.
 type Glance =
   | { on: true; title: string; line: string }
-  | { on: false; paused: boolean; to: RouteLocationRaw; n: number; paypal: boolean };
+  | { on: false; paused: boolean; to: RouteLocationRaw; n: number; choose: string };
 const glance = computed<Glance | null>(() => {
   const a = props.autopay;
   const b = props.billing;
@@ -117,7 +117,12 @@ const glance = computed<Glance | null>(() => {
   }
   const to: RouteLocationRaw =
     live.length === 1 ? { name: "portal-subscription", params: { id: live[0]!.id } } : { name: "portal-subscriptions" };
-  return { on: false, paused: a.status === "paused", to, n: live.length, paypal: !!a.kinds?.includes("paypal") };
+  const choose = a.left_out
+    ? t("portal.chooseAnother")
+    : a.kinds?.includes("paypal")
+      ? t("portal.chooseOnePayPal")
+      : t("portal.chooseOne");
+  return { on: false, paused: a.status === "paused", to, n: live.length, choose };
 });
 
 const standing = computed(() => {
@@ -199,9 +204,7 @@ const standing = computed(() => {
               <RouterLink :to="glance.to">{{ t("portal.turnItOn") }}</RouterLink>
             </template>
             <template #choose>
-              <RouterLink :to="glance.to">{{
-                glance.paypal ? t("portal.chooseOnePayPal") : t("portal.chooseOne")
-              }}</RouterLink>
+              <RouterLink :to="glance.to">{{ glance.choose }}</RouterLink>
             </template>
           </I18nT>
         </template>

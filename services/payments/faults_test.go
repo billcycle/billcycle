@@ -83,8 +83,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.ThroughThisYear(t.Context(), "paypal")
 		return err
 	}
-	onPayPal := func(w *world) error {
-		_, err := w.svc.OnPayPal(t.Context())
+	charged := func(w *world) error {
+		_, err := w.svc.AutopayCounts(t.Context())
 		return err
 	}
 	received := func(w *world) error {
@@ -208,8 +208,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"figures: the money to give back", q("payments", 4), figures, "count the money to give back"},
 		{"figures: autopay's failed tries", q("payment_tries", 0), theirs, "count autopay's failed tries"},
 		{"through a provider this year", q("payments", 0), through, "count this year's payments through paypal"},
-		{"autopay on PayPal accounts", q("customers", 0), onPayPal,
-			"count the customers autopay charges a PayPal account"},
+		{"whom autopay charges", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, charged,
+			"count the customers autopay charges"},
 		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
 		{"came in", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, cameIn, "find how the money came in"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},

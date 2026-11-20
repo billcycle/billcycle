@@ -24,8 +24,8 @@ import { useBusinessStore } from "@/stores/business";
 // unless an Admin fixes one for everyone, said then in place of the choice, and which is agreed to as it is chosen, in
 // the words that follow it; What you agreed to; Use another method, which is Payment methods; and Turn off autopay,
 // which asks first (not drawn). Off: Turn on autopay, which opens Turning autopay on. Paused, waiting for another
-// method once the one it charged went or its last try at an invoice was declined (not drawn): which happened, naming
-// the invoice that was declined, and Choose a method, which opens the same.
+// method once the one it charged went, its last try at an invoice was declined or the business keeps autopay from the one
+// it charged (not drawn): which happened, naming the invoice that was declined, and Choose a method, which opens the same.
 //
 // A subscription that has ended, or that the customer cancelled, has nothing more for autopay to pay, as the drawing's
 // cancelled one says, once what it sent is paid: while autopay is still to charge an invoice it sent (not drawn), which
@@ -77,11 +77,22 @@ const excludedSub = computed(() => {
   }
   return business ? t("portalAutopay.excludedSubNone", { business }) : t("portalAutopay.excludedSubNoneNoName");
 });
-// pausedSub says why autopay waits: its last try at an invoice was declined, naming the invoice, or the method it
-// charged went, which may have been a PayPal account while autopay may charge one.
+// pausedSub says why autopay waits: its last try at an invoice was declined, naming the invoice; the business keeps
+// autopay from bank accounts or PayPal accounts, or the method can't pay the currency the customer is billed in; or the
+// method it charged went, which may have been a PayPal account while autopay may charge one.
 const pausedSub = computed(() => {
   if (a.value.gave_up) {
     return t("portalAutopay.pausedSubDeclined", { number: a.value.gave_up });
+  }
+  const by = a.value.left_out;
+  if (by === "currency") {
+    return t("portalAutopay.pausedSubCurrency");
+  }
+  if (by) {
+    const { business } = props;
+    return business
+      ? t(`portalAutopay.pausedSubLeftOut.${by}`, { business })
+      : t(`portalAutopay.pausedSubLeftOutNoName.${by}`);
   }
   return a.value.kinds.includes("paypal") ? t("portalAutopay.pausedSubPayPal") : t("portalAutopay.pausedSub");
 });
@@ -96,9 +107,8 @@ watch(
   () => a.value.charge_on,
   (now) => (day.value = now),
 );
-// wordsOn are the words to agree to for the method autopay charges to be charged on day d, "" for none. A method autopay
-// may charge no longer, as a bank account or a PayPal account is once an Admin turns that off, has none, and neither day
-// can be chosen for it.
+// wordsOn are the words to agree to for the method autopay charges to be charged on day d. The server has them for every
+// method autopay may charge; "" is that it has none, and neither day can be chosen then.
 const wordsOn = (d: ChargeOn): string => (a.value.method && a.value.words[String(a.value.method.id)]?.[d]) || "";
 const choosing = ref(false);
 const problem = ref("");

@@ -69,8 +69,7 @@ type Handler struct {
 	// last turned autopay on with a support code, and counts the payments
 	// that came through PayPal this year, which Payments says under it; and
 	// says whether customers can save a PayPal account, and counts those
-	// whose autopay charges one, which Autopay & retries says of PayPal
-	// accounts.
+	// autopay charges, which Autopay & retries says beside what changes it.
 	payments *payments.Service
 	// invoices adds up the late fees added this year, and finds the invoice
 	// Late fees works its rule out on.
@@ -154,6 +153,11 @@ type settingsResponse struct {
 	// which Autopay & retries says under When to charge. After a save it is
 	// null when it could not be read, as Health is.
 	ChargeDays *chargeDaysResponse `json:"charge_days"`
+	// BankAutopay is how many customers' autopay charges a bank account now,
+	// which Autopay & retries says under the switch that lets it, as it says
+	// of PayPal accounts (paypalResponse.Autopay). After a save it is null
+	// when it could not be read, as Health is.
+	BankAutopay *int64 `json:"bank_autopay"`
 	// LateFeeFigures are the late fees added this year, and the invoice Late
 	// fees works its rule out on. After a save they are null when they could
 	// not be read, as Health is.
@@ -164,11 +168,18 @@ type settingsResponse struct {
 }
 
 // chargeDaysResponse is how many customers on the lists autopay charges on
-// the issue date now, and how many on the due date (payments.ChargeDays):
+// the issue date now, and how many on the due date (payments.AutopayCounts):
 // the day each chose, or the one an Admin fixes for everyone.
 type chargeDaysResponse struct {
 	Issued int64 `json:"issued"`
 	Due    int64 `json:"due"`
+}
+
+// count has r say how many customers autopay charges now: on each day, and
+// to a bank account and to a PayPal account.
+func (r *settingsResponse) count(n payments.AutopayCounts) {
+	r.ChargeDays = &chargeDaysResponse{Issued: n.Issued, Due: n.Due}
+	r.BankAutopay, r.PayPal.Autopay = &n.Banks, &n.PayPal
 }
 
 // portalFactsResponse is what Settings › Customer portal says beside its
@@ -649,11 +660,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
-	onPayPal, err := h.payments.OnPayPal(ctx)
-	if err != nil {
-		return settingsResponse{}, err
-	}
-	days, err := h.payments.ChargeDaysNow(ctx)
+	charged, err := h.payments.AutopayCounts(ctx)
 	if err != nil {
 		return settingsResponse{}, err
 	}
@@ -680,8 +687,8 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	out.Health = dots
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
 	out.Stripe.LastEventAt = last
-	out.PayPal.LastEventAt, out.PayPal.Payments, out.PayPal.Autopay = lastPayPal, &viaPayPal, &onPayPal
-	out.ChargeDays = &chargeDaysResponse{Issued: days.Issued, Due: days.Due}
+	out.PayPal.LastEventAt, out.PayPal.Payments = lastPayPal, &viaPayPal
+	out.count(charged)
 	out.Expiring = expiring(cards)
 	return out, nil
 }
@@ -719,17 +726,11 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but the payments through PayPal could not be counted", "error", err)
 	}
-	if n, err := h.payments.OnPayPal(ctx); err == nil {
-		out.PayPal.Autopay = &n
+	if charged, err := h.payments.AutopayCounts(ctx); err == nil {
+		out.count(charged)
 	} else {
-		middlewares.Logger(c).Warn("settings saved, but the customers autopay charges a PayPal account could not "+
-			"be counted", "error", err)
-	}
-	if days, err := h.payments.ChargeDaysNow(ctx); err == nil {
-		out.ChargeDays = &chargeDaysResponse{Issued: days.Issued, Due: days.Due}
-	} else {
-		middlewares.Logger(c).Warn("settings saved, but the customers autopay charges on each day could not be "+
-			"counted", "error", err)
+		middlewares.Logger(c).Warn("settings saved, but the customers autopay charges could not be counted",
+			"error", err)
 	}
 	if cards, err := h.payments.Expiring(ctx, expiringWithin); err == nil {
 		out.Expiring = expiring(cards)

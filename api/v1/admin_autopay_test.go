@@ -59,6 +59,7 @@ type staffAutopayBody struct {
 	Retries  []int    `json:"retries"`
 	Kinds    []string `json:"kinds"`
 	GaveUp   string   `json:"gave_up"`
+	LeftOut  string   `json:"left_out"`
 	ThisYear struct {
 		Charges int64 `json:"charges"`
 		Failed  int64 `json:"failed"`
@@ -104,6 +105,43 @@ func (a *api) kestrelTurnsOnAutopay(t *testing.T) methodBody {
 	}})
 	expect(t, rec, http.StatusCreated, "")
 	return decode[methodBody](t, rec)
+}
+
+// chargesCard writes in that the autopay of the customer with id is on,
+// charging a Visa of theirs, for a test of what autopay does with an invoice
+// that asks nothing of how it was turned on.
+func (a *api) chargesCard(t *testing.T, id uint64) {
+	t.Helper()
+	a.charges(t, id, models.MethodCard)
+}
+
+// chargesItself has the subscription with id charge itself, as staff do once
+// its customer's autopay is on.
+func (a *api) chargesItself(t *testing.T, id uint64) {
+	t.Helper()
+	if err := a.db.Model(&models.Subscription{}).Where("id = ?", id).Update("charge_itself", true).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// charges is chargesCard with a saved method of kind: a Visa, or a bank
+// account or a PayPal account.
+func (a *api) charges(t *testing.T, id uint64, kind string) {
+	t.Helper()
+	m := models.PaymentMethod{
+		CustomerID: id, Provider: "stripe", ProviderMethod: fmt.Sprintf("pm_written_%d", id),
+		ProviderCustomer: "cus_written", Kind: kind, Last4: "4242", SavedBy: "Nora Fields", CreatedAt: time.Now().UTC(),
+	}
+	if kind == models.MethodCard {
+		m.CardBrand, m.ExpMonth, m.ExpYear = "visa", 12, 2030
+	}
+	if err := a.db.Create(&m).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Model(&models.Customer{}).Where("id = ?", id).
+		Updates(map[string]any{"autopay": models.AutopayOn, "autopay_method_id": m.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
 }
 
 // Staff see a customer's autopay, with the subscriptions it pays and its
@@ -327,6 +365,62 @@ func TestWhyAutopayWaitsIsSaid(t *testing.T) {
 			}
 		})
 	}
+}
+
+// While Settings keeps autopay from the bank account a customer chose, both
+// are told their autopay is paused, and that bank accounts are what it no
+// longer charges, with no agreement in force; let charge them again, it is on
+// with that account under the agreement it was, with nothing done to it.
+func TestAutopaySettingsKeepsFromABankAccount(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	charge := func(banks bool) {
+		t.Helper()
+		expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/autopay", cookie: sam,
+			body: map[string]any{"bank_accounts": banks}}), http.StatusOK, "")
+	}
+	read := func() (staffAutopayBody, autopayBody) {
+		t.Helper()
+		staff := a.do(request{method: http.MethodGet, path: staffAutopayPath, cookie: sam})
+		expect(t, staff, http.StatusOK, "")
+		theirs := a.do(request{method: http.MethodGet, path: autopayPath, cookie: kestrel})
+		expect(t, theirs, http.StatusOK, "")
+		return decode[staffAutopayBody](t, staff), decode[autopayBody](t, theirs)
+	}
+	charge(true)
+	_, before := read()
+	rec := a.do(request{method: http.MethodPost, path: methodsPath, cookie: kestrel, body: map[string]any{
+		"method": models.MethodBankAccount, "token": devpay.BankToken("110000000", "000123456789"),
+		"autopay": map[string]any{
+			"charge_on": models.ChargeOnIssued, "words": before.Words[models.MethodBankAccount][models.ChargeOnIssued],
+		},
+	}})
+	expect(t, rec, http.StatusCreated, "")
+	bank := decode[methodBody](t, rec)
+	on := func() {
+		t.Helper()
+		if staff, theirs := read(); staff.Status != models.AutopayOn || staff.Method == nil || staff.Method.ID != bank.ID ||
+			staff.Agreement == nil || staff.LeftOut != "" || theirs.Status != models.AutopayOn || theirs.Method == nil ||
+			theirs.Method.ID != bank.ID || theirs.Agreement == nil || theirs.LeftOut != "" {
+			t.Fatalf("with bank accounts charged, staff are told %+v, and the customer %+v", staff, theirs)
+		}
+	}
+	on()
+
+	charge(false)
+	staff, theirs := read()
+	if staff.Status != models.AutopayPaused || staff.Method != nil || staff.Agreement != nil ||
+		staff.LeftOut != models.MethodBankAccount || staff.GaveUp != "" || slices.Contains(staff.Kinds, "bank_account") {
+		t.Errorf("with bank accounts left out, staff are told %+v", staff)
+	}
+	if theirs.Status != models.AutopayPaused || theirs.Method != nil || theirs.Agreement != nil ||
+		theirs.LeftOut != models.MethodBankAccount || theirs.GaveUp != "" || len(theirs.Methods) != 0 {
+		t.Errorf("with bank accounts left out, the customer is told %+v", theirs)
+	}
+
+	charge(true)
+	on()
 }
 
 // Staff are told how many charges autopay made at a customer's invoices this

@@ -64,12 +64,17 @@ type Words interface {
 
 // Customers says what the list of customers shows beside each one
 // (services/customers): what they owe, what of it is overdue and their
-// credit; and the saved card or bank account their autopay charges. Each
-// is read through q, the transaction an export of everything reads every
-// record in.
+// credit, read through q, the transaction an export of everything reads
+// every record in.
 type Customers interface {
 	BalancesIn(ctx context.Context, q *gorm.DB, cs []models.Customer) (map[uint64]customers.Balance, error)
-	AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs []models.Customer) (map[uint64]models.PaymentMethod, error)
+}
+
+// Autopay says which saved method autopay charges now for each customer the
+// list of customers shows one beside (services/payments), read through q as
+// Customers is.
+type Autopay interface {
+	AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs ...models.Customer) (map[uint64]models.PaymentMethod, error)
 }
 
 // Subscriptions says which of each customer's subscriptions the list of
@@ -85,6 +90,7 @@ type Sources struct {
 	Documents     Documents
 	Words         Words
 	Customers     Customers
+	Autopay       Autopay
 	Subscriptions Subscriptions
 }
 

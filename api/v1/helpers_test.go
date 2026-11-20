@@ -336,6 +336,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 			MethodsPage: cfg.App.PublicURL + "/payment-methods", SubscriptionsPage: cfg.App.PublicURL + "/subscriptions",
 			Site: cfg.App.PublicSite(),
 		}, log)
+	customerSignIn.AutopayWith(pays)
 	// How the server stands, with a row of Health for each payment provider
 	// above, and one for the directory while it is on.
 	report := status.New(gdb, runs, mailer, status.Options{
@@ -350,7 +351,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Customers: people,
 	}, invoices.Options{Paying: pays, Credit: pays}, log)
 
-	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log)
+	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox, Autopay: pays}, log)
 	// Archiving a customer ends their subscriptions, as main has it.
 	people.ArchiveWith(recurs)
 	// Autopay knows the runs to come, as main has it, which Coming up lists
@@ -381,7 +382,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 			models.LinkInvoice: bills, models.LinkReceipt: pays, models.DocumentCreditNote: notes,
 			models.LinkQuote: quoted,
 		},
-		Words: drawer(t), Customers: people, Subscriptions: recurs,
+		Words: drawer(t), Customers: people, Autopay: pays, Subscriptions: recurs,
 	}, exports.Options{}, log)
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

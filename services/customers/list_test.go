@@ -157,25 +157,18 @@ func TestListByPortalUse(t *testing.T) {
 
 // The On autopay tab holds the customers on the lists whose autopay charges,
 // on or paused waiting for another method, and the Autopay filter narrows any
-// tab to them or to the rest. The methods autopay charges are read for those
-// it charges with one.
+// tab to them or to the rest. Both go by the state stored: one it charges
+// nothing now, as Settings keeps it from the method they chose, is paused, as
+// others among them are.
 func TestListByAutopay(t *testing.T) {
 	w := newWorld(t, oneCurrency())
 	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge", "Old Mill Bakery")
-	visa := models.PaymentMethod{
-		Provider: "dev", ProviderMethod: "pm_visa", Kind: models.MethodCard, CardBrand: "visa", Last4: "4242",
-		ExpMonth: 12, ExpYear: 2030, SavedBy: "Dana", CreatedAt: now,
-	}
-	if err := w.db.Create(&visa).Error; err != nil {
-		t.Fatal(err)
-	}
-	for name, columns := range map[string]map[string]any{
-		"Alder Dental Care": {"autopay": models.AutopayOn, "autopay_method_id": visa.ID},
-		"Harbor Dental":     {"autopay": models.AutopayPaused},
+	for name, autopay := range map[string]string{
+		"Alder Dental Care": models.AutopayOn, "Harbor Dental": models.AutopayPaused,
 		// Off the lists, the archived are on no tab but their own.
-		"Old Mill Bakery": {"autopay": models.AutopayOn},
+		"Old Mill Bakery": models.AutopayOn,
 	} {
-		if err := w.db.Model(&models.Customer{}).Where("name = ?", name).Updates(columns).Error; err != nil {
+		if err := w.db.Model(&models.Customer{}).Where("name = ?", name).Update("autopay", autopay).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -204,48 +197,19 @@ func TestListByAutopay(t *testing.T) {
 	if err != nil || counts != (customers.Counts{All: 4, Autopay: 2, Archived: 1}) {
 		t.Errorf("Counts = %+v, %v, want 4, 2 on autopay and 1 archived", counts, err)
 	}
-
-	all, _, err := w.svc.List(t.Context(), customers.ListOptions{Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	methods, err := w.svc.AutopayMethods(t.Context(), all)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(methods) != 1 {
-		t.Fatalf("AutopayMethods = %+v, want Alder's card alone", methods)
-	}
-	for id, m := range methods {
-		if id != all[0].ID || m.ID != visa.ID {
-			t.Errorf("AutopayMethods = %d: %+v, want Alder's (%d) Visa", id, m, all[0].ID)
-		}
-	}
-	if none, err := w.svc.AutopayMethods(t.Context(), all[1:2]); err != nil || len(none) != 0 {
-		t.Errorf("AutopayMethods of Birchwood = %+v, %v, want none", none, err)
-	}
 }
 
 // The list says whom autopay is failing for: the invoice it is retrying for
-// each customer whose autopay charges, on or paused, with how many tries the
-// bank declined and the day of the next, "" once the retry days leave none.
-// Of two it retries for one customer, it is the one it tries next, one with
-// a day before one without. An invoice it waits to charge, or one paid, is
-// not failing, and a customer whose autopay is off has none.
+// each customer it charges, with how many tries the bank declined and the day
+// of the next, "" once the retry days leave none. Of two it retries for one
+// customer, it is the one it tries next, one with a day before one without.
+// An invoice it waits to charge, or one paid, is not failing, and a customer
+// it charges nothing has none.
 func TestAutopayRetrying(t *testing.T) {
 	st := oneCurrency()
 	st.v.Autopay.RetryDays = "3,7,14"
 	w := newWorld(t, st)
 	several(t, w, "Alder Dental Care", "Birchwood Books", "Cedar Studio", "Harbor Dental", "Juniper Ridge")
-	for name, on := range map[string]string{
-		"Alder Dental Care": models.AutopayOn, "Birchwood Books": models.AutopayOn, "Cedar Studio": models.AutopayOn,
-		"Harbor Dental": models.AutopayPaused,
-	} {
-		if err := w.db.Model(&models.Customer{}).Where("name = ?", name).Update("autopay", on).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The customers are read as the list reads them, autopay and all.
 	var all []models.Customer
 	if err := w.db.Order("id").Find(&all).Error; err != nil {
 		t.Fatal(err)
@@ -278,7 +242,8 @@ func TestAutopayRetrying(t *testing.T) {
 	tried(dental, models.InvoicePaid, models.AutopayRetrying, "2026-12-01", "2026-12-01", 1)
 	tried(juniper, models.InvoiceDue, models.AutopayRetrying, "2026-12-01", "2026-12-01", 1)
 
-	got, err := w.svc.AutopayRetrying(t.Context(), all)
+	charged := map[uint64]models.PaymentMethod{alder.ID: {}, birchwood.ID: {}, cedar.ID: {}, dental.ID: {}}
+	got, err := w.svc.AutopayRetrying(t.Context(), charged)
 	want := map[uint64]customers.Retrying{
 		alder.ID:     {Tries: 2, Next: "2026-12-02"},
 		birchwood.ID: {Tries: 1, Next: "2026-12-09"},
@@ -288,8 +253,8 @@ func TestAutopayRetrying(t *testing.T) {
 	if err != nil || !maps.Equal(got, want) {
 		t.Errorf("AutopayRetrying = %+v, %v, want %+v", got, err, want)
 	}
-	if none, err := w.svc.AutopayRetrying(t.Context(), all[4:]); err != nil || none == nil || len(none) != 0 {
-		t.Errorf("AutopayRetrying of Juniper = %+v, %v, want none", none, err)
+	if none, err := w.svc.AutopayRetrying(t.Context(), nil); err != nil || none == nil || len(none) != 0 {
+		t.Errorf("AutopayRetrying of nobody = %+v, %v, want none", none, err)
 	}
 }
 

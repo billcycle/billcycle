@@ -94,11 +94,12 @@ export interface PayOffer {
 // method ("paused"); the card, bank account or PayPal account it charges; the day it charges each invoice, "issued" or
 // "due"; and what a card costs more, a percent and a fixed amount in minor units, and a PayPal account. The overview's
 // steps for a new customer ask whether any method is saved, and the card waiting for a method names the kinds it may
-// charge.
+// charge, but not once autopay is kept from the one it charged (left_out).
 export interface AutopayGlance {
   status: string;
   methods?: { id: number }[];
   kinds?: string[];
+  left_out?: string;
   method: { method: string; brand: string; bank: string; last4: string } | null;
   charge_on: string;
   card_fee: { percent: number; fixed: number };
