@@ -248,6 +248,63 @@ func TestWhatAutopayChargesSeveral(t *testing.T) {
 	}
 }
 
+// chargesItself has the subscription with id charge itself, or not, as staff
+// turn it on and off.
+func (w *world) chargesItself(t *testing.T, id uint64, on bool) {
+	t.Helper()
+	if err := w.db.Model(&models.Subscription{}).Where("id = ?", id).Update("charge_itself", on).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An invoice autopay waits to charge, or is trying again, reads as one to be
+// paid by hand from the moment staff take its subscription off autopay,
+// rather than from the day autopay finds that out: on its own card, and among
+// the tries that failed and the invoices failing. Another subscription's
+// reads as it is, and so does it again once the subscription is put back.
+func TestAnInvoiceOfASubscriptionTakenOffAutopay(t *testing.T) {
+	w := newWorld(t)
+	svc, harbor, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
+	if _, err := svc.ChargeAutopay(t.Context(), "2026-12-08", false); err != nil {
+		t.Fatal(err)
+	}
+	other := w.subscribe(t, harbor, "Backups", models.SubscriptionActive)
+	w.chargesItself(t, other.ID, true)
+	for _, tt := range []struct {
+		on              bool
+		waits, retrying string
+		next            string
+		failing         int
+	}{
+		{true, models.AutopayWaiting, models.AutopayRetrying, "2026-12-11", 1},
+		{false, models.AutopayStopped, models.AutopayStopped, "", 0},
+		{true, models.AutopayWaiting, models.AutopayRetrying, "2026-12-11", 1},
+	} {
+		w.chargesItself(t, *inv.SubscriptionID, tt.on)
+		waits, retrying, others := w.reread(t, inv), w.reread(t, inv), w.reread(t, inv)
+		waits.AutopayState, others.SubscriptionID = models.AutopayWaiting, &other.ID
+		if err := svc.AutopayStands(t.Context(), w.db, &waits, &retrying, &others); err != nil {
+			t.Fatal(err)
+		}
+		if waits.AutopayState != tt.waits || retrying.AutopayState != tt.retrying ||
+			others.AutopayState != models.AutopayRetrying {
+			t.Errorf("charging itself %v: read as %q and %q, and another's as %q", tt.on, waits.AutopayState,
+				retrying.AutopayState, others.AutopayState)
+		}
+		at, err := svc.InvoiceAutopay(t.Context(), *inv.Number)
+		if err != nil || at.State != tt.retrying || at.Next != tt.next {
+			t.Errorf("charging itself %v: its card says %+v, %v", tt.on, at, err)
+		}
+		tries, err := svc.FailedTries(t.Context(), 10, 0)
+		if err != nil || len(tries.Items) != 1 || tries.Items[0].Next != tt.next {
+			t.Errorf("charging itself %v: the failed tries are %+v, %v", tt.on, tries, err)
+		}
+		if failing, err := svc.FailingInvoices(t.Context()); err != nil || len(failing) != tt.failing {
+			t.Errorf("charging itself %v: failing are %+v, %v", tt.on, failing, err)
+		}
+	}
+}
+
 // An invoice waiting for autopay to charge a bank account is left to be paid
 // by hand once its day comes with Settings keeping autopay from one, and
 // charged on it after all when Settings lets it again before then.
@@ -386,6 +443,11 @@ func TestWhatAutopayChargesNowThatFails(t *testing.T) {
 			return err
 		}},
 		{"whose an invoice is", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world,
+			svc *payments.Service, _ models.Customer, _ models.PaymentMethod, inv models.Invoice,
+		) error {
+			return svc.AutopayStands(t.Context(), w.db, &inv)
+		}},
+		{"what was taken off autopay", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"}, func(w *world,
 			svc *payments.Service, _ models.Customer, _ models.PaymentMethod, inv models.Invoice,
 		) error {
 			return svc.AutopayStands(t.Context(), w.db, &inv)

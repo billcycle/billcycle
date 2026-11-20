@@ -252,6 +252,9 @@ func TestWhatAutopayIsStillToChargeInThePortal(t *testing.T) {
 	w.set(t, daily, "next_run_on", "2026-12-06")
 	w.set(t, old, "next_run_on", "2026-12-06")
 	w.runDue(t, today)
+	for _, sub := range []models.Subscription{care, daily, old} {
+		w.set(t, sub, "charge_itself", true)
+	}
 
 	sent := w.invoicesOf(t, care.ID)[0]
 	w.autopays(t, sent, map[string]any{"autopay_state": models.AutopayWaiting, "autopay_on": "2026-12-23"})

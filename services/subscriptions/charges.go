@@ -90,9 +90,8 @@ func (s *Service) autopayMethods(ctx context.Context, tx *gorm.DB, cs ...models.
 
 // autopayStands has invs, read through tx to be shown, say where autopay
 // stands with each now, as the payments say (Autopay.AutopayStands): one it
-// waits to charge, or tries again, whose customer it charges nothing now
-// reads as one to be paid by hand. None of them is to be saved as it then
-// reads.
+// waits to charge, or tries again, and will not now, reads as one to be paid
+// by hand. None of them is to be saved as it then reads.
 func (s *Service) autopayStands(ctx context.Context, tx *gorm.DB, invs []models.Invoice) error {
 	if s.autopay == nil {
 		return nil

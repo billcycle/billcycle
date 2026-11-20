@@ -42,9 +42,10 @@ func (s *Service) autopayCharges(ctx context.Context, tx *gorm.DB, c models.Cust
 
 // autopayStands has invs, read through tx to be shown, told of, reminded or
 // charged a late fee, say where autopay stands with each now, as the payments
-// say (Paying.AutopayStands): one it waits to charge, or tries again, whose
-// customer it charges nothing now reads as one to be paid by hand. None of
-// them is to be saved as it then reads.
+// say (Paying.AutopayStands): one it waits to charge, or tries again, and
+// will not now, reads as one to be paid by hand. Each is read with the ids of
+// its customer and its subscription, and none of them is to be saved as it
+// then reads.
 func (s *Service) autopayStands(ctx context.Context, tx *gorm.DB, invs ...*models.Invoice) error {
 	if s.paying == nil {
 		return nil

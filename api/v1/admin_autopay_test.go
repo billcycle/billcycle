@@ -115,6 +115,15 @@ func (a *api) chargesCard(t *testing.T, id uint64) {
 	a.charges(t, id, models.MethodCard)
 }
 
+// chargesItself has the subscription with id charge itself, as staff do once
+// its customer's autopay is on.
+func (a *api) chargesItself(t *testing.T, id uint64) {
+	t.Helper()
+	if err := a.db.Model(&models.Subscription{}).Where("id = ?", id).Update("charge_itself", true).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // charges is chargesCard with a saved method of kind: a Visa, or a bank
 // account or a PayPal account.
 func (a *api) charges(t *testing.T, id uint64, kind string) {

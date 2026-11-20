@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // AutopayTry is a try autopay made at an invoice, as staff's pages show it:
@@ -125,7 +126,9 @@ func (s *Service) autopayAt(ctx context.Context, inv models.Invoice) (*InvoiceAu
 		return nil, err
 	}
 	m, on := charged[c.ID]
-	stands(&inv, on)
+	if err := s.AutopayStands(ctx, s.db, &inv); err != nil {
+		return nil, err
+	}
 	set := s.settings.Current().Autopay
 	retries := set.Retries()
 	out := &InvoiceAutopay{
@@ -315,6 +318,9 @@ func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset
 	if err := s.db.WithContext(ctx).Where("id IN ?", invoiceIDs).Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("read the invoices autopay tried: %w", err)
 	}
+	if err := s.AutopayStands(ctx, s.db, utils.Pointers(invs)...); err != nil {
+		return nil, err
+	}
 	invoices := make(map[uint64]models.Invoice, len(invs))
 	customerIDs := []uint64{}
 	for _, inv := range invs {
@@ -329,15 +335,9 @@ func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset
 	for _, c := range cs {
 		customers[c.ID] = c
 	}
-	charged, err := s.AutopayMethodsIn(ctx, s.db, cs...)
-	if err != nil {
-		return nil, err
-	}
 	retries := s.settings.Current().Autopay.Retries()
 	for _, t := range tries {
 		inv := invoices[invoiceOf[t.ID]]
-		_, on := charged[inv.CustomerID]
-		stands(&inv, on)
 		f := FailedTry{
 			AutopayTry: autopayTryOf(t, nil), Invoice: numberOf(inv), Customer: customers[inv.CustomerID],
 			Of: max(len(retries)+1, inv.AutopayTries),
@@ -380,8 +380,8 @@ type FailingInvoice struct {
 // its end: Home lists the cancellation, and what it still owes, by itself.
 // One autopay is still retrying is listed whatever its subscription, as
 // there are tries still to make at it, which may be seen to before they are;
-// but not once autopay charges its customer nothing (AutopayStands), as no
-// try is made at it any more, and it waits to be paid by hand.
+// but not once autopay will not charge it (AutopayStands), as no try is made
+// at it any more, and it waits to be paid by hand.
 func (s *Service) FailingInvoices(ctx context.Context) ([]FailingInvoice, error) {
 	var invs []models.Invoice
 	if err := s.db.WithContext(ctx).Joins("LEFT JOIN subscriptions ON subscriptions.id = invoices.subscription_id").
@@ -412,11 +412,10 @@ func (s *Service) FailingInvoices(ctx context.Context) ([]FailingInvoice, error)
 	if err != nil {
 		return nil, err
 	}
-	invs = slices.DeleteFunc(invs, func(inv models.Invoice) bool {
-		_, on := charged[inv.CustomerID]
-		stands(&inv, on)
-		return inv.AutopayState == models.AutopayStopped
-	})
+	if err := s.AutopayStands(ctx, s.db, utils.Pointers(invs)...); err != nil {
+		return nil, err
+	}
+	invs = slices.DeleteFunc(invs, func(inv models.Invoice) bool { return inv.AutopayState == models.AutopayStopped })
 	retries := s.settings.Current().Autopay.Retries()
 	next := make(map[uint64]string, len(invs))
 	for _, inv := range invs {

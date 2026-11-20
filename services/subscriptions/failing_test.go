@@ -196,11 +196,12 @@ func TestFailingSubscriptionsThatFail(t *testing.T) {
 	}{
 		{"list: the invoices retried", q("invoices", 0), "list", "find the invoices autopay is retrying"},
 		{"counts: the invoices retried", q("invoices", 0), "counts", "find the invoices autopay is retrying"},
-		{"counts: counting", q("subscriptions", 1), "counts", "count the subscriptions autopay is failing for"},
+		{"counts: counting", q("subscriptions", 2), "counts", "count the subscriptions autopay is failing for"},
 		{"figures: the invoices retried", q("invoices", 0), "figures", "find the invoices autopay is retrying"},
 		{"figures: whose", q("customers", 1), "figures", "find whose subscription autopay is failing for"},
 		{"rail", q("invoices", 0), "rail", "find the invoices autopay is retrying"},
 		{"rail: what autopay charges", q("payment_methods", 0), "rail", "find the method autopay charges"},
+		{"rail: what was taken off autopay", q("subscriptions", 0), "rail", "find the subscriptions taken off autopay"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

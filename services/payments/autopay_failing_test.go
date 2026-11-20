@@ -220,6 +220,7 @@ func TestTheInvoicesAutopayIsFailingToCharge(t *testing.T) {
 	backups := w.subscribe(t, harbor, "Backups", models.SubscriptionActive)
 	w.cancelled(t, backups.ID)
 	hosting := w.subscribe(t, osprey, "Hosting", models.SubscriptionActive)
+	w.chargesItself(t, hosting.ID, true)
 	w.cancelled(t, hosting.ID)
 	old := w.subscribe(t, harbor, "Old hosting", models.SubscriptionEnded)
 	w.cancelled(t, old.ID)
@@ -328,6 +329,8 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"find the customer of INV-2026-0434"},
 		{"the card it charges", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), look,
 			"find the method autopay charges"},
+		{"where it stands", cardInsufficient, fault(testsupport.Query, "payment_methods", 1), look,
+			"find the method autopay charges"},
 		{"its tries", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), look,
 			"find autopay's tries at INV-2026-0434"},
 		{"the payments they made", cardPays, fault(testsupport.Query, "payments", 0), look,
@@ -340,7 +343,7 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"find the invoices autopay tried"},
 		{"reading them", cardInsufficient, fault(testsupport.Query, "invoices", 0), list,
 			"read the invoices autopay tried"},
-		{"whose they are", cardInsufficient, fault(testsupport.Query, "customers", 0), list,
+		{"whose they are", cardInsufficient, fault(testsupport.Query, "customers", 1), list,
 			"find whose invoices autopay tried"},
 		{"what it charges them", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), list,
 			"find the method autopay charges"},
@@ -352,6 +355,8 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"find whose invoices autopay is failing to charge"},
 		{"what it charges those failing", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), failing,
 			"find the method autopay charges"},
+		{"where it stands with those failing", cardInsufficient, fault(testsupport.Query, "payment_methods", 1), failing,
+			"find the method autopay charges"},
 		{"a declined try's invoice", cardInsufficient, fault(testsupport.Query, "invoices", 0), declined,
 			"find invoice INV-2026-0434"},
 		{"the declined try", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), declined,
@@ -360,7 +365,7 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"find the customer of INV-2026-0434"},
 		// A try is named by its number at the invoice, and once found, by
 		// the ID the database gave it, which %d stands for.
-		{"the card it charged", cardInsufficient, fault(testsupport.Query, "payment_methods", 1), declined,
+		{"the card it charged", cardInsufficient, fault(testsupport.Query, "payment_methods", 2), declined,
 			"find the card autopay's try %d charged"},
 		{"the email it sent", cardInsufficient, fault(testsupport.Query, "emails", 0), declined,
 			"find the email that said autopay's try %d failed"},

@@ -186,35 +186,58 @@ func waitingFor(t *testing.T) (*world, *models.Customer, []*invoices.Sent) {
 	return w, c, []*invoices.Sent{soon, late}
 }
 
+// madeBySubscription has the invoices with ids be of the one subscription
+// there is, which charges itself or not, as staff turn it on and off.
+func (w *world) madeBySubscription(t *testing.T, ids []uint64, itself bool) {
+	t.Helper()
+	var sub models.Subscription
+	if err := w.db.Take(&sub).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&sub).Update("charge_itself", itself).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&models.Invoice{}).Where("id IN ?", ids).Update("subscription_id", sub.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // An invoice autopay waits to charge, or is trying again, reads everywhere as
 // one to be paid by hand while Settings keeps autopay from the bank account
 // its customer chose: on its own page, on the list, wherever it is looked up
 // and on the portal's page. So it is reminded, before its due date and after,
 // and takes its late fee, as any other does, as nothing else asks for the
-// money. Its stored state stays as it was, so once Settings lets autopay
-// charge the account again, it waits for autopay as before.
+// money. So does one whose subscription staff took off autopay. Its stored
+// state stays as it was, so once Settings lets autopay charge the account
+// again, or the subscription is put back, it waits for autopay as before.
 func TestAnInvoiceAutopayNoLongerCharges(t *testing.T) {
 	const waiting, retrying, stopped = models.AutopayWaiting, models.AutopayRetrying, models.AutopayStopped
+	// byHand are the reminders to come of the two while they are paid by hand.
+	byHand := []string{
+		"2026-12-08T07:00 before 3, due 2026-12-11: Due in three days (1 emails)",
+		"2026-12-08T07:00 after 14, due 2026-11-24: Two weeks late (1 emails)",
+		"2026-12-14T07:00 after 3, due 2026-12-11: Due in three days (1 emails)",
+		"2026-12-18T07:00 after 7, due 2026-12-11: Due in three days (1 emails)",
+	}
 	tests := []struct {
 		name string
 		// banks are what Settings › Autopay says, one after another, of
-		// charging bank accounts.
+		// charging bank accounts; and itself, when the two are a
+		// subscription's, whether that charges itself, one after another.
 		banks  []bool
+		itself []bool
 		states []string
 		coming []string
 		// asked is how many of the two are reminded today, and fees how many
 		// late fees are added.
 		asked, fees int
 	}{
-		{"the setting on", []bool{true}, []string{waiting, retrying}, []string{}, 0, 0},
-		{"the setting off", []bool{false}, []string{stopped, stopped},
-			[]string{
-				"2026-12-08T07:00 before 3, due 2026-12-11: Due in three days (1 emails)",
-				"2026-12-08T07:00 after 14, due 2026-11-24: Two weeks late (1 emails)",
-				"2026-12-14T07:00 after 3, due 2026-12-11: Due in three days (1 emails)",
-				"2026-12-18T07:00 after 7, due 2026-12-11: Due in three days (1 emails)",
-			}, 2, 1},
-		{"off and on again", []bool{false, true}, []string{waiting, retrying}, []string{}, 0, 0},
+		{"the setting on", []bool{true}, nil, []string{waiting, retrying}, []string{}, 0, 0},
+		{"the setting off", []bool{false}, nil, []string{stopped, stopped}, byHand, 2, 1},
+		{"off and on again", []bool{false, true}, nil, []string{waiting, retrying}, []string{}, 0, 0},
+		{"a subscription's", []bool{true}, []bool{true}, []string{waiting, retrying}, []string{}, 0, 0},
+		{"its subscription taken off autopay", []bool{true}, []bool{false}, []string{stopped, stopped}, byHand, 2, 1},
+		{"taken off and put back", []bool{true}, []bool{false, true}, []string{waiting, retrying}, []string{}, 0, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -223,6 +246,9 @@ func TestAnInvoiceAutopayNoLongerCharges(t *testing.T) {
 				w.rules.v.Autopay.BankAccounts = on
 			}
 			ids := []uint64{sent[0].Invoice.ID, sent[1].Invoice.ID}
+			for _, on := range tt.itself {
+				w.madeBySubscription(t, ids, on)
+			}
 			said := map[string][]string{}
 			reads := func(where string, inv models.Invoice) {
 				if said[where] == nil {

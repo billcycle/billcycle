@@ -41,8 +41,8 @@ type Retrying struct {
 // Only a subscription that runs again is failing: one cancelled, or ended,
 // makes no invoice for autopay to fail at again, while the last it made is
 // still owed and still tried, which that invoice's own page tells. Nor is one
-// whose customer autopay charges nothing now, as it will not try again
-// (autopayStands): the invoice is theirs to pay.
+// taken off autopay, or whose customer autopay charges nothing now, as it
+// will not try again (autopayStands): the invoice is theirs to pay.
 // The days come from the retry days Settings › Autopay & retries sets now,
 // as autopay's own do.
 func (s *Service) retrying(ctx context.Context) (map[uint64]Retrying, error) {

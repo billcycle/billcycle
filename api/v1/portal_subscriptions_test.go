@@ -139,6 +139,7 @@ func TestSubscriptionsInThePortal(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.chargesCard(t, inv.CustomerID)
+	a.chargesItself(t, made.ID)
 	if err := a.db.Model(&inv).Updates(map[string]any{
 		"autopay_state": models.AutopayWaiting, "autopay_on": sent.DueOn,
 	}).Error; err != nil {
