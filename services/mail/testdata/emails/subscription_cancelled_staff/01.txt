@@ -17,4 +17,4 @@ Open the subscription: https://billing.fjord.example/admin/subscriptions/28
 Nothing needs doing. Until Dec 31 the customer can keep it from the portal, or, if they ask you, Keep it going on the subscription’s page puts it back.
 
 BillCycle for Fjord Works · Sent to billing@fjord.example, the address Settings › Customer portal names for cancellations.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

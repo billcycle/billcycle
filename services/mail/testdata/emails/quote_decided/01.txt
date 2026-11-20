@@ -18,4 +18,4 @@ Open the quote: https://billing.fjord.example/admin/quotes/QUO-2026-0091
 Nothing needs doing: the quote’s page shows what approving it started.
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are an Admin or Billing member of Fjord Works, at billing.fjord.example, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

@@ -20,4 +20,4 @@ The front desk stays as it is.
 Open the subscription: https://billing.fjord.example/admin/subscriptions/1
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are an Admin or Billing member of Fjord Works, at billing.fjord.example, and staff are told when a customer asks for a change to a subscription.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

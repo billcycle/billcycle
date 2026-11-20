@@ -163,7 +163,8 @@ var (
 	brandVariables = []Variable{
 		{"brand.accent", "The accent colour, for buttons and links: #2f5bff.", Shape{}},
 		{"brand.on_accent", "The colour of words on the accent: #ffffff.", Shape{}},
-		{"brand.powered_by", "Powered by BillCycle, as a picture: nothing until the business has a logo of its own.",
+		{"brand.powered_by", "Powered by BillCycle, as a picture that links to its page on GitHub: nothing until the business has " +
+			"a logo of its own.",
 			Shape{HTML: true}},
 	}
 	emailVariables = []Variable{

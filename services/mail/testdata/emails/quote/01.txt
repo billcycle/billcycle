@@ -23,4 +23,4 @@ Thank you,
 Fjord Works
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Kestrel Law a quote. Email settings: https://billing.fjord.example/emails
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

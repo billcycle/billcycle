@@ -17,10 +17,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	colour "image/color"
 	"image/png"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -107,6 +110,8 @@ func TestPoweredByAtTheFoot(t *testing.T) {
 	}
 	if m := p.pictures[0]; !near(m.x+m.w, sheetRight) || !near(m.w, 20*600/74.0) || m.h != 20 || !near(m.y, top) {
 		t.Errorf("Powered by is %+v, want it at the right, from %v down", m, top)
+	} else if m.link != "https://github.com/billcycle/billcycle" {
+		t.Errorf("Powered by leads to %q", m.link)
 	}
 
 	// A name too long to leave it room beside what the foot says.
@@ -144,6 +149,48 @@ func TestPicturesAreDrawn(t *testing.T) {
 	broken.Logo = opt.Logo[:33]
 	if _, err := s.Invoice(sample(models.InvoiceDue), broken); err == nil {
 		t.Error("a PNG that cannot be drawn was drawn")
+	}
+}
+
+// Powered by is a link to the project's page on every page of the PDF, over
+// the picture and nothing more; the logo, which is the business's own, leads
+// nowhere.
+func TestPoweredByIsALink(t *testing.T) {
+	s := service(t)
+	link := regexp.MustCompile(`/Subtype /Link /Rect \[([^]]*)\][^>]*/URI \(([^)]*)\)`)
+	opt := stamped
+	for _, tt := range []struct {
+		name          string
+		logo, powered []byte
+	}{
+		{"BillCycle's logo", nil, nil},
+		{"the business's own", pngOf(t, 600, 120), pngOf(t, 600, 74)},
+	} {
+		opt.Logo, opt.PoweredBy = tt.logo, tt.powered
+		f, err := s.Invoice(many(60), opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got, want []string
+		for _, m := range link.FindAllSubmatch(f.Data, -1) {
+			got = append(got, string(m[1])+" "+string(m[2]))
+		}
+		pages := laidOut(t, many(60), opt)
+		if len(pages) < 2 {
+			t.Fatalf("the invoice is %d pages", len(pages))
+		}
+		for _, p := range pages {
+			if tt.powered == nil {
+				break
+			}
+			// In points from the bottom left corner of the page, which is Letter, 792 tall: left, top, right, bottom.
+			m := p.pictures[len(p.pictures)-1]
+			want = append(want, fmt.Sprintf("%.2f %.2f %.2f %.2f https://github.com/billcycle/billcycle",
+				m.x*ptPerPx, 792-m.y*ptPerPx, (m.x+m.w)*ptPerPx, 792-(m.y+m.h)*ptPerPx))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("with %s the PDF's links are %q, want %q", tt.name, got, want)
+		}
 	}
 }
 
