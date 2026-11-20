@@ -45,7 +45,8 @@ const ActionAutopayLinkSent = "portal.autopay_link_sent"
 // ended, which autopay has nothing of to pay, to a customer archived, who
 // cannot sign in, to one whose autopay is on already, or while Settings ›
 // Customer portal does not let customers turn autopay on, as the page the
-// link opens would refuse them.
+// link opens would refuse them. One whose autopay is paused, waiting for
+// another method, may be sent one, whatever paused it.
 func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug string, id uint64) (string, error) {
 	now := s.now()
 	sent := ""
@@ -72,9 +73,13 @@ func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug stri
 		case c.Archived():
 			return apierr.Conflict("%s is archived, so their contact cannot sign in to the portal. Bring them back first.",
 				c.Name)
-		case c.Autopay == models.AutopayOn:
+		}
+		if on, err := s.autopayOn(ctx, tx, c); err != nil {
+			return err
+		} else if on {
 			return apierr.AutopayOn("Autopay is on for %s already.", c.Name)
-		case !s.rules().Allows(settings.SwitchAutopay):
+		}
+		if !s.rules().Allows(settings.SwitchAutopay) {
 			return apierr.Conflict("%s can't turn autopay on in the portal now: Settings › Customer portal does not "+
 				"let customers do it.", c.Name)
 		}
@@ -101,4 +106,15 @@ func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug stri
 	}
 	s.log.Info("autopay link sent by staff", "customer", slug, "subscription", id)
 	return sent, nil
+}
+
+// autopayOn reports whether customer c's autopay is on now, charging a method
+// of theirs, read through tx, as the payments say (Autopay).
+func (s *Service) autopayOn(ctx context.Context, tx *gorm.DB, c models.Customer) (bool, error) {
+	if s.autopay == nil {
+		return false, nil
+	}
+	charged, err := s.autopay.AutopayMethodsIn(ctx, tx, c)
+	_, on := charged[c.ID]
+	return on, err
 }
