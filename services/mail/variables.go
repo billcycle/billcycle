@@ -491,6 +491,20 @@ var Kinds = []Kind{
 		},
 	},
 	{
+		Name: TemplateAutopayPaused, Customer: true, Topic: TopicSubscriptions,
+		Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			v("autopay.paused_why", "Why autopay is paused: “Fjord Works no longer charges bank accounts by autopay, "+
+				"so it won't charge Chase ••6789.”"),
+			v("autopay.method", "What autopay charged, which stays saved: Chase ••6789."),
+			v("autopay.waiting", "What waits to be paid now, or nothing: “Until then, this invoice waits for you "+
+				"to pay it:”."),
+			list("autopay.invoices", "The invoices that wait, each with its {{number}}, {{amount}} and {{due}} day, "+
+				"and {{first}} yes for the first.", "number", "amount", "due", "first"),
+			methodsURL,
+		},
+	},
+	{
 		Name: TemplateSubscriptionCancelled, Customer: true, Topic: TopicSubscriptions,
 		Records: []string{models.FieldOnCustomer},
 		Variables: []Variable{

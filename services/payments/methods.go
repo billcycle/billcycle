@@ -727,19 +727,9 @@ func (s *Service) tellRemoved(ctx context.Context, tx *gorm.DB, c models.Custome
 	if s.receipts.Outbox == nil {
 		return nil
 	}
-	var invs []models.Invoice
-	if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND autopay_state IN ?", c.ID,
-		models.InvoiceDue, []string{models.AutopayWaiting, models.AutopayRetrying}).
-		Order("due_on").Order("id").Find(&invs).Error; err != nil {
-		return fmt.Errorf("find the invoices autopay would have charged: %w", err)
-	}
-	format := s.settings.Current().General.DateFormat
-	waiting := make([]map[string]any, 0, len(invs))
-	for _, inv := range invs {
-		waiting = append(waiting, map[string]any{
-			"number": numberOf(inv), "amount": utils.Money(inv.Payable(), inv.Currency),
-			"due": utils.WriteDay(format, inv.DueOn),
-		})
+	waiting, err := s.leftToPay(ctx, tx, c.ID)
+	if err != nil {
+		return err
 	}
 	return s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 		Template: mailer.TemplateAutopayRemoved, Language: c.Language,

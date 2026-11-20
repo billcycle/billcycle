@@ -234,6 +234,13 @@ const (
 	// autopay would have charged, which now wait to be paid: each a number,
 	// amount and due day, as the business writes one) and methods.
 	TemplateAutopayRemoved = "autopay_removed"
+	// TemplateAutopayPaused tells a customer autopay is paused, as it is kept
+	// from the method they chose, which stays saved: params customer, first,
+	// why (bank_account or paypal, the kind Settings no longer lets autopay
+	// charge, or currency, which the method can't pay), method, currency (the
+	// one they are billed in), invoices (those autopay would have charged,
+	// as TemplateAutopayRemoved's) and methods.
+	TemplateAutopayPaused = "autopay_paused"
 	// TemplateAutopayStopped tells Admins and Billing autopay stopped after
 	// its last try at an invoice was declined: params customer, number,
 	// amount, reason, tried, method, paypal, uncollectible (whether it was
@@ -317,7 +324,7 @@ const TemplateProjectBudget = "project_budget"
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateMethodRequest, TemplateAutopayStopped,
-	TemplateAutopayRemoved, TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
+	TemplateAutopayRemoved, TemplateAutopayPaused, TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,

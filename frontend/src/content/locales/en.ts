@@ -7940,7 +7940,7 @@ export const en = {
         "No customer's autopay charges a PayPal account now. | {n} customer's autopay charges a PayPal account now. | {n} customers' autopay charges a PayPal account now.",
     },
     nowStops:
-      "Once you save, it waits for them to choose another method, and they pay their invoices by hand until then.",
+      "Once you save, it waits for them to choose another method, and they pay their invoices by hand until then. They are emailed the next morning.",
     // PayPal accounts: "Charged", or "Not charged" while Payments lets nobody save one, then "Customers save one when
     // Payments allows it · 2 customers now", Payments a link to its page; before PayPal is connected, that it waits for
     // it.
@@ -8457,6 +8457,11 @@ export const en = {
         name: "PayPal account removed",
         when: "When the PayPal account autopay charges is removed in PayPal",
         next: "the next PayPal account removed",
+      },
+      autopay_paused: {
+        name: "Autopay paused",
+        when: "The morning after Settings stops autopay charging the customer's bank account or PayPal account",
+        next: "the next autopay paused",
       },
       subscription_cancelled: {
         name: "Subscription cancelled",
@@ -9001,6 +9006,7 @@ export const en = {
       autopay_new_card: "New card asked for",
       method_request: "Payment method asked for",
       autopay_removed: "PayPal account removed",
+      autopay_paused: "Autopay paused",
       autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
       credit_note: "Credit note",
@@ -9081,6 +9087,7 @@ export const en = {
       autopay_new_card: "An email asking for another card could not be delivered.",
       method_request: "An email asking for a payment method could not be delivered.",
       autopay_removed: "An email saying autopay paused, as a PayPal account was removed, could not be delivered.",
+      autopay_paused: "An email saying autopay paused, as it no longer charges their method, could not be delivered.",
       autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
       credit_note: "A credit note could not be delivered.",

@@ -301,7 +301,8 @@ func TestWhoReadsWhichEmails(t *testing.T) {
 		{"payments", "dana@harborpine.example", []Topic{TopicPayments}, []string{
 			TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateCardExpiring, TemplateMethodRequest}},
 		{"subscriptions", "dana@harborpine.example", []Topic{TopicSubscriptions}, []string{
-			TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateAutopayOn, TemplateAutopayRemoved,
+			TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateAutopayOn, TemplateAutopayPaused,
+			TemplateAutopayRemoved,
 			TemplateSubscriptionCancelled, TemplateSubscriptionSkipped, TemplateSubscriptionEnded, TemplateSubscriptionAmount}},
 		{"quotes", "dana@harborpine.example", []Topic{TopicQuotes}, []string{
 			TemplateQuote, TemplateQuoteReminder, TemplateQuoteApproved}},

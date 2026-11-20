@@ -42,6 +42,7 @@ export function drawn(): Templates {
       customer("autopay_link", null),
       customer("method_request", null),
       customer("autopay_removed", null),
+      customer("autopay_paused", null),
       customer("subscription_cancelled", at(12, 4, 19, 12)),
       customer("subscription_skipped", null),
       customer("subscription_ended", null),

@@ -54,8 +54,8 @@ const (
 	// AutopayDaily is how often autopay's day comes round, as Settings ›
 	// Server lists the worker and says when it is late.
 	AutopayDaily = 24 * time.Hour
-	// autopayBatch is how many invoices a pass reads at a time; it reads
-	// again until none is left.
+	// autopayBatch is how many invoices, or customers on autopay, a pass
+	// reads at a time; it reads again until none is left.
 	autopayBatch = 50
 	// chargeHold is how long a server charging an invoice keeps it from the
 	// others: longer than a charge and the provider's own retries take, and
@@ -83,8 +83,8 @@ const codeUnanswered = "unanswered"
 
 // AutopayPass is what a pass of autopay came to: the tries made, and of them
 // those that went through, a bank payment started included, and those
-// declined; and the emails before a charge it gave the outbox, which keeps
-// each once, however many passes give it.
+// declined; and the emails it gave the outbox, before a charge and to say
+// autopay is paused, each once, however many passes there are.
 type AutopayPass struct {
 	Tried, Charged, Declined, Told int
 }
@@ -94,7 +94,7 @@ type AutopayPass struct {
 // declined one whose next try has; before the hour only those of days gone
 // by, a day the server was down. Each pass that tried anything is recorded for
 // Settings › Server, and so is the day's first at the hour, which also
-// queues the day's emails before a charge.
+// queues the day's emails before a charge, and tells whose autopay is paused.
 func (s *Service) RunAutopay(ctx context.Context) {
 	tick := time.NewTicker(AutopayEvery)
 	defer tick.Stop()
@@ -154,7 +154,9 @@ func (s *Service) autopayRanSince(ctx context.Context, since time.Time) bool {
 // (2006-01-02): each invoice waiting for its day to be charged, once the day
 // has come, and each declined one whose next try's day has
 // (models.Invoice.NextAutopayTry); and when before is true, the emails before
-// a charge that go that day (tellBefore). Each invoice is tried on its own
+// a charge that go that day (tellBefore), and first those to the customers
+// Settings has paused autopay for (tellPaused), while the invoices it leaves
+// them to pay still say autopay was to. Each invoice is tried on its own
 // (chargeInvoice), so that one that meets trouble stops no other; the pass
 // goes on, and reports the first trouble it met.
 func (s *Service) ChargeAutopay(ctx context.Context, through string, before bool) (AutopayPass, error) {
@@ -164,6 +166,9 @@ func (s *Service) ChargeAutopay(ctx context.Context, through string, before bool
 		return pass, fmt.Errorf("charge autopay's tries through %q: %w", through, err)
 	}
 	var trouble error
+	if before {
+		pass.Told, trouble = s.tellPaused(ctx)
+	}
 	retries := s.settings.Current().Autopay.Retries()
 	var after uint64
 	for {
@@ -207,7 +212,7 @@ func (s *Service) ChargeAutopay(ctx context.Context, through string, before bool
 	}
 	if before {
 		told, err := s.tellBefore(ctx, day)
-		pass.Told = told
+		pass.Told += told
 		if err != nil && trouble == nil {
 			trouble = err
 		}

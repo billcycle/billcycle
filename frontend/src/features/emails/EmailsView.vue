@@ -77,6 +77,7 @@ const KINDS: Record<string, string[]> = {
     "autopay_failed",
     "autopay_new_card",
     "autopay_removed",
+    "autopay_paused",
     "method_request",
   ],
   subscriptions: ["subscription_skipped", "subscription_ended", "subscription_cancelled", "subscription_amount"],

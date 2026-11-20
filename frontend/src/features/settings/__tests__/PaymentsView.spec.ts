@@ -637,7 +637,7 @@ describe("PayPal's section", () => {
     for (const title of ["Saved PayPal accounts", "PayPal"]) {
       await flip(paypal, title, false);
       expect(said().text()).toBe(
-        "2 customers' autopay charges a PayPal account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then.",
+        "2 customers' autopay charges a PayPal account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then. They are emailed the next morning.",
       );
       expect(said().classes()).toContain("text-warning-emphasis");
       await flip(paypal, title, true);

@@ -150,10 +150,8 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 		out.EmailBefore = set.EmailBeforeDays
 	}
 	switch {
-	case now.leftOut != nil && !paysIn(now.leftOut.Kind, s.currencyOf(c)):
-		out.LeftOut = LeftOutCurrency
 	case now.leftOut != nil:
-		out.LeftOut = now.leftOut.Kind
+		out.LeftOut = s.leftOutBy(c, *now.leftOut)
 	case c.Autopay == models.AutopayPaused:
 		if out.GaveUp, err = s.gaveUpAt(ctx, c.ID); err != nil {
 			return nil, err

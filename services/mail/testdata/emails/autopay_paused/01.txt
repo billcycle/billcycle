@@ -1,0 +1,22 @@
+Subject: Autopay is paused: please choose another method
+
+Fjord Works
+
+Autopay is paused.
+
+Hi Dana,
+
+Fjord Works no longer charges bank accounts by autopay, so it won't charge Chase ••6789. Autopay is paused until you choose another method for it.
+
+Until then, these invoices wait for you to pay them:
+
+INV-2027-0002: $269.10, due Jan 31, 2027
+INV-2027-0007: $40.00, due Feb 6, 2027
+
+Choose another for autopay: https://billing.fjord.example/payment-methods
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay paid its subscription invoices. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle

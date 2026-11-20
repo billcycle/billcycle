@@ -55,6 +55,10 @@ type AutopayAgreement struct {
 	// were named then; nil and "" while it holds.
 	EndedAt *time.Time `gorm:"column:ended_at"`
 	EndedBy string     `gorm:"column:ended_by;size:255;not null;default:''"`
+	// PausedToldAt is when the customer was emailed that autopay is paused,
+	// as Settings keeps it from the method this lets it charge, which stays
+	// saved: nil until they are, and again once autopay charges it.
+	PausedToldAt *time.Time `gorm:"column:paused_told_at"`
 }
 
 // TableName is the autopay_agreements table.

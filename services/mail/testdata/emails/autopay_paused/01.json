@@ -1,0 +1,23 @@
+{
+ "brand": "own",
+ "params": {
+  "currency": "USD",
+  "customer": "Harbor & Pine Dental",
+  "first": "Dana",
+  "invoices": [
+   {
+    "amount": "$269.10",
+    "due": "Jan 31, 2027",
+    "number": "INV-2027-0002"
+   },
+   {
+    "amount": "$40.00",
+    "due": "Feb 6, 2027",
+    "number": "INV-2027-0007"
+   }
+  ],
+  "method": "Chase ••6789",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "why": "bank_account"
+ }
+}
