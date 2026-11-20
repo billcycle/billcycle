@@ -182,6 +182,18 @@ describe("the portal's subscriptions", () => {
       "GET /portal/autopay": { ...autopayOn, status: "paused", method: null, gave_up: "INV-2026-0434" },
     });
     expect(autopay()).toEqual([["Autopay", "Paused", "The last try at INV-2026-0434 was declined"]]);
+    // So does the business once it keeps autopay from the method, and a currency the method can't pay.
+    for (const [by, why] of [
+      ["bank_account", "It no longer charges bank accounts"],
+      ["paypal", "It no longer charges PayPal accounts"],
+      ["currency", "Its method can't pay in your currency"],
+    ]) {
+      w.unmount();
+      w = await open([care], {
+        "GET /portal/autopay": { ...autopayOn, status: "paused", method: null, left_out: by },
+      });
+      expect(autopay()).toEqual([["Autopay", "Paused", why]]);
+    }
   });
 
   it("says autopay is off for a subscription staff took off it, while it pays the others", async () => {

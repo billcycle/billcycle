@@ -6,6 +6,11 @@ import type { PayWay, SavedMethod } from "@/features/portal-pay/api";
 // its last try at an invoice was declined.
 export type AutopayStatus = "on" | "paused" | "off";
 
+// LeftOut is what keeps autopay from the method the customer chose, which stays saved, while that pauses it
+// (payments.Autopay.LeftOut): its kind, which the business's settings leave out, or that it can't pay the currency they
+// are billed in; and "" while nothing does.
+export type LeftOut = "" | "bank_account" | "paypal" | "currency";
+
 // The days autopay charges an invoice on: the day it is issued, or its due date.
 export type ChargeOn = "issued" | "due";
 
@@ -29,8 +34,9 @@ export interface Agreement {
 // either for one being saved) and the day. How autopay works, as Settings has it now: how many days before each charge
 // the customer is emailed (email_before, 0 while they are not), the days after a declined first try that it is tried
 // again (retries, none for one try), and whether they are emailed when a try is declined (email_failed). While it is
-// paused, gave_up is the number of the invoice whose last try was declined, when that paused it, and "" when the method
-// it charged was taken away, as it is while autopay is on or off.
+// paused, gave_up is the number of the invoice whose last try was declined, when that paused it, and left_out what keeps
+// autopay from the method it charged, when that does; both are "" when the method was taken away, as they are while
+// autopay is on or off.
 export interface Autopay {
   status: AutopayStatus;
   method: SavedMethod | null;
@@ -51,6 +57,7 @@ export interface Autopay {
   retries: number[];
   email_failed: boolean;
   gave_up: string;
+  left_out: LeftOut;
 }
 
 // Agreeing is what the customer agrees to (autopayRequest): the day it charges, not asked while Settings fixes one,

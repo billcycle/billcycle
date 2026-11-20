@@ -688,9 +688,10 @@ const linking = useAction(async () => {
 // ---- autopay
 // Billing says their autopay as drawn: on, with the card or bank account it charges, who turned it on and the day it
 // charges each invoice, and Turn off for a role that may charge saved methods; paused, waiting for another method, as
-// the one it charged is gone or its last try at an invoice was declined; or off, which a new customer always is. Staff
-// never turn it on: the customer does, in the portal. Turned off, the window hands autopay back as the server left it,
-// and the form keeps what was typed. The side card says it in a word: the method it charges, Paused or Off.
+// the one it charged is gone, its last try at an invoice was declined or autopay is kept from the one it charged; or off,
+// which a new customer always is. Staff never turn it on: the customer does, in the portal. Turned off, the window hands
+// autopay back as the server left it, and the form keeps what was typed. The side card says it in a word: the method it
+// charges, Paused or Off.
 const canCharge = computed(() => session.can("payments.charge"));
 const autopayWords = useAutopayWords();
 const turningOff = ref(false);
@@ -707,6 +708,9 @@ const autopayBody = computed(() => {
   const x = c.value!;
   if (!a.method) {
     const who = autopayWords.who(x.contact, x.name);
+    if (a.left_out) {
+      return t("customers.autopay.formPausedBodyLeftOut", { why: autopayWords.leftOut(a.left_out), who });
+    }
     return a.gave_up
       ? t("customers.autopay.formPausedBodyDeclined", { number: a.gave_up, who })
       : t("customers.autopay.formPausedBody", { who });

@@ -50,6 +50,7 @@ export const autopayOff: Autopay = {
   retries: [3, 7, 14],
   email_failed: true,
   gave_up: "",
+  left_out: "",
 };
 
 export const autopayOn: Autopay = {

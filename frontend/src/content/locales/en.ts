@@ -689,6 +689,9 @@ export const en = {
     autopayPaused: "Autopay paused",
     chooseOne: "Choose a card or bank account",
     chooseOnePayPal: "Choose a card, bank account or PayPal account",
+    // While the one autopay charged is saved still, but autopay is kept from it: "Choose another method for it to pay
+    // your subscription again."
+    chooseAnother: "Choose another method",
     chooseToPay: "{choose} for it to pay your subscription again. | {choose} for it to pay your subscriptions again.",
     // Once every subscription autopay paid is cancelled, in place of the next charge: "No more charges: it ends Dec 31",
     // or of several, the day the last ends.
@@ -1437,8 +1440,8 @@ export const en = {
     // Under No more invoices: "INV-2026-0412, for December 2026, was the last."
     theLast: "{number}, for {month}, was the last.",
     // Each card's Autopay column: "On", over the method it charges, "Visa ••4242"; "Off"; or "Paused", while it waits
-    // for a method (not drawn), over why: its card or bank account gone, or its last try at an invoice declined, "The
-    // last try at INV-2026-0434 was declined".
+    // for a method (not drawn), over why: its card or bank account gone, its last try at an invoice declined, "The last
+    // try at INV-2026-0434 was declined", or the method it charged one it may charge no longer.
     autopay: "Autopay",
     autopayOn: "On",
     autopayOff: "Off",
@@ -1446,6 +1449,11 @@ export const en = {
     autopayPaused: "Paused",
     autopayPausedSub: "Its card or bank account is gone",
     autopayPausedSubDeclined: "The last try at {number} was declined",
+    autopayPausedSubLeftOut: {
+      bank_account: "It no longer charges bank accounts",
+      paypal: "It no longer charges PayPal accounts",
+      currency: "Its method can't pay in your currency",
+    },
     paidThisYear: "Paid this year",
     // Under what was paid, how many invoices, and how many of them autopay paid, as drawn: "12 invoices, all by autopay",
     // or "12 invoices, 9 by autopay"; with none by autopay, how many alone.
@@ -1613,6 +1621,24 @@ export const en = {
     // another method, and autopay goes on paying each invoice."
     pausedSubDeclined:
       "The last try at {number} was declined. Choose another method, and autopay goes on paying each invoice.",
+    // Paused while the business keeps autopay from the bank account or the PayPal account it charged, which stays saved:
+    // not drawn. "Fjord Works no longer charges bank accounts by autopay. Choose another method, and autopay goes on
+    // paying each invoice." Each NoName is the same before the business has a name.
+    pausedSubLeftOut: {
+      bank_account:
+        "{business} no longer charges bank accounts by autopay. Choose another method, and autopay goes on paying each invoice.",
+      paypal:
+        "{business} no longer charges PayPal accounts by autopay. Choose another method, and autopay goes on paying each invoice.",
+    },
+    pausedSubLeftOutNoName: {
+      bank_account:
+        "Autopay no longer charges bank accounts. Choose another method, and autopay goes on paying each invoice.",
+      paypal:
+        "Autopay no longer charges PayPal accounts. Choose another method, and autopay goes on paying each invoice.",
+    },
+    // Paused once the method it charged can't pay the currency the customer is billed in now.
+    pausedSubCurrency:
+      "The method it charged can't pay invoices in your currency. Choose another, and autopay goes on paying each invoice.",
     // A subscription staff took off autopay: not drawn.
     excluded: "Autopay is off for this subscription",
     excludedSub:
@@ -2940,6 +2966,15 @@ export const en = {
       // It waits for Dana to choose another method in the portal."
       waitsDeclined:
         "The last try at {number} was declined. It waits for {who} to choose another method in the portal.",
+      // Paused while the method it charged is saved still, but autopay is kept from it, not drawn: why, to begin a
+      // sentence with, in each place that says it. "Settings › Autopay & retries doesn't let autopay charge bank
+      // accounts. It waits for Dana to choose another method in the portal."
+      leftOut: {
+        bank_account: "Settings › Autopay & retries doesn't let autopay charge bank accounts",
+        paypal: "Settings › Payments doesn't let autopay charge PayPal accounts",
+        currency: "The method it charged can't pay in the currency they are billed in",
+      },
+      waitsLeftOut: "{why}. It waits for {who} to choose another method in the portal.",
       pays: "Pays",
       paysNone: "None of their subscriptions",
       noSubscriptions: "No subscription yet",
@@ -2978,6 +3013,9 @@ export const en = {
       // Paused after its last try at an invoice was declined.
       pausedBodyDeclined:
         "The last try at {number} was declined, so it waits for {who} to choose another method in the portal. Until then, each invoice is emailed to pay.",
+      // Paused while autopay is kept from the method it charged (leftOut).
+      pausedBodyLeftOut:
+        "{why}, so it waits for {who} to choose another method in the portal. Until then, each invoice is emailed to pay.",
       // "Website hosting, $45.00 a month, is emailed to frontdesk@juniperridge.example to pay."
       offOne: "{subscription}, {amount}, is emailed to {to} to pay.",
       offMany: "Their {n} subscriptions are emailed to {to} to pay.",
@@ -3007,6 +3045,9 @@ export const en = {
       // Paused after its last try at an invoice was declined.
       formPausedBodyDeclined:
         "The last try at {number} was declined, so it waits for {who} to choose another method in the portal. Staff can turn it off.",
+      // Paused while autopay is kept from the method it charged (leftOut).
+      formPausedBodyLeftOut:
+        "{why}, so it waits for {who} to choose another method in the portal. Staff can turn it off.",
       formOff: "Off until the customer turns it on in the portal, with a card or bank account they save there.",
       formOffCode:
         "Off until the customer turns it on in the portal, with a card or bank account they save there, or until staff turn it on with a support code the customer reads back.",
@@ -4888,6 +4929,9 @@ export const en = {
         "Autopay is paused for {name} until they choose another card or bank account: they pay this invoice from the email or the portal.",
       pausedPayPal:
         "Autopay is paused for {name} until they choose another card, bank account or PayPal account: they pay this invoice from the email or the portal.",
+      // While the one it charged is saved still, but autopay is kept from it.
+      pausedLeftOut:
+        "Autopay is paused for {name} until they choose another method: they pay this invoice from the email or the portal.",
     },
     // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
     termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
@@ -5648,6 +5692,8 @@ export const en = {
       chargePaused: "Autopay is paused: it waits for {who} to choose another card or bank account in the portal.",
       chargePausedPayPal:
         "Autopay is paused: it waits for {who} to choose another card, bank account or PayPal account in the portal.",
+      // While the one it charged is saved still, but autopay is kept from it.
+      chargePausedLeftOut: "Autopay is paused: it waits for {who} to choose another method in the portal.",
       chargeFirst: "Choose a customer first. It can be on only when autopay is on for the customer.",
       chargeOff: "Autopay is off for {name}. {who} can turn it on in the portal. It would charge {day}.",
       // While Settings let staff turn autopay on with a support code, which opens the customer's Payment methods.

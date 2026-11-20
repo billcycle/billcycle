@@ -404,7 +404,8 @@ const tickLabel = computed(() =>
 // Whose agreement the tick needs, by the name a sentence calls the contact by.
 const agreer = computed(() => autopayWords.who(chosen.value?.contact ?? "", customerName.value));
 // What the card says while autopay charges no method for the customer: off, or paused for want of one, naming a PayPal
-// account among the ways only while the customer can save one.
+// account among the ways only while the customer can save one, and none of them while autopay is kept from the one it
+// charged, which another like it would not mend.
 const notOn = computed(() => {
   const a = autopay.value;
   const name = customerName.value;
@@ -413,6 +414,9 @@ const notOn = computed(() => {
   }
   if (a.status !== "paused") {
     return t("invoices.autopay.off", { name });
+  }
+  if (a.left_out) {
+    return t("invoices.autopay.pausedLeftOut", { name });
   }
   return a.kinds.includes("paypal")
     ? t("invoices.autopay.pausedPayPal", { name })

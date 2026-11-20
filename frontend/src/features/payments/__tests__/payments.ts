@@ -582,6 +582,7 @@ export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
     code: null,
     by_code: null,
     gave_up: "",
+    left_out: "",
     this_year: { charges: 11, failed: 0 },
     ...more,
   };
