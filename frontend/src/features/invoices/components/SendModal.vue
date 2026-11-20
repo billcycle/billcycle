@@ -105,10 +105,13 @@ const standing = computed(() => {
 const fieldError = (field: string): string => (standing.value?.field === field ? standing.value.message : "");
 const formError = computed(() => (standing.value && !FIELDS.has(standing.value.field) ? standing.value.message : ""));
 
-// Each time it opens, the window starts again from the email as the template writes it.
+// Each time it opens, the window starts again from the email as the template writes it. What comes of an email asked
+// for by an opening before this one, which was closed while it was being read, is not this one's.
+let opening = 0;
 watch(
   open,
   async (now) => {
+    const mine = ++opening;
     if (!now) {
       return;
     }
@@ -119,13 +122,15 @@ watch(
     choosing.value = false;
     try {
       const e = await props.load();
-      if (open.value) {
+      if (mine === opening) {
         // A copy, the window's own, as it may write another number in.
         email.value = { ...e };
         Object.assign(form, { to: [...e.to], subject: e.subject, message: e.message, attach: e.attach_pdf });
       }
     } catch (e) {
-      loadError.value = errorMessage(e);
+      if (mine === opening) {
+        loadError.value = errorMessage(e);
+      }
     }
   },
   { immediate: true },

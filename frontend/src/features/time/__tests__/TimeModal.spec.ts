@@ -2,7 +2,7 @@
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Listed } from "@/features/time/api";
 import TimeModal from "@/features/time/components/TimeModal.vue";
@@ -210,6 +210,19 @@ describe("Add time", () => {
     expect(field("Note (optional)").element.value).toBe("");
     expect(chosen("Project")).toBe("Office move, network and phones · Kestrel Law");
     expect(document.activeElement).toBe(field("Hours").element);
+  });
+
+  it("keeps what is typed of the next while one is being kept", async () => {
+    await open({ mode: "add", project: 4 });
+    await field("Hours").setValue("1");
+    await field("Note (optional)").setValue("Cable run");
+    const saving = held();
+    answer(fetchMock, { "POST /admin/time": saving.answer });
+    await button("Add another").trigger("click");
+    await field("Note (optional)").setValue("Patch panel");
+    await saving.give(json(listed({ minutes: 60 }), 201));
+    expect(field("Hours").element.value).toBe("");
+    expect(field("Note (optional)").element.value).toBe("Patch panel");
   });
 
   it("refuses hours it cannot read, sending nothing", async () => {

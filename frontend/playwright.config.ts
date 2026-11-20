@@ -24,6 +24,9 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    // Firefox runs with reduced motion, which some people ask their system for, and Chromium with none asked, so that
+    // windows are opened both ways. One takes the focus once it has opened, and on a busy machine Firefox could lose to
+    // that what a test typed while it was opening.
+    { name: "firefox", use: { ...devices["Desktop Firefox"], contextOptions: { reducedMotion: "reduce" } } },
   ],
 });

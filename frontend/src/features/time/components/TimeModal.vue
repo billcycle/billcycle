@@ -23,6 +23,7 @@ import {
 import { typedTime } from "@/features/time/hours";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { money } from "@/utils/money";
+import { keepTyped } from "@/utils/typed";
 
 // The window time is added in, as drawn: who, the day, the project and its task, how long, a note and whether it is
 // billable; Add another keeps it open for the next, with the same person, day and project. The same window changes time
@@ -225,7 +226,8 @@ function entryForm(minutes: number): EntryForm {
   };
 }
 
-// save keeps what the window says; another keeps it open for the next entry, with the same person, day and project.
+// save keeps what the window says; another keeps it open for the next entry, with the same person, day and project, and
+// with what of the next was typed while this one was being kept.
 async function save(another = false): Promise<void> {
   if (busy.value || choices.value === null) {
     return;
@@ -252,12 +254,12 @@ async function save(another = false): Promise<void> {
       return;
     }
     const e = props.mode === "edit" ? props.entry : null;
+    const take = keepTyped(form);
     const kept = e ? await changeTime(e.id, entryForm(minutes ?? 0)) : await logTime(entryForm(minutes ?? 0));
     const name = people.value.find((m) => m.id === kept.staff_id)?.name ?? e?.person.name ?? session.me?.name ?? "";
     tell("saved", kept, name, another);
     if (another) {
-      form.hours = "";
-      form.note = "";
+      take({ hours: "", note: "" });
       hoursInput.value?.focus();
     }
   } catch (e) {
