@@ -657,7 +657,7 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 		if inv.row.Status != models.InvoiceDraft {
 			// What it says is frozen once it is written, as its custom
 			// fields are read by its ID.
-			as, err := w.s.uses.Invoices.SentAsFor(ctx, tx, inv.customer.row, inv.row.Currency, inv.row.ID)
+			as, err := w.s.uses.Invoices.SentAsFor(ctx, tx, inv.customer.row, inv.row)
 			if err != nil {
 				return err
 			}

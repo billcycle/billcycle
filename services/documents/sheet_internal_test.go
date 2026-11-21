@@ -527,6 +527,10 @@ func TestPayingOnline(t *testing.T) {
 		{"no address", &models.SentPaying{Site: site, Methods: []string{models.MethodCard}, FeeRate: 3000}, "",
 			"Pay online at billing.larkspur.example: card (a 3% processing fee is added)."},
 		{"no way", &models.SentPaying{Site: site}, "", ""},
+		{"online alone, a check turned off", &models.SentPaying{
+			Site: site, Methods: []string{models.MethodBankAccount}, OnlineOnly: true,
+		}, "12 Church Street", "Pay online at billing.larkspur.example: bank account."},
+		{"no way online, whatever was turned off", &models.SentPaying{Site: site, OnlineOnly: true}, "12 Church Street", checks},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			inv := sample(models.InvoiceDue)

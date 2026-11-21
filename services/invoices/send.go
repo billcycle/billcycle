@@ -261,7 +261,7 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		now := s.now()
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
 		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
-		if inv.SentAs, err = s.SentAsFor(ctx, tx, c, inv.Currency, inv.ID); err != nil {
+		if inv.SentAs, err = s.SentAsFor(ctx, tx, c, *inv); err != nil {
 			return err
 		}
 		s.underRule(s.settings.Current(), inv, c)
@@ -586,26 +586,26 @@ func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, lin
 	return params
 }
 
-// sentAs is what an invoice to c in currency says beside its lines when it is
-// sent, as the settings v stand, and how it can be paid online now, with no
-// fee while c's fees are waived: an invoice sent before they were keeps the
-// fee it was sent with.
-func (s *Service) sentAs(v settings.Values, c models.Customer, currency string) *models.SentAs {
+// sentAs is what inv, to c, says beside its lines when it is sent, as the
+// settings v stand, and how it can be paid online now, by the ways it takes,
+// with no fee while c's fees are waived: an invoice sent before they were
+// keeps the fee it was sent with.
+func (s *Service) sentAs(v settings.Values, c models.Customer, inv models.Invoice) *models.SentAs {
 	return &models.SentAs{
 		Business: v.Sent(), Customer: c.Sent(), ShowRates: v.Taxes.ShowRates,
-		FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingFor(c, currency),
+		FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingOn(inv, c),
 	}
 }
 
-// SentAsFor is what the invoice with id, to c in currency, says beside its
-// lines as it is sent now, read through tx: sentAs, as the settings stand,
-// with its custom fields and c's frozen. An invoice an import brings is
-// frozen so too, as it was sent before BillCycle held it.
-func (s *Service) SentAsFor(ctx context.Context, tx *gorm.DB, c models.Customer, currency string, id uint64,
+// SentAsFor is what inv, to c, says beside its lines as it is sent now, read
+// through tx: sentAs, as the settings stand, with its custom fields and c's
+// frozen. An invoice an import brings is frozen so too, as it was sent before
+// BillCycle held it.
+func (s *Service) SentAsFor(ctx context.Context, tx *gorm.DB, c models.Customer, inv models.Invoice,
 ) (*models.SentAs, error) {
-	as := s.sentAs(s.settings.Current(), c, currency)
+	as := s.sentAs(s.settings.Current(), c, inv)
 	var err error
-	if as.Fields, as.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnInvoice, id, c); err != nil {
+	if as.Fields, as.CustomerFields, err = customfields.Frozen(ctx, tx, models.FieldOnInvoice, inv.ID, c); err != nil {
 		return nil, err
 	}
 	return as, nil
@@ -620,18 +620,30 @@ func (s *Service) payingNow(currency string) *models.SentPaying {
 	return s.paying.Paying(currency)
 }
 
-// payingFor is how an invoice to c in currency can be paid online now (the
-// payments' PayingFor), nil while it cannot be.
-func (s *Service) payingFor(c models.Customer, currency string) *models.SentPaying {
+// payingOn is how inv, to c, can be paid online now, by the ways it takes (the
+// payments' PayingOn), nil while it cannot be.
+func (s *Service) payingOn(inv models.Invoice, c models.Customer) *models.SentPaying {
 	if s.paying == nil {
 		return nil
 	}
-	return s.paying.PayingFor(c, currency)
+	return s.paying.PayingOn(inv, c)
+}
+
+// leavesAWay reports whether inv, a draft to c, still takes some way to pay:
+// a check or a bank transfer, or one of the ways offered online for it now.
+// While nothing is offered online there is nothing to choose, and an invoice
+// says how to pay by check whatever it has turned off.
+func (s *Service) leavesAWay(inv models.Invoice, c models.Customer) bool {
+	if inv.Takes(models.WayByHand) {
+		return true
+	}
+	offered := s.payingOn(models.Invoice{Currency: c.Currency}, c)
+	return offered == nil || slices.ContainsFunc(offered.Methods, inv.Takes)
 }
 
 // payable is how inv, to c, can be paid online now, as its emails offer it,
-// nil while it cannot be: while nothing is offered online (payingFor), or
-// while nothing of it is owed. A draft's email is written for the draft as it
+// nil while it cannot be: while no way it takes is offered online (payingOn),
+// or while nothing of it is owed. A draft's email is written for the draft as it
 // will be once it is sent (sentWith), owed what account credit leaves of it;
 // a paid or a void invoice is owed nothing. It is what the page its link
 // opens offers now that counts, not what the invoice said when it was sent
@@ -640,7 +652,7 @@ func (s *Service) payable(inv models.Invoice, c models.Customer) *models.SentPay
 	if inv.Balance() <= 0 {
 		return nil
 	}
-	return s.payingFor(c, inv.Currency)
+	return s.payingOn(inv, c)
 }
 
 // payingWays are the ways an email's button lets inv, to c, be paid online

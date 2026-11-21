@@ -77,7 +77,7 @@ func TestAWaivedCustomerIsOfferedNoFee(t *testing.T) {
 			}
 		})
 	}
-	if got := p.svc.PayingFor(harbor, "USD"); got == nil || got.FeeRate != 0 || got.FeeFixed != 0 ||
+	if got := p.svc.PayingOn(models.Invoice{Currency: "USD"}, harbor); got == nil || got.FeeRate != 0 || got.FeeFixed != 0 ||
 		got.PayPalFeeRate != 0 || got.PayPalFeeFixed != 0 || !slices.Contains(got.Methods, models.MethodPayPal) {
 		t.Errorf("an invoice sent to them now says %+v", got)
 	}
@@ -88,7 +88,7 @@ func TestAWaivedCustomerIsOfferedNoFee(t *testing.T) {
 		t.Errorf("everybody else is offered %+v, %v", to, err)
 	}
 	for who, got := range map[string]*models.SentPaying{
-		"anybody": p.svc.Paying("USD"), "Lumen": p.svc.PayingFor(lumen, "USD"),
+		"anybody": p.svc.Paying("USD"), "Lumen": p.svc.PayingOn(models.Invoice{Currency: "USD"}, lumen),
 	} {
 		if got == nil || got.FeeRate != 3000 || got.FeeFixed != 30 || got.PayPalFeeRate != 3500 {
 			t.Errorf("an invoice sent to %s now says %+v", who, got)

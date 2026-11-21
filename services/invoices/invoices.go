@@ -194,6 +194,12 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if in.LateFees == nil {
 			inv.LateFeesOff = before.LateFeesOff
 		}
+		if in.WaysOff == nil {
+			inv.WaysOff = before.WaysOff
+		}
+		if in.Parts == nil {
+			inv.PartsOff = before.PartsOff
+		}
 		totals(&inv, worked)
 		if err := covered(inv); err != nil {
 			return err
@@ -315,6 +321,9 @@ func (s *Service) ready(ctx context.Context, in Input) (draft, Worked, *models.C
 		return draft{}, Worked{}, nil, apierr.AutopayOff(
 			"Autopay is off for %s: they pay this invoice from the email or the portal.", c.Name).
 			WithDetails(map[string]any{"field": "autopay"})
+	}
+	if !s.leavesAWay(d.invoice, *c) {
+		return draft{}, Worked{}, nil, invalid("ways_off", "Leave at least one way to pay on.")
 	}
 	if err := productsOf(ctx, s.db, d.lines); err != nil {
 		return draft{}, Worked{}, nil, err
@@ -566,7 +575,7 @@ func same(before models.Invoice, beforeLines []models.InvoiceLine, beforeTaxes [
 		before.TermsDays != after.TermsDays || before.DueOn != after.DueOn || before.Currency != after.Currency ||
 		!slices.Equal(before.SendTo, after.SendTo) || before.Note != after.Note || before.TermsText != after.TermsText ||
 		before.RemindersOff != after.RemindersOff || before.AutopayAgreed != after.AutopayAgreed ||
-		before.LateFeesOff != after.LateFeesOff ||
+		before.LateFeesOff != after.LateFeesOff || before.WaysOff != after.WaysOff || before.PartsOff != after.PartsOff ||
 		before.Total != after.Total || before.TaxTotal != after.TaxTotal ||
 		len(beforeLines) != len(lines) || len(beforeTaxes) != len(taxes) {
 		return false

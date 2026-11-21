@@ -212,7 +212,8 @@ func (s SentAs) Theirs() SentAs {
 // paying: at Site, the portal's address as a customer types it, by Methods
 // ("card", "paypal", then "bank_account"), a card with the fee set then, a
 // percent to two places and a fixed amount in minor units, both 0 for none,
-// and PayPal with its own, likewise.
+// and PayPal with its own, likewise. OnlineOnly is whether it said these ways
+// alone, and nothing of paying by check.
 type Paying struct {
 	Site             string   `json:"site"`
 	Methods          []string `json:"methods"`
@@ -220,6 +221,7 @@ type Paying struct {
 	FeeFixed         int64    `json:"fee_fixed"`
 	PayPalFeePercent float64  `json:"paypal_fee_percent"`
 	PayPalFeeFixed   int64    `json:"paypal_fee_fixed"`
+	OnlineOnly       bool     `json:"online_only"`
 }
 
 // NewSentAs is what a sent invoice said, a, as the sheet is sent it, with
@@ -255,6 +257,7 @@ func NewPaying(p *models.SentPaying) *Paying {
 	return &Paying{
 		Site: p.Site, Methods: append([]string{}, p.Methods...), FeePercent: float64(p.FeeRate) / 1000,
 		FeeFixed: p.FeeFixed, PayPalFeePercent: float64(p.PayPalFeeRate) / 1000, PayPalFeeFixed: p.PayPalFeeFixed,
+		OnlineOnly: p.OnlineOnly,
 	}
 }
 

@@ -328,10 +328,12 @@ func TestBillable(t *testing.T) {
 func TestChoices(t *testing.T) {
 	w := newWorld(t)
 	w.rules.v.Invoicing.PaymentTerms, w.rules.v.Invoicing.InvoiceNote = 15, "Thank you."
+	w.rules.v.Payments.PartPayments, w.rules.v.Payments.PartPaymentLeast = true, 5000
 	got := w.svc.Choices()
 	if got.Today != today || got.Currency != "USD" || !slices.Equal(got.Terms, []int{0, 7, 15, 30, 45, 60}) ||
 		got.TermsDays != 15 ||
-		got.TaxBy != "location" || !got.ShowRates || got.Note != "Thank you." || got.Business.BusinessName != "Fjord Works" {
+		got.TaxBy != "location" || !got.ShowRates || got.Note != "Thank you." || got.Business.BusinessName != "Fjord Works" ||
+		got.Least != 5000 {
 		t.Errorf("choices = %+v", got)
 	}
 	got.Terms[0] = 99

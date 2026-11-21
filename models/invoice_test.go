@@ -15,6 +15,7 @@ package models
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 )
 
@@ -115,6 +116,37 @@ func TestAutopayTryingAndQuiet(t *testing.T) {
 			inv := Invoice{Status: tt.status, AutopayState: tt.state}
 			if inv.AutopayTrying() != tt.trying || inv.AutopayQuiet() != tt.quiet {
 				t.Errorf("trying %v, quiet %v, want %v, %v", inv.AutopayTrying(), inv.AutopayQuiet(), tt.trying, tt.quiet)
+			}
+		})
+	}
+}
+
+// The ways to pay an invoice turns off are kept once each, in the order the
+// pages list them, and one that is no way to pay is not kept: the same ways
+// are always kept as the same words. It takes every other.
+func TestTheWaysAnInvoiceTakes(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		ways  []string
+		kept  string
+		takes []string
+	}{
+		{"every way", nil, "", InvoiceWays},
+		{"no card", []string{MethodCard}, "card", []string{MethodPayPal, MethodBankAccount, WayByHand}},
+		{"out of order, one twice, one nobody knows", []string{WayByHand, "cash", MethodPayPal, WayByHand},
+			"paypal,by_hand", []string{MethodCard, MethodBankAccount}},
+		{"none", InvoiceWays, "card,paypal,bank_account,by_hand", []string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// What was turned off before is not kept beside it.
+			inv := Invoice{WaysOff: MethodBankAccount}
+			inv.TurnOff(tt.ways)
+			takes := slices.DeleteFunc(slices.Clone(InvoiceWays), func(w string) bool { return !inv.Takes(w) })
+			if inv.WaysOff != tt.kept || !slices.Equal(takes, tt.takes) {
+				t.Errorf("kept %q, takes %v; want %q, %v", inv.WaysOff, takes, tt.kept, tt.takes)
+			}
+			if off := inv.TurnedOff(); off == nil || len(off)+len(takes) != len(InvoiceWays) {
+				t.Errorf("turned off %v beside %v taken", off, takes)
 			}
 		})
 	}

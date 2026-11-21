@@ -399,6 +399,16 @@ func (p PayPal) Connected() bool { return p.ClientID != "" && p.Secret != "" && 
 // which is the order they are kept in.
 func (p Payments) Hand() []string { return splitList(p.HandMethods) }
 
+// Least is the smallest part of what is owed a customer may pay online, in
+// minor units: one at the least, as a part of no least may be any amount;
+// and 0 while part payments are off, when they pay all of it.
+func (p Payments) Least() int64 {
+	if !p.PartPayments {
+		return 0
+	}
+	return max(1, int64(p.PartPaymentLeast))
+}
+
 // Autopay is how a customer's saved card or bank account pays their
 // subscriptions' invoices with nobody at the keyboard: whom it may charge and
 // on what terms, when, what happens when a charge is declined, and the

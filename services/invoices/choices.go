@@ -52,6 +52,10 @@ type Choices struct {
 	Paying        *models.SentPaying
 	BankCurrency  string
 	PayPalRefuses []string
+	// Least is the smallest part of an invoice a customer may pay online, in
+	// minor units, which the editor's part payments follow; 0 while Settings
+	// › Payments has them off, when it offers none.
+	Least int64
 	// LateFee is the late fee's rule a draft is sent under unless it or its
 	// customer is left out, which its terms state; nil while late fees are
 	// off (Settings › Late fees).
@@ -65,7 +69,8 @@ func (s *Service) Choices() Choices {
 		Today: s.Today(), Currency: v.General.Currency, Terms: slices.Clone(settings.PaymentTermsDays),
 		TermsDays: v.Invoicing.PaymentTerms, TaxBy: v.Taxes.By, ShowRates: v.Taxes.ShowRates,
 		Note: v.Invoicing.InvoiceNote, Business: v.General, Paying: s.payingNow(models.BankCurrency),
-		BankCurrency: models.BankCurrency, PayPalRefuses: slices.Clone(models.PayPalRefuses), LateFee: v.LateFees.Rule(),
+		BankCurrency: models.BankCurrency, PayPalRefuses: slices.Clone(models.PayPalRefuses), Least: v.Payments.Least(),
+		LateFee: v.LateFees.Rule(),
 	}
 }
 

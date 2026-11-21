@@ -53,6 +53,15 @@ type Input struct {
 	// LateFees keeps the invoice in late fees, or leaves it out. Nil leaves
 	// a draft's as it is, and puts a new one in.
 	LateFees *bool
+	// WaysOff are the ways to pay the invoice does not take, some of
+	// models.InvoiceWays, of which one that is offered stays on
+	// (models.Invoice.WaysOff). Nil leaves a draft's as they are, and has a
+	// new one take every way.
+	WaysOff []string
+	// Parts lets the invoice be paid online in parts while Settings ›
+	// Payments does, or has it paid all at once. Nil leaves a draft's as it
+	// is, and lets a new one's.
+	Parts *bool
 	// Fields are what the draft holds in the business's own fields on
 	// invoices (Settings › Custom fields), by variable: a field the editor
 	// leaves out keeps what it holds (customfields.Entered).
@@ -177,6 +186,15 @@ func tidy(in Input) (draft, error) {
 	}
 	if in.LateFees != nil {
 		inv.LateFeesOff = !*in.LateFees
+	}
+	for _, way := range in.WaysOff {
+		if !slices.Contains(models.InvoiceWays, way) {
+			return draft{}, invalid("ways_off", "There is no way to pay %q.", way)
+		}
+	}
+	inv.TurnOff(in.WaysOff)
+	if in.Parts != nil {
+		inv.PartsOff = !*in.Parts
 	}
 	if d.lines, err = tidyLines(in.Lines, false); err != nil {
 		return draft{}, err

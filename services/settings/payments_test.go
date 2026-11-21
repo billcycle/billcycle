@@ -95,6 +95,27 @@ func TestHowCustomersPay(t *testing.T) {
 	}
 }
 
+// The least part a customer may pay is one minor unit while none is set, and
+// none at all while part payments are off, whatever is set.
+func TestTheLeastPartACustomerMayPay(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		on    bool
+		least int
+		want  int64
+	}{
+		{"parts off", false, 5000, 0},
+		{"a least set", true, 5000, 5000},
+		{"no least set", true, 0, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (Payments{PartPayments: tt.on, PartPaymentLeast: tt.least}).Least(); got != tt.want {
+				t.Errorf("Least() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 // A first start offers cards and bank accounts with no fee, and PayPal, with
 // saved accounts and no fee, once it is connected; it takes each invoice in
 // full, and records checks, transfers and others by hand. The

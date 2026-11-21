@@ -119,15 +119,35 @@ func (s *Service) Paying(currency string) *models.SentPaying {
 	return s.paying(v.Payments, currency)
 }
 
-// PayingFor is how an invoice to customer c in currency sent now can be paid
-// online (Paying), with no fee for a customer whose fees are waived
-// (paymentsFor): what an invoice to them says as it is sent, and what its
-// emails say.
-func (s *Service) PayingFor(c models.Customer, currency string) *models.SentPaying {
+// PayingOn is how inv, to customer c, sent now can be paid online (Paying),
+// by the ways it takes (models.Invoice.Takes), with no fee for a customer
+// whose fees are waived (paymentsFor): what the invoice says as it is sent,
+// and what its emails say. It says too whether those are the only ways it
+// says, as staff turned off paying it by check. Nil while it takes none of
+// the ways offered, it then says how to pay by check, whatever is turned off:
+// an invoice never leaves its customer no way to pay.
+func (s *Service) PayingOn(inv models.Invoice, c models.Customer) *models.SentPaying {
 	if !s.settings.Current().Portal.Allows(settings.SwitchPay) {
 		return nil
 	}
-	return s.paying(s.paymentsFor(c), currency)
+	out := s.paying(s.paymentsFor(c), inv.Currency)
+	if out == nil {
+		return nil
+	}
+	out.Methods = slices.DeleteFunc(out.Methods, func(m string) bool { return !inv.Takes(m) })
+	if len(out.Methods) == 0 {
+		return nil
+	}
+	// A fee is said beside the way that costs it, and a bank account's none
+	// beside that: with the way turned off, there is no fee to say.
+	if !slices.Contains(out.Methods, models.MethodCard) {
+		out.FeeRate, out.FeeFixed = 0, 0
+	}
+	if !slices.Contains(out.Methods, models.MethodPayPal) {
+		out.PayPalFeeRate, out.PayPalFeeFixed = 0, 0
+	}
+	out.OnlineOnly = !inv.Takes(models.WayByHand)
+	return out
 }
 
 // CanPay reports whether customers can pay online now: Settings › Customer
@@ -398,18 +418,13 @@ func (s *Service) offer(c models.Customer, currency string) *ToPay {
 	out := &ToPay{
 		Currency: currency, Invoices: []Owing{}, Saved: []models.PaymentMethod{},
 		Methods: slices.DeleteFunc(offeredMethods(pay, currency), func(m string) bool { return m == models.MethodPayPal }),
-		FeesOff: c.FeesOff,
+		FeesOff: c.FeesOff, Least: pay.Least(),
 	}
 	if out.Methods == nil {
 		out.Methods = []string{}
 	}
 	if pay.CardFee {
 		out.FeePercent, out.FeeFixed, out.FeeWording = pay.CardFeePercent, int64(pay.CardFeeFixed), pay.CardFeeWording
-	}
-	if pay.PartPayments {
-		// A part of no least may be any amount, which is one minor unit at
-		// the least: 0 says part payments are off.
-		out.Least = max(1, int64(pay.PartPaymentLeast))
 	}
 	if p := s.cards; p != nil {
 		out.Provider, out.Ready, out.PublishableKey = p.Name(), p.Ready(), p.PublishableKey()

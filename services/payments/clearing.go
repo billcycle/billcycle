@@ -446,7 +446,7 @@ func (s *Service) bounce(ctx context.Context, tx *gorm.DB, try *models.PaymentTr
 // it was for, invs, which are owed its money again, and why, in the bank's
 // words as the provider gave them, when it gave any. The invoice it was for
 // opens from it by a link of each address's own, as its email opened it, and
-// its button offers to pay it while it can be paid online (Paying); one for
+// its button offers to pay it while it can be paid online (PayingOn); one for
 // several opens none, as no one link opens them all.
 func (s *Service) mailReturned(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, reason string,
@@ -473,7 +473,7 @@ func (s *Service) mailReturned(ctx context.Context, tx *gorm.DB, p models.Paymen
 			if err != nil {
 				return err
 			}
-			params["link"], params["paying"] = s.receipts.Links.URL(l), s.Paying(p.Currency) != nil
+			params["link"], params["paying"] = s.receipts.Links.URL(l), s.PayingOn(invs[0], c) != nil
 		}
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateBankReturned, Language: c.Language, To: who, CustomerID: &c.ID, Params: params,

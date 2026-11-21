@@ -83,7 +83,7 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		return nil, err
 	}
 	v := s.settings.Current()
-	as := s.sentAs(v, c, c.Currency)
+	as := s.sentAs(v, c, models.Invoice{Currency: c.Currency})
 	st := documents.Statement{
 		Business: as.Business, Customer: as.Customer, Paying: as.Paying, Language: c.Language, Currency: c.Currency,
 		Today: today, From: from,
