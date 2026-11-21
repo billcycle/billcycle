@@ -11,6 +11,8 @@ export const en = {
     skipToContent: "Skip to the content",
     // At the foot of what carries a business's own logo, as the picture of the words is named.
     poweredBy: "Powered by BillCycle",
+    // The same words as a link, read out in place of the picture, saying where it leads.
+    poweredByLink: "Powered by BillCycle, on GitHub (opens in a new tab)",
   },
   theme: {
     label: "Colour",
@@ -7288,7 +7290,8 @@ export const en = {
     unreadableWhy: "write the colour as # and six hex digits",
     powered: "Powered by BillCycle",
     foot: "At the foot",
-    footOwn: "Shown at the foot of the portal, documents and emails, because your own logo is in use.",
+    footOwn:
+      "Shown at the foot of the portal, documents and emails, because your own logo is in use. It links to BillCycle on GitHub.",
     footDefault:
       "Shown at the foot of the portal, documents and emails once your own logo is in use. While BillCycle's logo is up top, it would say the same thing twice.",
     footBusiness: "{name} · {email}",

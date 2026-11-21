@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import BaseLogo from "@/components/BaseLogo.vue";
+import PoweredBy from "@/components/PoweredBy.vue";
 import type { Billed, Business, SentPaying } from "@/features/invoices/api";
 import SheetLogo from "@/features/invoices/components/SheetLogo.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
@@ -265,7 +265,7 @@ const foot = computed(() => {
     <p v-if="footNote" class="bc-sheet-message">{{ footNote }}</p>
     <div class="bc-sheet-foot">
       <span>{{ foot }}</span>
-      <BaseLogo v-if="business.logo" variant="powered-by" :title="t('app.poweredBy')" />
+      <PoweredBy v-if="business.logo" />
     </div>
   </article>
 </template>

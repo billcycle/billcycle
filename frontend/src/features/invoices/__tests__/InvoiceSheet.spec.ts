@@ -480,6 +480,6 @@ describe("the logo an invoice heads with", () => {
       alt: "Fjord Works",
     });
     expect(w.get(".bc-sheet-foot > span").text()).toBe("Fjord Works · Invoice INV-2026-0002 · Page 1 of 1");
-    expect(w.get(".bc-sheet-foot .bc-logo").attributes("title")).toBe("Powered by BillCycle");
+    expect(w.get(".bc-sheet-foot > a > .bc-logo").attributes("title")).toBe("Powered by BillCycle");
   });
 });

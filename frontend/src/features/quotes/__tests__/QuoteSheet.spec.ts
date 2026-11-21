@@ -382,6 +382,6 @@ describe("the logo a quote heads with", () => {
     const w = drawn("/brand/logo-6c1f0e.png");
     expect(w.find(".bc-sheet-from .bc-logo").exists()).toBe(false);
     expect(w.get(".bc-sheet-from .bc-sheet-logo img").attributes("src")).toBe("/brand/logo-6c1f0e.png");
-    expect(w.get(".bc-sheet-foot .bc-logo").attributes("title")).toBe("Powered by BillCycle");
+    expect(w.get(".bc-sheet-foot > a > .bc-logo").attributes("title")).toBe("Powered by BillCycle");
   });
 });

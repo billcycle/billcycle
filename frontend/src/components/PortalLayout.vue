@@ -5,12 +5,12 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
-import BaseLogo from "@/components/BaseLogo.vue";
 import BrandLogo from "@/components/BrandLogo.vue";
 import NoticeBand from "@/components/NoticeBand.vue";
 import PageView from "@/components/PageView.vue";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import PortalSwitcher from "@/components/PortalSwitcher.vue";
+import PoweredBy from "@/components/PoweredBy.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useBusinessStore } from "@/stores/business";
@@ -280,7 +280,7 @@ function signOut(): void {
       <div class="bc-wrap">
         <span>{{ foot }}</span>
         <span class="d-inline-flex align-items-center gap-2">{{ t("theme.label") }} <ThemeChoice /></span>
-        <BaseLogo v-if="business.own" variant="powered-by" :title="t('app.poweredBy')" />
+        <PoweredBy v-if="business.own" />
       </div>
     </footer>
   </div>
