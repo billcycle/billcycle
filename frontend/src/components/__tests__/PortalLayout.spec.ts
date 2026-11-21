@@ -120,7 +120,7 @@ describe("the portal's frame", () => {
     expect(w.get(".bc-pbar a.bc-logo .bc-own-logo img").attributes("src")).toBe(northeast.logo);
     expect(w.get(".bc-pbar").text()).toContain("Billing for Harbor & Pine Dental");
     expect(w.get(".bc-pfoot").text()).toContain("Fjord Works · billing@fjord.example · (802) 555-0142");
-    expect(w.get(".bc-pfoot .bc-wrap > .bc-logo:last-child").attributes("title")).toBe("Powered by BillCycle");
+    expect(w.get(".bc-pfoot .bc-wrap > a:last-child > .bc-logo").attributes("title")).toBe("Powered by BillCycle");
   });
 
   it("asks once where the customer stands, for the account card", async () => {

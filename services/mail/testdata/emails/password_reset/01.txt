@@ -15,4 +15,4 @@ The link works once, within 15 minutes. Choosing a password with it signs you ou
 Did not ask for it? Nothing needs doing: your password stays as it is.
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because a new password was asked for at billing.fjord.example.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

@@ -27,4 +27,4 @@ Thank you,
 Fjord Works
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Wildflower Florist, whose subscription with Fjord Works, at billing.fjord.example, was cancelled. Email settings: https://billing.fjord.example/emails
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

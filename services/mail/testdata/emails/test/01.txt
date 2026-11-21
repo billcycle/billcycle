@@ -13,4 +13,4 @@ Sent by: Sam Ortiz
 Nothing needs doing. If this landed in spam, check the SPF, DKIM and DMARC records of the from address's domain.
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because a test was asked for at billing.fjord.example.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

@@ -4,9 +4,9 @@ import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import BaseLogo from "@/components/BaseLogo.vue";
 import BrandLogo from "@/components/BrandLogo.vue";
 import NoticeBand from "@/components/NoticeBand.vue";
+import PoweredBy from "@/components/PoweredBy.vue";
 import ThemeMenu from "@/components/ThemeMenu.vue";
 import { app } from "@/content/app";
 import { useBusinessStore } from "@/stores/business";
@@ -80,7 +80,7 @@ const brandName = computed(() => (business.own && business.facts?.name) || app.n
     <footer class="bc-bare-foot">
       <span v-if="line">{{ line }}</span>
       <ThemeMenu />
-      <BaseLogo v-if="business.own" variant="powered-by" :title="t('app.poweredBy')" />
+      <PoweredBy v-if="business.own" />
     </footer>
   </div>
 </template>

@@ -169,7 +169,7 @@ describe("a bare page of a business with a logo of its own", () => {
       expect(wrapper.get(logo).attributes("aria-label")).toBe("Larkspur Studio");
       expect(wrapper.get(`${logo} .bc-own-logo img`).attributes("src")).toBe(northeast.logo);
       expect(line(wrapper)).toBe("Larkspur Studio · accounts@larkspur.example · (802) 555-0188");
-      expect(wrapper.get("footer > .bc-logo:last-child").attributes("title")).toBe("Powered by BillCycle");
+      expect(wrapper.get("footer > a:last-child > .bc-logo").attributes("title")).toBe("Powered by BillCycle");
     },
   );
 

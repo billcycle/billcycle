@@ -7,6 +7,7 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import BaseLogo from "@/components/BaseLogo.vue";
 import FileDrop from "@/components/FileDrop.vue";
+import PoweredBy from "@/components/PoweredBy.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { uploadBrandingFile, type Value } from "@/features/settings/api";
@@ -416,7 +417,7 @@ async function save(): Promise<void> {
                 class="border rounded-3 px-3 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 small text-body-secondary"
               >
                 <span>{{ t("branding.footBusiness", { name: business, email }) }}</span>
-                <BaseLogo v-if="ownLogo" variant="powered-by" :title="t('branding.powered')" />
+                <PoweredBy v-if="ownLogo" />
                 <span v-else>{{ t("branding.notShown") }}</span>
               </div>
             </template>

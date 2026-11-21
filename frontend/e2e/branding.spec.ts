@@ -169,13 +169,17 @@ test("a PNG logo heads the portal's bar and a link's sheet, with Powered by Bill
   const sheetLogo = page.locator(".bc-sheet-logo img");
   await expect(sheetLogo).toHaveAttribute("alt", "Larkspur Studio");
   await served(sheetLogo, "logo");
+  const poweredBy = { name: "Powered by BillCycle, on GitHub (opens in a new tab)" };
+  const project = "https://github.com/billcycle/billcycle";
+  await expect(page.locator(".bc-sheet-foot").getByRole("link", poweredBy)).toHaveAttribute("href", project);
 
-  // The portal's bar wears it in BillCycle's place, and its foot says it is powered by BillCycle.
+  // The portal's bar wears it in BillCycle's place, and its foot says it is powered by BillCycle, whose page it links to.
   await portal(page, api, email);
   const barLogo = page.locator("header.bc-pbar .bc-own-logo img.for-light");
   await expect(barLogo).toHaveAttribute("alt", "Larkspur Studio");
   await served(barLogo, "logo");
   await expect(page.locator("footer.bc-pfoot").getByTitle("Powered by BillCycle")).toBeVisible();
+  await expect(page.locator("footer.bc-pfoot").getByRole("link", poweredBy)).toHaveAttribute("href", project);
   await api.dispose();
 });
 

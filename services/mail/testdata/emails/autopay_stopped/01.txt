@@ -18,4 +18,4 @@ Charged to: Visa ••9995
 Dana Whitlock was emailed that autopay is paused.
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are an Admin or Billing member of Fjord Works, at billing.fjord.example, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

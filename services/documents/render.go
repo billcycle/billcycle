@@ -87,6 +87,9 @@ func render(pages []page, pp paper, meta info) ([]byte, error) {
 			if err := drawPicture(pdf, m); err != nil {
 				return nil, err
 			}
+			if m.link != "" {
+				pdf.AddExternalLink(m.link, m.x*ptPerPx, m.y*ptPerPx, m.w*ptPerPx, m.h*ptPerPx)
+			}
 		}
 		for _, t := range p.texts {
 			if err := drawText(pdf, t); err != nil {

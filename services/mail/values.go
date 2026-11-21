@@ -19,6 +19,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/billcycle/billcycle/services/brand"
 )
 
 // An email is written from its params, the facts it was queued with
@@ -193,16 +195,19 @@ func sharedValues(s Shared, f *fill) {
 	f.set("email.why", "")
 }
 
-// poweredBy is the Powered by BillCycle picture at the foot of an email, as
-// HTML BillCycle writes, or nothing while the logo is BillCycle's own.
+// poweredBy is the Powered by BillCycle picture at the foot of an email,
+// which leads to the project's page, as HTML BillCycle writes, or nothing
+// while the logo is BillCycle's own. Where a mail app keeps pictures back,
+// the words that stand for it look as they would with no link round them.
 func poweredBy(b Brand) htmltemplate.HTML {
 	if b.PoweredBy == "" {
 		return ""
 	}
 	//nolint:gosec // BillCycle's own address and sizes, escaped as text in an attribute
-	return htmltemplate.HTML(fmt.Sprintf(`<img src="%s" width="%d" height="%d" alt="Powered by BillCycle" `+
-		`style="display:inline-block;border:0;color:#596074;font-size:12px;">`,
-		textEscaper.Replace(b.PoweredBy), b.PoweredByWidth, b.PoweredByHeight))
+	return htmltemplate.HTML(fmt.Sprintf(`<a href="%s" style="color:#596074;text-decoration:none;">`+
+		`<img src="%s" width="%d" height="%d" alt="Powered by BillCycle" `+
+		`style="display:inline-block;border:0;color:#596074;font-size:12px;"></a>`,
+		brand.ProjectURL, textEscaper.Replace(b.PoweredBy), b.PoweredByWidth, b.PoweredByHeight))
 }
 
 // textEscaper escapes text as html/template does in an element's text and

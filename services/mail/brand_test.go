@@ -64,7 +64,8 @@ func TestTheEmailLooksAsTheBusinessDoes(t *testing.T) {
 			`<img src="` + site + `/brand/logo-ab.png" width="140" height="28" alt="Fjord Works"`,
 			`<td style="background:#197f64;border-radius:8px;">`, `color:#ffffff;font-weight:600;`,
 			`data-attachment style="color:#197f64;`, `style="color:#197f64;">open your payment methods</a>`,
-			`<img src="` + site + brand.PoweredBy().Path + `" width="162" height="20" alt="Powered by BillCycle"`,
+			`<a href="https://github.com/billcycle/billcycle" style="color:#596074;text-decoration:none;"><img src="` +
+				site + brand.PoweredBy().Path + `" width="162" height="20" alt="Powered by BillCycle"`,
 		}, true},
 		{"a logo wider than its room", looks{b: wide}, []string{
 			`<img src="` + site + `/brand/logo-cd.png" width="320" height="8" alt="Fjord Works"`,
@@ -95,7 +96,7 @@ func TestTheEmailLooksAsTheBusinessDoes(t *testing.T) {
 				}
 				html.WriteString(got.HTML)
 				text.WriteString(got.Text)
-				if strings.HasSuffix(got.Text, "\nPowered by BillCycle\n") != tt.powered {
+				if strings.HasSuffix(got.Text, "\nPowered by BillCycle: https://github.com/billcycle/billcycle\n") != tt.powered {
 					t.Errorf("the %s email's text ends %q", e.template, got.Text[max(len(got.Text)-80, 0):])
 				}
 			}

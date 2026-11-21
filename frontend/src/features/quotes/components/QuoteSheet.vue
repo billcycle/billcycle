@@ -4,7 +4,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import BaseLogo from "@/components/BaseLogo.vue";
+import PoweredBy from "@/components/PoweredBy.vue";
 import type { Billed, Business } from "@/features/invoices/api";
 import SheetLogo from "@/features/invoices/components/SheetLogo.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
@@ -293,7 +293,7 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
           ? t("quotes.sheet.foot", { seller, number: q.number, page: 1, pages: 1 })
           : t("quotes.sheet.footNoName", { number: q.number, page: 1, pages: 1 })
       }}</span>
-      <BaseLogo v-if="business.logo" variant="powered-by" :title="t('app.poweredBy')" />
+      <PoweredBy v-if="business.logo" />
     </div>
   </article>
 </template>

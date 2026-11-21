@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -83,10 +84,12 @@ type stampMark struct {
 	st         style
 }
 
-// pictureMark is a picture: a PNG drawn to fill a box.
+// pictureMark is a picture: a PNG drawn to fill a box, which opens link when
+// it is pressed, unless link is "".
 type pictureMark struct {
 	x, y, w, h float64
 	png        []byte
+	link       string
 }
 
 // pictureOf is b, a PNG, with its size in pixels, and whether it is one: a
@@ -922,7 +925,7 @@ func (d *doc) notes(notes []note) block {
 // hairline, and 16 pixels below it who the document is from, which it is
 // ("Invoice INV-2026-0142"), and which page of how many this is; and, on a
 // document that heads with the business's own logo, Powered by BillCycle
-// (Options.PoweredBy).
+// (Options.PoweredBy), which leads to the project's page.
 //
 // Drawn before the business has a name, it starts with the document, not
 // with the separator that would follow the name.
@@ -948,6 +951,7 @@ func (d *doc) foot(document string, n, of int) block {
 	// items are spaced between).
 	const poweredHeight, gapX, gapY = 20.0, 24.0, 10.0
 	powered.w, powered.h = poweredHeight*powered.w/powered.h, poweredHeight
+	powered.link = brand.ProjectURL
 	if pa.widest()+gapX+powered.w <= d.width {
 		pa.draw(&out.page, 0, top+(poweredHeight-pa.lineHeight)/2, d.width, false)
 		powered.x, powered.y = d.width-powered.w, top

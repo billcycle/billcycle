@@ -86,6 +86,12 @@ func BillCycleLogo() Picture { return billCycleLogo() }
 // business's own logo heads them.
 func PoweredBy() Picture { return poweredBy() }
 
+// ProjectURL is where Powered by BillCycle leads, wherever it stands: the
+// project's page on GitHub, which says what BillCycle is to a customer who
+// wonders. The pages' own (frontend/src/components/PoweredBy.vue) says the
+// same.
+const ProjectURL = "https://github.com/billcycle/billcycle"
+
 // Chosen is the branding as Settings › Branding has it: the files kept for
 // the logo, the logo for dark grounds and the icon, 0 for none, and the
 // accent colour.

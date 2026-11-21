@@ -23,4 +23,4 @@ Thank you,
 Fjord Works
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works staff asked for a support code for this account, at billing.fjord.example.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

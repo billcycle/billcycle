@@ -15,4 +15,4 @@ Left: 4.5 hours
 Open the project: https://billing.fjord.example/admin/projects/4
 
 Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you lead Office move, network and phones at Fjord Works, at billing.fjord.example, and a project's lead is told when its hours pass 80% of its budget.
-Powered by BillCycle
+Powered by BillCycle: https://github.com/billcycle/billcycle

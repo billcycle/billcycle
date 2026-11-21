@@ -240,9 +240,9 @@ describe("Settings › Branding", () => {
     expect(row(w, "Icon").get("button").text()).toBe("Replace");
     const foot = row(w, "At the foot");
     expect(foot.get("p").text()).toBe(
-      "Shown at the foot of the portal, documents and emails, because your own logo is in use.",
+      "Shown at the foot of the portal, documents and emails, because your own logo is in use. It links to BillCycle on GitHub.",
     );
-    expect(foot.get(".bc-logo").attributes("title")).toBe("Powered by BillCycle");
+    expect(foot.get("a > .bc-logo").attributes("title")).toBe("Powered by BillCycle");
     expect(foot.text()).not.toContain("Not shown");
   });
 
