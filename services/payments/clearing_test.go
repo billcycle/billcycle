@@ -279,7 +279,10 @@ func TestWhatIsClearingIsNotAskedForAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []payments.Owing{{Number: "INV-2026-0435", Title: later.Title, DueOn: "2027-01-02", Owed: 95750}}
+	want := []payments.Owing{{
+		Number: "INV-2026-0435", Title: later.Title, DueOn: "2027-01-02", Owed: 95750,
+		Methods: []string{models.MethodCard, models.MethodBankAccount}, Parts: true,
+	}}
 	if !reflect.DeepEqual(pay.Invoices, want) || pay.Owed != 95750 {
 		t.Errorf("the Pay page offers %+v, %d", pay.Invoices, pay.Owed)
 	}

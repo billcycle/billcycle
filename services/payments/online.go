@@ -197,11 +197,15 @@ func (s *Service) paying(pay settings.Payments, currency string) *models.SentPay
 type ToPay struct {
 	// Invoices are those due, the soonest due first, which is the order a
 	// payment fills them in, but for any a bank payment still clearing
-	// brings all it owes; Owed is what they come to, in Currency, the
-	// customer's.
+	// brings all it owes, and any that takes none of Methods (NotOnline);
+	// Owed is what they come to, in Currency, the customer's.
 	Invoices []Owing
-	Owed     int64
-	Currency string
+	// NotOnline are the numbers of the invoices something is due on that
+	// take none of Methods, as staff turned them off for them
+	// (models.Invoice.WaysOff): they are paid by check or bank transfer.
+	NotOnline []string
+	Owed      int64
+	Currency  string
 	// Methods are the ways Settings › Payments offers online for what is
 	// owed in Currency (offered), in onlineMethods' order: a card and a
 	// bank account, whether or not their provider takes payments now
@@ -225,6 +229,7 @@ type ToPay struct {
 	FeesOff bool
 	// Least is the smallest part of what is owed the customer may pay, in
 	// minor units; 0 while part payments are off, when they pay all of it.
+	// An invoice may take no part all the same (Owing.Parts).
 	Least int64
 	// Provider names who takes the money by card and bank account, and Ready
 	// says whether it takes it now: until it does, neither can be paid
@@ -271,10 +276,15 @@ func (t *ToPay) Usable() []string {
 
 // Owing is an open invoice as paying online lists it: its number, what it is
 // for and when it is due, and what can still be paid of it, which leaves out
-// what a bank payment still clearing brings it.
+// what a bank payment still clearing brings it. Methods are those of the ways
+// offered (ToPay.Methods) it takes, one at least, and Parts whether a part of
+// it may be paid. Invoices paid together are paid by a way each of them
+// takes, and in part only when each may be (start).
 type Owing struct {
 	Number, Title, DueOn string
 	Owed                 int64
+	Methods              []string
+	Parts                bool
 }
 
 // CardFee is what a payment of amount by card costs the customer more, as
@@ -464,8 +474,18 @@ func (s *Service) withPayPal(c models.Customer, out *ToPay) *ToPay {
 }
 
 // add lists inv among what is to pay, with what can still be paid of it:
-// what it owes less what a bank payment still clearing brings it.
+// what it owes less what a bank payment still clearing brings it. One that
+// takes none of the ways offered is named apart (NotOnline); while none is
+// offered at all, every invoice is listed, as what is owed is still shown.
 func (t *ToPay) add(inv models.Invoice) {
-	t.Invoices = append(t.Invoices, Owing{Number: numberOf(inv), Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Payable()})
+	takes := slices.DeleteFunc(slices.Clone(t.Methods), func(m string) bool { return !inv.Takes(m) })
+	if len(takes) == 0 && len(t.Methods) > 0 {
+		t.NotOnline = append(t.NotOnline, numberOf(inv))
+		return
+	}
+	t.Invoices = append(t.Invoices, Owing{
+		Number: numberOf(inv), Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Payable(), Methods: takes,
+		Parts: t.Least > 0 && !inv.PartsOff,
+	})
 	t.Owed += inv.Payable()
 }

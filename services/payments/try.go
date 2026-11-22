@@ -50,7 +50,10 @@ type Choice struct {
 // in one currency; all that they owe, or a part no less than Settings ›
 // Payments' least and no more than they owe, where it allows parts; and a
 // way to pay that it offers for their currency, a bank account only for US
-// dollars. What they owe leaves out what bank payments still clearing bring
+// dollars. Each invoice has its say too: a way staff turned off for one of
+// them pays none of them (models.Invoice.Takes), whoever pays, and none is
+// paid in part while one is to be paid all at once (models.Invoice.PartsOff).
+// What they owe leaves out what bank payments still clearing bring
 // the invoices (models.Invoice.Payable), and an invoice they bring all of is
 // refused. The amount is shared out among the invoices soonest due first,
 // each up to what can be paid of it, as the page's summary showed it. Nothing
@@ -95,6 +98,7 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 			return err
 		}
 		var owed int64
+		parts := pay.PartPayments
 		for i := range open {
 			if open[i].Currency != open[0].Currency {
 				return invalid("invoices", "%s and %s are in different currencies: pay them one at a time.",
@@ -106,7 +110,11 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 				return invalid("invoices", "A bank payment is clearing for all %s owes, so nothing more is due on it.",
 					*open[i].Number)
 			}
+			if !open[i].Takes(method) {
+				return invalid("method", "%s can't be paid %s. Choose another way to pay it.", *open[i].Number, waySaid(method))
+			}
 			owed += open[i].Payable()
+			parts = parts && !open[i].PartsOff
 		}
 		if !offered(pay, method, open[0].Currency) {
 			if method == models.MethodPayPal {
@@ -114,7 +122,7 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 			}
 			return invalid("method", "A bank account can pay only invoices in US dollars.")
 		}
-		amount, err := partOf(in.Amount, owed, int64(pay.PartPaymentLeast), pay.PartPayments, open[0].Currency)
+		amount, err := partOf(in.Amount, owed, int64(pay.PartPaymentLeast), parts, open[0].Currency)
 		if err != nil {
 			return err
 		}
@@ -154,6 +162,18 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 	s.log.Info("payment try started", "try", try.ID, "customer", c.ID, "method", try.Method,
 		"amount", try.Amount, "fee", try.Fee)
 	return try, numbers, nil
+}
+
+// waySaid is how a refusal says an invoice is not paid by method, a way to pay
+// online.
+func waySaid(method string) string {
+	switch method {
+	case models.MethodBankAccount:
+		return "from a bank account"
+	case models.MethodPayPal:
+		return "with PayPal"
+	}
+	return "by card"
 }
 
 // chosen is the invoices' numbers, each once: none chosen, or one twice, is

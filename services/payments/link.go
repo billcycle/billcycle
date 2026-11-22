@@ -15,6 +15,7 @@ package payments
 
 import (
 	"context"
+	"slices"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
@@ -24,7 +25,8 @@ import (
 // ToPayInvoice is what can be paid online of inv alone, as the page its
 // emailed link opens offers it: ToPay, with inv the one open invoice while
 // anything can be paid of it, and none of its customer's others, which the
-// link shows nothing of. c is its customer, whose fees may be waived.
+// link shows nothing of. Its ways are those inv takes, and it may be paid in
+// part only while inv may be. c is its customer, whose fees may be waived.
 //
 // While Settings › Customer portal does not let a link pay, it offers no way
 // to, so that a link forwarded to the wrong person cannot be paid from: the
@@ -32,6 +34,10 @@ import (
 // paid in the portal, and says how else to pay while it could not.
 func (s *Service) ToPayInvoice(inv models.Invoice, c models.Customer) *ToPay {
 	out := s.payable(c, inv.Currency)
+	out.Methods = slices.DeleteFunc(out.Methods, func(m string) bool { return !inv.Takes(m) })
+	if inv.PartsOff {
+		out.Least = 0
+	}
 	if inv.Payable() > 0 {
 		out.add(inv)
 	}

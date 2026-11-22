@@ -369,13 +369,14 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	both := []string{models.MethodCard, models.MethodBankAccount}
 	want := payments.ToPay{
 		Invoices: []payments.Owing{
-			{Number: *sooner.Number, Title: sooner.Title, DueOn: "2026-12-18", Owed: 233730 - 10000},
-			{Number: *later.Number, Title: later.Title, DueOn: "2027-01-02", Owed: 195750},
+			{Number: *sooner.Number, Title: sooner.Title, DueOn: "2026-12-18", Owed: 233730 - 10000, Methods: both, Parts: true},
+			{Number: *later.Number, Title: later.Title, DueOn: "2027-01-02", Owed: 195750, Methods: both, Parts: true},
 		},
 		Owed: 233730 - 10000 + 195750, Currency: "USD",
-		Methods:    []string{models.MethodCard, models.MethodBankAccount},
+		Methods:    both,
 		FeePercent: 3, FeeFixed: 30, FeeWording: "Cards cost 3% + $0.30 more.", Least: 5000,
 		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor", Saved: []models.PaymentMethod{},
 	}

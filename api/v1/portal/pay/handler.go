@@ -36,8 +36,9 @@ func NewHandler(s *paysvc.Service) *Handler {
 // payments now, which it is, and what the browser opens its card field with
 // ("" for the development stand-in, whose card field is BillCycle's own);
 // what the customer owes, in their currency, and the open invoices it comes
-// from, soonest due first, which is the order a part payment fills them in;
-// the ways they may pay, "card", "paypal" and "bank_account", PayPal's only
+// from, soonest due first, which is the order a part payment fills them in,
+// with the numbers of those that take no way online, which are paid by check
+// or bank transfer (not_online); the ways they may pay, "card", "paypal" and "bank_account", PayPal's only
 // while PayPal takes payments, whatever ready says of the card provider; what
 // a card costs them more, a percent and a fixed amount, both 0 when nothing,
 // and the words the business put beside it, "" for BillCycle's own, and what
@@ -54,6 +55,7 @@ type payResponse struct {
 	Currency       string            `json:"currency"`
 	Owed           int64             `json:"owed"`
 	Invoices       []invoiceResponse `json:"invoices"`
+	NotOnline      []string          `json:"not_online"`
 	Methods        []string          `json:"methods"`
 	CardFee        feeResponse       `json:"card_fee"`
 	PayPalFee      feeResponse       `json:"paypal_fee"`
@@ -64,12 +66,16 @@ type payResponse struct {
 }
 
 // invoiceResponse is an open invoice as the Pay page lists it, with what is
-// still owed of it.
+// still owed of it, those of the ways offered it takes (methods), and whether
+// a part of it may be paid (parts). Invoices paid together are paid by a way
+// each of them takes, and in part only when each may be.
 type invoiceResponse struct {
-	Number string `json:"number"`
-	Title  string `json:"title"`
-	DueOn  string `json:"due_on"`
-	Owed   int64  `json:"owed"`
+	Number  string   `json:"number"`
+	Title   string   `json:"title"`
+	DueOn   string   `json:"due_on"`
+	Owed    int64    `json:"owed"`
+	Methods []string `json:"methods"`
+	Parts   bool     `json:"parts"`
 }
 
 // feeResponse is the card fee, or PayPal's: a percent of what is paid, to
@@ -102,7 +108,8 @@ type savedResponse struct {
 func newPayResponse(p *paysvc.ToPay) payResponse {
 	out := payResponse{
 		Ready: p.Ready, Provider: p.Provider, PublishableKey: p.PublishableKey, Currency: p.Currency, Owed: p.Owed,
-		Invoices: make([]invoiceResponse, 0, len(p.Invoices)), Methods: p.Methods,
+		Invoices: make([]invoiceResponse, 0, len(p.Invoices)), NotOnline: append([]string{}, p.NotOnline...),
+		Methods:   p.Methods,
 		CardFee:   feeResponse{Percent: p.FeePercent, Fixed: p.FeeFixed, Wording: p.FeeWording},
 		PayPalFee: feeResponse{Percent: p.PayPalFeePercent, Fixed: p.PayPalFeeFixed, Wording: p.PayPalFeeWording},
 		Least:     p.Least,
@@ -111,6 +118,7 @@ func newPayResponse(p *paysvc.ToPay) payResponse {
 	for _, inv := range p.Invoices {
 		out.Invoices = append(out.Invoices, invoiceResponse{
 			Number: inv.Number, Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Owed,
+			Methods: append([]string{}, inv.Methods...), Parts: inv.Parts,
 		})
 	}
 	for _, m := range p.Saved {
