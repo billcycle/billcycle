@@ -183,7 +183,7 @@ func TestATemplateIsRefused(t *testing.T) {
 			apierr.CodeValidation, "The subject: a subject is at most 1000 characters, and this one is 1001.", PartSubject, 0},
 		{"a variable the subject does not know", TemplateOverdue, "en", Draft{"Overdue {{invoice.gone}}", html},
 			apierr.CodeValidation, "The subject, line 1: {{invoice.gone}} is not a variable this email knows.", PartSubject, 1},
-		{"an email there is none of", "statement", "en", drawn(t), apierr.CodeNotFound, `There is no email "statement".`, "", 0},
+		{"an email there is none of", "no_such_email", "en", drawn(t), apierr.CodeNotFound, `There is no email "no_such_email".`, "", 0},
 		{"Sending mail's test", TemplateTest, "en", drawn(t), apierr.CodeNotFound, `There is no email "test".`, "", 0},
 		{"a language BillCycle does not write", TemplateOverdue, "fr", drawn(t), apierr.CodeNotFound,
 			`BillCycle writes no emails in "fr".`, "", 0},
@@ -242,7 +242,7 @@ func TestATemplateIsReset(t *testing.T) {
 		code             apierr.Code
 	}{
 		{"BillCycle's own already", TemplateOverdue, "en", apierr.CodeNotFound},
-		{"an email there is none of", "statement", "en", apierr.CodeNotFound},
+		{"an email there is none of", "no_such_email", "en", apierr.CodeNotFound},
 		{"a language BillCycle does not write", TemplateOverdue, "de", apierr.CodeNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -356,8 +356,8 @@ func TestTheEditorOpensATemplate(t *testing.T) {
 		t.Fatalf("Get = %+v, %v; want the template saved", got, err)
 	}
 
-	if _, err := s.Get(t.Context(), "statement", "en"); !isCode(err, apierr.CodeNotFound) {
-		t.Fatalf("Get(statement) = %v, want not found", err)
+	if _, err := s.Get(t.Context(), "no_such_email", "en"); !isCode(err, apierr.CodeNotFound) {
+		t.Fatalf("Get(no_such_email) = %v, want not found", err)
 	}
 }
 
@@ -380,7 +380,7 @@ func TestATemplateThatNoLongerWorksIsPassedOver(t *testing.T) {
 			HTML: `<a href="{{invoice.pay_url}}">Pay</a>{{brand.powered_by}}`},
 		{Kind: TemplateOverdue, Language: "en", Subject: "PO {{invoice.po_number}}", HTML: drawnOverdue(t)},
 		{Kind: TemplateReminder, Language: "en", Subject: "Due {{invoice.gone}}", HTML: drawnOverdue(t)},
-		{Kind: "statement", Language: "en", Subject: "Statement", HTML: "<p>Statement</p>"},
+		{Kind: "no_such_email", Language: "en", Subject: "Statement", HTML: "<p>Statement</p>"},
 		{Kind: TemplateInvoice, Language: "fr", Subject: "Facture", HTML: "<p>Facture</p>"},
 	} {
 		row.UpdatedBy, row.CreatedAt, row.UpdatedAt = "Sam Ortiz", start, start

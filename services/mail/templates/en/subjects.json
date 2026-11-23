@@ -25,6 +25,7 @@
   "receipt": "Receipt for your payment",
   "reminder": "Payment reminder: {{reminder.when}}",
   "signin_link": "Sign-in link",
+  "statement": "Your statement, {{statement.until_long}}",
   "subscription_amount": "{{subscription.name}} changes to {{subscription.amount}}",
   "subscription_cancelled": "Your subscription is cancelled: it ends {{subscription.ends_short}}",
   "subscription_cancelled_staff": "{{customer.name}} cancelled their subscription",

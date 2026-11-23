@@ -297,7 +297,7 @@ func TestWhoReadsWhichEmails(t *testing.T) {
 		want  []string
 	}{
 		{"invoices", "dana@harborpine.example", []Topic{TopicInvoices}, []string{
-			TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateLateFee, TemplateCreditNote}},
+			TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateLateFee, TemplateCreditNote, TemplateStatement}},
 		{"payments", "dana@harborpine.example", []Topic{TopicPayments}, []string{
 			TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateCardExpiring, TemplateMethodRequest}},
 		{"subscriptions", "dana@harborpine.example", []Topic{TopicSubscriptions}, []string{

@@ -89,7 +89,7 @@ type Rendered struct {
 // typedSubjects are the kinds whose subject is the one typed in the window
 // they are sent from, the param subject: the template's subject is the one
 // that window offers.
-var typedSubjects = []string{TemplateInvoice, TemplateQuote}
+var typedSubjects = []string{TemplateInvoice, TemplateQuote, TemplateStatement}
 
 // Renderer writes emails from their templates, in their language, with the
 // business as the settings say it is when the email is written, and looking

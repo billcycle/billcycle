@@ -58,10 +58,14 @@ func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, e
 
 // Attachment is the PDF of the invoice with id, as the email carrying it
 // attaches it when it goes (mail.Documents): drawn as PDF draws it, as the
-// invoice stands then. Only an invoice is drawn, and only a sent one.
+// invoice stands then; or of the statement with id, kept as it was drawn when
+// it was sent. Nothing else is drawn, and of the invoices only a sent one.
 func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mailer.Attachment, error) {
+	if kind == models.DocumentStatement {
+		return s.statementAttached(ctx, id)
+	}
 	if kind != models.LinkInvoice {
-		return nil, fmt.Errorf("draw a %q: only an invoice is drawn", kind)
+		return nil, fmt.Errorf("draw a %q: only an invoice and a statement are drawn", kind)
 	}
 	var inv models.Invoice
 	if err := s.db.WithContext(ctx).Where("number IS NOT NULL").Take(&inv, id).Error; err != nil {

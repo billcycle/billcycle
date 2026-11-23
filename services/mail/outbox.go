@@ -271,6 +271,19 @@ const (
 // when it says nothing.
 const TemplateCreditNote = "credit_note"
 
+// TemplateStatement carries a statement of a customer's account to them, its
+// PDF attached, as staff send it from the customer's page: params customer,
+// first, from and until (its first day and its last, as the business writes
+// a day), until_long (the last with its year, as a letter writes it), amount
+// (what they owed that day, or the account credit they had), credit (true
+// when it is that credit), open (how many invoices were open), overdue (what
+// of them was overdue, "" when nothing was), link (Invoices in the portal,
+// "" for somebody who cannot sign in to it), and message (what the person
+// sending it wrote, or the default_message block). Its subject is params
+// subject; default_subject is the one it offers. The link opens nothing by
+// itself, as the page asks who is there, so it is kept.
+const TemplateStatement = "statement"
+
 // The quote's emails, each with a link that opens the quote alone. Their
 // params are customer (who it is to), first (their contact's first name, or
 // empty), number, title, amount (what it comes to once, with tax), monthly
@@ -329,8 +342,8 @@ var templates = []string{
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 	TemplateSubscriptionAmount,
-	TemplateLateFee, TemplateCreditNote, TemplateQuote, TemplateQuoteReminder, TemplateQuoteApproved,
-	TemplateQuoteDecided, TemplateProjectBudget,
+	TemplateLateFee, TemplateCreditNote, TemplateStatement, TemplateQuote, TemplateQuoteReminder,
+	TemplateQuoteApproved, TemplateQuoteDecided, TemplateProjectBudget,
 }
 
 // secretParams are each template's params that open something, which are

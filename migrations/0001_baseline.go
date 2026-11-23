@@ -113,6 +113,9 @@ func baselineTables() []any {
 		&models.CreditNote{},
 		&models.CreditNoteTax{},
 		&models.CreditNoteAllocation{},
+		// Each statement emailed to a customer, as they were sent it
+		// (services/invoices).
+		&models.Statement{},
 		// Each try at paying online, and the invoices it was for: written
 		// before the payment provider is asked, and a payment once it is paid
 		// (services/payments).

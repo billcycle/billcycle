@@ -166,6 +166,9 @@ type Options struct {
 	// Credit is the customers' account credit, which comes off an invoice
 	// on its own as it is sent; nil means none does.
 	Credit Credit
+	// InvoicesPage is the portal's Invoices, PUBLIC_URL's /invoices, which a
+	// statement's email leads whoever can sign in to them to.
+	InvoicesPage string
 }
 
 // Credit is the customers' account credit (the payments' service), which is
@@ -209,7 +212,9 @@ type Service struct {
 	runs     Runs
 	paying   Paying
 	credit   Credit
-	log      *slog.Logger
+	// invoicesPage is where a statement's email leads (Options).
+	invoicesPage string
+	log          *slog.Logger
 	// quotes is the quotes' part of the morning pass (MorningWith), nil
 	// until it is given.
 	quotes QuotePass
@@ -237,7 +242,7 @@ func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *s
 	}
 	return &Service{
 		db: gdb, settings: st, taxes: tx, sending: send, now: now, runs: opts.Runs, paying: opts.Paying,
-		credit: opts.Credit, log: log.With("component", "invoices"),
+		credit: opts.Credit, invoicesPage: opts.InvoicesPage, log: log.With("component", "invoices"),
 	}
 }
 

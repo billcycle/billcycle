@@ -595,7 +595,9 @@ func runContext(ctx context.Context) error {
 	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
 		Counters: counterService, Links: linkService, Documents: documentService, Logos: brandService,
 		Outbox: outbox, Words: renderer, Customers: customerService,
-	}, invoices.Options{Runs: runs, Paying: paymentService, Credit: paymentService}, log)
+	}, invoices.Options{
+		Runs: runs, Paying: paymentService, Credit: paymentService, InvoicesPage: cfg.App.PublicURL + "/invoices",
+	}, log)
 
 	// The imports, which bring a business's records in from an import file
 	// into a BillCycle that holds none yet: each sent invoice frozen as the
@@ -661,10 +663,12 @@ func runContext(ctx context.Context) error {
 
 	// An invoice's email, a receipt's, a credit note's and a quote's carry
 	// their PDFs, which the mail worker, built before the services that
-	// draw them, asks them to draw when the email goes.
+	// draw them, asks them to draw when the email goes; and a statement's
+	// carries the one the invoices kept as they sent it.
 	drawers := mail.Drawers{
 		models.LinkInvoice: invoiceService, models.LinkReceipt: paymentService,
 		models.DocumentCreditNote: creditNoteService, models.LinkQuote: quoteService,
+		models.DocumentStatement: invoiceService,
 	}
 	mailer.DrawWith(drawers)
 

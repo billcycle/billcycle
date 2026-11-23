@@ -151,7 +151,7 @@ func TestAttachment(t *testing.T) {
 		id   uint64
 		says string
 	}{
-		"an estimate":    {"estimate", d.Invoice.ID, `draw a "estimate": only an invoice is drawn`},
+		"an estimate":    {"estimate", d.Invoice.ID, `draw a "estimate": only an invoice and a statement are drawn`},
 		"no invoice":     {models.LinkInvoice, 9999, "find invoice 9999 to draw"},
 		"a draft unsent": {models.LinkInvoice, draft.Invoice.ID, "to draw"},
 	} {

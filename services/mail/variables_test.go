@@ -62,8 +62,8 @@ func TestTheKindsAreInTheListsOrder(t *testing.T) {
 	drawn := []string{
 		TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateLateFee, TemplateReceipt, TemplateBankStarted,
 		TemplateAutopayFailed, TemplateCardExpiring, TemplateAutopayOn, TemplateSupportCode,
-		TemplateSubscriptionCancelled, TemplateQuote, TemplateQuoteApproved, TemplateCreditNote, TemplatePortalInvite,
-		TemplateSignInLink, TemplateQuoteDecided, TemplateAutopayStopped, TemplateSubscriptionCancelledStaff,
+		TemplateSubscriptionCancelled, TemplateQuote, TemplateQuoteApproved, TemplateCreditNote, TemplateStatement,
+		TemplatePortalInvite, TemplateSignInLink, TemplateQuoteDecided, TemplateAutopayStopped, TemplateSubscriptionCancelledStaff,
 		TemplatePasswordReset,
 	}
 	var listed []string

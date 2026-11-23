@@ -3187,6 +3187,7 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
+      statement_sent: "{who} sent a statement",
       // One of their people, by name: "Sam Ortiz added Jamie Cole, who pays invoices".
       person_added: "{who} added {person}, who {does}",
       person_changed: "{who} changed {person}’s {fields}",
@@ -9590,6 +9591,7 @@ export const en = {
         note_added: "wrote a note about {customer}",
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
+        statement_sent: "sent {customer} a statement",
         // One of a customer's people, by their name: "added Jamie Cole to Harbor & Pine Dental’s people", with what
         // they can do there under it.
         person_added: "added {person} to {customer}’s people",
@@ -9855,6 +9857,8 @@ export const en = {
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",
       sentBy: "Sent by {name}",
       to: "To {to}",
+      // Under a statement sent, the days it covers: "Nov 1 to Dec 8, 2026".
+      statementDays: "{from} to {until}",
       role: "As {role}",
       // The directory group that gave a directory account its role, by its name.
       group: "From the directory group {group}",
