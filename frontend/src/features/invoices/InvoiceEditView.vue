@@ -44,6 +44,7 @@ import {
   type Worked,
 } from "@/features/invoices/api";
 import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
+import HowTheyPay from "@/features/invoices/components/HowTheyPay.vue";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
@@ -87,12 +88,15 @@ import { upperFirst } from "@/utils/words";
 // page shows, and then opens the send window; once sent, the invoice has its number and its own page, which the editor
 // moves on to. Beside a kept draft's preview are the email sending sends, as the customer's template writes it for the
 // draft as last kept, with the amount and the due day under its message as the email has them, and what sending will
-// do. What they say of paying follows Settings › Payments, the invoice's currency and whether the customer's fees are
-// waived: the email's button pays the invoice by the ways it can be paid online, which the words under the button name,
-// and the checks say those payments are on ("Card and bank account payments on"); while it cannot be paid online, the
-// button only opens it, and the checks say nothing of paying. The drawing's How they can pay, the ways this invoice
-// alone takes and whether it takes part payments, waits: an invoice with ways of its own needs somewhere to keep them,
-// and rules the drawing leaves open, such as what paying several invoices at once offers when they take different ways.
+// do. What they say of paying follows Settings › Payments, the invoice's currency, whether the customer's fees are waived
+// and what the invoice turns off: the email's button pays the invoice by the ways it can be paid online, which the words
+// under the button name, and the checks say those payments are on ("Card and bank account payments on"); while it cannot
+// be paid online, the button only opens it, and the checks say nothing of paying, or, with every way online turned off
+// for it, that it is paid by check or bank transfer.
+//
+// How they can pay, beside the notes while anything is paid online in the invoice's currency, turns ways to pay off for
+// this invoice alone, and part payments while Settings › Payments lets customers pay one: a new invoice is paid as
+// Settings has it. One way has to stay on. The preview says the ways left, as the invoice sent will.
 //
 // Time from a project, in Add a line's menu for the roles that invoice time, keeps the draft first, as Send does, then
 // opens the window a project's page invoices its time in, offering the customer's projects by the hour with time on no
@@ -108,9 +112,9 @@ import { upperFirst } from "@/utils/words";
 //
 // Autopay, beside the notes, names the card or bank account the chosen customer's autopay charges, and what it pays,
 // with a tick that has autopay charge this invoice too once it is sent, on the day it charges theirs, only as the
-// customer agreed; or says why it cannot: they do not pay by autopay, or it is paused waiting for another method. A
-// draft a subscription made that charges itself says autopay charges it, with no tick. The checks beside Preview say
-// whether autopay charges it, as the drawing's "Not charged by autopay".
+// customer agreed; or says why it cannot: they do not pay by autopay, it is paused waiting for another method, or the
+// invoice does not take what it charges. A draft a subscription made that charges itself says autopay charges it, with
+// no tick. The checks beside Preview say whether autopay charges it, as the drawing's "Not charged by autopay".
 //
 // Reminders, beside the notes, leaves this invoice out of the reminders Settings › Late fees sends, or keeps it in them;
 // the invoice keeps the choice once sent. A customer left out of reminders, on their page, leaves out every invoice of
@@ -198,6 +202,10 @@ const form = reactive({
   lateFees: true,
   // Whether autopay charges it once sent, which it does not a new one.
   autopay: false,
+  // The ways to pay it does not take, and whether it may be paid online in parts: a new one is paid as Settings ›
+  // Payments has it.
+  waysOff: [] as string[],
+  parts: true,
 });
 const rows = ref<Row[]>([]);
 // typed is all that is typed in, the form with its lines and the business's own fields, and take puts what the server
@@ -232,10 +240,10 @@ const remindersLine = computed(() => {
 const currency = computed(
   () => chosen.value?.currency || draft.value?.currency || choices.data.value?.currency || "USD",
 );
-// How the sheet says the draft can be paid online, as it would once sent in its currency: a bank account pays only in
-// the one currency bank payments are taken in, PayPal is not offered in the few it refuses, and with no way left, the
-// sheet says how to pay by check. A customer whose processing fees are waived is sent it with no fee.
-const paying = computed(() => {
+// How an invoice in the draft's currency can be paid online, as Settings › Payments has it, for How they can pay to turn
+// off: a bank account pays only in the one currency bank payments are taken in, and PayPal is not offered in the few it
+// refuses; null with no way left. A customer whose processing fees are waived is sent it with no fee.
+const payable = computed(() => {
   const ch = choices.data.value;
   if (!ch?.paying) {
     return null;
@@ -252,6 +260,13 @@ const paying = computed(() => {
   return waived
     ? { ...ch.paying, methods, fee_percent: 0, fee_fixed: 0, paypal_fee_percent: 0, paypal_fee_fixed: 0 }
     : { ...ch.paying, methods };
+});
+// How the sheet says the draft can be paid online, as it would once sent: by the ways it takes, and by those alone with a
+// check turned off. With no way left, the sheet says how to pay by check.
+const takes = (way: string): boolean => !form.waysOff.includes(way);
+const paying = computed(() => {
+  const methods = payable.value?.methods.filter(takes) ?? [];
+  return payable.value && methods.length > 0 ? { ...payable.value, methods, online_only: !takes("by_hand") } : null;
 });
 const dueFollows = computed(() => (form.issuedOn ? addDays(form.issuedOn, form.termsDays) : ""));
 const dueShown = computed(() => form.dueOn || dueFollows.value);
@@ -292,6 +307,8 @@ function fill(d: Draft): string[] {
     reminders: d.reminders,
     lateFees: d.late_fees,
     autopay: d.autopay,
+    waysOff: [...d.ways_off],
+    parts: d.parts,
     values: { ...d.fields },
     rows: lines.length > 0 ? lines : [blankRow(locale.value)],
   });
@@ -381,8 +398,14 @@ const byRun = computed(() => {
   const run = draft.value?.subscription;
   return run != null && (autopay.value?.subscriptions.some((s) => s.id === run && s.charges) ?? false);
 });
-// The tick is offered while autopay charges a method and the draft's own subscription does not put it on autopay.
-const offered = computed(() => charging.value !== null && !byRun.value);
+// Why autopay will not charge this invoice though it charges a method: the invoice does not take the way it pays.
+const notTaken = computed(() => {
+  const m = charging.value;
+  return m && !takes(m.method) ? t(`invoices.autopay.notTaken.${m.method}`, { name: customerName.value }) : "";
+});
+// The tick is offered while autopay charges a method the invoice takes and the draft's own subscription does not put it
+// on autopay.
+const offered = computed(() => charging.value !== null && !notTaken.value && !byRun.value);
 // What autopay pays, and on what day: "Pays Managed IT by autopay, on the issue date, their choice".
 const pays = computed(() => {
   const a = autopay.value;
@@ -691,6 +714,8 @@ function held(field: string): string {
       return form.termsText;
     case "autopay":
       return String(form.autopay);
+    case "ways_off":
+      return JSON.stringify(form.waysOff);
     case "lines":
       return JSON.stringify(rows.value);
     default:
@@ -733,6 +758,7 @@ const FIELDS = new Set([
   "note",
   "terms_text",
   "autopay",
+  "ways_off",
   "lines",
   "line",
 ]);
@@ -764,6 +790,8 @@ function sent(lines: Line[]): InvoiceForm {
     reminders: form.reminders,
     late_fees: form.lateFees,
     autopay: autopaySent.value,
+    ways_off: form.waysOff,
+    parts: form.parts,
     lines,
     // Every field, an empty one as nothing, which empties it.
     fields: Object.fromEntries(
@@ -938,7 +966,7 @@ const autopayLine = computed(() => {
   if (!a) {
     return "";
   }
-  if (!charging.value || !(byRun.value || form.autopay)) {
+  if (!charging.value || notTaken.value || !(byRun.value || form.autopay)) {
     return t("invoices.readyAutopayNot");
   }
   const method = autopayWords.method(charging.value);
@@ -962,7 +990,11 @@ const checks = computed(() => {
       ? t("invoices.readyDueNow", { date: due })
       : t("invoices.readyDue", { date: due, n: form.termsDays }),
     t("invoices.readyLanguage", { language: customerWords.language(c.language), currency: named, name: c.name }),
-    ...(paysBy.value.length > 0 ? [t("invoices.readyPaying", { ways: upperFirst(every(paysBy.value)) })] : []),
+    ...(paysBy.value.length > 0
+      ? [t("invoices.readyPaying", { ways: upperFirst(every(paysBy.value)) })]
+      : payable.value && !paying.value
+        ? [t("invoices.readyByHand")]
+        : []),
     ...(creditPays.value
       ? [t("invoices.readyCreditAll")]
       : credit.value > 0
@@ -1448,6 +1480,15 @@ void start();
             </div>
           </div>
           <div class="col-lg-5 d-grid gap-4 align-content-start">
+            <HowTheyPay
+              v-if="payable"
+              v-model:off="form.waysOff"
+              v-model:parts="form.parts"
+              :paying="payable"
+              :currency="currency"
+              :least="choices.data.value?.least ?? 0"
+              :error="fieldError('ways_off')"
+            />
             <div class="card" data-test="autopay-card">
               <div class="card-header">
                 <div class="min-w-0">
@@ -1467,7 +1508,8 @@ void start();
                       <div class="small text-body-secondary">{{ pays }}</div>
                     </div>
                   </div>
-                  <p v-if="byRun" class="small text-body-secondary mb-0">{{ t("invoices.autopay.byRun") }}</p>
+                  <p v-if="notTaken" class="small text-body-secondary mb-0">{{ notTaken }}</p>
+                  <p v-else-if="byRun" class="small text-body-secondary mb-0">{{ t("invoices.autopay.byRun") }}</p>
                   <div v-else class="form-check mb-0">
                     <input
                       :id="ids.autopay"

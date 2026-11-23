@@ -17,7 +17,8 @@ export interface Checks {
 // payingNote is how to pay: online at the portal's address, by the ways p says it can be, a card and PayPal each naming
 // the fee it costs while it costs one, and a bank account then saying it costs nothing; then by check, while the
 // business has an address. Fees are written in currency, as locale writes it. Empty, there is nothing to say. An
-// invoice sent before PayPal was named has neither PayPal nor its fee, and says what it did.
+// invoice sent before PayPal was named has neither PayPal nor its fee, and says what it did. One with checks turned off
+// for it (online_only) says nothing of one beside a way online.
 export function payingNote(p: SentPaying | null, checks: Checks, currency: string, locale: string): string {
   const said: string[] = [];
   if (p && p.methods.length > 0) {
@@ -39,7 +40,7 @@ export function payingNote(p: SentPaying | null, checks: Checks, currency: strin
     });
     said.push(t("invoices.sheet.payOnline", { site: p.site, ways: either(ways) }));
   }
-  if (checks.address) {
+  if (checks.address && !(said.length > 0 && p?.online_only)) {
     said.push(checks.to ? t("invoices.sheet.byCheck", { name: checks.to }) : t("invoices.sheet.byCheckNoName"));
   }
   return said.join(" ");

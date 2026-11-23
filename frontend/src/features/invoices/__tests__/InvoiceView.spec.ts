@@ -349,6 +349,7 @@ describe("an invoice sent", () => {
       fee_fixed: 30,
       paypal_fee_percent: 0,
       paypal_fee_fixed: 0,
+      online_only: false,
     };
     await open("/invoices/INV-2026-0004", {
       [`GET ${INVOICE}`]: sentInvoice({ sent_as: { ...due.sent_as, paying } }),
@@ -1888,6 +1889,23 @@ describe("charging a saved card or bank account for an invoice", () => {
     expect(paymentsCard().get("p").text()).toBe("No payments yet. Record one, or send a reminder.");
     expect(chargeAt()).toBe(-1);
     expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("offers to charge only what is saved that the invoice takes", async () => {
+    const both = kept({ saved: [visaKept, bankKept] });
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: sentInvoice({ ways_off: ["bank_account"] }), [KEPT]: both },
+      charger,
+    );
+    expect(owedButtons()[1]!.text()).toBe("Charge Visa ••4242");
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: sentInvoice({ ways_off: ["card", "bank_account"] }), [KEPT]: both },
+      charger,
+    );
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
   });
 
   it("reads no saved cards for a role that may not charge them, nor for an invoice owed nothing", async () => {

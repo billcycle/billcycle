@@ -147,6 +147,7 @@ export const choices: Choices = {
     logo: "",
   },
   paying: null,
+  least: 0,
   bank_currency: "USD",
   paypal_refuses: ["HUF", "TWD", "BRL", "MYR", "CNY"],
   customers: [harborRef, kestrelRef],
@@ -225,6 +226,8 @@ export const draft: Draft = {
   subscription: null,
   late_fees: true,
   held_by: "",
+  ways_off: [],
+  parts: true,
   deposit: null,
   fields: {},
 };
@@ -373,6 +376,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
     ],
     autopay: "",
     late_fees: [],
+    ways_off: [],
     deposit: null,
     ...more,
   };

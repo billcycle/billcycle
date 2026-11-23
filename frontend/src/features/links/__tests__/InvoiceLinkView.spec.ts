@@ -176,6 +176,7 @@ describe("an invoice opened from its email", () => {
       fee_fixed: 0,
       paypal_fee_percent: 0,
       paypal_fee_fixed: 0,
+      online_only: false,
     };
     await open({ [`GET ${LINK}`]: linked({ sent_as: { ...sent.sent_as, paying } }) });
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(

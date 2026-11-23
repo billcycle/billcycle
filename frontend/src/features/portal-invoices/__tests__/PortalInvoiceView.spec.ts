@@ -201,6 +201,7 @@ describe("an invoice in the portal", () => {
       fee_fixed: 0,
       paypal_fee_percent: 0,
       paypal_fee_fixed: 0,
+      online_only: false,
     };
     const sent = website();
     await open({ [`GET ${INVOICE}`]: website({ sent_as: { ...sent.sent_as, paying } }) });

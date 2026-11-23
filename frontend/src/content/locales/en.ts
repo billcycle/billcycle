@@ -4934,6 +4934,30 @@ export const en = {
       // While the one it charged is saved still, but autopay is kept from it.
       pausedLeftOut:
         "Autopay is paused for {name} until they choose another method: they pay this invoice from the email or the portal.",
+      // While How they can pay has the way of the method it charges turned off.
+      notTaken: {
+        card: "This invoice isn’t paid by card, so autopay doesn’t charge it: {name} pays it themselves.",
+        paypal: "This invoice isn’t paid with PayPal, so autopay doesn’t charge it: {name} pays it themselves.",
+        bank_account:
+          "This invoice isn’t paid from a bank account, so autopay doesn’t charge it: {name} pays it themselves.",
+      },
+    },
+    // The editor's How they can pay card: the ways Settings › Payments offers, each with what it costs, and a check or a
+    // transfer, any of which this invoice can turn off; then whether it may be paid online in parts.
+    howTheyPay: {
+      title: "How they can pay",
+      card: "Card",
+      cardFee: "Card, with the {fee} fee",
+      paypal: "PayPal",
+      paypalFee: "PayPal, with the {fee} fee",
+      bank: "US bank account",
+      bankNoFee: "US bank account, no fee",
+      byHand: "Check or bank transfer, recorded by staff",
+      none: "Leave at least one way to pay on.",
+      parts: "Allow part payments, at least {amount}",
+      partsAny: "Allow part payments",
+      partsHelp: "As {settings} has it.",
+      settings: "Settings › Payments",
     },
     // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
     termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
@@ -4974,6 +4998,8 @@ export const en = {
     readyCreditAll: "Paid in full from account credit when it is sent",
     // While it can be paid online: "Card and bank account payments on".
     readyPaying: "{ways} payments on",
+    // While every way online is turned off for it.
+    readyByHand: "Paid by check or bank transfer",
     // The last of several ways that are all on: "card and bank account".
     and: "{first} and {last}",
     // For a draft scheduled to be sent, which takes its number when it goes: "Sends Wed, Dec 9, 8:00 AM, with the next

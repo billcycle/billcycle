@@ -598,6 +598,7 @@ describe("Settings › Invoices & quotes", () => {
       fee_fixed: 0,
       paypal_fee_percent: 3.5,
       paypal_fee_fixed: 0,
+      online_only: false,
     };
     let w = await open({ "GET /admin/settings": withPaying(paying) });
     expect(help(w, "How to pay")).toBe("Written from Payments and General, so it always matches what is offered.");
