@@ -371,6 +371,8 @@ func TestInvoicesThatStopTheImport(t *testing.T) {
 			"due_on is before issued_on."},
 		{"terms too long", func(f *importfile.File) { f.Invoices[0].TermsDays = 366 },
 			"terms_days is 366, and terms are from 0 days to 365."},
+		{"a way to pay nobody knows", func(f *importfile.File) { f.Invoices[0].WaysOff = []string{"card", "cash"} },
+			`ways_off has "cash", and the ways to pay are card, paypal, bank_account, by_hand.`},
 		{"a draft with a number", func(f *importfile.File) { invoiceOf(t, f, "inv-summit-january").Number = "D-1" },
 			"number is given, and a draft has none until it is sent."},
 		{"a draft sent", func(f *importfile.File) {

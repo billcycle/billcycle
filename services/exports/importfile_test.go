@@ -280,6 +280,9 @@ func (w *world) odd(t *testing.T) made {
 		Total: 2650,
 	})
 	update("invoices", late, map[string]any{"total": 114230 + 2650, "amount_fees": 2650})
+	// It is not paid by card, nor said to be paid by check, and is paid all
+	// at once.
+	update("invoices", late, map[string]any{"ways_off": "card,by_hand", "parts_off": true})
 
 	// A credit note issued twice by mistake, and voided the next day.
 	create(&models.CreditNote{
@@ -772,8 +775,9 @@ func standing(t *testing.T, w *world) map[string]string {
 		t.Fatal(err)
 	}
 	for _, inv := range invs {
-		out["invoice "+*inv.Number] = fmt.Sprintf("%s, total %d, paid %d, by credit %d, paid on %q", inv.Status,
-			inv.Total, inv.AmountPaid, inv.AmountCredit, inv.PaidOn)
+		out["invoice "+*inv.Number] = fmt.Sprintf("%s, total %d, paid %d, by credit %d, paid on %q, not by %q, "+
+			"all at once %v", inv.Status, inv.Total, inv.AmountPaid, inv.AmountCredit, inv.PaidOn, inv.WaysOff,
+			inv.PartsOff)
 	}
 	var rs []models.Refund
 	if err := w.db.Order("refunded_on, id").Find(&rs).Error; err != nil {

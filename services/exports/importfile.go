@@ -549,6 +549,7 @@ func (c *carrier) invoices() {
 			Number: deref(inv.Number), Title: inv.Title, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
 			TermsDays: inv.TermsDays, Currency: inv.Currency, SendTo: inv.SendTo, Note: inv.Note,
 			TermsText: inv.TermsText, RemindersOff: inv.RemindersOff, LateFeesOff: inv.LateFeesOff,
+			WaysOff: inv.TurnedOff(), PartsOff: inv.PartsOff,
 			CreatedBy: c.user(inv.CreatedBy), CreatedAt: c.instant(inv.CreatedAt), Project: refOf("project", inv.ProjectID),
 			EarlierLinkHashes: c.r.earlier[held{models.LinkInvoice, inv.ID}],
 			Fields:            c.values(models.FieldOnInvoice, inv.ID),
