@@ -43,8 +43,8 @@ import { every } from "@/utils/ways";
 // that Pay offers.
 //
 // Once it can be paid online, Pay, saying what is owed of it, opens the Pay page with only this invoice ticked. Owed and
-// not paid yet, the box says what it comes to by each way offered, while a card or PayPal costs more; part paid, the
-// least part that may be paid, while parts may be. Paid by card or with PayPal, it says the fee charged and what was
+// not paid yet, the box says what it comes to by each way it takes, while a card or PayPal costs more; part paid, the
+// least part that may be paid, while parts of it may be. Paid by card or with PayPal, it says the fee charged and what was
 // paid in all, as the receipt does, when the payment paid this invoice alone: one that paid others too charged its fee
 // for them all. The
 // other invoices open sit under the sheet (Still to pay, once this one is paid), with one button to pay them, this one
@@ -140,7 +140,7 @@ const ways = computed((): [string, string][] => {
   };
   const out: [string, string][] = [];
   let costlier = false;
-  for (const way of account.ways) {
+  for (const way of account.waysFor(i.number)) {
     const [percent, fixed] = fees[way] ?? [0, 0];
     const fee = way === "paypal" ? payPalFee(percent, fixed, toPay.value) : cardFee(percent, fixed, toPay.value);
     costlier ||= fee > 0;
@@ -234,11 +234,10 @@ const clearing = computed(() => {
     ? t("portal.clearingPart", { amount: clearing, rest: amount(toPay.value, i.currency) })
     : t("portal.clearingAll", { amount: clearing });
 });
-const least = computed(() =>
-  part.value && payable.value && offer.value && offer.value.least > 0
-    ? t("portalInvoice.partLeast", { amount: amount(offer.value.least, inv.value!.currency) })
-    : "",
-);
+const least = computed(() => {
+  const least = part.value && payable.value ? account.leastFor(inv.value!.number) : 0;
+  return least > 0 ? t("portalInvoice.partLeast", { amount: amount(least, inv.value!.currency) }) : "";
+});
 // The line warning of the next late fee while the invoice is overdue, and whom to ask, when the business has a phone.
 const nextFee = computed(() => {
   const i = inv.value;
@@ -309,11 +308,11 @@ const others = computed(() => (account.overview?.open ?? []).filter((o) => o.num
 // both, $4,294.80" for two, "Pay all 3, $5,250.00" for more, and "Pay $1,957.50" for one other once this is paid.
 const payOthers = computed(() => {
   const o = offer.value;
-  if (!account.payable || !o || !o.invoices.some((i) => i.number !== number)) {
+  if (!o || !account.toPay.some((i) => i.number !== number)) {
     return "";
   }
-  const n = o.invoices.length;
-  const sum = amount(o.owed, o.currency);
+  const n = account.toPay.length;
+  const sum = amount(account.owed, o.currency);
   return n === 1
     ? t("portalInvoice.payOne", { amount: sum })
     : n === 2

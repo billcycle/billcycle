@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { dana, jamie, viewed } from "@/__tests__/portal";
+import { anyWay, dana, jamie, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
 import PageView from "@/components/PageView.vue";
-import type { SavedMethod, ToPay } from "@/features/portal-pay/api";
+import type { Owing, SavedMethod, ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { firstStart, useBusinessStore, type Portal } from "@/stores/business";
@@ -45,9 +45,16 @@ const harbor: ToPay = {
   currency: "USD",
   owed: 429480,
   invoices: [
-    { number: "INV-2026-0406", title: "Workstation replacements", due_on: "2026-12-18", owed: 233730 },
-    { number: "INV-2026-0435", title: "Patient portal integration, November", due_on: "2027-01-02", owed: 195750 },
+    { number: "INV-2026-0406", title: "Workstation replacements", due_on: "2026-12-18", owed: 233730, ...anyWay },
+    {
+      number: "INV-2026-0435",
+      title: "Patient portal integration, November",
+      due_on: "2027-01-02",
+      owed: 195750,
+      ...anyWay,
+    },
   ],
+  not_online: [],
   methods: ["card", "bank_account"],
   card_fee: { percent: 3, fixed: 0, wording: "" },
   paypal_fee: { percent: 3.5, fixed: 0, wording: "" },
@@ -83,6 +90,7 @@ async function open(
     routes: [
       { path: "/pay", name: "portal-pay", component: PortalPayView },
       { path: "/invoices", name: "portal-invoices", component: Page },
+      { path: "/invoices/:number", name: "portal-invoice", component: Page },
       { path: "/payment-methods", name: "portal-methods", component: Page },
       { path: "/paid/:number", name: "portal-paid", component: Page },
     ],
@@ -1198,6 +1206,125 @@ describe("paying with a PayPal account saved", () => {
       "VISA Visa ••4242 Expires 04/28 · saved +3% fee",
       "Another card or bank account A card adds the 3% fee; a bank account has none",
     ]);
+  });
+});
+
+describe("paying invoices with ways of their own", () => {
+  const [workstations, portalWork] = harbor.invoices;
+  // Every way on offer, but for what an invoice turns off.
+  const every: ToPay = { ...harbor, methods: ["card", "paypal", "bank_account"] };
+  const taking = (first: Partial<Owing>, second: Partial<Owing> = {}, more: Partial<ToPay> = {}): ToPay => ({
+    ...every,
+    invoices: [
+      { ...workstations!, ...first },
+      { ...portalWork!, ...second },
+    ],
+    ...more,
+  });
+  const rows = (w: VueWrapper) => w.findAll(".bc-method").map((m) => m.get(".fw-semibold").text());
+  const on = (w: VueWrapper) => w.findAll(".bc-method.on").map((m) => m.get(".fw-semibold").text());
+  const tick = (w: VueWrapper, i: number) => w.findAll('.list-group input[type="checkbox"]')[i]!;
+  const how = (w: VueWrapper) => w.findAll(".col-lg-7 .card")[1]!;
+
+  it("offers the ways every invoice ticked takes, and says which of them takes less", async () => {
+    const w = await open(taking({ methods: ["paypal", "bank_account"] }, {}, { saved: [visa, ledyard] }));
+    expect(rows(w)).toEqual(["Ledyard Bank ••3307", "PayPal", "Another bank account"]);
+    expect(on(w)).toEqual(["Ledyard Bank ••3307"]);
+    expect(said(how(w))).toContain("INV-2026-0406 can't be paid by card.");
+    expect(summary(w).at(-2)).toBe("Bank account No fee");
+    // With only the other ticked, a card pays it too, and what is chosen stays chosen.
+    await tick(w, 0).setValue(false);
+    expect(rows(w)).toEqual(["Visa ••4242", "Ledyard Bank ••3307", "PayPal", "Another card or bank account"]);
+    expect(on(w)).toEqual(["Ledyard Bank ••3307"]);
+    expect(said(how(w))).not.toContain("can't be paid");
+  });
+
+  it("comes back to the way chosen, and the field's tab, once the invoices ticked take it again", async () => {
+    const w = await open(taking({ methods: ["bank_account"] }, {}, { provider: "dev", publishable_key: "" }), {});
+    await tick(w, 0).setValue(false);
+    await w.findAll(".bc-method input")[0]!.setValue();
+    expect(on(w)).toEqual(["PayPal"]);
+    await tick(w, 0).setValue(true);
+    // A bank account is all both take, so its field is all there is.
+    expect(rows(w)).toEqual([]);
+    expect(w.findAll(".bc-paytab").map((l) => said(l))).toEqual(["US bank account No fee"]);
+    expect(tab(w, "US bank account").classes()).toContain("on");
+    expect(summary(w).at(-1)).toBe("Total $4,294.80");
+    await tick(w, 0).setValue(false);
+    expect(on(w)).toEqual(["PayPal"]);
+    await w.findAll(".bc-method input")[1]!.setValue();
+    // The tab shown stays so until another is chosen, which comes back the same way.
+    expect(tab(w, "US bank account").classes()).toContain("on");
+    await tab(w, "Card").get("input").setValue();
+    await tick(w, 0).setValue(true);
+    expect(tab(w, "US bank account").classes()).toContain("on");
+    await tick(w, 0).setValue(false);
+    expect(tab(w, "Card").classes()).toContain("on");
+  });
+
+  it("asks for invoices with no way in common to be paid one at a time", async () => {
+    const w = await open(
+      taking({ methods: ["paypal"] }, { methods: ["card", "bank_account"] }, { provider: "dev", publishable_key: "" }),
+    );
+    expect(said(how(w).get(".alert"))).toBe(
+      "These invoices can't be paid together. INV-2026-0406 can't be paid by card or bank account. " +
+        "INV-2026-0435 can't be paid by PayPal. Tick one at a time to pay it.",
+    );
+    expect(rows(w)).toEqual([]);
+    expect(how(w).get(".bc-payel").attributes("style")).toContain("display: none");
+    expect(said(how(w))).not.toContain("Paying doesn't save");
+    expect(summary(w)).toEqual(["INV-2026-0406 $2,337.30", "INV-2026-0435 $1,957.50", "Total $4,294.80"]);
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await tick(w, 0).setValue(false);
+    expect(how(w).find(".alert").exists()).toBe(false);
+    expect(payButton(w).attributes("disabled")).toBeUndefined();
+    await tick(w, 0).setValue(true);
+    await tick(w, 1).setValue(false);
+    expect(on(w)).toEqual(["PayPal"]);
+  });
+
+  it("offers a part only while each invoice ticked may be paid in part, naming the one that may not", async () => {
+    const w = await open(taking({ parts: false }, {}, { provider: "dev", publishable_key: "" }));
+    const parts = () => w.find('input[inputmode="decimal"]');
+    expect(parts().exists()).toBe(false);
+    expect(said(w.findAll(".col-lg-7 .card")[0]!)).toContain("INV-2026-0406 can't be paid in part.");
+    await tick(w, 0).setValue(false);
+    await w.findAll('.form-check input[type="radio"]')[1]!.setValue();
+    await parts().setValue("250.00");
+    expect(figure(w)).toBe("$257.50");
+    // Ticked with it again, both are paid in full, and the part typed comes back with the one it was typed for.
+    await tick(w, 0).setValue(true);
+    expect(parts().exists()).toBe(false);
+    expect(figure(w)).toBe("$4,423.64");
+    await tick(w, 0).setValue(false);
+    expect(figure(w)).toBe("$257.50");
+    // Alone, an invoice paid in full says nothing of parts.
+    await tick(w, 0).setValue(true);
+    await tick(w, 1).setValue(false);
+    expect(parts().exists()).toBe(false);
+    expect(said(w.findAll(".col-lg-7 .card")[0]!)).not.toContain("in part");
+  });
+
+  it("names the invoices that cannot be paid online, leading to each, and leaves them out of the sum", async () => {
+    let w = await open({ ...harbor, not_online: ["INV-2026-0440"] });
+    const left = w.findAll(".col-lg-7 .card")[0]!.get("p.small");
+    expect(left.text()).toBe("INV-2026-0440 is paid by check or bank transfer, not online.");
+    expect(left.get("a").attributes("href")).toBe("/invoices/INV-2026-0440");
+    w.unmount();
+    // One paid by card alone is left out too, while the card provider takes no payments.
+    w = await open(taking({ methods: ["card"] }, {}, { ready: false, not_online: ["INV-2026-0440"] }));
+    expect(said(w.get(".bc-head"))).toContain("1 invoice · $1,957.50 due");
+    expect(w.findAll(".list-group-item")).toHaveLength(1);
+    expect(w.findAll(".col-lg-7 .card")[0]!.get("p.small").text()).toBe(
+      "INV-2026-0406, INV-2026-0440 are paid by check or bank transfer, not online.",
+    );
+  });
+
+  it("says there is nothing to pay online when every invoice open is paid another way", async () => {
+    const w = await open({ ...harbor, invoices: [], owed: 0, not_online: ["INV-2026-0440"] });
+    expect(w.get(".bc-empty-title").text()).toBe("Nothing to pay online");
+    expect(w.get(".bc-empty p").text()).toBe("INV-2026-0440 is paid by check or bank transfer, not online.");
+    expect(w.find("button.btn-primary").exists()).toBe(false);
   });
 });
 

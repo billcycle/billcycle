@@ -1015,6 +1015,19 @@ export const en = {
     notOnlineNoName: "Payments aren't taken online yet. Your invoices say how else to pay.",
     nothing: "Nothing to pay",
     nothingSub: "Every invoice is paid. Thank you.",
+    // Every invoice open takes no way to pay online, over notHere.
+    nothingOnline: "Nothing to pay online",
+    // The invoices left out, as staff turned every way to pay online off for them, each number leading to its invoice:
+    // "INV-2026-0406 is paid by check or bank transfer, not online."
+    notHere:
+      "{numbers} is paid by check or bank transfer, not online. | {numbers} are paid by check or bank transfer, not online.",
+    // Which of the invoices ticked one of the ways, or a part, is turned off for: "INV-2026-0406 and INV-2026-0410
+    // can't be paid by card or PayPal."
+    notBy: "{numbers} can't be paid by {ways}.",
+    notInPart: "{numbers} can't be paid in part.",
+    // Ticked together, no way pays them all, the first sentence in bold, with notBy between.
+    notTogether: "These invoices can't be paid together.",
+    oneAtATime: "Tick one at a time to pay it.",
     // Pay, while the payment is made.
     paying: "Paying…",
     // A payment the provider is still working on, which needs nothing more of the customer.

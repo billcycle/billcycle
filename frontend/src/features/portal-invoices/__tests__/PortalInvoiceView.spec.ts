@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
-import { dana, jamie, nora, offered, owing } from "@/__tests__/portal";
+import { anyWay, dana, jamie, nora, offered, owing } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
@@ -543,10 +543,9 @@ describe("an invoice in the portal", () => {
 // 3% fee, or by bank account.
 const payable = (more: Partial<PayOffer> = {}): PayOffer => ({
   ...offered,
-  owed: 103869 + 195750,
   invoices: [
-    { number: "INV-2026-0004", owed: 103869 },
-    { number: "INV-2026-0435", owed: 195750 },
+    { number: "INV-2026-0004", owed: 103869, ...anyWay },
+    { number: "INV-2026-0435", owed: 195750, ...anyWay },
   ],
   methods: ["card", "bank_account"],
   ...more,
@@ -614,8 +613,19 @@ describe("paying an invoice in the portal online", () => {
     wrapper = null;
   });
 
+  it("lists only the ways this invoice takes, and offers no Pay for one that takes none", async () => {
+    const [this1, other] = payable().invoices;
+    const taking = (methods: string[]) => payable({ invoices: [{ ...this1!, methods }, other!] });
+    await open({ [`GET ${INVOICE}`]: website() }, undefined, undefined, taking(["card"]));
+    expect(facts()).toEqual([["By card, with the 3% fee", "$1,069.85"]]);
+    wrapper!.unmount();
+    await open({ [`GET ${INVOICE}`]: website() }, undefined, undefined, payable({ invoices: [other!] }));
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+    expect(box().find(".col-md-5").exists()).toBe(false);
+  });
+
   it("says what a bank payment is clearing of it, and that nothing more is due, offering no Pay", async () => {
-    const offer = payable({ owed: 195750, invoices: [{ number: "INV-2026-0435", owed: 195750 }] });
+    const offer = payable({ invoices: [{ number: "INV-2026-0435", owed: 195750, ...anyWay }] });
     await open({ [`GET ${INVOICE}`]: website({ clearing: 103869 }) }, undefined, undefined, offer);
     // It keeps where it stands and its whole balance until the bank answers.
     expect(box().get(".bc-label").text()).toBe("Amount due");
@@ -632,8 +642,8 @@ describe("paying an invoice in the portal online", () => {
     const offer = payable({
       least: 5000,
       invoices: [
-        { number: "INV-2026-0004", owed: 53869 },
-        { number: "INV-2026-0435", owed: 195750 },
+        { number: "INV-2026-0004", owed: 53869, ...anyWay },
+        { number: "INV-2026-0435", owed: 195750, ...anyWay },
       ],
     });
     const part = website({
@@ -655,7 +665,7 @@ describe("paying an invoice in the portal online", () => {
   });
 
   it("says what paying comes to by each way of what a bank payment clearing leaves", async () => {
-    const offer = payable({ invoices: [{ number: "INV-2026-0004", owed: 53869 }] });
+    const offer = payable({ invoices: [{ number: "INV-2026-0004", owed: 53869, ...anyWay }] });
     await open({ [`GET ${INVOICE}`]: website({ clearing: 50000 }) }, undefined, undefined, offer);
     expect(facts()).toEqual([
       ["By card, with the 3% fee", "$554.85"],
@@ -680,10 +690,14 @@ describe("paying an invoice in the portal online", () => {
     expect(box().find("hr").exists()).toBe(true);
     expect(box().get("hr + p").text()).toBe("Pay the rest at once, or in parts of at least $50.00.");
     expect(box().get("hr + p i").classes()).toContain("bi-info-circle");
-    // While parts may not be paid, it says nothing of them.
-    wrapper!.unmount();
-    await open({ [`GET ${INVOICE}`]: part }, undefined, undefined, payable());
-    expect(box().find("hr").exists()).toBe(false);
+    // While parts may not be paid, or none of this one, it says nothing of them.
+    const whole = { ...payable().invoices[0]!, parts: false };
+    for (const offer of [payable(), payable({ least: 5000, invoices: [whole] })]) {
+      wrapper!.unmount();
+      await open({ [`GET ${INVOICE}`]: part }, undefined, undefined, offer);
+      expect(buttons()[0]![0]).toBe("Pay $538.69");
+      expect(box().find("hr").exists()).toBe(false);
+    }
   });
 
   it("says the card fee one card payment charged for it alone and what was charged in all, and offers the rest still to pay", async () => {
@@ -699,7 +713,7 @@ describe("paying an invoice in the portal online", () => {
       { [`GET ${INVOICE}`]: paidInFull(card) },
       undefined,
       [owing.open[1]!],
-      payable({ owed: 195750, invoices: [{ number: "INV-2026-0435", owed: 195750 }] }),
+      payable({ invoices: [{ number: "INV-2026-0435", owed: 195750, ...anyWay }] }),
     );
     expect(box().get("p").text()).toBe("December 6, 2026, by card");
     expect(facts()).toEqual([
@@ -787,8 +801,7 @@ describe("paying an invoice in the portal online", () => {
       undefined,
       [open2, owing.open[1]!, third],
       payable({
-        owed: 103869 + 195750 + 233730,
-        invoices: [...payable().invoices, { number: third.number, owed: 233730 }],
+        invoices: [...payable().invoices, { number: third.number, owed: 233730, ...anyWay }],
       }),
     );
     expect(also().get(".card-header .bc-acts a").text()).toBe("Pay all 3, $5,333.49");
@@ -800,7 +813,7 @@ describe("paying an invoice in the portal online", () => {
       { [`GET ${INVOICE}`]: website() },
       undefined,
       undefined,
-      payable({ owed: 195750, invoices: [{ number: "INV-2026-0435", owed: 195750 }] }),
+      payable({ invoices: [{ number: "INV-2026-0435", owed: 195750, ...anyWay }] }),
     );
     expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
     expect(box().find(".col-md-5").exists()).toBe(false);
@@ -810,7 +823,7 @@ describe("paying an invoice in the portal online", () => {
       { [`GET ${INVOICE}`]: website() },
       undefined,
       undefined,
-      payable({ owed: 103869, invoices: [{ number: "INV-2026-0004", owed: 103869 }] }),
+      payable({ invoices: [{ number: "INV-2026-0004", owed: 103869, ...anyWay }] }),
     );
     expect(buttons()[0]![0]).toBe("Pay $1,038.69");
     expect(also().find(".card-header .bc-acts").exists()).toBe(false);
@@ -859,7 +872,7 @@ describe("an invoice in the portal and autopay", () => {
     await open({ [`GET ${INVOICE}`]: website({ amount_paid: 50000, balance: 53869 }) }, undefined, undefined, {
       ...offered,
       least: 5000,
-      invoices: [{ number: "INV-2026-0004", owed: 53869 }],
+      invoices: [{ number: "INV-2026-0004", owed: 53869, ...anyWay }],
     });
     expect(foot()).toEqual([
       ["Pay the rest at once, or in parts of at least $50.00.", "bi-info-circle"],

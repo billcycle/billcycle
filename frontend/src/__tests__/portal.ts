@@ -2,6 +2,7 @@
 // Somebody signed in to the portal, for the tests of the site's pages, and where their customer stands, as the API sends
 // them. The day is the drawing's, December 6, 2026.
 
+import type { PayWay } from "@/features/portal-pay/api";
 import type { PayOffer, PortalOverview } from "@/stores/portalAccount";
 import type { Account, Capability, PortalPerson, PortalSession } from "@/stores/portalSession";
 
@@ -206,15 +207,21 @@ export const fresh: PortalOverview = {
   history: { from: "2025-12-06", to: "2026-12-06", opening: 0, steps: [] },
 };
 
+// anyWay is how an invoice is paid online until staff turn something off for it: by every way the business takes, and in
+// part while it lets customers pay one.
+export const anyWay: { methods: PayWay[]; parts: boolean } = {
+  methods: ["card", "paypal", "bank_account"],
+  parts: true,
+};
+
 // offered is what Harbor & Pine Dental can pay online while it owes the two invoices of owing: all of it, by card, with
 // the drawing's 3% card fee, and no part payments.
 export const offered: PayOffer = {
   ready: true,
   currency: "USD",
-  owed: 429480,
   invoices: [
-    { number: "INV-2026-0406", owed: 233730 },
-    { number: "INV-2026-0435", owed: 195750 },
+    { number: "INV-2026-0406", owed: 233730, ...anyWay },
+    { number: "INV-2026-0435", owed: 195750, ...anyWay },
   ],
   methods: ["card"],
   card_fee: { percent: 3, fixed: 0 },

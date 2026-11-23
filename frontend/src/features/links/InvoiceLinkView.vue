@@ -186,7 +186,8 @@ const ways = computed(() => {
   }
   const terms = (f: { percent: number; fixed: number }) =>
     f.percent > 0 || f.fixed > 0 ? feeTerms(f.percent, f.fixed, p.currency, locale.value) : "";
-  const [fee, palFee] = [terms(p.card_fee), p.methods.includes("paypal") ? terms(p.paypal_fee) : ""];
+  const fee = p.methods.includes("card") ? terms(p.card_fee) : "";
+  const palFee = p.methods.includes("paypal") ? terms(p.paypal_fee) : "";
   if (!fee && !palFee && p.methods.length < 2) {
     return "";
   }

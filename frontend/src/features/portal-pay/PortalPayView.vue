@@ -15,6 +15,7 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import { receiptNumber } from "@/features/payments/receipt";
 import { askAfter, getPay, payOnline, type PayMethod, type PayWay, type SavedMethod } from "@/features/portal-pay/api";
 import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
+import NotPaidHere from "@/features/portal-pay/components/NotPaidHere.vue";
 import PayElement from "@/features/portal-pay/components/PayElement.vue";
 import PayPalButton from "@/features/portal-pay/components/PayPalButton.vue";
 import { NOT_APPROVED, usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
@@ -25,6 +26,7 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay } from "@/utils/dates";
 import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { currencySymbol, money, parseMoney } from "@/utils/money";
+import { either, every, wayNames } from "@/utils/ways";
 
 // Paying invoices online, as the drawing's portal-pay has it: what the customer is paying (their open invoices, all
 // ticked to start, and all of it or a part), how (a card, PayPal or a US bank account, as Settings › Payments offers
@@ -35,6 +37,12 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // A part payment goes to the invoice due first, as the server shares it, so the summary's lines are the shares it
 // will make. The fee is worked out as the server works it out (utils/fees.ts). A customer whose processing fees are
 // waived pays none, and reads nothing of fees: no fee's line in the summary, and no way said to have none.
+//
+// Staff can turn ways to pay off for an invoice, and parts, so what is offered follows the invoices ticked: the ways
+// every one of them takes, under which the page says which of them takes less, and a part only while each may be paid
+// in part. What the customer chose comes back once it is theirs to choose again. Ticked together with no way in common,
+// they are said to be paid one at a time. One that takes no way online, or none that takes payments now, is not listed,
+// as it cannot be paid here: the page names it as paid by check or bank transfer, and leads to it.
 //
 // The cards, bank accounts and PayPal account the customer saved come first, each a way to pay of its own, the newest
 // chosen to start, as the drawing's saved state has it; a card that has run out is left out. A saved PayPal account is
@@ -88,42 +96,78 @@ const sum = (amounts: number[]) => amounts.reduce((n, a) => n + a, 0);
 const say = (minor: number) => money(minor, pay.value?.currency ?? "USD", locale.value);
 const symbol = computed(() => currencySymbol(pay.value?.currency ?? "USD", locale.value));
 
+// The ways that can be paid by now: a card and a bank account while their provider takes payments, and PayPal, which
+// the server lists only while PayPal does.
+const ways = computed<PayWay[]>(() => (pay.value?.methods ?? []).filter((m) => m === "paypal" || pay.value!.ready));
+// The invoices that can be paid here, by one of those, and the numbers of the rest, which cannot.
+const payable = computed(() =>
+  (pay.value?.invoices ?? []).filter((i) => ways.value.some((w) => i.methods.includes(w))),
+);
+const elsewhere = computed(() => {
+  const p = pay.value;
+  return p ? [...p.invoices.filter((i) => !payable.value.includes(i)).map((i) => i.number), ...p.not_online] : [];
+});
+
 // ---- what is chosen: the invoices ticked, all of it or a part, and how: a card or bank account saved (using, its ID),
 // PayPal (using PAYPAL), or another typed into the field (using 0), by the way of the field's tab chosen (tab)
-const chosen = ref<string[]>([]);
-const whole = ref(true);
-const part = ref("");
-const tab = ref<PayMethod>("card");
-const using = ref(0);
-// The ways that can be paid by now: a card and a bank account while their provider takes payments, and PayPal, which
-// the server lists only while PayPal does; those the field takes; and whether PayPal is one.
-const ways = computed<PayWay[]>(() => (pay.value?.methods ?? []).filter((m) => m === "paypal" || pay.value!.ready));
-const fieldWays = computed(() => ways.value.filter((m): m is PayMethod => m !== "paypal"));
-const palOffered = computed(() => ways.value.includes("paypal"));
-// The saved ones: a card or bank account pays through the card provider, so only while it takes payments, and a PayPal
-// account through PayPal, so only while PayPal does. A saved PayPal account makes PayPal's own row another one.
-const usable = computed(() => {
-  const p = pay.value;
-  return p ? p.saved.filter((m) => (m.method === "paypal" ? palOffered.value : p.ready && !expired(m))) : [];
+const numbers = ref<string[]>([]);
+const chosen = computed({
+  get: () => numbers.value,
+  // The way shown chosen stays so as the ticks change, as though the customer had chosen it.
+  set: (ticks: string[]) => {
+    lastUsed.value ??= using.value;
+    lastTab.value ??= tab.value;
+    numbers.value = ticks;
+  },
 });
+const ticked = computed(() => payable.value.filter((i) => chosen.value.includes(i.number)));
+// The ways every invoice ticked takes; those of them the field takes; and whether PayPal is one.
+const taken = computed(() => ways.value.filter((w) => ticked.value.every((i) => i.methods.includes(w))));
+const fieldWays = computed(() => taken.value.filter((m): m is PayMethod => m !== "paypal"));
+const palOffered = computed(() => taken.value.includes("paypal"));
+// The saved ones that can pay them, but for a card that has run out. A saved PayPal account makes PayPal's own row
+// another one.
+const usable = computed(() => (pay.value?.saved ?? []).filter((m) => taken.value.includes(m.method) && !expired(m)));
 const palSaved = computed(() => usable.value.some((m) => m.method === "paypal"));
+// How: what was chosen last, while it can pay the invoices ticked, or else the first that can, as when the page opens:
+// the newest saved, or the field, or PayPal's own row while it is all there is. The field's tab is chosen the same way.
+const lastUsed = ref<number | null>(null);
+const using = computed({
+  get: () => {
+    const last = lastUsed.value;
+    if (last === PAYPAL ? palOffered.value : last === 0 ? field.value : usable.value.some((m) => m.id === last)) {
+      return last!;
+    }
+    return usable.value[0]?.id ?? (palOffered.value && !field.value ? PAYPAL : 0);
+  },
+  set: (id: number) => (lastUsed.value = id),
+});
+const field = computed(() => fieldWays.value.length > 0);
+const lastTab = ref<PayMethod | null>(null);
+const tab = computed({
+  get: () => fieldWays.value.find((m) => m === lastTab.value) ?? fieldWays.value[0] ?? "card",
+  set: (m: PayMethod) => (lastTab.value = m),
+});
+// How much: all of it, or a part, of least or more, while each of the invoices ticked may be paid in part.
+const least = computed(() => (ticked.value.every((i) => i.parts) ? (pay.value?.least ?? 0) : 0));
+const all = ref(true);
+const whole = computed({ get: () => all.value || least.value === 0, set: (w: boolean) => (all.value = w) });
+const part = ref("");
 const savedChosen = computed(() => usable.value.find((m) => m.id === using.value) ?? null);
 const method = computed<PayWay>(() => savedChosen.value?.method ?? (using.value === PAYPAL ? "paypal" : tab.value));
 // PayPal sends the customer back with a query of its own beside the server's (its token, and PayerID once approved),
 // and one who gave up there with cancelled=1, which the server put in the address it gave PayPal.
 const fromPayPal = typeof route.query.token === "string";
 const leftPayPal = ref(false);
-// Every invoice starts ticked, or only the one the page was opened for, the newest saved card, bank account or PayPal
-// account chosen, and the first way offered on the field's tabs, once what is owed is first read: on opening, or on
-// trying again after a read that failed. An invoice asked for that is not owed any more (paid since, say) ticks them
-// all. Back from PayPal's page, or with PayPal the only way, PayPal's own row is chosen.
+// Every invoice starts ticked, or only the one the page was opened for, once what is owed is first read: on opening, or
+// on trying again after a read that failed. An invoice asked for that is not owed any more (paid since, say) ticks them
+// all. Back from PayPal's page, PayPal's own row is chosen.
 const only = typeof route.query.invoice === "string" ? route.query.invoice : "";
 watch(pay, (p, before) => {
   if (p && !before) {
-    chosen.value = p.invoices.some((i) => i.number === only) ? [only] : p.invoices.map((i) => i.number);
-    tab.value = fieldWays.value[0] ?? "card";
-    const alone = usable.value.length === 0 && fieldWays.value.length === 0;
-    using.value = palOffered.value && (fromPayPal || alone) ? PAYPAL : (usable.value[0]?.id ?? 0);
+    const all = payable.value.map((i) => i.number);
+    numbers.value = all.includes(only) ? [only] : all;
+    lastUsed.value = fromPayPal ? PAYPAL : null;
   }
 });
 const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
@@ -171,21 +215,20 @@ onMounted(async () => {
   }
 });
 
-const ticked = computed(() => (pay.value?.invoices ?? []).filter((i) => chosen.value.includes(i.number)));
 const due = computed(() => sum(ticked.value.map((i) => i.owed)));
 const partRead = computed(() => parseMoney(part.value, pay.value?.currency ?? "USD", locale.value));
 const amount = computed(() => (whole.value ? due.value : (partRead.value ?? 0)));
 // The part typed, said wrong only once something is typed: less than the least, or more than is owed.
 const partWrong = computed(() => {
-  if (whole.value || part.value.trim() === "" || !pay.value) {
+  if (whole.value || part.value.trim() === "") {
     return "";
   }
   const read = partRead.value;
   if (read === null) {
     return t("portalPay.partUnread");
   }
-  if (read < pay.value.least) {
-    return t("portalPay.partLeast", { amount: say(pay.value.least) });
+  if (read < least.value) {
+    return t("portalPay.partLeast", { amount: say(least.value) });
   }
   return read > due.value ? t("portalPay.partMore", { amount: say(due.value) }) : "";
 });
@@ -200,6 +243,23 @@ const shares = computed(() => {
     })
     .filter((s) => s.amount > 0);
 });
+
+// What the invoices ticked do not take: which cannot be paid by one of the ways, "INV-2026-0406 can't be paid by card.",
+// and, ticked with one that can, which cannot be paid in part.
+const notBy = computed(() => {
+  const numbers = new Map<string, string[]>();
+  for (const i of ticked.value) {
+    const left = ways.value.filter((w) => !i.methods.includes(w));
+    if (left.length > 0) {
+      const by = either(wayNames(left));
+      numbers.set(by, [...(numbers.get(by) ?? []), i.number]);
+    }
+  }
+  return [...numbers].map(([by, of]) => t("portalPay.notBy", { numbers: every(of), ways: by })).join(" ");
+});
+const notInPart = computed(() =>
+  ticked.value.some((i) => i.parts) ? every(ticked.value.filter((i) => !i.parts).map((i) => i.number)) : "",
+);
 
 // ---- the fee, which follows the way chosen, and none at all while the customer's fees are waived
 const feesOff = computed(() => !!pay.value?.fees_off);
@@ -222,7 +282,7 @@ const palFeeSaid = computed(() => {
 });
 const fee = computed(() => {
   const p = pay.value;
-  if (!p) {
+  if (!p || taken.value.length === 0) {
     return 0;
   }
   if (method.value === "card") {
@@ -234,13 +294,12 @@ const total = computed(() => amount.value + fee.value);
 const bankSaves = computed(
   () => method.value !== "bank_account" && fee.value > 0 && fieldWays.value.includes("bank_account"),
 );
-// Pay can be pressed once there is something to pay, with a saved one or PayPal chosen, or the field of the way chosen
-// ready to take one; never by staff viewing as the customer.
+// Pay can be pressed once there is something to pay, and a way to pay it, with a saved one or PayPal chosen, or the
+// field of the way chosen ready to take one; never by staff viewing as the customer.
 const canPay = computed(
   () =>
-    !!pay.value &&
     !viewing.value &&
-    (savedChosen.value !== null || using.value === PAYPAL || (element.value?.ready ?? false)) &&
+    (savedChosen.value !== null || using.value === PAYPAL || (field.value && (element.value?.ready ?? false))) &&
     ticked.value.length > 0 &&
     amount.value > 0 &&
     !partWrong.value,
@@ -348,10 +407,10 @@ const secure = computed(() => {
   return name ? t(`portalPay.paidThrough.${way}`, { business: name }) : t(`portalPay.paidThroughNoName.${way}`);
 });
 // The declined alert, its first sentence in bold: what the bank, or PayPal, said, and what to try instead.
-const declinedSaid = computed(() => declined(paying.declined.value, paying.method.value, ways.value, feeOn.value));
+const declinedSaid = computed(() => declined(paying.declined.value, paying.method.value, taken.value, feeOn.value));
 const sub = computed(() => {
-  const p = pay.value;
-  return p ? t("portalPay.sub", { n: p.invoices.length, amount: say(p.owed) }, p.invoices.length) : "";
+  const n = payable.value.length;
+  return pay.value ? t("portalPay.sub", { n, amount: say(sum(payable.value.map((i) => i.owed))) }, n) : "";
 });
 </script>
 
@@ -388,9 +447,12 @@ const sub = computed(() => {
         }}
       </div>
     </div>
-    <div v-else-if="pay.invoices.length === 0" class="card">
+    <div v-else-if="payable.length === 0" class="card">
       <div class="card-body">
-        <EmptyState :title="t('portalPay.nothing')">{{ t("portalPay.nothingSub") }}</EmptyState>
+        <EmptyState v-if="elsewhere.length > 0" :title="t('portalPay.nothingOnline')">
+          <NotPaidHere :numbers="elsewhere" />
+        </EmptyState>
+        <EmptyState v-else :title="t('portalPay.nothing')">{{ t("portalPay.nothingSub") }}</EmptyState>
       </div>
     </div>
     <div v-else class="row g-4">
@@ -404,11 +466,7 @@ const sub = computed(() => {
             </div>
             <div class="card-body">
               <div class="list-group mb-3">
-                <label
-                  v-for="inv in pay.invoices"
-                  :key="inv.number"
-                  class="list-group-item d-flex align-items-center gap-3"
-                >
+                <label v-for="inv in payable" :key="inv.number" class="list-group-item d-flex align-items-center gap-3">
                   <input
                     v-model="chosen"
                     :value="inv.number"
@@ -437,7 +495,7 @@ const sub = computed(() => {
                 />
                 <label class="form-check-label" :for="ids.all">{{ t("portalPay.all", { amount: say(due) }) }}</label>
               </div>
-              <template v-if="pay.least > 0">
+              <template v-if="least > 0">
                 <div class="form-check mt-1">
                   <input
                     :id="ids.part"
@@ -466,9 +524,16 @@ const sub = computed(() => {
                   </div>
                 </div>
                 <div :id="ids.partHelp" class="form-text ps-4" :class="{ 'text-danger': partWrong }">
-                  {{ partWrong || t("portalPay.partHelp", { amount: say(pay.least) }) }}
+                  {{ partWrong || t("portalPay.partHelp", { amount: say(least) }) }}
                 </div>
               </template>
+              <div v-else-if="notInPart" class="form-text ps-4">
+                {{ t("portalPay.notInPart", { numbers: notInPart }) }}
+              </div>
+              <p v-if="elsewhere.length > 0" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
+                <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+                <span><NotPaidHere :numbers="elsewhere" /></span>
+              </p>
             </div>
           </div>
           <div class="card">
@@ -486,6 +551,12 @@ const sub = computed(() => {
                 <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
                 <div class="flex-grow-1 min-w-0">
                   <b>{{ declinedSaid.title }}</b> {{ declinedSaid.rest }}
+                </div>
+              </div>
+              <div v-if="taken.length === 0" class="alert alert-info d-flex gap-2 align-items-start mb-0" role="status">
+                <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+                <div class="flex-grow-1 min-w-0">
+                  <b>{{ t("portalPay.notTogether") }}</b> {{ notBy }} {{ t("portalPay.oneAtATime") }}
                 </div>
               </div>
               <div
@@ -534,7 +605,7 @@ const sub = computed(() => {
                     {{ t("portalPay.feeTag", { fee: palFeeSaid }) }}
                   </span>
                 </label>
-                <label v-if="fieldWays.length > 0" class="bc-method" :class="{ on: using === 0 }">
+                <label v-if="field" class="bc-method" :class="{ on: using === 0 }">
                   <input
                     v-model="using"
                     class="form-check-input flex-none m-0"
@@ -551,8 +622,8 @@ const sub = computed(() => {
                 </label>
               </div>
               <PayElement
-                v-if="fieldWays.length > 0"
-                v-show="using === 0"
+                v-if="ways.some((w) => w !== 'paypal')"
+                v-show="using === 0 && field"
                 ref="element"
                 v-model:method="tab"
                 :class="{ 'mt-3': usable.length > 0 || palOffered }"
@@ -579,7 +650,7 @@ const sub = computed(() => {
                 </I18nT>
                 <span v-else>{{ t("portalPay.paypal.opens") }}</span>
               </p>
-              <p v-if="using === 0 && fieldWays.length > 0" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
+              <p v-if="using === 0 && field" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
                 <I18nT
                   v-if="session.can('methods') && business.portal.save_methods"
@@ -594,6 +665,10 @@ const sub = computed(() => {
                 <span v-else>{{
                   tab === "card" ? t("portalPay.notSavedCardOnly") : t("portalPay.notSavedBankOnly")
                 }}</span>
+              </p>
+              <p v-if="notBy && taken.length > 0" class="small text-body-secondary d-flex gap-2 mt-2 mb-0">
+                <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+                <span>{{ notBy }}</span>
               </p>
             </div>
           </div>
@@ -614,7 +689,7 @@ const sub = computed(() => {
                 <span class="text-body-secondary">{{ s.number }}</span>
                 <span class="text-end">{{ say(s.amount) }}</span>
               </div>
-              <div v-if="fee > 0 || !feesOff" class="bc-row-line">
+              <div v-if="taken.length > 0 && (fee > 0 || !feesOff)" class="bc-row-line">
                 <span class="text-body-secondary">{{ feeLine }}</span>
                 <span class="text-end">{{ fee > 0 ? say(fee) : t("portalPay.noFeeLine") }}</span>
               </div>

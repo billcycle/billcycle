@@ -270,6 +270,12 @@ describe("an invoice opened from its email", () => {
     expect(box().find("p.mt-3").exists()).toBe(false);
   });
 
+  it("says nothing of a card's fee for an invoice that takes no card", async () => {
+    await open({ [`GET ${LINK}`]: linked({ pay: { ...offer, methods: ["bank_account"] } }) });
+    expect(box().get(".d-grid > .btn").text()).toBe("Pay $1,038.69");
+    expect(box().find("p.mt-3").exists()).toBe(false);
+  });
+
   it("has the paid box once paid on the page: how, by the card, where the receipt went, and the receipt to keep", async () => {
     let reads = 0;
     await open({
