@@ -314,13 +314,14 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 // or on its due date, as c chose or Settings › Autopay fixes for everyone, and
 // never before the day it is sent, as a run kept as a draft may be sent days
 // after its run. An invoice made by hand and not ticked, a run of a
-// subscription staff took off autopay, and one sent while c's autopay is off
+// subscription staff took off autopay, one that does not take the way that
+// method pays (models.Invoice.Takes), and one sent while c's autopay is off
 // or paused, waiting for another method, are paid by hand.
 func (s *Service) onAutopay(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer) error {
 	if !inv.AutopayAgreed && inv.SubscriptionID == nil {
 		return nil
 	}
-	if m, err := s.autopayCharges(ctx, tx, c); err != nil || m == nil {
+	if m, err := s.autopayCharges(ctx, tx, c); err != nil || m == nil || !inv.Takes(m.Kind) {
 		return err
 	}
 	if !inv.AutopayAgreed {

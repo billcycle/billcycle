@@ -56,7 +56,8 @@ func (w *world) charges(t *testing.T, c *models.Customer, kind, chargeOn string)
 // the day it is sent, or on its due date for a customer charged then, as a
 // subscription's run does. One not ticked, and one sent after their autopay
 // was paused, waiting for another method, are paid by hand; so is one sent
-// while Settings keeps autopay from the method they chose.
+// while Settings keeps autopay from the method they chose, and one that does
+// not take the way that method pays.
 func TestADraftAutopayCharges(t *testing.T) {
 	const card, bank = models.MethodCard, models.MethodBankAccount
 	tests := []struct {
@@ -65,15 +66,20 @@ func TestADraftAutopayCharges(t *testing.T) {
 		autopay              string
 		// banks is whether Settings › Autopay lets autopay charge bank
 		// accounts.
-		banks     bool
+		banks bool
+		// off is a way to pay the invoice does not take.
+		off       string
 		on, state string
 	}{
-		{"charged when sent", card, models.ChargeOnIssued, true, models.AutopayOn, false, today, models.AutopayWaiting},
-		{"charged when due", card, models.ChargeOnDue, true, models.AutopayOn, false, "2026-12-23", models.AutopayWaiting},
-		{"not ticked", card, models.ChargeOnIssued, false, models.AutopayOn, false, "", ""},
-		{"autopay paused", card, models.ChargeOnIssued, true, models.AutopayPaused, false, "", ""},
-		{"a bank account", bank, models.ChargeOnIssued, true, models.AutopayOn, true, today, models.AutopayWaiting},
-		{"a bank account Settings leaves out", bank, models.ChargeOnIssued, true, models.AutopayOn, false, "", ""},
+		{"charged when sent", card, models.ChargeOnIssued, true, models.AutopayOn, false, "", today, models.AutopayWaiting},
+		{"charged when due", card, models.ChargeOnDue, true, models.AutopayOn, false, "", "2026-12-23", models.AutopayWaiting},
+		{"not ticked", card, models.ChargeOnIssued, false, models.AutopayOn, false, "", "", ""},
+		{"autopay paused", card, models.ChargeOnIssued, true, models.AutopayPaused, false, "", "", ""},
+		{"a bank account", bank, models.ChargeOnIssued, true, models.AutopayOn, true, "", today, models.AutopayWaiting},
+		{"a bank account Settings leaves out", bank, models.ChargeOnIssued, true, models.AutopayOn, false, "", "", ""},
+		{"not paid by card", card, models.ChargeOnIssued, true, models.AutopayOn, false, card, "", ""},
+		{"not paid from a bank account", card, models.ChargeOnIssued, true, models.AutopayOn, false, bank, today,
+			models.AutopayWaiting},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -85,6 +91,9 @@ func TestADraftAutopayCharges(t *testing.T) {
 			w.charges(t, c, tt.kind, tt.chargeOn)
 			in := redesign(c)
 			in.Autopay = &tt.ticked
+			if tt.off != "" {
+				in.WaysOff = []string{tt.off}
+			}
 			d := w.make(t, in)
 			if d.Invoice.AutopayAgreed != tt.ticked {
 				t.Fatalf("the draft keeps autopay %t", d.Invoice.AutopayAgreed)

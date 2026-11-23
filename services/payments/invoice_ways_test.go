@@ -151,6 +151,41 @@ func TestAWayAnInvoiceDoesNotTakeIsRefused(t *testing.T) {
 	})
 }
 
+// Autopay charges no invoice that does not take the way its method pays: one
+// waiting for its day reads as one to be paid by hand at once, and is
+// stopped on the day, with no try made and nobody emailed of a decline.
+// Moved to a method it takes before the day, autopay charges it after all.
+func TestAutopayLeavesAnInvoiceThatDoesNotTakeItsMethod(t *testing.T) {
+	for _, tt := range []struct {
+		name, kind, off string
+		state           string
+		pass            payments.AutopayPass
+	}{
+		{"by card", models.MethodCard, models.MethodCard, models.AutopayStopped, payments.AutopayPass{}},
+		{"from a bank account", models.MethodBankAccount, models.MethodBankAccount, models.AutopayStopped, payments.AutopayPass{}},
+		{"with PayPal", models.MethodPayPal, models.MethodPayPal, models.AutopayStopped, payments.AutopayPass{}},
+		{"a way that is not its method's", models.MethodCard, models.MethodPayPal, models.AutopayWaiting,
+			payments.AutopayPass{Tried: 1, Charged: 1}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := savingPal(t)
+			_, inv := p.chargesKind(t, tt.kind)
+			got := p.chooses(t, *inv.Number, true, tt.off)
+			if err := p.svc.AutopayStands(t.Context(), p.db, &got); err != nil || got.AutopayState != tt.state {
+				t.Errorf("waiting for its day, it reads as %q, %v, want %q", got.AutopayState, err, tt.state)
+			}
+			pass(t, p.svc, "2026-12-08", tt.pass)
+			got = p.reread(t, inv)
+			if tries := p.autopayTries(t); len(tries) != tt.pass.Tried {
+				t.Errorf("%d tries made, want %d", len(tries), tt.pass.Tried)
+			}
+			if stopped := got.AutopayState == models.AutopayStopped; stopped != (tt.state == models.AutopayStopped) {
+				t.Errorf("after its day, autopay is %q with it", got.AutopayState)
+			}
+		})
+	}
+}
+
 // What an invoice says of paying online names the ways it takes alone, with
 // the fees of those, and nothing of a check once that is turned off; with
 // every way online turned off it says nothing of paying online, and so how to
