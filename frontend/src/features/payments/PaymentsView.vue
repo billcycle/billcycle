@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import { computed, onMounted, ref, watch, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
 
@@ -9,6 +9,7 @@ import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
+import { useSearchWords } from "@/composables/useSearchWords";
 import {
   byHand,
   getFailedTries,
@@ -94,21 +95,8 @@ const when = computed<When>(() =>
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const canRecord = computed(() => session.can("payments.record"));
 
-// The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
-// address.
-const typed = ref(searched.value);
-let typing: ReturnType<typeof setTimeout> | undefined;
-watch(typed, (now) => {
-  clearTimeout(typing);
-  typing = setTimeout(() => changeQuery({ q: now.trim() || undefined }), 250);
-});
-onBeforeUnmount(() => clearTimeout(typing));
-// Back to an address with other words in it puts them in the box.
-watch(searched, (q) => {
-  if (q !== typed.value.trim()) {
-    typed.value = q;
-  }
-});
+// The words typed go into the address a moment after typing stops, and the list follows the address.
+const typed = useSearchWords(searched, (q) => changeQuery({ q: q || undefined }));
 
 function changeQuery(change: Record<string, string | undefined>): void {
   const query: LocationQuery = { ...route.query };
