@@ -136,10 +136,10 @@ test("what a customer owes is on the customers' lists and their page, with how m
     /2 open invoices · next due [A-Z][a-z]{2} \d{1,2}(, \d{4})? · \$1,200\.00 overdue/,
   );
   await expect(page.getByRole("img", { name: "The balance over the last twelve months" })).toBeVisible();
-  // Statement opens their statement as a PDF.
-  const statement = await page.request.get(
-    (await standing.getByRole("link", { name: "Statement" }).getAttribute("href"))!,
-  );
+  // Send a statement, beside it, opens the window that emails it (e2e/statements.spec.ts), and the Invoices tab's
+  // Statement opens it as a PDF.
+  await expect(standing.getByRole("button", { name: "Send a statement" })).toBeVisible();
+  const statement = await page.request.get(`/api/v1/admin/customers/${customer.slug}/statement`);
   expect(statement.status()).toBe(200);
   expect(statement.headers()["content-type"]).toBe("application/pdf");
 

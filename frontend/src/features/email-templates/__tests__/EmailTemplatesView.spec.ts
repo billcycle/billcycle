@@ -168,12 +168,12 @@ describe("Settings › Email templates", () => {
   it("names a kind and a language it has no words for by themselves", async () => {
     const w = await open({
       "GET /admin/email-templates": {
-        items: [{ kind: "statement", customer: true, last_sent: null, edited: [{ ...samEdited, language: "fr" }] }],
+        items: [{ kind: "no_such_email", customer: true, last_sent: null, edited: [{ ...samEdited, language: "fr" }] }],
         languages: ["en", "fr"],
       },
     });
     expect(w.get(".bc-sec-head p").text()).toContain("a customer can be offered (English and fr).");
-    expect(rows(w, 0)).toEqual([["statement Edited", "Not sent yet · fr edited by Sam Ortiz, Nov 19"]]);
+    expect(rows(w, 0)).toEqual([["no_such_email Edited", "Not sent yet · fr edited by Sam Ortiz, Nov 19"]]);
   });
 
   it("says why the list could not be read", async () => {

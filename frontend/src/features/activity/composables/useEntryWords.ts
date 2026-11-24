@@ -61,13 +61,15 @@ const PROVIDERS = new Set(["stripe", "paypal"]);
 // runs, as drawn; amber for one that
 // takes away, turns off or calls off a send, money given back, a credit note issued, which gives some back, somebody
 // seeing a customer's portal who is not the customer, a reminder after the due date, or a late fee added, as the
-// invoice's History has it; blue for a sign-in, an invoice or a credit note sent or scheduled to be, or a way into the
-// portal sent to the contact; and red for an invoice voided, which cannot be undone, or a send that could not be made.
+// invoice's History has it; blue for a sign-in, an invoice, a credit note or a statement sent, or an invoice scheduled
+// to be, or a way into the portal sent to the contact; and red for an invoice voided, which cannot be undone, or a send
+// that could not be made.
 // Anything else has no colour.
 const TONES: Record<string, string> = {
   "customers.added": "ok",
   "customers.restored": "ok",
   "customers.archived": "warn",
+  "customers.statement_sent": "accent",
   "products.added": "ok",
   "projects.added": "ok",
   "projects.done": "ok",
@@ -543,6 +545,17 @@ export function useEntryWords() {
       case "customers.note_unpinned":
         if (text(d.note)) {
           parts.push(t("activity.detail.note", { note: text(d.note) }));
+        }
+        break;
+      // A statement sent: the days it covers, and to whom.
+      case "customers.statement_sent":
+        if (isDay(text(d.from)) && isDay(text(d.until))) {
+          parts.push(
+            t("activity.detail.statementDays", { from: calendarDay(text(d.from)), until: calendarDay(text(d.until)) }),
+          );
+        }
+        if (strings(d.to).length > 0) {
+          parts.push(t("activity.detail.to", { to: and(strings(d.to)) }));
         }
         break;
       case "taxes.region_rate_changed":

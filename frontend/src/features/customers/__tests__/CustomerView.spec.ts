@@ -56,7 +56,11 @@ afterEach(() => {
 const admin: Staff = { ...sam, permissions: ["customers.read", "customers.edit", "records.read"] };
 const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", "records.read"] };
-const biller: Staff = { ...admin, role: "billing", permissions: [...admin.permissions, "documents.write"] };
+const biller: Staff = {
+  ...admin,
+  role: "billing",
+  permissions: [...admin.permissions, "documents.write", "invoices.send"],
+};
 
 const HARBOR = "/admin/customers/harbor-pine-dental";
 // Their invoices, whenever they are dated, a page at a time; and how many are dated this year.
@@ -824,6 +828,38 @@ describe("a customer's payments", () => {
       [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
     });
     expect(record().map(([words]) => words)).toEqual(["Statement"]);
+  });
+
+  it("sends them a statement for a role that sends invoices, archived or not, and says who it went to", async () => {
+    const statements = `${HARBOR}/statements`;
+    const email = { to: ["a@h.example"], subject: "Yours", message: "Hi.", from: "2026-11-01", today: "2026-12-08" };
+    await open("/customers/harbor-pine-dental", biller, {
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+      [`GET ${HARBOR}/statement/outgoing`]: email,
+      [`POST ${statements}`]: {
+        id: 7,
+        to: ["ap@harborpine.example", "dana@harborpine.example"],
+        from: "2026-11-01",
+        until: "2026-12-08",
+      },
+    });
+    const card = wrapper!.get(".col-xl-8 .card");
+    expect(card.findAll("a.btn")).toHaveLength(0);
+    const button = card.get("button.btn");
+    expect(button.text()).toBe("Send a statement");
+    expect(button.find(".bi-file-earmark-text").exists()).toBe(true);
+    const modal = document.body.querySelector(".modal")!;
+    const shown = new Promise((resolve) => modal.addEventListener("shown.bs.modal", resolve, { once: true }));
+    await button.trigger("click");
+    await shown;
+    await flushPromises();
+    const reads = asked(fetchMock).filter((a) => a.includes("/activity")).length;
+    const hidden = new Promise((resolve) => modal.addEventListener("hidden.bs.modal", resolve, { once: true }));
+    modal.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await hidden;
+    await flushPromises();
+    expect(notices()).toEqual(["Sent the statement to ap@harborpine.example and dana@harborpine.example."]);
+    expect(asked(fetchMock).filter((a) => a.includes("/activity"))).toHaveLength(reads + 1);
   });
 
   it("has every payment from them on its Payments tab, under what this year's brought in", async () => {

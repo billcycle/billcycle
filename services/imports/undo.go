@@ -115,6 +115,7 @@ var namers = []namer{
 		"an invoice has been emailed"},
 	{"emails", "document_id", "payments", "", "document_kind = '" + models.LinkReceipt + "'",
 		"a receipt has been emailed"},
+	{"statements", "customer_id", "customers", "", "", "a customer has been sent a statement"},
 	{"document_links", "document_id", "invoices", models.LinkInvoice, "", "a link to an invoice has been made"},
 	{"document_links", "document_id", "quotes", models.LinkQuote, "", "a link to a quote has been made"},
 	{"scheduled_sends", "invoice_id", "invoices", "", "", "an invoice has been set to send"},

@@ -16,6 +16,7 @@ import {
   type Message,
 } from "@/features/emails/api";
 import { creditNotePDF } from "@/features/credit-notes/api";
+import { sentStatement } from "@/features/customers/api";
 import { invoicePDF } from "@/features/invoices/api";
 import { quotePDF } from "@/features/quotes/api";
 import MailFrame from "@/components/MailFrame.vue";
@@ -30,8 +31,8 @@ import { mailDate, wallMailDate } from "@/utils/dates";
 //
 // The frame (MailFrame) takes out the links in it, as what opened anything was never kept, and the head says why the
 // button leads nowhere (hidden), with the invoice, credit note or quote the email carried for whoever came for it. An
-// email that carried its invoice's, credit note's or quote's PDF ends with the file, which the frame points at that
-// PDF.
+// email that carried its invoice's, credit note's or quote's PDF, or a customer's statement, ends with the file, which
+// the frame points at that PDF: a statement's as it was sent, as the account has moved on since.
 //
 // A reminder, a scheduled invoice, a subscription's run or a quote's reminder Coming up lists opens here too, as it
 // will be sent, with today's figures: dated when it goes, and badged Scheduled, as the drawing heads it. Its link is
@@ -125,7 +126,7 @@ const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
   return null;
 });
 
-// The PDF an email carried, which ends it: its invoice's, its credit note's, or its quote's.
+// The PDF an email carried, which ends it: its invoice's, its credit note's, its quote's, or the statement's.
 const attachment = computed((): string | undefined => {
   const v = m.value;
   if (v?.invoice) {
@@ -133,6 +134,9 @@ const attachment = computed((): string | undefined => {
   }
   if (v?.quote) {
     return quotePDF(v.quote.number);
+  }
+  if (v && "statement" in v && v.statement) {
+    return sentStatement(v.statement.customer, v.statement.id);
   }
   return v && "credit_note" in v && v.credit_note ? creditNotePDF(v.credit_note.number) : undefined;
 });

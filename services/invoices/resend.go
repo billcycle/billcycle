@@ -42,7 +42,7 @@ import (
 // people dealing with one failure at once send it once. A void invoice is
 // not sent again, as from its page.
 func (s *Service) Resend(ctx context.Context, by audit.Actor, emailID uint64, to string, billing bool) (uint64, error) {
-	typed, err := recipients("to", []string{to})
+	typed, err := recipients("to", "An invoice", []string{to})
 	if err != nil {
 		return 0, err
 	}

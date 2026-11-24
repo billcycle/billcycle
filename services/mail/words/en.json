@@ -71,6 +71,9 @@
   "late_fee": {
     "next_fee": "If it is still unpaid on {on}, another late fee of {fee} is added."
   },
+  "statement": {
+    "message": "{greeting}\n\nHere is your statement of account."
+  },
   "credit_note": {
     "to": " to {to}",
     "on": ", on {on}",
@@ -106,6 +109,7 @@
     "invoice": "Sent because {business} sent {customer} an invoice.",
     "billing_contact": "You get this because you are a billing contact for {customer}.",
     "credit_note": "You get this because you are a billing contact for {customer}, which {business} credited, at {host}.",
+    "statement": "Sent because {business} sent {customer} a statement of account.",
     "bank": "You get this because you are a billing contact for {customer}, and a bank payment for it was started at {host}.",
     "autopay_code": "You get this because you are the account owner for {customer} with {business}, at {host}, and you read a support code to {staff} to turn autopay on.",
     "autopay_portal": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay was changed in the portal.",

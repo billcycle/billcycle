@@ -338,9 +338,9 @@ describe("Emails", () => {
   });
 
   it("names a kind of email it has no words for by its own name", async () => {
-    serve(page([email(9, { template: "statement" })]));
+    serve(page([email(9, { template: "postcard" })]));
     const w = await open();
-    expect(rows(w)[0]![2]).toBe("statement · Dec 2, 9:12 AM");
+    expect(rows(w)[0]![2]).toBe("postcard · Dec 2, 9:12 AM");
   });
 
   it("shows what waits in the outbox", async () => {
@@ -355,18 +355,23 @@ describe("Emails", () => {
     expect(rows(w).map((r) => r[1])).toEqual(["Choose a new password for BillCycle"]);
   });
 
-  it("names an invoice email as one, and offers invoices among the kinds, with the credit note's email", async () => {
+  it("names an invoice email as one, and offers invoices among the kinds, with credit notes and statements", async () => {
     serve(
       page([
         email(9, { template: "invoice", subject: "Invoice INV-2026-0004 from Fjord Works" }),
         email(8, { template: "credit_note", subject: "Credit note CN-2026-0007" }),
+        email(7, { template: "statement", subject: "Your statement, December 2, 2026" }),
       ]),
     );
     const w = await open();
-    expect(rows(w).map((r) => r[2])).toEqual(["Invoice · Dec 2, 9:12 AM", "Credit note · Dec 2, 9:12 AM"]);
+    expect(rows(w).map((r) => r[2])).toEqual([
+      "Invoice · Dec 2, 9:12 AM",
+      "Credit note · Dec 2, 9:12 AM",
+      "Statement · Dec 2, 9:12 AM",
+    ]);
     await w.get('select[aria-label="Kind"]').setValue("invoice");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["invoice", "credit_note"]);
+    expect(kindsAsked()).toEqual(["invoice", "credit_note", "statement"]);
   });
 
   it("names each reminder by its kind, and lists both kinds under Reminders, with the late fee's email", async () => {
@@ -1294,13 +1299,14 @@ describe("Failures", () => {
     );
     wrapper!.unmount();
 
-    const statement = email(9, { template: "statement", status: "failed", sent_at: null });
-    serve(page([statement], { counts: { all: 1, queued: 0, failed: 1 } }));
+    const postcard = email(9, { template: "postcard", status: "failed", sent_at: null });
+    serve(page([postcard], { counts: { all: 1, queued: 0, failed: 1 } }));
     w = await open();
     expect(w.get(".alert-warning b").text()).toBe("An email could not be delivered.");
 
     for (const [template, said] of [
       ["credit_note", "A credit note could not be delivered."],
+      ["statement", "A statement could not be delivered."],
       ["quote", "A quote could not be delivered."],
       ["quote_reminder", "A reminder about a quote could not be delivered."],
     ]) {

@@ -46,5 +46,6 @@ func (h *Handler) getEmail(c *gin.Context) {
 		ID: m.ID, Template: m.Template, Subject: m.Subject, FromName: m.FromName, FromAddress: m.FromAddress,
 		ToName: m.ToName, ToAddress: m.ToAddress, SentAt: m.SentAt, CreatedAt: m.CreatedAt, Hidden: m.Hidden,
 		HTML: m.HTML, Invoice: newInvoiceResponse(m.About), Quote: newQuoteResponse(m.About),
+		Statement: newStatementResponse(m.About),
 	})
 }

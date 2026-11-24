@@ -15,7 +15,9 @@ package statement
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the statement, for whoever sees the invoices.
+// RegisterRoutes adds the statement, and those the customer was emailed, for
+// whoever sees the invoices.
 func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
 	see.GET("/statement", h.getStatement)
+	see.GET("/statements/:id", h.getSentStatement)
 }

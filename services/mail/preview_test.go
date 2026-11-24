@@ -76,8 +76,8 @@ func TestPreviewWithOffersTheLastSendings(t *testing.T) {
 		t.Fatalf("the oldest offered went at %v, want the second sending's", last.At)
 	}
 
-	if _, err := s.Samples(t.Context(), "statement"); !isCode(err, apierr.CodeNotFound) {
-		t.Fatalf("Samples(statement) = %v, want not found", err)
+	if _, err := s.Samples(t.Context(), "no_such_email"); !isCode(err, apierr.CodeNotFound) {
+		t.Fatalf("Samples(no_such_email) = %v, want not found", err)
 	}
 	testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Row, Table: "emails"})
 	if _, err := s.Samples(t.Context(), TemplateOverdue); !errors.Is(err, testsupport.ErrInjected) ||
@@ -223,7 +223,7 @@ func TestThePreviewIsRefused(t *testing.T) {
 			"There is no overdue email 9999 to fill the template in from."},
 		{"an email that kept nothing", TemplateOverdue, "en", drawn(t), old.ID, apierr.CodeNotFound,
 			fmt.Sprintf("What email %d said was not kept", old.ID)},
-		{"an email there is no kind of", "statement", "en", drawn(t), 0, apierr.CodeNotFound, `There is no email "statement".`},
+		{"an email there is no kind of", "no_such_email", "en", drawn(t), 0, apierr.CodeNotFound, `There is no email "no_such_email".`},
 		{"a language BillCycle does not write", TemplateOverdue, "es", drawn(t), 0, apierr.CodeNotFound,
 			`BillCycle writes no emails in "es".`},
 	}
@@ -330,7 +330,7 @@ func TestATemplateIsTested(t *testing.T) {
 		{"no address", "", TemplateOverdue, drawn(t), apierr.CodeValidation},
 		{"an address with a name", "Sam Ortiz <sam@fjord.example>", TemplateOverdue, drawn(t), apierr.CodeValidation},
 		{"a template refused", "sam@fjord.example", TemplateOverdue, unknown, apierr.CodeValidation},
-		{"an email there is none of", "sam@fjord.example", "statement", drawn(t), apierr.CodeNotFound},
+		{"an email there is none of", "sam@fjord.example", "no_such_email", drawn(t), apierr.CodeNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if _, err := s.Test(t.Context(), sam, tt.to, tt.kind, "en", tt.draft, 0); !isCode(err, tt.code) {

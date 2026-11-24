@@ -288,12 +288,14 @@ describe("a list of customers", () => {
 describe("a customer's balance", () => {
   it("says what they owe, how many invoices are open, when the next is due and what is overdue, beside the year", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
-    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account: harborAccount, record: false } });
+    const wrapper = mount(CustomerBalance, {
+      props: { slug: harbor.slug, name: harbor.name, account: harborAccount, record: false, send: false },
+    });
     vi.useRealTimers();
     expect(wrapper.get(".bc-label").text()).toBe("Balance due");
     expect(wrapper.get(".bc-figure").text()).toBe("$3,607.50");
     expect(wrapper.get("p.small").text()).toBe("2 open invoices · next due Jan 7, 2027 · $1,200.00 overdue");
-    // Their statement, as its PDF in a tab of its own.
+    // Their statement, as its PDF in a tab of its own, for a role that sends none.
     const statement = wrapper.get("a.btn");
     expect(statement.text()).toBe("Statement");
     expect(statement.attributes("href")).toBe("/api/v1/admin/customers/harbor-pine-dental/statement");
@@ -318,7 +320,9 @@ describe("a customer's balance", () => {
       open: harborAccount.open.slice(0, 1),
       next_due: "",
     };
-    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account, record: false } });
+    const wrapper = mount(CustomerBalance, {
+      props: { slug: harbor.slug, name: harbor.name, account, record: false, send: false },
+    });
     expect(wrapper.get(".bc-figure").text()).toBe("$3,607.50");
     expect(wrapper.get(".bc-figure + div").text()).toBe("+ CA$20.00");
     expect(wrapper.get("p.small").text()).toBe("1 open invoice · $1,200.00 + CA$20.00 overdue");

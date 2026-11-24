@@ -1,0 +1,30 @@
+Subject: Your statement, December 8, 2026
+
+Fjord Works
+
+Your statement from Fjord Works
+
+Hi Dana,
+
+Here is your statement of account.
+The November invoice is still open.
+
+$1,388.69
+
+Balance on December 8, 2026
+
+View your invoices: https://billing.fjord.example/invoices
+
+Period: Nov 1, 2026 to Dec 8, 2026
+Open invoices: 2
+Overdue: $350.00
+
+The statement is attached to this email. It lists every invoice and payment in that period, with the balance after each.
+
+If you have a question for us, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Harbor & Pine Dental a statement of account. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

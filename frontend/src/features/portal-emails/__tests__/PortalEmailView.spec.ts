@@ -43,6 +43,7 @@ const invoice: PortalMessage = {
   html: HTML,
   invoice: { number: "INV-2026-0435" },
   quote: null,
+  statement: null,
 };
 
 // The quote Harbor & Pine Dental were sent on Nov 30, with its PDF.
@@ -57,6 +58,7 @@ const quote: PortalMessage = {
   html: QUOTE_HTML,
   invoice: null,
   quote: { number: "QUO-2026-0090" },
+  statement: null,
 };
 
 async function open(answers: Record<string, unknown>, path = "/emails/37") {
@@ -129,6 +131,21 @@ describe("an email as it landed, in the portal", () => {
       "_blank",
       "noopener",
     ]);
+  });
+
+  it("opens the PDF of the statement an email carried, as it was sent, in the browser's viewer", async () => {
+    const statement: PortalMessage = {
+      ...quote,
+      template: "statement",
+      subject: "Your statement, December 8, 2026",
+      hidden: false,
+      quote: null,
+      statement: { id: 7 },
+    };
+    const w = await open({ "GET /portal/emails/38": statement }, "/emails/38");
+    expect(head(w).map(([what]) => what)).toEqual(["From", "To", "Subject", "Date"]);
+    const [, pdf] = [...(await load(w)).contentDocument!.querySelectorAll("a")];
+    expect(pdf!.getAttribute("href")).toBe("/api/v1/portal/statements/7");
   });
 
   it("leads to the quote an email carried, and opens its PDF in the browser's viewer", async () => {

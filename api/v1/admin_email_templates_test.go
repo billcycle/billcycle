@@ -102,9 +102,9 @@ func TestEmailTemplatesThroughTheAPI(t *testing.T) {
 	}
 
 	got := list()
-	if len(got.Items) != 33 || got.Items[0].Kind != "invoice" || !got.Items[0].Customer || got.Items[0].LastSent != nil ||
-		got.Items[0].Edited == nil || len(got.Items[0].Edited) != 0 || got.Items[32].Kind != "password_reset" ||
-		got.Items[32].Customer || got.Items[31].Kind != "project_budget" || got.Items[31].Customer ||
+	if len(got.Items) != 34 || got.Items[0].Kind != "invoice" || !got.Items[0].Customer || got.Items[0].LastSent != nil ||
+		got.Items[0].Edited == nil || len(got.Items[0].Edited) != 0 || got.Items[33].Kind != "password_reset" ||
+		got.Items[33].Customer || got.Items[32].Kind != "project_budget" || got.Items[32].Customer ||
 		!slices.Equal(got.Languages, []string{"en"}) {
 		t.Fatalf("listed %+v", got)
 	}
@@ -129,7 +129,7 @@ func TestEmailTemplatesThroughTheAPI(t *testing.T) {
 		removed.Variables[at].About == "" {
 		t.Fatalf("autopay removed's variables %+v", removed.Variables)
 	}
-	for _, path := range []string{"/api/v1/admin/email-templates/overdue?language=fr", "/api/v1/admin/email-templates/statement"} {
+	for _, path := range []string{"/api/v1/admin/email-templates/overdue?language=fr", "/api/v1/admin/email-templates/no_such_email"} {
 		expect(t, a.do(request{method: http.MethodGet, path: path, cookie: sam}), http.StatusNotFound, "not_found")
 	}
 
@@ -280,7 +280,7 @@ func TestEmailTemplatesThroughTheAPI(t *testing.T) {
 	} {
 		expect(t, a.do(r), http.StatusUnprocessableEntity, "validation_failed")
 	}
-	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/email-templates/statement/samples", cookie: sam}),
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/email-templates/no_such_email/samples", cookie: sam}),
 		http.StatusNotFound, "not_found")
 }
 

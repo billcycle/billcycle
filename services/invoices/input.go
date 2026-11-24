@@ -146,7 +146,7 @@ func tidy(in Input) (draft, error) {
 	d.customer = strings.TrimSpace(in.Customer)
 	inv := &d.invoice
 	var err error
-	if inv.SendTo, err = recipients("send_to", in.SendTo); err != nil {
+	if inv.SendTo, err = recipients("send_to", "An invoice", in.SendTo); err != nil {
 		return draft{}, err
 	}
 	if inv.Title, err = oneLine("title", in.Title, maxTitle); err != nil {
@@ -286,9 +286,9 @@ func tidyLine(n int, in LineInput, monthly bool) (line, bool, error) {
 	return l, true, nil
 }
 
-// recipients are the addresses an invoice goes to, each once, in the order
-// typed, refused under field. A draft may have none yet.
-func recipients(field string, typed []string) ([]string, error) {
+// recipients are the addresses what goes to ("An invoice"), each once, in the
+// order typed, refused under field. A draft may have none yet.
+func recipients(field, what string, typed []string) ([]string, error) {
 	out := []string{}
 	for _, t := range typed {
 		e := strings.TrimSpace(t)
@@ -306,7 +306,7 @@ func recipients(field string, typed []string) ([]string, error) {
 		}
 	}
 	if len(out) > models.MaxSendTo {
-		return nil, invalid(field, "An invoice can go to %d addresses at most.", models.MaxSendTo)
+		return nil, invalid(field, "%s can go to %d addresses at most.", what, models.MaxSendTo)
 	}
 	return out, nil
 }

@@ -2846,6 +2846,27 @@ export const en = {
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
     statement: "Statement",
+    // The window that emails a customer their statement, from the Overview's balance, for a role that sends invoices; the
+    // Overview says Statement to any other, and opens it.
+    statements: {
+      button: "Send a statement",
+      title: "Send a statement to {name}",
+      to: "To",
+      toHelp: "Every address {name}’s invoices go to. Take one off for this statement, or add another.",
+      toAdd: "Add a recipient",
+      subject: "Subject",
+      message: "Message",
+      from: "Starts on",
+      // Beside the day it starts, which opens the statement as it would be sent.
+      see: "See the PDF",
+      // Under the day it starts: "It runs to today, Dec 8."
+      fromHelp: "It runs to today, {day}.",
+      note: "The PDF is attached: every invoice and payment in that period, and what is still open. Emails keeps it as it was sent.",
+      cancel: "Cancel",
+      send: "Send statement",
+      // After it is sent: "Sent the statement to billing@kestrel.example."
+      sent: "Sent the statement to {to}.",
+    },
     // The Overview's balance: "Balance due", the figure, then "3 open invoices · next due Jan 7 · $1,200.00 overdue".
     balanceDue: "Balance due",
     openInvoices: "No open invoices | {n} open invoice | {n} open invoices",
@@ -3187,6 +3208,7 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
+      statement_sent: "{who} sent a statement",
       // One of their people, by name: "Sam Ortiz added Jamie Cole, who pays invoices".
       person_added: "{who} added {person}, who {does}",
       person_changed: "{who} changed {person}’s {fields}",
@@ -8537,6 +8559,7 @@ export const en = {
         next: "the next quote approved",
       },
       credit_note: { name: "Credit note", when: "When a credit note is issued", next: "the next credit note" },
+      statement: { name: "Statement", when: "When staff send one", next: "the next statement" },
       portal_invite: {
         name: "Portal invitation",
         when: "When a customer or a person is added",
@@ -9052,6 +9075,7 @@ export const en = {
       autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
       credit_note: "Credit note",
+      statement: "Statement",
       reminder: "Reminder",
       overdue: "Overdue reminder",
       late_fee: "Late fee",
@@ -9133,6 +9157,7 @@ export const en = {
       autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
       credit_note: "A credit note could not be delivered.",
+      statement: "A statement could not be delivered.",
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
       late_fee: "An email saying a late fee was added could not be delivered.",
@@ -9590,6 +9615,7 @@ export const en = {
         note_added: "wrote a note about {customer}",
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
+        statement_sent: "sent {customer} a statement",
         // One of a customer's people, by their name: "added Jamie Cole to Harbor & Pine Dental’s people", with what
         // they can do there under it.
         person_added: "added {person} to {customer}’s people",
@@ -9855,6 +9881,8 @@ export const en = {
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",
       sentBy: "Sent by {name}",
       to: "To {to}",
+      // Under a statement sent, the days it covers: "Nov 1 to Dec 8, 2026".
+      statementDays: "{from} to {until}",
       role: "As {role}",
       // The directory group that gave a directory account its role, by its name.
       group: "From the directory group {group}",

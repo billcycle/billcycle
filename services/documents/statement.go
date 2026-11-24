@@ -128,6 +128,38 @@ type OpenInvoice struct {
 	Autopay   bool
 }
 
+// Closing is what the customer owes on the day the statement is drawn: what
+// was owed when its period began, and everything that changed it since. Below
+// zero, it is the account credit payments and credit notes leave them.
+func (st Statement) Closing() int64 {
+	owed := st.Opening
+	for _, l := range st.Lines {
+		owed += l.Amount
+	}
+	return owed
+}
+
+// Late are the open invoices past their due day, the one late longest first.
+func (st Statement) Late() []OpenInvoice {
+	var out []OpenInvoice
+	for _, o := range st.Open {
+		if o.DueOn < st.Today {
+			out = append(out, o)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b OpenInvoice) int { return strings.Compare(a.DueOn, b.DueOn) })
+	return out
+}
+
+// Overdue is what is owed on the invoices past their due day.
+func (st Statement) Overdue() int64 {
+	var owed int64
+	for _, o := range st.Late() {
+		owed += o.Owed
+	}
+	return owed
+}
+
 // Statement draws st as a PDF, in the customer's language (English when
 // there is no catalog for it), on the paper opt names (Letter when it names
 // none known), stamped overdue when an invoice is late and Settings stamps
@@ -212,37 +244,16 @@ func (s *statementSheet) blocks() (before []block, lines lineTable, after []bloc
 	return before, s.lines(), after
 }
 
-// closing is what the customer owes today.
-func (s *statementSheet) closing() int64 {
-	owed := s.st.Opening
-	for _, l := range s.st.Lines {
-		owed += l.Amount
-	}
-	return owed
-}
-
 // owing is what the statement's facts and totals end in, by its name: the
 // balance due; or, for a customer whose payments came to more than they were
 // billed, the account credit that leaves them, said as what it is rather than
 // as less than nothing due.
 func (s *statementSheet) owing() (string, string) {
-	owed := s.closing()
+	owed := s.st.Closing()
 	if owed < 0 {
 		return s.w.t("statement.credit"), s.amount(-owed)
 	}
 	return s.w.t("statement.balanceDue"), s.amount(owed)
-}
-
-// late are the open invoices past their due day, the one late longest first.
-func (s *statementSheet) late() []OpenInvoice {
-	var out []OpenInvoice
-	for _, o := range s.st.Open {
-		if o.DueOn < s.st.Today {
-			out = append(out, o)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b OpenInvoice) int { return strings.Compare(a.DueOn, b.DueOn) })
-	return out
 }
 
 // facts are the statement's facts under its word: the day it was drawn, its
@@ -274,14 +285,10 @@ func (s *statementSheet) parties() block {
 	case 1:
 		count = s.w.t("statement.invoicesOne")
 	}
-	late := s.late()
+	late := s.st.Late()
 	overdue := s.w.t("statement.nothingOverdue")
 	if len(late) > 0 {
-		var owed int64
-		for _, o := range late {
-			owed += o.Owed
-		}
-		overdue = s.w.t("statement.overdueAmount", "amount", s.amount(owed))
+		overdue = s.w.t("statement.overdueAmount", "amount", s.amount(s.st.Overdue()))
 	}
 	boxes := []box{
 		s.labelled(s.w.t("statement.for"), who),
@@ -434,7 +441,7 @@ func lateness(due, today string) int {
 // autopay pays, while it pays any of it; and whom to ask.
 func (s *statementSheet) notes() block {
 	var notes []note
-	if late := s.late(); len(late) > 0 {
+	if late := s.st.Late(); len(late) > 0 {
 		notes = append(notes, note{s.w.t("statement.overdue"), s.lateSaid(late)})
 	}
 	if n, ok := s.paying(); ok {

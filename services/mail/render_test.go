@@ -129,6 +129,13 @@ var samples = map[string]map[string]any{
 		"paid": false, "kept": "$150.00", "next": "January 1, 2027", "refunded": "", "refunded_all": false,
 		"refunded_to": "",
 	},
+	TemplateStatement: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "from": "Nov 1, 2026", "until": "Dec 8, 2026",
+		"until_long": "December 8, 2026", "amount": "$1,388.69", "credit": false, "open": 2, "overdue": "$350.00",
+		"link":    "https://billing.fjord.example/invoices",
+		"subject": "Your statement, December 8, 2026",
+		"message": "Hi Dana,\n\nHere is your statement of account.",
+	},
 	TemplateQuote: {
 		"customer": "Juniper Ridge Veterinary", "first": "Elena", "number": "QUO-2026-0092",
 		"title": "New website and booking", "amount": "$8,400.00", "monthly": "$95.00", "deposit": "50%, $4,200.00",

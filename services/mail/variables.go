@@ -182,12 +182,12 @@ var oneOffKinds = []string{TemplateSignInLink, TemplateSupportCode, TemplatePort
 
 // messageKinds are the kinds sent with a message somebody typed:
 // email.message.
-var messageKinds = []string{TemplateInvoice, TemplateQuote, TemplateSubscriptionChange}
+var messageKinds = []string{TemplateInvoice, TemplateQuote, TemplateStatement, TemplateSubscriptionChange}
 
 // attachingKinds are the kinds that can carry a PDF, which See the message
 // names: email.attached.
 var attachingKinds = []string{TemplateInvoice, TemplateOverdue, TemplateLateFee, TemplateReceipt, TemplateCreditNote,
-	TemplateQuote, TemplateQuoteApproved}
+	TemplateStatement, TemplateQuote, TemplateQuoteApproved}
 
 // v is a variable holding words, or yes or no for a section.
 func v(name, about string) Variable { return Variable{Name: name, About: about} }
@@ -596,6 +596,21 @@ var Kinds = []Kind{
 			v("credit_note.amount", "What it credits: $120.00."),
 			v("credit_note.where", "Where the credit went, in a sentence: “It stays on your account and comes off "+
 				"your next invoice on its own.”"),
+		},
+	},
+	{
+		Name: TemplateStatement, Customer: true, Topic: TopicInvoices,
+		Records: []string{models.FieldOnCustomer},
+		Variables: []Variable{
+			v("statement.from", "The first day it covers: Nov 1, 2026."),
+			v("statement.until", "The last day it covers, the day it was sent: Dec 8, 2026."),
+			v("statement.until_long", "That day, as a letter writes it: December 8, 2026."),
+			v("statement.balance", "What was owed that day, or the account credit there was: $1,038.69."),
+			v("statement.in_credit", "Yes when that is account credit, rather than owed."),
+			v("statement.open", "How many invoices were open: 2."),
+			v("statement.overdue", "What of them was overdue, or nothing: $350.00."),
+			v("customer.invoices_url", "The link to Invoices in the portal, or nothing for somebody who cannot sign "+
+				"in to it."),
 		},
 	},
 	{

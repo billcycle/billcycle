@@ -531,6 +531,21 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a statement sent",
+      entry(1, "customers.statement_sent", {
+        details: { to: ["ap@juniper.example", "books@juniper.example"], from: "2026-11-01", until: "2026-12-08" },
+        customer: juniper,
+      }),
+      "sent Juniper Ridge Veterinary a statement",
+      "Nov 1 to Dec 8 · To ap@juniper.example and books@juniper.example",
+    ],
+    [
+      "a statement sent, its days unread",
+      entry(1, "customers.statement_sent", { details: { from: "soon", until: "2026-12-08" }, customer: juniper }),
+      "sent Juniper Ridge Veterinary a statement",
+      "",
+    ],
+    [
       "a state listed for sales tax",
       entry(1, "taxes.region_added", { details: { region: "VT", rate: "6" } }),
       "listed Vermont for sales tax, at 6%",
@@ -602,8 +617,8 @@ describe("an entry in words", () => {
     ],
     [
       "an email template reset, with a kind and a language these words do not know named by themselves",
-      entry(1, "settings.template_reset", { details: { template: "statement", language: "fr" } }),
-      "reset the email template “statement” in fr to BillCycle's own",
+      entry(1, "settings.template_reset", { details: { template: "postcard", language: "fr" } }),
+      "reset the email template “postcard” in fr to BillCycle's own",
       "",
     ],
     [

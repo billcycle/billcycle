@@ -12,7 +12,14 @@ import { useOpened } from "@/composables/useOpened";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { usePageToasts } from "@/composables/usePageToasts";
-import { getAccount, getActivity, getCustomer, getPeople, restoreCustomer } from "@/features/customers/api";
+import {
+  getAccount,
+  getActivity,
+  getCustomer,
+  getPeople,
+  restoreCustomer,
+  type SentStatement,
+} from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerAutopay from "@/features/customers/components/CustomerAutopay.vue";
 import CustomerBalance from "@/features/customers/components/CustomerBalance.vue";
@@ -91,6 +98,7 @@ const tab = computed(() => TABS[String(route.name)] ?? "overview");
 const onNotes = computed(() => tab.value === "notes");
 const canEdit = computed(() => session.can("customers.edit"));
 const canWrite = computed(() => session.can("documents.write"));
+const canSend = computed(() => session.can("invoices.send"));
 const canRecord = computed(() => session.can("payments.record"));
 const canCharge = computed(() => session.can("payments.charge"));
 const canTurnOn = computed(() => session.can("autopay.turn_on"));
@@ -231,6 +239,7 @@ const sub = computed(() => {
 });
 
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
+const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 const tabs = computed(() => [
   { id: "overview", label: t("customers.overview"), to: { name: "admin-customer", params: { slug } } },
   {
@@ -315,6 +324,12 @@ function removedMethod(): void {
 function changedPeople(): void {
   void people.load();
   void customer.load();
+  noted();
+}
+
+// A statement sent changes nothing on the page but the trail.
+function toldStatement(s: SentStatement): void {
+  toasts.success(t("customers.statements.sent", { to: and(s.to) }));
   noted();
 }
 
@@ -530,7 +545,14 @@ function noted(): void {
       <div class="col-xl-8 d-grid gap-4 align-content-start">
         <div v-if="account.error.value" class="alert alert-danger mb-0" role="alert">{{ account.error.value }}</div>
         <template v-else-if="account.data.value">
-          <CustomerBalance :slug="c.slug" :account="account.data.value" :record="canRecord && !c.archived_at" />
+          <CustomerBalance
+            :slug="c.slug"
+            :name="c.name"
+            :account="account.data.value"
+            :record="canRecord && !c.archived_at"
+            :send="canSend"
+            @sent="toldStatement"
+          />
           <CustomerOpenInvoices
             v-if="account.data.value.open.length > 0"
             :slug="c.slug"

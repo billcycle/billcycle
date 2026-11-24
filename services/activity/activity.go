@@ -300,6 +300,9 @@ var actions = map[string]string{
 	customers.ActionNoteAdded:    AreaCustomers,
 	customers.ActionNotePinned:   AreaCustomers,
 	customers.ActionNoteUnpinned: AreaCustomers,
+	// A statement is of the whole account, so sending one is the customer's
+	// news rather than any invoice's.
+	invoices.ActionStatementSent: AreaCustomers,
 	// A customer's people are the customer's news, whoever added them.
 	customers.ActionPersonAdded:   AreaCustomers,
 	customers.ActionPersonChanged: AreaCustomers,

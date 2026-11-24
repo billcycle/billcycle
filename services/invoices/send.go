@@ -150,7 +150,7 @@ func tidyEmail(in SendInput, attach bool) (email, error) {
 		e.attach = *in.AttachPDF
 	}
 	var err error
-	if e.to, err = recipients("to", in.To); err != nil {
+	if e.to, err = recipients("to", "An invoice", in.To); err != nil {
 		return email{}, err
 	}
 	if len(e.to) == 0 {

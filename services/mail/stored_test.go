@@ -174,7 +174,7 @@ func TestTheSendWindowOffersAStoredSubject(t *testing.T) {
 	if err != nil || offered != "Invoice INV-2026-0042, with thanks" {
 		t.Fatalf("offered %q, %v", offered, err)
 	}
-	if _, err := r.Block("en", "statement", "default_subject", nil); err == nil {
+	if _, err := r.Block("en", "no_such_email", "default_subject", nil); err == nil {
 		t.Error("a kind there is none of offered a subject")
 	}
 	sent, err := r.Render(t.Context(), "en", TemplateInvoice, invoiceSample())
@@ -199,7 +199,7 @@ func TestACustomFieldNamedAsTheKindsOwnVariableIsTheKinds(t *testing.T) {
 	if _, own := r.vocabs[TemplateAutopayOn]["customer.account_manager"]; own {
 		t.Error("the kind's own vocabulary was changed")
 	}
-	if got := r.vocabulary("statement", []string{"customer.account_manager"}); len(got) != 1 {
+	if got := r.vocabulary("no_such_email", []string{"customer.account_manager"}); len(got) != 1 {
 		t.Errorf("a kind there is none of has %v", got)
 	}
 }

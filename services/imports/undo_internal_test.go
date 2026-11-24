@@ -195,6 +195,12 @@ func TestUndoRefuses(t *testing.T) {
 				Template: "invoice", Language: "en", Status: "sent", CustomerID: &id, CreatedAt: later, UpdatedAt: later,
 			})
 		}, "an email has been sent to a customer"},
+		{"a statement sent", func(t *testing.T, l *lab, imp models.Import) {
+			mustCreate(t, l.db, &models.Statement{
+				CustomerID: l.idOf(t, imp, "customers", "cus-harbor-pine"), StartsOn: "2026-11-01", EndsOn: "2026-12-21",
+				Name: "Statement-HPD-2026-12.pdf", Pages: 1, Content: []byte("%PDF-"), SentBy: "Sam Ortiz", SentAt: later,
+			})
+		}, "a customer has been sent a statement"},
 		{"a link to an invoice", func(t *testing.T, l *lab, imp models.Import) {
 			mustCreate(t, l.db, &models.DocumentLink{
 				Kind: models.LinkInvoice, DocumentID: l.idOf(t, imp, "invoices", "inv-2026-0009"), CreatedAt: later,

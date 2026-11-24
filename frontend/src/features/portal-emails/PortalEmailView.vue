@@ -8,7 +8,7 @@ import MailFrame from "@/components/MailFrame.vue";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useLoad } from "@/composables/useLoad";
 import { getEmail } from "@/features/portal-emails/api";
-import { invoicePDFShown } from "@/features/portal-invoices/api";
+import { invoicePDFShown, sentStatementShown } from "@/features/portal-invoices/api";
 import { quotePDFShown } from "@/features/portal-quotes/api";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { mailDate } from "@/utils/dates";
@@ -19,9 +19,10 @@ import { mailDate } from "@/utils/dates";
 //
 // What opened anything (an invoice's link, a sign-in link) was never kept, so its button leads nowhere here, and the
 // head says the button works from the email itself, with the invoice or quote the email carried, for whoever came for
-// it. An email that carried its invoice's or quote's PDF ends with the file, which opens the PDF in the browser's
-// viewer. A void invoice is no longer in the portal, so its email leads to neither, and a quote's leads to neither for a
-// person whose role at the customer does not see quotes (services/portal/roles.go).
+// it. An email that carried its invoice's or quote's PDF, or a statement, ends with the file, which opens the PDF in the
+// browser's viewer: a statement's as it was sent, as the account has moved on since. A void invoice is no longer in the
+// portal, so its email leads to neither, and a quote's leads to neither for a person whose role at the customer does not
+// see quotes (services/portal/roles.go).
 const { t } = useI18n();
 const route = useRoute();
 const session = usePortalSessionStore();
@@ -33,11 +34,14 @@ usePageTitle(() => m.value?.subject ?? "");
 
 const address = (name: string, email: string): string => (name ? `${name} <${email}>` : email);
 
-// The PDF the email carried, if it carried one: its invoice's or its quote's.
+// The PDF the email carried, if it carried one: its invoice's, its quote's or the statement's.
 const attachment = computed(() => {
   const v = m.value;
   if (v?.invoice) {
     return invoicePDFShown(v.invoice.number);
+  }
+  if (v?.statement) {
+    return sentStatementShown(v.statement.id);
   }
   return v?.quote && session.can("quotes") ? quotePDFShown(v.quote.number) : undefined;
 });

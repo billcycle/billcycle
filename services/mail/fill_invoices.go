@@ -15,14 +15,15 @@ package mail
 
 import "strings"
 
-// invoiceFills read the params of an invoice's emails, and of a credit
-// note's.
+// invoiceFills read the params of an invoice's emails, of a credit note's,
+// and of a statement's.
 var invoiceFills = map[string]fillFunc{
 	TemplateInvoice:    fillInvoice,
 	TemplateReminder:   fillReminder,
 	TemplateOverdue:    fillOverdue,
 	TemplateLateFee:    fillLateFee,
 	TemplateCreditNote: fillCreditNote,
+	TemplateStatement:  fillStatement,
 }
 
 func fillInvoice(f *fill) {
@@ -124,6 +125,15 @@ func fillCreditNote(f *fill) {
 		"credit_note.amount", "amount")
 	f.set("credit_note.where", f.creditWhere())
 	f.why("why.credit_note")
+}
+
+func fillStatement(f *fill) {
+	f.copyText("statement.from", "from", "statement.until", "until", "statement.until_long", "until_long",
+		"statement.balance", "amount", "statement.open", "open", "statement.overdue", "overdue",
+		"customer.invoices_url", "link")
+	f.copyIs("statement.in_credit", "credit")
+	f.set("email.message", paragraphsHTML(f.p["message"], "\n"))
+	f.why("why.statement")
 }
 
 // creditWhere is where a credit note's credit went, in a sentence: back to
