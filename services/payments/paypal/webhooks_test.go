@@ -239,7 +239,7 @@ func TestEvents(t *testing.T) {
 
 	f := newFake(t)
 	f.on(http.MethodGet, eventsPath, inTurn(
-		page(next("https://api-m.paypal.com"+eventsPath+"?page=2&page_size=300"), first, unused),
+		page(next("https://api-m.paypal.com"+eventsPath+"?page=2&page_size=100"), first, unused),
 		page(next("https://elsewhere.example/v1/other?page=3"), second),
 	))
 	p := testProvider(t, f)
@@ -253,7 +253,7 @@ func TestEvents(t *testing.T) {
 	}
 	first1 := f.asked[1].URL.Query()
 	if first1.Get("start_time") != "2026-12-03T14:00:00Z" || first1.Get("end_time") != "2026-12-03T15:00:00Z" ||
-		first1.Get("page_size") != "300" {
+		first1.Get("page_size") != "100" {
 		t.Errorf("asked for %v", first1)
 	}
 

@@ -33,13 +33,13 @@ const verifyPath = "/v1/notifications/verify-webhook-signature"
 // eventsPath is PayPal's list of the events it sent the app's webhooks.
 const eventsPath = "/v1/notifications/webhooks-events"
 
-// eventsPage is the most events PayPal lists on a page, and maxEventPages
-// the most pages read in one catch-up: an hour's events are far fewer, and
-// a list that runs on is not followed for ever. Verify: page_size's limit,
-// and how far back the list reaches.
+// eventsPage is the most events PayPal lists on a page, as it refuses to be
+// asked for more, and maxEventPages the most pages read in one catch-up: a
+// month's events, the most one ever asks for, are fewer, and a list that
+// runs on is not followed for ever. Verify: how far back the list reaches.
 const (
-	eventsPage    = 300
-	maxEventPages = 50
+	eventsPage    = 100
+	maxEventPages = 150
 )
 
 // signatureHeaders are the headers PayPal signs an event with, by the
