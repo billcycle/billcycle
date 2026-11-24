@@ -74,16 +74,15 @@ export interface PortalOverview {
 }
 
 // PayOffer is what the customer can pay online, as much of the Pay page's answer (api/v1/portal/pay, payResponse) as
-// the pages beside it use: whether the card provider takes payments now; what is owed that can be paid online, in the
-// customer's currency, and the open invoices it comes from, by number with what is still owed of each; the ways offered
-// ("card", "paypal", "bank_account"), PayPal among them only while PayPal takes payments, whatever ready says; what a
-// card costs more, and what PayPal does, each a percent and a fixed amount in minor units, both 0 for nothing; and the
-// least part that may be paid, 0 while part payments are off.
+// the pages beside it use: whether the card provider takes payments now; the customer's currency, and the open invoices
+// that can be paid online in it, by number with what is still owed of each, the ways it takes of those offered, and
+// whether a part of it may be paid; the ways offered ("card", "paypal", "bank_account"), PayPal among them only while
+// PayPal takes payments, whatever ready says; what a card costs more, and what PayPal does, each a percent and a fixed
+// amount in minor units, both 0 for nothing; and the least part that may be paid, 0 while part payments are off.
 export interface PayOffer {
   ready: boolean;
   currency: string;
-  owed: number;
-  invoices: { number: string; owed: number }[];
+  invoices: { number: string; owed: number; methods: string[]; parts: boolean }[];
   methods: string[];
   card_fee: { percent: number; fixed: number };
   paypal_fee: { percent: number; fixed: number };
@@ -190,14 +189,23 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
   // which the server lists it only then, and a card or a bank account while the card provider does.
   const ways = computed(() => (offer.value?.methods ?? []).filter((m) => m === "paypal" || !!offer.value?.ready));
 
-  // payable is whether Pay is offered at all: a way the business offers takes payments now, and something is owed that
-  // can be paid online. A business that takes PayPal alone offers it too.
-  const payable = computed(() => ways.value.length > 0 && (offer.value?.invoices.length ?? 0) > 0);
+  // toPay are the open invoices that can be paid online now, each with the ways it can be: those of ways it takes, as
+  // staff can turn ways off for one. A business that takes PayPal alone has them too.
+  const toPay = computed(() =>
+    (offer.value?.invoices ?? [])
+      .map((i) => ({ ...i, methods: ways.value.filter((w) => i.methods.includes(w)) }))
+      .filter((i) => i.methods.length > 0),
+  );
+  // payable is whether Pay is offered at all, and owed what Pay all pays: what those invoices come to.
+  const payable = computed(() => toPay.value.length > 0);
+  const owed = computed(() => toPay.value.reduce((sum, i) => sum + i.owed, 0));
 
-  // payableInvoice is whether the open invoice numbered number can be paid online now.
-  function payableInvoice(number: string): boolean {
-    return payable.value && offer.value!.invoices.some((i) => i.number === number);
-  }
+  // payableInvoice is whether the open invoice numbered number can be paid online now; waysFor the ways it can be, none
+  // when it cannot; and leastFor the least part of it that may be paid, 0 when it is paid in full.
+  const find = (number: string) => toPay.value.find((i) => i.number === number);
+  const payableInvoice = (number: string): boolean => !!find(number);
+  const waysFor = (number: string): string[] => find(number)?.methods ?? [];
+  const leastFor = (number: string): number => (find(number)?.parts ? offer.value!.least : 0);
 
   // coming is the subscription whose next invoice comes first, of those not cancelled, and null for none: for a customer
   // not invoiced yet, the one their first invoice comes from, which the overview and the invoices page say.
@@ -225,8 +233,12 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
     autopay,
     billing,
     ways,
+    toPay,
     payable,
+    owed,
     payableInvoice,
+    waysFor,
+    leastFor,
     coming,
     load,
     loadAutopay,

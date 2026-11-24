@@ -237,7 +237,7 @@ func (s *Service) RemindDue(ctx context.Context) (int, error) {
 	listed := s.db.WithContext(ctx).Model(&models.Customer{}).Select("id").
 		Where("archived_at IS NULL AND reminders_off = ?", false)
 	invs, err := s.remindableOf(ctx, s.db.WithContext(ctx).
-		Select("id", "customer_id", "subscription_id", "status", "autopay_state", "amount_clearing").
+		Select("id", "customer_id", "subscription_id", "status", "autopay_state", "amount_clearing", "ways_off").
 		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ?",
 			models.InvoiceDue, false, days, today.UTC()).
 		Where("customer_id IN (?)", listed).Order("due_on, id"), lf)

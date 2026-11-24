@@ -352,7 +352,7 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 		return ComingEmail{}, err
 	}
 	inv = sentWith(inv, credit)
-	inv.Number, inv.SendTo, inv.SentAt, inv.SentAs = &number, send.SendTo, &send.SendAt, s.sentAs(v, c, inv.Currency)
+	inv.Number, inv.SendTo, inv.SentAt, inv.SentAs = &number, send.SendTo, &send.SendAt, s.sentAs(v, c, inv)
 	if inv.SentAs.Fields, inv.SentAs.CustomerFields, err = customfields.Frozen(ctx, s.db, models.FieldOnInvoice, id,
 		c); err != nil {
 		return ComingEmail{}, err
@@ -416,7 +416,7 @@ func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at 
 		return ComingEmail{}, err
 	}
 	inv = sentWith(inv, credit)
-	inv.Number, inv.SentAt, inv.SentAs = &number, &at, s.sentAs(v, c, inv.Currency)
+	inv.Number, inv.SentAt, inv.SentAs = &number, &at, s.sentAs(v, c, inv)
 	// The run's invoice is not made yet, so it holds nothing in its own
 	// fields, as one just made holds nothing when it is sent; its customer's
 	// are as they are now.

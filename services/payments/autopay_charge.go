@@ -496,8 +496,9 @@ func (s *Service) newAutopayTry(ctx context.Context, tx *gorm.DB, inv models.Inv
 // autopayMethod is the saved method autopay charges inv, c's, with now, read
 // through tx, or why it charges nothing: c's autopay charges none
 // (chargedNow), being off, or paused waiting for another method, or theirs
-// one that is gone or that Settings keeps autopay from; or inv's
-// subscription was taken off autopay by staff.
+// one that is gone or that Settings keeps autopay from; or inv is one staff
+// turned the method's way to pay off for; or its subscription was taken off
+// autopay by staff.
 func (s *Service) autopayMethod(ctx context.Context, tx *gorm.DB, c models.Customer, inv models.Invoice,
 ) (models.PaymentMethod, string, error) {
 	var none models.PaymentMethod
@@ -517,6 +518,9 @@ func (s *Service) autopayMethod(ctx context.Context, tx *gorm.DB, c models.Custo
 		return none, fmt.Sprintf("Autopay no longer charges %s, so %s is paid by hand.", what, number), nil
 	case now.method == nil:
 		return none, fmt.Sprintf("Autopay is not on for %s, so %s is paid by hand.", c.Name, number), nil
+	case !inv.Takes(now.method.Kind):
+		return none, fmt.Sprintf("%s can't be paid %s, which autopay would charge, so it is paid by hand.", number,
+			waySaid(now.method.Kind)), nil
 	}
 	if inv.SubscriptionID != nil {
 		var sub models.Subscription

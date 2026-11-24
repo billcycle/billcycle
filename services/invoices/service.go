@@ -184,8 +184,8 @@ type Credit interface {
 
 // Paying is how an invoice in currency can be paid online now (the payments'
 // service): nil while it cannot be. Paying is as Settings › Payments has it,
-// what the editor shows; PayingFor is for an invoice to customer c, whose
-// processing fees may be waived, what an invoice to them says and its
+// what the editor shows; PayingOn is for inv, to customer c, by the ways it
+// takes, c's processing fees perhaps waived: what the invoice says and its
 // emails.
 //
 // It says what autopay charges now, too, which no invoice, statement or
@@ -194,7 +194,7 @@ type Credit interface {
 // has invoices read say where it stands with each.
 type Paying interface {
 	Paying(currency string) *models.SentPaying
-	PayingFor(c models.Customer, currency string) *models.SentPaying
+	PayingOn(inv models.Invoice, c models.Customer) *models.SentPaying
 	AutopayMethodsIn(ctx context.Context, q *gorm.DB, cs ...models.Customer) (map[uint64]models.PaymentMethod, error)
 	AutopayStands(ctx context.Context, q *gorm.DB, invs ...*models.Invoice) error
 }

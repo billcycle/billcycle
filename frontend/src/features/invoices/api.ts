@@ -158,6 +158,12 @@ export interface InvoiceForm {
   // Whether it is sent under the late fee's rule, or left out of late fees; left out, a draft's stays as it is and a
   // new one takes them.
   late_fees?: boolean;
+  // The ways to pay it does not take ("card", "paypal", "bank_account", and "by_hand" for a check or a bank transfer),
+  // of which one that is offered stays on; left out, a draft's stay as they are and a new one takes every way.
+  ways_off?: string[];
+  // Whether it may be paid online in parts while Settings › Payments lets customers; left out, a draft's stays as it is
+  // and a new one's may.
+  parts?: boolean;
   // What it holds in the business's own fields on invoices, by variable; a field left out keeps what it holds, and ""
   // or [] empties it.
   fields?: FieldValues;
@@ -229,6 +235,9 @@ export interface Draft {
   subscription: number | null;
   // False for a draft left out of late fees, which it is sent without.
   late_fees: boolean;
+  // The ways to pay turned off for it (InvoiceForm.ways_off), none to start; and false for one paid online all at once.
+  ways_off: string[];
+  parts: boolean;
   // The number of the quote holding the draft, the deposit it asks for, which is changed with the quote and opened in
   // its place; "" for a draft no quote holds.
   held_by: string;
@@ -275,6 +284,9 @@ export interface Choices {
   paying: SentPaying | null;
   bank_currency: string;
   paypal_refuses: string[];
+  // The smallest part of an invoice a customer may pay online, in minor units; 0 while Settings › Payments has part
+  // payments off.
+  least: number;
   customers: CustomerRef[];
   // The late fee's rule a draft is sent under unless it or its customer is left out, which its terms state; null while
   // late fees are off.
@@ -378,7 +390,8 @@ export interface SentAs {
 
 // SentPaying is how an invoice says it can be paid online, in its note on paying (sheet.Paying): at site, the portal's
 // address as a customer types it, by methods ("card", "paypal", then "bank_account"), a card with the fee set when it
-// was sent, a percent and a fixed amount in minor units, both 0 for none, and PayPal with its own, likewise.
+// was sent, a percent and a fixed amount in minor units, both 0 for none, and PayPal with its own, likewise; and whether
+// it says those ways alone, as checks were turned off for it (online_only).
 export interface SentPaying {
   site: string;
   methods: string[];
@@ -386,6 +399,7 @@ export interface SentPaying {
   fee_fixed: number;
   paypal_fee_percent: number;
   paypal_fee_fixed: number;
+  online_only: boolean;
 }
 
 // HistoryEntry is one thing that happened to an invoice (historyResponse): who did it, what, and what the words for
@@ -452,6 +466,8 @@ export interface Sent {
   autopay: AutopayState;
   // The late fees standing on it, which total includes, the first added first.
   late_fees: LateFee[];
+  // The ways to pay turned off for it on its draft (InvoiceForm.ways_off), by which staff cannot charge it either.
+  ways_off: string[];
   // The deposit it takes off, as it bills the rest of a quote, which total is less; null when it takes none.
   deposit: Deposit | null;
 }

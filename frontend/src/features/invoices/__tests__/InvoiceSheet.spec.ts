@@ -201,7 +201,15 @@ describe("an invoice as the customer reads it", () => {
     ["it cannot be paid online", null, choices.business.address, checks],
     [
       "a card costs a fee",
-      { site, methods: ["card"], fee_percent: 3, fee_fixed: 0, paypal_fee_percent: 0, paypal_fee_fixed: 0 },
+      {
+        site,
+        methods: ["card"],
+        fee_percent: 3,
+        fee_fixed: 0,
+        paypal_fee_percent: 0,
+        paypal_fee_fixed: 0,
+        online_only: false,
+      },
       choices.business.address,
       `Pay online at ${site}: card (a 3% processing fee is added). ${checks}`,
     ],
@@ -214,13 +222,22 @@ describe("an invoice as the customer reads it", () => {
         fee_fixed: 30,
         paypal_fee_percent: 0,
         paypal_fee_fixed: 0,
+        online_only: false,
       },
       choices.business.address,
       `Pay online at ${site}: card (a 2.9% + $0.30 processing fee is added) or bank account (no fee). ${checks}`,
     ],
     [
       "a card's fee is an amount alone",
-      { site, methods: ["card"], fee_percent: 0, fee_fixed: 50, paypal_fee_percent: 0, paypal_fee_fixed: 0 },
+      {
+        site,
+        methods: ["card"],
+        fee_percent: 0,
+        fee_fixed: 50,
+        paypal_fee_percent: 0,
+        paypal_fee_fixed: 0,
+        online_only: false,
+      },
       choices.business.address,
       `Pay online at ${site}: card (a $0.50 processing fee is added). ${checks}`,
     ],
@@ -233,6 +250,7 @@ describe("an invoice as the customer reads it", () => {
         fee_fixed: 0,
         paypal_fee_percent: 0,
         paypal_fee_fixed: 0,
+        online_only: false,
       },
       choices.business.address,
       `Pay online at ${site}: card or bank account. ${checks}`,
@@ -246,6 +264,7 @@ describe("an invoice as the customer reads it", () => {
         fee_fixed: 0,
         paypal_fee_percent: 3.5,
         paypal_fee_fixed: 0,
+        online_only: false,
       },
       choices.business.address,
       `Pay online at ${site}: card (a 3% processing fee is added), PayPal (a 3.5% fee) or bank account (no fee). ${checks}`,
@@ -259,19 +278,36 @@ describe("an invoice as the customer reads it", () => {
         fee_fixed: 0,
         paypal_fee_percent: 3.49,
         paypal_fee_fixed: 49,
+        online_only: false,
       },
       choices.business.address,
       `Pay online at ${site}: card, PayPal (a 3.49% + $0.49 fee) or bank account (no fee). ${checks}`,
     ],
     [
       "PayPal costs nothing and a card does",
-      { site, methods: ["card", "paypal"], fee_percent: 3, fee_fixed: 0, paypal_fee_percent: 0, paypal_fee_fixed: 0 },
+      {
+        site,
+        methods: ["card", "paypal"],
+        fee_percent: 3,
+        fee_fixed: 0,
+        paypal_fee_percent: 0,
+        paypal_fee_fixed: 0,
+        online_only: false,
+      },
       choices.business.address,
       `Pay online at ${site}: card (a 3% processing fee is added) or PayPal. ${checks}`,
     ],
     [
       "the business has no address",
-      { site, methods: ["card"], fee_percent: 3, fee_fixed: 0, paypal_fee_percent: 0, paypal_fee_fixed: 0 },
+      {
+        site,
+        methods: ["card"],
+        fee_percent: 3,
+        fee_fixed: 0,
+        paypal_fee_percent: 0,
+        paypal_fee_fixed: 0,
+        online_only: false,
+      },
       "",
       `Pay online at ${site}: card (a 3% processing fee is added).`,
     ],
@@ -280,11 +316,37 @@ describe("an invoice as the customer reads it", () => {
     expect(w.get(".bc-sheet-notes > div").text()).toBe(`Paying${want}`);
   });
 
+  it("says nothing of a check turned off for it, but while no way online is left", () => {
+    const paying = {
+      site,
+      methods: ["card"],
+      fee_percent: 0,
+      fee_fixed: 0,
+      paypal_fee_percent: 0,
+      paypal_fee_fixed: 0,
+      online_only: true,
+    };
+    const note = (p: typeof paying | null) =>
+      sheet({ invoice: { ...invoice, status: "due" }, business: choices.business, paying: p })
+        .get(".bc-sheet-notes > div")
+        .text();
+    expect(note(paying)).toBe(`PayingPay online at ${site}: card.`);
+    expect(note({ ...paying, methods: [] })).toBe(`Paying${checks}`);
+  });
+
   it("says nothing of paying when there is no way to and no address for checks", () => {
     const w = sheet({
       invoice: { ...invoice, status: "due" },
       business: { ...choices.business, address: "" },
-      paying: { site, methods: [], fee_percent: 3, fee_fixed: 0, paypal_fee_percent: 0, paypal_fee_fixed: 0 },
+      paying: {
+        site,
+        methods: [],
+        fee_percent: 3,
+        fee_fixed: 0,
+        paypal_fee_percent: 0,
+        paypal_fee_fixed: 0,
+        online_only: false,
+      },
     });
     expect(texts(w, ".bc-sheet-notes > div b")).toEqual(["Questions", "Terms"]);
   });

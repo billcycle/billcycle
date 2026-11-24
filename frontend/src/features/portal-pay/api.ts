@@ -11,12 +11,16 @@ export type PayMethod = "card" | "bank_account";
 export type PayWay = PayMethod | "paypal";
 
 // Owing is an open invoice as the Pay page lists it (invoiceResponse): its number, what it is for, the day it is due,
-// as YYYY-MM-DD, and what is still owed of it, in minor units of the customer's currency.
+// as YYYY-MM-DD, what is still owed of it, in minor units of the customer's currency, those of the ways offered it
+// takes, and whether a part of it may be paid. Invoices paid together are paid by a way each of them takes, and in part
+// only when each may be.
 export interface Owing {
   number: string;
   title: string;
   due_on: string;
   owed: number;
+  methods: PayWay[];
+  parts: boolean;
 }
 
 // CardFee is what a payment by card costs the customer more (feeResponse): a percent, to two places, and a fixed
@@ -49,7 +53,8 @@ export interface SavedMethod {
 // ToPay is what the Pay page starts from (payResponse): whether the payment provider of cards and bank accounts takes
 // payments now, which it is, and what its card field opens with ("" for the development stand-in's own); what the
 // customer owes, in their currency, and the open invoices it comes from, soonest due first, the order a part payment
-// fills them in; the ways they may pay, PayPal among them only while PayPal takes payments, whatever ready says; the
+// fills them in, with the numbers of those that take no way online, as staff turned them off (not_online); the ways
+// they may pay, PayPal among them only while PayPal takes payments, whatever ready says; the
 // card fee and PayPal's; the least they may pay, 0 when they pay all of it; the cards, bank accounts and PayPal
 // account they saved that can pay it, the newest first; whether they can save a PayPal account in Payment methods, for
 // autopay to charge (paypal_saving); and whether their processing fees are waived (fees_off), when the page says
@@ -61,6 +66,7 @@ export interface ToPay {
   currency: string;
   owed: number;
   invoices: Owing[];
+  not_online: string[];
   methods: PayWay[];
   card_fee: CardFee;
   paypal_fee: CardFee;

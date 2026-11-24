@@ -153,7 +153,9 @@ const found = computed(() => (overview.value?.open ?? []).filter((inv) => finds(
 // What Pay all pays: everything owed that can be paid online, in the customer's currency.
 const payAll = computed(() => {
   const o = account.offer;
-  return account.payable && o ? t("portalInvoices.payAll", { amount: money(o.owed, o.currency, locale.value) }) : "";
+  return account.payable && o
+    ? t("portalInvoices.payAll", { amount: money(account.owed, o.currency, locale.value) })
+    : "";
 });
 
 // The paid invoices of the year When chose, or of any time, and of those, what the search finds.

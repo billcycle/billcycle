@@ -824,9 +824,10 @@ type note struct{ head, text string }
 // sent), a card's fee said, and PayPal's, and a bank account's none beside
 // either ("Pay online at billing.fjord.example: card (a 3% processing fee is
 // added), PayPal (a 3.5% fee) or bank account (no fee)."); then by check,
-// while the business has an address to send one to. An invoice sent before
-// PayPal was named has no PayPal among its ways, nor PayPal's fee, and says
-// what it said then.
+// while the business has an address to send one to, and staff did not turn
+// that off for the invoice (models.SentPaying.OnlineOnly). An invoice sent
+// before PayPal was named has no PayPal among its ways, nor PayPal's fee, and
+// says what it said then.
 func (d *doc) paying() (note, bool) {
 	var said []string
 	if p := d.online; p != nil && len(p.Methods) > 0 {
@@ -847,7 +848,7 @@ func (d *doc) paying() (note, bool) {
 		}
 		said = append(said, d.w.t("sheet.payOnline", "site", p.Site, "ways", d.w.or(ways)))
 	}
-	if b := d.business; b.Address != "" {
+	if b := d.business; b.Address != "" && (len(said) == 0 || !d.online.OnlineOnly) {
 		name := b.LegalName
 		if name == "" {
 			name = b.Name

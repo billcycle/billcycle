@@ -317,7 +317,7 @@ describe("the customer's invoices", () => {
   });
 
   it("offers Pay all, saying what can be paid online, and Pay on each invoice that can be", async () => {
-    usePortalAccountStore().offer = { ...offered, owed: 233730, invoices: [offered.invoices[0]!] };
+    usePortalAccountStore().offer = { ...offered, invoices: [offered.invoices[0]!] };
     await open(owing);
     const w = wrapper!;
     const all = w.get(".card-header .bc-acts a");

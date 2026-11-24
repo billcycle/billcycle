@@ -132,6 +132,18 @@ type Invoice struct {
 	// in them: turned off on the draft, and kept once it is sent, when it
 	// keeps the invoice from being sent under the rule at all.
 	LateFeesOff bool `gorm:"column:late_fees_off;not null;default:false"`
+	// WaysOff are the ways to pay the invoice does not take though Settings ›
+	// Payments offers them, some of InvoiceWays in that order, with commas
+	// between them; "" when it takes every way offered. They are turned off
+	// on the draft, and kept once it is sent. They are what is turned off
+	// for the reason Customer.RemindersOff is, so that a way Settings
+	// offers later is taken by the invoices nobody turned it off for. Read
+	// by Takes, and written by TurnOff.
+	WaysOff string `gorm:"column:ways_off;size:100;not null;default:''"`
+	// PartsOff has the invoice paid online all at once, though Settings ›
+	// Payments lets customers pay a part: turned off on the draft, and kept
+	// once it is sent. Staff can record a payment of a part all the same.
+	PartsOff bool `gorm:"column:parts_off;not null;default:false"`
 	// AmountClearing is what bank payments still clearing bring to Total, in
 	// minor units of Currency: left out of what can be paid (Payable) while
 	// they clear, so the invoice is not asked for it twice, and moved into
@@ -340,6 +352,43 @@ func (i *Invoice) RemindersTo(members []Member) []string {
 	return out
 }
 
+// WayByHand is, among the ways to pay an invoice can turn off (WaysOff), a
+// check or a bank transfer, whose money BillCycle does not take itself: staff
+// record it. Turned off, the invoice says nothing of paying by check, while
+// it can be paid some other way; staff can still record what comes.
+const WayByHand = "by_hand"
+
+// InvoiceWays are the ways to pay an invoice can turn off (Invoice.WaysOff),
+// in the order every page lists them: those taken online, then WayByHand.
+var InvoiceWays = []string{MethodCard, MethodPayPal, MethodBankAccount, WayByHand}
+
+// Takes reports whether the invoice can be paid by way, one of InvoiceWays,
+// as far as it goes itself: whether Settings › Payments offers the way, and
+// its provider takes payments, is for the payments to say.
+func (i *Invoice) Takes(way string) bool { return !slices.Contains(i.TurnedOff(), way) }
+
+// TurnedOff are the ways to pay turned off for the invoice, in InvoiceWays'
+// order; an empty list, never nil, when none is.
+func (i *Invoice) TurnedOff() []string {
+	if i.WaysOff == "" {
+		return []string{}
+	}
+	return strings.Split(i.WaysOff, ",")
+}
+
+// TurnOff has the invoice take none of ways, and every other. Each is kept
+// once, in InvoiceWays' order, so that the same ways are always kept as the
+// same words; one that is none of InvoiceWays is not kept.
+func (i *Invoice) TurnOff(ways []string) {
+	off := []string{}
+	for _, w := range InvoiceWays {
+		if slices.Contains(ways, w) {
+			off = append(off, w)
+		}
+	}
+	i.WaysOff = strings.Join(off, ",")
+}
+
 // SentAs is what a sent invoice said beside its lines: who it was from, who
 // it was to, and how it was laid out. It is kept with the invoice when it is
 // sent, so that a change to the business, the customer or the settings
@@ -394,7 +443,9 @@ func (a *SentAs) HeadedWith() uint64 {
 //
 // PayPal's fee is kept in this JSON rather than in columns of its own, so
 // that an invoice sent before PayPal could be named, which has no PayPal
-// among its ways and no PayPal fee, keeps saying what it said.
+// among its ways and no PayPal fee, keeps saying what it said. OnlineOnly, kept
+// so too, is whether it said these ways alone, and nothing of paying by check,
+// which staff had turned off for it (WayByHand).
 type SentPaying struct {
 	Site           string   `json:"site"`
 	Methods        []string `json:"methods"`
@@ -402,6 +453,7 @@ type SentPaying struct {
 	FeeFixed       int64    `json:"fee_fixed"`
 	PayPalFeeRate  int      `json:"paypal_fee_rate,omitempty"`
 	PayPalFeeFixed int64    `json:"paypal_fee_fixed,omitempty"`
+	OnlineOnly     bool     `json:"online_only,omitempty"`
 }
 
 // SentBusiness is who a sent invoice was from, as Settings › General had it,

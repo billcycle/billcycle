@@ -295,7 +295,7 @@ const oneSignIn = computed(() => {
 const payAll = computed(() => {
   const o = account.offer;
   return paying.value && account.payable && o
-    ? t("portalHome.payAll", { amount: words.amount(o.owed, o.currency) })
+    ? t("portalHome.payAll", { amount: words.amount(account.owed, o.currency) })
     : "";
 });
 

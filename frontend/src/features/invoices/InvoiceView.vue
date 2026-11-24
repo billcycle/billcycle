@@ -255,8 +255,8 @@ async function recorded(p: Payment): Promise<void> {
 // provider that keeps them takes payments, by name when there is one ("Charge Visa ••4242", "Charge PayPal"), and
 // charged in a window over the invoice for what it still asks for: its balance, less what bank payments still clearing
 // bring it, which is not asked for again. The ways a saved one may be charged by include PayPal only while PayPal takes
-// payments. Not read, nothing is offered, and a payment can be recorded all the same. A read of an invoice paid
-// meanwhile is let go.
+// payments, and never one turned off for the invoice, which the server would refuse. Not read, nothing is offered, and a
+// payment can be recorded all the same. A read of an invoice paid meanwhile is let go.
 const kept = ref<Kept | null>(null);
 let reads = 0;
 watch(
@@ -282,7 +282,13 @@ const payable = computed(() => Math.max((inv.value?.balance ?? 0) - (inv.value?.
 const chargeable = computed<KeptMethod[]>(() => {
   const k = kept.value;
   return k && payable.value > 0
-    ? k.saved.filter((m) => (k.ready || m.method === "paypal") && k.methods.some((w) => w === m.method) && !expired(m))
+    ? k.saved.filter(
+        (m) =>
+          (k.ready || m.method === "paypal") &&
+          k.methods.some((w) => w === m.method) &&
+          !inv.value!.ways_off.includes(m.method) &&
+          !expired(m),
+      )
     : [];
 });
 const onlyChargeable = computed(() => (chargeable.value.length === 1 ? chargeable.value[0]! : null));

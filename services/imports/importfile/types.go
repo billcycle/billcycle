@@ -269,6 +269,8 @@ type Invoice struct {
 	VoidReason   string   `json:"void_reason,omitempty" import:"text 1000"`
 	RemindersOff bool     `json:"reminders_off,omitempty" import:"bool"`
 	LateFeesOff  bool     `json:"late_fees_off,omitempty" import:"bool"`
+	WaysOff      []string `json:"ways_off,omitempty" import:"list of text"`
+	PartsOff     bool     `json:"parts_off,omitempty" import:"bool"`
 	CreatedBy    string   `json:"created_by,omitempty" import:"user"`
 	CreatedAt    string   `json:"created_at,omitempty" import:"instant"`
 	Subscription string   `json:"subscription,omitempty" import:"ref(subscriptions)"`

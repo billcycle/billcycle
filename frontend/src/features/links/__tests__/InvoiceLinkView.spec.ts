@@ -176,6 +176,7 @@ describe("an invoice opened from its email", () => {
       fee_fixed: 0,
       paypal_fee_percent: 0,
       paypal_fee_fixed: 0,
+      online_only: false,
     };
     await open({ [`GET ${LINK}`]: linked({ sent_as: { ...sent.sent_as, paying } }) });
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
@@ -266,6 +267,12 @@ describe("an invoice opened from its email", () => {
 
   it("says nothing of the ways while a card alone costs nothing more", async () => {
     await open({ [`GET ${LINK}`]: linked({ pay: { ...offer, card_fee: { percent: 0, fixed: 0, wording: "" } } }) });
+    expect(box().find("p.mt-3").exists()).toBe(false);
+  });
+
+  it("says nothing of a card's fee for an invoice that takes no card", async () => {
+    await open({ [`GET ${LINK}`]: linked({ pay: { ...offer, methods: ["bank_account"] } }) });
+    expect(box().get(".d-grid > .btn").text()).toBe("Pay $1,038.69");
     expect(box().find("p.mt-3").exists()).toBe(false);
   });
 

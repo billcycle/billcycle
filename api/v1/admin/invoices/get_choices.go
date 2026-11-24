@@ -49,6 +49,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 		Paying:        sheet.NewPaying(ch.Paying),
 		BankCurrency:  ch.BankCurrency,
 		PayPalRefuses: ch.PayPalRefuses,
+		Least:         ch.Least,
 		Customers:     customersOf(billable),
 		LateFee:       sheet.NewLateFeeRule(ch.LateFee),
 	})

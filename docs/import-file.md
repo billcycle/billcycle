@@ -456,6 +456,8 @@ draft BillCycle adds it to does.
 | `void_reason` | text 1000 | no | why: given on a void invoice alone |
 | `reminders_off` | bool | no | it is never reminded |
 | `late_fees_off` | bool | no | it never takes a late fee |
+| `ways_off` | list of text | no | the ways to pay turned off for it, some of `card`, `paypal`, `bank_account` and `by_hand` (a check or a bank transfer); every other way Settings › Payments offers pays it |
+| `parts_off` | bool | no | it is paid online all at once, though Settings › Payments lets customers pay a part |
 | `created_by` | user | no | who made it; the importing Admin if left out |
 | `created_at` | instant | no | when it was made; the moment of the import if left out |
 | `subscription` | ref(subscriptions) | no | the subscription whose run made it, as above; given with `run_on` |

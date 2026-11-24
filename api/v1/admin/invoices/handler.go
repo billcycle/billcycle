@@ -102,6 +102,14 @@ type invoiceRequest struct {
 	// fees; left out of the body, a draft's stays as it is and a new one
 	// takes them.
 	LateFees *bool `json:"late_fees"`
+	// WaysOff are the ways to pay it does not take, some of "card",
+	// "paypal", "bank_account" and "by_hand", a check or a bank transfer;
+	// left out of the body, a draft's stay as they are and a new one takes
+	// every way offered. One that is offered stays on.
+	WaysOff []string `json:"ways_off"`
+	// Parts lets it be paid online in parts while Settings › Payments does;
+	// left out of the body, a draft's stays as it is and a new one's may be.
+	Parts *bool `json:"parts"`
 	// Fields are what the draft holds in the business's own fields on
 	// invoices, by variable; a field left out keeps what it holds, and ""
 	// or [] empties it.
@@ -118,7 +126,8 @@ func (r invoiceRequest) input() invsvc.Input {
 	return invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
 		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: lines,
-		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees, Fields: r.Fields,
+		Reminders: r.Reminders, Autopay: r.Autopay, LateFees: r.LateFees, WaysOff: r.WaysOff, Parts: r.Parts,
+		Fields: r.Fields,
 	}
 }
 
@@ -244,6 +253,10 @@ type draftResponse struct {
 	Autopay      bool    `json:"autopay"`
 	Subscription *uint64 `json:"subscription"`
 	LateFees     bool    `json:"late_fees"`
+	// WaysOff are the ways to pay turned off for it, an empty list for none,
+	// and Parts is false for one that is paid online all at once.
+	WaysOff []string `json:"ways_off"`
+	Parts   bool     `json:"parts"`
 	// HeldBy is "" for a draft no quote holds.
 	HeldBy string `json:"held_by"`
 	// Deposit is the deposit it takes off, as it bills the rest of a quote,
@@ -293,7 +306,8 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
-		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, HeldBy: d.HeldBy,
+		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, WaysOff: inv.TurnedOff(), Parts: !inv.PartsOff,
+		HeldBy:  d.HeldBy,
 		Deposit: sheet.NewDeposit(inv, d.DepositNumber), Fields: d.Fields, Project: newWorkResponse(d),
 	}
 }
@@ -398,10 +412,14 @@ type choicesResponse struct {
 	// other, as the server does once it is sent. PayPalRefuses are the
 	// currencies PayPal is not offered for, which it leaves PayPal out of
 	// likewise.
-	BankCurrency  string             `json:"bank_currency"`
-	PayPalRefuses []string           `json:"paypal_refuses"`
-	Customers     []customerResponse `json:"customers"`
-	LateFee       *sheet.LateFeeRule `json:"late_fee"`
+	BankCurrency  string   `json:"bank_currency"`
+	PayPalRefuses []string `json:"paypal_refuses"`
+	// Least is the smallest part of an invoice a customer may pay online, in
+	// minor units, and 0 while part payments are off, when a draft has none
+	// to turn off.
+	Least     int64              `json:"least"`
+	Customers []customerResponse `json:"customers"`
+	LateFee   *sheet.LateFeeRule `json:"late_fee"`
 }
 
 // emailRequest is the send window: the addresses the email goes to, its
@@ -554,6 +572,9 @@ type sentResponse struct {
 	// Deposit is the deposit it takes off, as it bills the rest of a quote,
 	// which Total is less; null when it takes none.
 	Deposit *sheet.Deposit `json:"deposit"`
+	// WaysOff are the ways to pay turned off for it on its draft
+	// (models.Invoice.WaysOff), by which staff cannot charge it either.
+	WaysOff []string `json:"ways_off"`
 }
 
 // paidByResponse is a payment towards an invoice as the invoice's Payments
@@ -643,7 +664,7 @@ func newSentResponse(ctx context.Context, s *invsvc.Sent, today string, logos sh
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.ReceiptsTo, HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState, LateFees: sheet.LateFees(s.Fees),
 		Deposit: sheet.NewDeposit(inv, s.Deposit), PaymentFields: make([]askedResponse, 0, len(s.PaymentFields)),
-		ReminderTo: s.RemindersTo,
+		ReminderTo: s.RemindersTo, WaysOff: inv.TurnedOff(),
 	}
 	for _, f := range s.PaymentFields {
 		out.PaymentFields = append(out.PaymentFields, askedResponse{

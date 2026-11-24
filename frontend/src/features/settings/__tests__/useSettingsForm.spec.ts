@@ -65,6 +65,7 @@ const settings: Settings = {
     fee_fixed: 0,
     paypal_fee_percent: 0,
     paypal_fee_fixed: 0,
+    online_only: false,
   },
   expiring: [
     {

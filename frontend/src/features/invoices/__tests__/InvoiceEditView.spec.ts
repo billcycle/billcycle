@@ -611,6 +611,8 @@ describe("a new invoice", () => {
       reminders: true,
       late_fees: true,
       autopay: false,
+      ways_off: [],
+      parts: true,
       lines: [
         {
           kind: "item",
@@ -2133,6 +2135,139 @@ describe("the editor's Autopay card", () => {
       "In English and US dollars, as set for Harbor & Pine Dental",
       "Takes the number INV-2026-0004",
     ]);
+  });
+});
+
+describe("the editor's How they can pay", () => {
+  const paying = {
+    site: "billing.fjordworks.example",
+    methods: ["card", "paypal", "bank_account"],
+    fee_percent: 3,
+    fee_fixed: 0,
+    paypal_fee_percent: 3.5,
+    paypal_fee_fixed: 0,
+    online_only: false,
+  };
+  const offering = { "GET /admin/invoices/choices": { ...choices, paying, least: 5000 }, [WORK]: draftWorked };
+  const card = () => wrapper!.find('[data-test="how-they-pay"]');
+  const labels = () =>
+    card()
+      .findAll(".form-check-label")
+      .map((l) => l.text());
+  const note = () => wrapper!.get(".bc-sheet-notes > div").text();
+  const ready = () =>
+    wrapper!
+      .findAll(".col-xl-4 .card")
+      .find((c) => c.get("h2").text() === "Ready to send")!
+      .findAll("li")
+      .map((li) => li.text());
+  const show = async (tab: "Edit" | "Preview") => {
+    await wrapper!
+      .findAll("button, a")
+      .find((b) => b.text() === tab)!
+      .trigger("click");
+    await settle();
+  };
+
+  it("stands over Autopay with every way on, and keeps the ways and the part payments turned off", async () => {
+    await open("/invoices/drafts/4", {
+      ...offering,
+      [`PUT ${DRAFT}`]: { ...draft, ways_off: ["card", "by_hand"], parts: false },
+    });
+    expect(wrapper!.findAll(".col-lg-5 .card h2").map((h) => h.text())).toEqual([
+      "How they can pay",
+      "Autopay",
+      "Reminders",
+    ]);
+    expect(labels()).toEqual([
+      "Card, with the 3% fee",
+      "PayPal, with the 3.5% fee",
+      "US bank account, no fee",
+      "Check or bank transfer, recorded by staff",
+      "Allow part payments, at least $50.00",
+    ]);
+    await field("Card, with the 3% fee").setValue(false);
+    await field("Check or bank transfer, recorded by staff").setValue(false);
+    await field("Allow part payments, at least $50.00").setValue(false);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ ways_off: ["card", "by_hand"], parts: false });
+    expect((field("Card, with the 3% fee").element as HTMLInputElement).checked).toBe(false);
+  });
+
+  it("opens with what the draft turned off, and previews the invoice paid by the ways left alone", async () => {
+    await open("/invoices/drafts/4", {
+      ...offering,
+      [`GET ${DRAFT}`]: { ...draft, ways_off: ["paypal"], parts: false },
+    });
+    expect((field("PayPal, with the 3.5% fee").element as HTMLInputElement).checked).toBe(false);
+    expect((field("Allow part payments, at least $50.00").element as HTMLInputElement).checked).toBe(false);
+    await show("Preview");
+    expect(note()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added) or bank account (no fee). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
+    await show("Edit");
+    await field("Card, with the 3% fee").setValue(false);
+    await field("Check or bank transfer, recorded by staff").setValue(false);
+    await show("Preview");
+    expect(note()).toBe("PayingPay online at billing.fjordworks.example: bank account (no fee).");
+  });
+
+  it("says how to pay by check once every way online is off, whatever is ticked, and checks it", async () => {
+    await open("/invoices/drafts/4?view=preview", {
+      ...offering,
+      [`GET ${DRAFT}`]: { ...draft, ways_off: ["card", "paypal", "bank_account"] },
+    });
+    expect(note()).toBe("PayingChecks to Fjord Works LLC, at the address above.");
+    expect(ready()).toContain("Paid by check or bank transfer");
+    // While nothing is taken online there is nothing to turn off, and the checks say nothing of paying.
+    wrapper!.unmount();
+    await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked });
+    expect(card().exists()).toBe(false);
+    expect(ready()).not.toContain("Paid by check or bank transfer");
+  });
+
+  it("offers the ways an invoice in the customer's currency can be paid by", async () => {
+    await open("/invoices/drafts/4", {
+      ...offering,
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, currency: "HUF", fees: false },
+    });
+    // Neither a bank account nor PayPal pays in forints, and the customer pays no fees.
+    expect(labels().slice(0, 2)).toEqual(["Card", "Check or bank transfer, recorded by staff"]);
+  });
+
+  it("says what the server refused of the ways, until one is turned on or off", async () => {
+    await open("/invoices/drafts/4", {
+      ...offering,
+      [`PUT ${DRAFT}`]: refused("Leave at least one way to pay it.", "ways_off"),
+    });
+    await saveButton().trigger("click");
+    await settle();
+    expect(card().get('[role="alert"]').text()).toBe("Leave at least one way to pay it.");
+    await field("Card, with the 3% fee").setValue(false);
+    expect(card().find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it("says autopay will not charge an invoice that does not take what autopay charges, with no tick", async () => {
+    await open("/invoices/drafts/4", {
+      ...offering,
+      "GET /admin/payments/autopay/harbor-pine-dental": staffAutopay(),
+      [`GET ${DRAFT}`]: { ...draft, autopay: true },
+    });
+    const autopay = () => wrapper!.get('[data-test="autopay-card"]');
+    expect(autopay().find("input").exists()).toBe(true);
+    await field("Card, with the 3% fee").setValue(false);
+    expect(autopay().find("input").exists()).toBe(false);
+    expect(autopay().text()).toContain(
+      "This invoice isn’t paid by card, so autopay doesn’t charge it: Harbor & Pine Dental pays it themselves.",
+    );
+    await show("Preview");
+    expect(ready()).toContain("Not charged by autopay");
+    // The tick is as it was once the way is on again.
+    await show("Edit");
+    await field("Card, with the 3% fee").setValue(true);
+    expect((autopay().get("input").element as HTMLInputElement).checked).toBe(true);
   });
 });
 

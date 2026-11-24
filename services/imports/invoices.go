@@ -116,9 +116,15 @@ func (w *work) checkInvoices() {
 			TermsText: strings.TrimSpace(f.TermsText), CreatedBy: w.user(f.CreatedBy).name,
 			CreatedAt: instant(f.CreatedAt, w.now), UpdatedAt: w.now, SentAt: instantOrNil(f.SentAt),
 			VoidedAt: instantOrNil(f.VoidedAt), VoidReason: strings.TrimSpace(f.VoidReason),
-			RemindersOff: f.RemindersOff, LateFeesOff: f.LateFeesOff,
+			RemindersOff: f.RemindersOff, LateFeesOff: f.LateFeesOff, PartsOff: f.PartsOff,
 		}}
 		r := &inv.row
+		for _, way := range f.WaysOff {
+			if !slices.Contains(models.InvoiceWays, way) {
+				bad("ways_off has %q, and the ways to pay are %s.", way, strings.Join(models.InvoiceWays, ", "))
+			}
+		}
+		r.TurnOff(f.WaysOff)
 		if p, ok := w.batch.Paid[f.ID]; ok {
 			inv.paid, inv.credit, inv.noted, inv.lastIn = p.Amount, p.Credit, p.Noted, p.On
 		}
@@ -657,7 +663,7 @@ func (w *work) writeInvoices(ctx context.Context, tx *gorm.DB) error {
 		if inv.row.Status != models.InvoiceDraft {
 			// What it says is frozen once it is written, as its custom
 			// fields are read by its ID.
-			as, err := w.s.uses.Invoices.SentAsFor(ctx, tx, inv.customer.row, inv.row.Currency, inv.row.ID)
+			as, err := w.s.uses.Invoices.SentAsFor(ctx, tx, inv.customer.row, inv.row)
 			if err != nil {
 				return err
 			}

@@ -110,11 +110,13 @@ func (s *Service) AutopayMethods(ctx context.Context, cs ...models.Customer) (ma
 // AutopayStands has invs, invoices read through q for a page to show, an
 // email to tell of or a reminder to go by, say where autopay stands with
 // each now. One autopay waits to charge, or is trying again, and will not, as
-// it charges its customer nothing now (AutopayMethodsIn) or staff took the
-// subscription that made it off autopay (takenOff), reads as one it stopped
-// charging (models.AutopayStopped), to be paid by hand, as autopay will find
-// it on its day (claimCharge). Each is read with the ids of its customer and
-// of its subscription, as those are what say so.
+// it charges its customer nothing now (AutopayMethodsIn), staff took the
+// subscription that made it off autopay (takenOff), or the invoice does not
+// take the way the method pays (models.Invoice.Takes), reads as one it
+// stopped charging (models.AutopayStopped), to be paid by hand, as autopay
+// will find it on its day (claimCharge). Each is read with the ids of its
+// customer and of its subscription, and the ways turned off for it, as those
+// are what say so.
 //
 // Only what was read is changed, and it must not be saved. The invoice keeps
 // its state until its day, so that autopay pays it after all once Settings
@@ -147,8 +149,8 @@ func (s *Service) AutopayStands(ctx context.Context, q *gorm.DB, invs ...*models
 		return err
 	}
 	for _, inv := range invs {
-		_, on := methods[inv.CustomerID]
-		if inv.AutopayTrying() && (!on || (inv.SubscriptionID != nil && off[*inv.SubscriptionID])) {
+		m, on := methods[inv.CustomerID]
+		if inv.AutopayTrying() && (!on || !inv.Takes(m.Kind) || (inv.SubscriptionID != nil && off[*inv.SubscriptionID])) {
 			inv.AutopayState = models.AutopayStopped
 		}
 	}

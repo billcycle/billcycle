@@ -125,7 +125,7 @@ func (s *Service) feesDue(ctx context.Context, today string) ([]uint64, error) {
 		Where("archived_at IS NULL AND late_fees_off = ?", false)
 	var overdue []models.Invoice
 	if err := s.db.WithContext(ctx).
-		Select("id", "customer_id", "subscription_id", "status", "due_on", "sent_as", "autopay_state").
+		Select("id", "customer_id", "subscription_id", "status", "due_on", "sent_as", "autopay_state", "ways_off").
 		Where("status = ? AND late_fees_off = ? AND due_on < ? AND amount_clearing = ? AND autopay_state <> ?",
 			models.InvoiceDue, false, today, 0, models.AutopayUncollectible).
 		Where("customer_id IN (?)", listed).Order("due_on, id").Find(&overdue).Error; err != nil {

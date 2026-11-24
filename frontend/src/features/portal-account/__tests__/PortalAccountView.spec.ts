@@ -744,7 +744,6 @@ describe("language and currency", () => {
     const offer = (ready: boolean, methods: string[]): PayOffer => ({
       ready,
       currency: "USD",
-      owed: 0,
       invoices: [],
       methods,
       card_fee: { percent: 0, fixed: 0 },

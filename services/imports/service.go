@@ -41,7 +41,7 @@ type Settings interface {
 // open invoices come to, which the totals are checked against; each
 // through the import's transaction.
 type Invoices interface {
-	SentAsFor(ctx context.Context, tx *gorm.DB, c models.Customer, currency string, id uint64) (*models.SentAs, error)
+	SentAsFor(ctx context.Context, tx *gorm.DB, c models.Customer, inv models.Invoice) (*models.SentAs, error)
 	OutstandingIn(ctx context.Context, q *gorm.DB) ([]invoices.Owed, error)
 }
 

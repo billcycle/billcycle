@@ -70,6 +70,37 @@ describe("where the signed-in customer stands", () => {
     expect(account.payable).toBe(false);
   });
 
+  it("offers each invoice by the ways it takes that take payments now, and in part only while it may be", async () => {
+    const account = usePortalAccountStore();
+    const [first, second] = offered.invoices;
+    const offer = {
+      ...offered,
+      methods: ["card", "paypal"],
+      least: 5000,
+      invoices: [
+        { ...first!, methods: ["paypal"], parts: false },
+        { ...second!, methods: ["card"] },
+      ],
+    };
+    answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": offer });
+    await account.load();
+    expect(account.toPay.map((i) => i.number)).toEqual(["INV-2026-0406", "INV-2026-0435"]);
+    expect(account.owed).toBe(429480);
+    expect(account.waysFor("INV-2026-0406")).toEqual(["paypal"]);
+    expect(account.waysFor("INV-2026-0435")).toEqual(["card"]);
+    expect(account.waysFor("INV-2026-0388")).toEqual([]);
+    expect(account.leastFor("INV-2026-0406")).toBe(0);
+    expect(account.leastFor("INV-2026-0435")).toBe(5000);
+    expect(account.leastFor("INV-2026-0388")).toBe(0);
+    // While the card provider takes no payments, the one paid by card alone is not to pay online, nor in the sum.
+    answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": { ...offer, ready: false } });
+    await account.load();
+    expect(account.toPay.map((i) => i.number)).toEqual(["INV-2026-0406"]);
+    expect(account.owed).toBe(233730);
+    expect(account.payable).toBe(true);
+    expect(account.payableInvoice("INV-2026-0435")).toBe(false);
+  });
+
   it("offers no Pay when the server cannot say what can be paid online, though it says where the customer stands", async () => {
     const account = usePortalAccountStore();
     answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": offered });
