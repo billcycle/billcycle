@@ -108,3 +108,9 @@ export function invoicePDFShown(number: string): string {
 export function statementPDF(): string {
   return apiURL("/portal/statement");
 }
+
+// sentStatementShown is the address of the statement with id as it was emailed to the customer, as its PDF, that the
+// browser opens in its own viewer.
+export function sentStatementShown(id: number): string {
+  return apiURL(`/portal/statements/${id}`);
+}

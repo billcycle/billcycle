@@ -143,6 +143,8 @@ export interface Message {
   invoice: { number: string; status: string } | null;
   credit_note: { number: string } | null;
   quote: { number: string } | null;
+  // The statement it carried, by its ID and its customer's slug, which its PDF is at; null when it carried none.
+  statement: { id: number; customer: string } | null;
   // Whether a link in it was not kept, so that its button leads nowhere here.
   hidden: boolean;
   html: string;

@@ -617,8 +617,8 @@ describe("an entry in words", () => {
     ],
     [
       "an email template reset, with a kind and a language these words do not know named by themselves",
-      entry(1, "settings.template_reset", { details: { template: "statement", language: "fr" } }),
-      "reset the email template “statement” in fr to BillCycle's own",
+      entry(1, "settings.template_reset", { details: { template: "postcard", language: "fr" } }),
+      "reset the email template “postcard” in fr to BillCycle's own",
       "",
     ],
     [

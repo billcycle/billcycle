@@ -53,7 +53,7 @@ export interface OtherPerson {
 
 // PortalMessage is an email as it landed (messageResponse): who it was from and to, its subject and when, what it said
 // written again, whether a link in it was left out of what was kept (hidden), the invoice it carried while the portal
-// shows that invoice, and the quote it carried.
+// shows that invoice, the quote it carried, and the statement, by the ID its PDF is kept under.
 export interface PortalMessage {
   id: number;
   template: string;
@@ -68,6 +68,7 @@ export interface PortalMessage {
   html: string;
   invoice: { number: string } | null;
   quote: { number: string } | null;
+  statement: { id: number } | null;
 }
 
 export function getEmails(signal?: AbortSignal): Promise<PortalEmails> {

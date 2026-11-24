@@ -8559,6 +8559,7 @@ export const en = {
         next: "the next quote approved",
       },
       credit_note: { name: "Credit note", when: "When a credit note is issued", next: "the next credit note" },
+      statement: { name: "Statement", when: "When staff send one", next: "the next statement" },
       portal_invite: {
         name: "Portal invitation",
         when: "When a customer or a person is added",
@@ -9074,6 +9075,7 @@ export const en = {
       autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
       credit_note: "Credit note",
+      statement: "Statement",
       reminder: "Reminder",
       overdue: "Overdue reminder",
       late_fee: "Late fee",
@@ -9155,6 +9157,7 @@ export const en = {
       autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
       credit_note: "A credit note could not be delivered.",
+      statement: "A statement could not be delivered.",
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
       late_fee: "An email saying a late fee was added could not be delivered.",

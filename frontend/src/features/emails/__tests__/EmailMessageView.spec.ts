@@ -42,6 +42,7 @@ const invoice: Message = {
   invoice: { number: "INV-2026-0042", status: "due" },
   credit_note: null,
   quote: null,
+  statement: null,
   hidden: true,
   html: HTML,
 };
@@ -181,6 +182,27 @@ describe("See the message", () => {
     expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")])).toEqual([
       ["View credit note", null, null],
       ["CN-2026-0007.pdf", "/api/v1/admin/credit-notes/CN-2026-0007/pdf", "_blank"],
+    ]);
+  });
+
+  it("points the statement an email carried at its PDF as it was sent", async () => {
+    const carried =
+      '<!DOCTYPE html><html><body><h1>Your statement from Fjord Works</h1><p><a href="#" data-attachment>' +
+      "Statement-HP-2026-12.pdf</a> · PDF, 1 page</p></body></html>";
+    const statement: Message = {
+      ...invoice,
+      template: "statement",
+      subject: "Your statement, December 8, 2026",
+      invoice: null,
+      statement: { id: 7, customer: "harbor-pine-dental" },
+      hidden: false,
+      html: carried,
+    };
+    const w = await open({ "GET /admin/emails/8/message": statement });
+    expect(head(w).at(-1)).toEqual(["Date", "Wed, Nov 18, 2026, 10:24 AM"]);
+    const links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target")])).toEqual([
+      ["Statement-HP-2026-12.pdf", "/api/v1/admin/customers/harbor-pine-dental/statements/7", "_blank"],
     ]);
   });
 

@@ -54,8 +54,9 @@ const toasts = usePageToasts();
 
 const LIMIT = 50;
 // The kinds of email BillCycle sends, as the Kind filter offers them, in the drawing's order, each with the templates it
-// lists: the invoices include the email carrying a credit note, and the reminders are those before the due date and
-// after it, with the email saying a late fee was added, neither of which the drawn filter has a kind of its own for;
+// lists: the invoices include the emails carrying a credit note or a statement, and the reminders are those before the
+// due date and after it, with the email saying a late fee was added, none of which the drawn filter has a kind of its
+// own for;
 // the receipts include the emails saying a bank payment started, whose receipt follows once it clears, or that the bank
 // returned it; autopay's are those saying it is on, carrying a link to turn it on, or asking for the new card before a
 // saved one runs out, with those of its charges: before one, after a try the bank declined, and asking for another
@@ -66,7 +67,7 @@ const LIMIT = 50;
 // asked for, autopay stopped, a quote's answer, a project's budget 80% used, and a password reset, which the drawn filter
 // has no kind of its own for.
 const KINDS: Record<string, string[]> = {
-  invoice: ["invoice", "credit_note"],
+  invoice: ["invoice", "credit_note", "statement"],
   reminders: ["reminder", "overdue", "late_fee"],
   receipts: ["receipt", "bank_started", "bank_returned"],
   autopay: [

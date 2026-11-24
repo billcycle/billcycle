@@ -17,8 +17,6 @@ import { dayAndTime } from "@/utils/dates";
 // lists them. Each says when it goes, when one last went, and who changed its template in which language, with Edited
 // beside its name while any language is changed; Edit opens its editor. Staff's emails say no Last sent, as drawn: what
 // matters of them is who they go to. A template that no longer works says so, as BillCycle's own goes out in its place.
-//
-// The drawing's Statement waits for statements to be emailed: BillCycle sends none yet, so it has no template.
 const { t } = useI18n();
 const words = useTemplateWords();
 const dayList = useDayList();
