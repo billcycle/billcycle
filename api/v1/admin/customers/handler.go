@@ -515,6 +515,40 @@ func invoicesOwed(sums []invsvc.Owed) []owedResponse {
 	return out
 }
 
+// statementEmailResponse is the email the customer's statement would be sent
+// with now, as the window it is sent from opens: the addresses their invoices
+// go to, its subject and its message as its template writes them, and the
+// days the statement covers, from From, until another is chosen, to Today,
+// each as 2026-12-31.
+type statementEmailResponse struct {
+	To      []string `json:"to"`
+	Subject string   `json:"subject"`
+	Message string   `json:"message"`
+	From    string   `json:"from"`
+	Today   string   `json:"today"`
+}
+
+// statementRequest is that window as it is sent: whom the statement goes to,
+// its email's subject and message, and the day it starts, as 2026-12-31, or
+// the start of last month when it is left out. A refusal names these fields
+// in its details.
+type statementRequest struct {
+	To      []string `json:"to"`
+	Subject string   `json:"subject"`
+	Message string   `json:"message"`
+	From    string   `json:"from"`
+}
+
+// sentStatementResponse is a statement as it was sent: the ID its PDF is
+// kept under, the addresses it went to, and the first and the last day it
+// covers.
+type sentStatementResponse struct {
+	ID    uint64   `json:"id"`
+	To    []string `json:"to"`
+	From  string   `json:"from"`
+	Until string   `json:"until"`
+}
+
 // accountResponse is where a customer stands, for their page: today where
 // the business is, which says what is late; their own currency, which the
 // balance is written in when nothing is owed; what they owe, what of it is

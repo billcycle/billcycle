@@ -14,7 +14,7 @@
 // Package statement is a signed-in customer's statement in the portal: their
 // account as a PDF, as staff would send it them, from the beginning of last
 // month to today. The portal offers no other period, as the drawing offers
-// none.
+// none. A statement staff did send them opens too, as it was sent.
 package statement
 
 import (

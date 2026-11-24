@@ -142,7 +142,7 @@ type sendingResponse struct {
 // messageResponse is an email as it landed: who it was from and to, its
 // subject and when, what it said written again, whether a link in it was
 // left out of what was kept, and the invoice it carried, when the portal
-// shows that invoice.
+// shows that invoice, or the quote or the statement.
 type messageResponse struct {
 	ID          uint64           `json:"id"`
 	Template    string           `json:"template"`
@@ -157,6 +157,23 @@ type messageResponse struct {
 	HTML        string           `json:"html"`
 	Invoice     *invoiceResponse `json:"invoice"`
 	Quote       *quoteResponse   `json:"quote"`
+	// Statement is the statement it carried; null when it carried none.
+	Statement *statementResponse `json:"statement"`
+}
+
+// statementResponse is the statement an email carried, by its ID, which its
+// PDF in the portal is at.
+type statementResponse struct {
+	ID uint64 `json:"id"`
+}
+
+// newStatementResponse is the statement an email carried, unless it carried
+// none.
+func newStatementResponse(a mail.About) *statementResponse {
+	if a.StatementID == 0 {
+		return nil
+	}
+	return &statementResponse{ID: a.StatementID}
 }
 
 // quoteResponse is the quote an email carried, by its number, which its page

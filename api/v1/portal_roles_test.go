@@ -44,6 +44,7 @@ var theRoleTable = []portalRoute{
 	{"GET /api/v1/portal/invoices/:number", portal.SeeInvoices, "owner pays quotes"},
 	{"GET /api/v1/portal/invoices/:number/pdf", portal.SeeInvoices, "owner pays quotes"},
 	{"GET /api/v1/portal/statement", portal.SeeInvoices, "owner pays quotes"},
+	{"GET /api/v1/portal/statements/:id", portal.SeeInvoices, "owner pays quotes"},
 	{"GET /api/v1/portal/credit-notes/:number/pdf", portal.SeeInvoices, "owner pays quotes"},
 	{"GET /api/v1/portal/pay", portal.Pay, "owner pays"},
 	{"POST /api/v1/portal/payments", portal.Pay, "owner pays"},

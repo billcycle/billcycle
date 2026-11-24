@@ -374,6 +374,20 @@ func newCreditNoteResponse(a mail.About) *creditNoteResponse {
 	return &creditNoteResponse{Number: a.CreditNoteNumber}
 }
 
+// statementResponse is the statement an email carried, by its ID and its
+// customer's slug, which its PDF is at.
+type statementResponse struct {
+	ID       uint64 `json:"id"`
+	Customer string `json:"customer"`
+}
+
+func newStatementResponse(a mail.About) *statementResponse {
+	if a.StatementID == 0 {
+		return nil
+	}
+	return &statementResponse{ID: a.StatementID, Customer: a.CustomerSlug}
+}
+
 // newQuoteAbout is the quote an email carried, as a mail says it, a; nil when
 // it carried none.
 func newQuoteAbout(a mail.About) *quoteAbout {
@@ -537,9 +551,11 @@ type messageResponse struct {
 	// CreditNote is the credit note it carried; null when it carried none.
 	CreditNote *creditNoteResponse `json:"credit_note"`
 	// Quote is the quote it carried; null when it carried none.
-	Quote  *quoteAbout `json:"quote"`
-	Hidden bool        `json:"hidden"`
-	HTML   string      `json:"html"`
+	Quote *quoteAbout `json:"quote"`
+	// Statement is the statement it carried; null when it carried none.
+	Statement *statementResponse `json:"statement"`
+	Hidden    bool               `json:"hidden"`
+	HTML      string             `json:"html"`
 }
 
 // resendRequest is the Resend window: the address to send to, and whether
