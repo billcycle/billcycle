@@ -25,9 +25,11 @@ import (
 // or a page served over plain http, cannot set or overwrite.
 const hostPrefix = "__Host-"
 
-// Cookies writes and names the server's cookies.
+// Cookies writes and names the server's cookies: customers', or staff's.
 type Cookies struct {
-	// Secure is set when PUBLIC_URL is https (config.AppConfig.SecureCookies).
+	// Secure is set when the address they are for is https: the public one's
+	// for customers' (config.AppConfig.SecureCookies), and admin's for
+	// staff's (SecureAdminCookies).
 	Secure bool
 }
 
@@ -43,12 +45,12 @@ func (k Cookies) Name(base string) string {
 // Set writes a cookie that lasts maxAge, for the whole site, out of reach of
 // scripts, and sent with no request another site starts.
 //
-// Secure follows the public address rather than being always on: Safari
+// Secure follows the address rather than being always on: Safari
 // refuses a Secure cookie over plain http even on localhost, which would make
 // local development impossible to sign in to. Production must be https, which
 // config enforces, so there it is always set.
 func (k Cookies) Set(c *gin.Context, base, value string, maxAge time.Duration) {
-	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // Secure follows PUBLIC_URL; see above
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // Secure follows the address; see above
 		Name:     k.Name(base),
 		Value:    value,
 		Path:     "/",
@@ -67,7 +69,7 @@ func (k Cookies) Get(c *gin.Context, base string) string {
 
 // Clear removes a cookie.
 func (k Cookies) Clear(c *gin.Context, base string) {
-	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // Secure follows PUBLIC_URL, as in Set
+	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // Secure follows the address, as in Set
 		Name: k.Name(base), Value: "", Path: "/", MaxAge: -1,
 		Secure: k.Secure, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	})

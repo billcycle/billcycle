@@ -379,6 +379,26 @@ func TestViewingWhenTheDatabaseFails(t *testing.T) {
 			t.Fatalf("Authenticate = %v, want sign in", err)
 		}
 	})
+	t.Run("opening a view handed over", func(t *testing.T) {
+		gdb, c := openDB(t), newClock()
+		s := newService(gdb, c, nil)
+		hp := harbor(t, gdb, c)
+		_, by := addViewer(t, gdb, c)
+		v, err := s.HandOver(t.Context(), by, hp.Slug, 0, staffBrowser)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = whileFailing(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "portal_sessions"}, func() error {
+			_, err := s.TakeOver(t.Context(), v.Token)
+			return err
+		})
+		if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), "open the view") {
+			t.Fatalf("TakeOver = %v, want the failure to open the view", err)
+		}
+		if _, err := s.TakeOver(t.Context(), v.Token); err != nil {
+			t.Fatalf("tried again: %v", err)
+		}
+	})
 }
 
 // Signing out of a view says it was one while it ran, so that the browser
@@ -413,5 +433,82 @@ func TestSigningOutOfAView(t *testing.T) {
 	}
 	if _, err := s.Authenticate(t.Context(), own.Token); err != nil {
 		t.Fatalf("the contact's own session: %v", err)
+	}
+}
+
+// A view handed over is opened at the portal's own address with the ticket
+// admin gave the browser: once, within a minute, for a token of its own. The
+// ticket opens nothing else, before or after, and the view ends an hour after
+// it was started, however late in its minute it was opened.
+func TestAViewHandedOver(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c, nil)
+	hp := harbor(t, gdb, c)
+	alex, by := addViewer(t, gdb, c)
+	started := c.now()
+	v, err := s.HandOver(t.Context(), by, hp.Slug, 0, staffBrowser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := lastEntry(t, gdb); e.Action != ActionViewed || e.ActorName != "Alex Rivera" {
+		t.Fatalf("the entry %+v", e)
+	}
+	ticket := v.Token
+	if _, err := s.Authenticate(t.Context(), ticket); codeOf(err) != apierr.CodeUnauthorized {
+		t.Fatalf("the ticket as a session's token: %v, want sign in", err)
+	}
+
+	c.advance(HandOverFor - time.Second)
+	token, err := s.TakeOver(t.Context(), ticket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token == "" || token == ticket {
+		t.Fatal("the view was opened with the ticket for its token")
+	}
+	p, err := s.Authenticate(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Viewing() || *p.Session.ViewerID != alex.ID || p.Customer.ID != hp.ID || !p.Session.ExpiresAt.Equal(started.Add(ViewFor)) {
+		t.Fatalf("opened %+v", p)
+	}
+	if _, err := s.TakeOver(t.Context(), ticket); codeOf(err) != apierr.CodeViewExpired {
+		t.Fatalf("the ticket used again: %v, want refused", err)
+	}
+	if rows := sessionsOf(t, gdb, hp.ID); len(rows) != 1 {
+		t.Fatalf("the views %+v, want one", rows)
+	}
+}
+
+// Nothing else opens a view: no ticket a minute old, none at all, no token of
+// a view already open, and no token of a session of the customer's own.
+func TestWhatOpensNoView(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	_, by := addViewer(t, gdb, c)
+	own := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
+	open, err := s.View(t.Context(), by, hp.Slug, 0, staffBrowser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	late, err := s.HandOver(t.Context(), by, hp.Slug, 0, staffBrowser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ticket := range map[string]string{"none": "", "an open view's token": open.Token, "a session's token": own.Token} {
+		if _, err := s.TakeOver(t.Context(), ticket); codeOf(err) != apierr.CodeViewExpired {
+			t.Errorf("%s: %v, want refused", name, err)
+		}
+	}
+	c.advance(HandOverFor)
+	if _, err := s.TakeOver(t.Context(), late.Token); codeOf(err) != apierr.CodeViewExpired {
+		t.Errorf("a minute later: %v, want refused", err)
+	}
+	for name, token := range map[string]string{"the open view": open.Token, "the customer's session": own.Token} {
+		if _, err := s.Authenticate(t.Context(), token); err != nil {
+			t.Errorf("%s after: %v", name, err)
+		}
 	}
 }

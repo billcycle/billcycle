@@ -25,6 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/api/ui"
 	adminactivity "github.com/billcycle/billcycle/api/v1/admin/activity"
 	admincounters "github.com/billcycle/billcycle/api/v1/admin/counters"
 	admincreditnotes "github.com/billcycle/billcycle/api/v1/admin/creditnotes"
@@ -112,6 +113,9 @@ import (
 // One struct rather than a parameter list, so adding a service does not change
 // the signature of every level of route registration.
 type Deps struct {
+	// Part is which side of the API to mount: both, unless admin has an
+	// address of its own.
+	Part   Part
 	Config config.Config
 	Log    *slog.Logger
 	DB     *gorm.DB
@@ -203,7 +207,8 @@ type Deps struct {
 // RegisterRoutes mounts every v1 resource on g.
 //
 // The groups are the security model of the whole API, and they are
-// expressed once, here:
+// expressed once: the site's in registerSite, down to on(g, s), and admin's in
+// registerAdmin.
 //
 //	site      no credential at all, outside admin: the site's own pages'
 //	visitor   site, under the portal, reading a portal session if there is
@@ -240,11 +245,32 @@ type Deps struct {
 // Beneath every group, each answer is marked never to be kept, and a browser's
 // request that would change something is refused when another site sent it
 // (middlewares.CrossOrigin).
+//
+// Where admin has an address of its own, each listener mounts its own side
+// alone (Deps.Part): the other's addresses are not there to be asked, rather
+// than refused.
 func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	api := g.Group("", middlewares.NoStore(), middlewares.CrossOrigin())
-	cookies := middlewares.Cookies{Secure: d.Config.App.SecureCookies()}
+	if d.Part.Site() {
+		registerSite(api.Group(""), d)
+	}
+	if d.Part.Admin() {
+		registerAdmin(api.Group("/admin"), d)
+	}
+}
 
-	site := api.Group("")
+// registerSite mounts what the site's pages, the links in emails and the
+// payment providers use, one line per resource package, on the groups it
+// needs.
+func registerSite(site *gin.RouterGroup, d Deps) {
+	cookies := middlewares.Cookies{Secure: d.Config.App.SecureCookies()}
+	// Staff who stop viewing the portal go back to admin: beside the site, or
+	// at its own address.
+	back := ui.AdminPath
+	if d.Config.App.AdminApart() {
+		back = d.Config.App.AdminURL()
+	}
+
 	visitor := site.Group("/portal", middlewares.OptionalCustomer(d.Portal, cookies))
 	customer := site.Group("/portal", middlewares.RequireCustomer(d.Portal, cookies))
 	acting := customer.Group("", middlewares.RefuseViewing())
@@ -257,81 +283,11 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	on := func(g *gin.RouterGroup, s settings.Switch) *gin.RouterGroup {
 		return g.Group("", middlewares.RequireOn(d.Settings, s))
 	}
-	admin := api.Group("/admin")
-	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
-	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
-	signedIn := admin.Group("", middlewares.RequireStaff(d.Staff, cookies))
-	typed := signedIn.Group("", middlewares.RequireTypedCode())
-	ready := typed.Group("", middlewares.RequireChosenPassword())
-	chosen := ready.Group("", middlewares.RequireTwoStep())
-	can := func(p staff.Permission) *gin.RouterGroup {
-		return chosen.Group("", middlewares.RequirePermission(p))
-	}
-	recent := func(p staff.Permission) *gin.RouterGroup {
-		return can(p).Group("", middlewares.RequireRecent(d.Staff))
-	}
 
-	// One line per resource package, on the groups it needs.
-	business.RegisterRoutes(site, public, business.NewHandler(d.Settings, d.Brand, d.Payments, d.Config.App.Version,
-		d.Config.App.PublicSite()))
-	setup.RegisterRoutes(public, unset, setup.NewHandler(d.Staff, d.Status))
-	session.RegisterRoutes(public, signedIn, typed, ready, ready.Group("", middlewares.RequireRecent(d.Staff)),
-		chosen.Group("", middlewares.RequireRecent(d.Staff)), session.NewHandler(d.Staff, cookies))
-	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))
-	adminhome.RegisterRoutes(chosen, adminhome.NewHandler(d.Home))
-	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
-		team.NewHandler(d.Staff))
-	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), recent(staff.BillingSettings),
-		can(staff.PaymentSettings), can(staff.ProviderSettings), can(staff.TeamSettings), can(staff.ServerSettings),
-		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers, d.Connect, d.Payments,
-			d.Invoices, d.Subscriptions, d.Portal, d.Files, d.Brand, d.MailDomain))
-	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
-	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
-	adminimports.RegisterRoutes(can(staff.ServerSettings), recent(staff.ServerSettings),
-		adminimports.NewHandler(d.Imports))
-	adminexports.RegisterRoutes(can(staff.ServerSettings), recent(staff.ServerSettings),
-		adminexports.NewHandler(d.Exports))
-	emailtemplates.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
-		emailtemplates.NewHandler(d.EmailTemplates, d.Staff))
-	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
-		emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions, d.Quotes, d.Payments))
-	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
-		paymentevents.NewHandler(d.Payments, map[string]paymentevents.Webhooks{
-			connect.Stripe: d.Connect, paypal.Name: d.Connect.PayPalHook(),
-		}))
-	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SendInvoices),
-		can(staff.SeeRecords), can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices,
-			d.Portal, d.Subscriptions, d.Payments, cookies))
-	admincustomfields.RegisterRoutes(can(staff.SeeCustomers), can(staff.BillingSettings),
-		admincustomfields.NewHandler(d.CustomFields))
-	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
-	adminreports.RegisterRoutes(can(staff.SeeRecords), adminreports.NewHandler(d.Reports))
-	admintaxes.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.EditCustomers),
-		admintaxes.NewHandler(d.Taxes, d.Reports))
-	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
-		adminproducts.NewHandler(d.Products, d.Subscriptions))
-	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects), can(staff.InvoiceTime),
-		adminprojects.NewHandler(d.Projects, d.Time))
-	admintime.RegisterRoutes(can(staff.LogTime), admintime.NewHandler(d.Time))
-	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
-		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))
-	adminfiles.RegisterRoutes(can(staff.SeeCustomers), adminfiles.NewHandler(d.Files))
-	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
-		can(staff.VoidInvoices), can(staff.Refund), can(staff.InvoiceTime),
-		admininvoices.NewHandler(d.Invoices, d.Counters, d.Brand, d.Projects))
-	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
-		can(staff.ChargeSaved), can(staff.TurnOnAutopay), adminpayments.NewHandler(d.Payments, d.Subscriptions, d.Portal))
-	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
-	adminsubscriptions.RegisterRoutes(can(staff.SeeCustomers), can(staff.SendInvoices),
-		adminsubscriptions.NewHandler(d.Subscriptions))
-	// Issuing a credit note refunded at once is issuing one and refunding
-	// it, so it needs both.
-	admincreditnotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.VoidInvoices), can(staff.SendInvoices),
-		can(staff.Refund), can(staff.VoidInvoices).Group("", middlewares.RequirePermission(staff.Refund)),
-		admincreditnotes.NewHandler(d.CreditNotes))
+	business.RegisterRoutes(site, businessHandler(d))
 	links.RegisterRoutes(site, on(site, settings.SwitchPayFromLink), links.NewHandler(d.Invoices, d.Payments, d.Brand))
 	quotelinks.RegisterRoutes(site, on(site, settings.SwitchApproveFromLink), quotelinks.NewHandler(d.Quotes, d.Brand))
-	portalsession.RegisterRoutes(visitor, customer, acting, portalsession.NewHandler(d.Portal, d.Invoices, cookies))
+	portalsession.RegisterRoutes(visitor, customer, acting, portalsession.NewHandler(d.Portal, d.Invoices, cookies, back))
 	portaloverview.RegisterRoutes(may(portal.SeeInvoices), portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(may(portal.SeeInvoices), portalinvoices.NewHandler(d.Invoices, d.Brand))
 	portalstatement.RegisterRoutes(may(portal.SeeInvoices), portalstatement.NewHandler(d.Invoices))
@@ -366,14 +322,106 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 
-	// The development stand-ins' bank, approval page and dashboards, and the
-	// morning's subscription runs, milestones' drafts and autopay's charges
-	// made when asked, only on a server whose payments they take, which
-	// production refuses. The two are made together, under
-	// BILLING_PROVIDER=dev.
+	// The development stand-ins' bank and approval page, only on a server
+	// whose payments they take, which production refuses. The two are made
+	// together, under BILLING_PROVIDER=dev.
 	if d.DevPay != nil && d.DevPayPal != nil {
-		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), can(staff.SendInvoices),
-			can(staff.ChargeSaved), can(staff.InvoiceTime),
-			dev.NewHandler(d.DevPay, d.DevPayPal, d.Payments, d.Subscriptions, d.Invoices, d.Projects))
+		dev.RegisterSiteRoutes(site, devHandler(d))
 	}
+}
+
+// registerAdmin mounts what admin's pages use, one line per resource package,
+// on the groups it needs.
+func registerAdmin(admin *gin.RouterGroup, d Deps) {
+	cookies := middlewares.Cookies{Secure: d.Config.App.SecureAdminCookies()}
+
+	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
+	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
+	signedIn := admin.Group("", middlewares.RequireStaff(d.Staff, cookies))
+	typed := signedIn.Group("", middlewares.RequireTypedCode())
+	ready := typed.Group("", middlewares.RequireChosenPassword())
+	chosen := ready.Group("", middlewares.RequireTwoStep())
+	can := func(p staff.Permission) *gin.RouterGroup {
+		return chosen.Group("", middlewares.RequirePermission(p))
+	}
+	recent := func(p staff.Permission) *gin.RouterGroup {
+		return can(p).Group("", middlewares.RequireRecent(d.Staff))
+	}
+
+	business.RegisterRoutes(public, businessHandler(d))
+	setup.RegisterRoutes(public, unset, setup.NewHandler(d.Staff, d.Status))
+	session.RegisterRoutes(public, signedIn, typed, ready, ready.Group("", middlewares.RequireRecent(d.Staff)),
+		chosen.Group("", middlewares.RequireRecent(d.Staff)), session.NewHandler(d.Staff, cookies))
+	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))
+	adminhome.RegisterRoutes(chosen, adminhome.NewHandler(d.Home))
+	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
+		team.NewHandler(d.Staff))
+	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), recent(staff.BillingSettings),
+		can(staff.PaymentSettings), can(staff.ProviderSettings), can(staff.TeamSettings), can(staff.ServerSettings),
+		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers, d.Connect, d.Payments,
+			d.Invoices, d.Subscriptions, d.Portal, d.Files, d.Brand, d.MailDomain))
+	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
+	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
+	adminimports.RegisterRoutes(can(staff.ServerSettings), recent(staff.ServerSettings),
+		adminimports.NewHandler(d.Imports))
+	adminexports.RegisterRoutes(can(staff.ServerSettings), recent(staff.ServerSettings),
+		adminexports.NewHandler(d.Exports))
+	emailtemplates.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
+		emailtemplates.NewHandler(d.EmailTemplates, d.Staff))
+	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
+		emails.NewHandler(d.Mail, d.Invoices, d.Subscriptions, d.Quotes, d.Payments))
+	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend),
+		paymentevents.NewHandler(d.Payments, map[string]paymentevents.Webhooks{
+			connect.Stripe: d.Connect, paypal.Name: d.Connect.PayPalHook(),
+		}))
+	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SendInvoices),
+		can(staff.SeeRecords), can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices,
+			d.Portal, d.Subscriptions, d.Payments, middlewares.Cookies{Secure: d.Config.App.SecureCookies()},
+			d.Config.App.AdminApart()))
+	admincustomfields.RegisterRoutes(can(staff.SeeCustomers), can(staff.BillingSettings),
+		admincustomfields.NewHandler(d.CustomFields))
+	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
+	adminreports.RegisterRoutes(can(staff.SeeRecords), adminreports.NewHandler(d.Reports))
+	admintaxes.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.EditCustomers),
+		admintaxes.NewHandler(d.Taxes, d.Reports))
+	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts),
+		adminproducts.NewHandler(d.Products, d.Subscriptions))
+	adminprojects.RegisterRoutes(can(staff.SeeCustomers), can(staff.ManageProjects), can(staff.InvoiceTime),
+		adminprojects.NewHandler(d.Projects, d.Time))
+	admintime.RegisterRoutes(can(staff.LogTime), admintime.NewHandler(d.Time))
+	adminquotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendQuotes),
+		can(staff.SendInvoices), adminquotes.NewHandler(d.Quotes, d.Brand))
+	adminfiles.RegisterRoutes(can(staff.SeeCustomers), adminfiles.NewHandler(d.Files))
+	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
+		can(staff.VoidInvoices), can(staff.Refund), can(staff.InvoiceTime),
+		admininvoices.NewHandler(d.Invoices, d.Counters, d.Brand, d.Projects))
+	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
+		can(staff.ChargeSaved), can(staff.TurnOnAutopay), adminpayments.NewHandler(d.Payments, d.Subscriptions, d.Portal))
+	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
+	adminsubscriptions.RegisterRoutes(can(staff.SeeCustomers), can(staff.SendInvoices),
+		adminsubscriptions.NewHandler(d.Subscriptions))
+	// Issuing a credit note refunded at once is issuing one and refunding
+	// it, so it needs both.
+	admincreditnotes.RegisterRoutes(can(staff.SeeCustomers), can(staff.VoidInvoices), can(staff.SendInvoices),
+		can(staff.Refund), can(staff.VoidInvoices).Group("", middlewares.RequirePermission(staff.Refund)),
+		admincreditnotes.NewHandler(d.CreditNotes))
+
+	// The development stand-ins' dashboards, and the morning's subscription
+	// runs, milestones' drafts and autopay's charges made when asked, only
+	// where the stand-ins take the payments.
+	if d.DevPay != nil && d.DevPayPal != nil {
+		dev.RegisterAdminRoutes(can(staff.ProviderSettings), can(staff.Resend), can(staff.SendInvoices),
+			can(staff.ChargeSaved), can(staff.InvoiceTime), devHandler(d))
+	}
+}
+
+// businessHandler answers the business's public facts, which the site's pages
+// and admin's each ask their own API for.
+func businessHandler(d Deps) *business.Handler {
+	return business.NewHandler(d.Settings, d.Brand, d.Payments, d.Config.App.Version, d.Config.App.PublicSite())
+}
+
+// devHandler answers for the development stand-ins, on both sides.
+func devHandler(d Deps) *dev.Handler {
+	return dev.NewHandler(d.DevPay, d.DevPayPal, d.Payments, d.Subscriptions, d.Invoices, d.Projects)
 }

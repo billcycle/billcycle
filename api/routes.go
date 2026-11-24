@@ -69,8 +69,22 @@ import (
 	"github.com/billcycle/billcycle/services/timekeeping"
 )
 
+// Part is which of BillCycle's two sides a listener serves: both of them at one
+// address, or the site and admin each at its own.
+type Part = v1.Part
+
+// The parts there are.
+const (
+	Both      = v1.Both
+	SiteOnly  = v1.SiteOnly
+	AdminOnly = v1.AdminOnly
+)
+
 // Deps is everything the API needs, constructed in main and passed in.
 type Deps struct {
+	// Part is which side the listener serves, which is both unless admin has
+	// an address of its own.
+	Part     Part
 	Config   config.Config
 	Log      *slog.Logger
 	Metrics  *metrics.Registry
@@ -131,16 +145,20 @@ type Deps struct {
 	DevPayPal *devpaypal.Provider
 }
 
-// RegisterAPI mounts everything that is not the fallback.
+// RegisterAPI mounts everything that is not the fallback. /health and the
+// brand's pictures are on every listener; the metrics, which are the whole
+// server's, are on the site's, where a scraper finds them whether or not admin
+// has an address of its own.
 func RegisterAPI(r *gin.Engine, d Deps) {
 	r.GET("/health", healthHandler(d))
 	r.GET(brand.Path+":name", brandPicture(d.Brand))
 
-	if d.Metrics != nil {
+	if d.Metrics != nil && d.Part.Site() {
 		r.GET("/metrics", metrics.RequireToken(d.Config.Server.MetricsToken), d.Metrics.Handler())
 	}
 
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
+		Part:           d.Part,
 		Config:         d.Config,
 		Log:            d.Log,
 		DB:             d.DB,
@@ -180,13 +198,20 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 // RegisterFallback mounts the web interface, which answers every path the
 // router did not match: admin's pages under /admin, and the site's at every
 // other address, but for the earlier links an import kept, which the site
-// sends on to the links they lead to.
+// sends on to the links they lead to. Where admin has an address of its own,
+// its pages are at the root there, and nowhere on the site.
 //
 // It must be called last: it claims Gin's NoRoute handler, and anything
 // registered afterwards would be unreachable for paths the router does not
 // match.
 func RegisterFallback(r *gin.Engine, d Deps) {
-	pages := ui.Pages{Site: true, AdminBase: ui.AdminPath + "/"}
+	pages := ui.Pages{Site: d.Part.Site()}
+	switch d.Part {
+	case Both:
+		pages.AdminBase = ui.AdminPath + "/"
+	case AdminOnly:
+		pages.AdminBase, pages.SiteURL = "/", d.Config.App.PublicURL
+	}
 	if d.Brand != nil {
 		// The site's page carries the business's look; a nil service would
 		// be an interface that is not nil, which the page would call.

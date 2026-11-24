@@ -66,6 +66,7 @@ func TestConstructorStatusAndCode(t *testing.T) {
 			apierr.CodeSupportCodeWrong},
 		{"support code expired", apierr.SupportCodeExpired("x"), http.StatusGone, apierr.CodeSupportCodeExpired},
 		{"viewing only", apierr.ViewingOnly("x"), http.StatusForbidden, apierr.CodeViewingOnly},
+		{"view expired", apierr.ViewExpired("x"), http.StatusGone, apierr.CodeViewExpired},
 		{"turned off", apierr.TurnedOff("x"), http.StatusForbidden, apierr.CodeTurnedOff},
 		{"payment failed", apierr.PaymentFailed("x"), http.StatusPaymentRequired, apierr.CodePaymentFailed},
 		{"payment requires action", apierr.PaymentRequiresAction("x"), http.StatusPaymentRequired,

@@ -103,6 +103,7 @@ var (
 	}
 	forVisitors = []string{
 		"POST /api/v1/portal/sign-in-links", "POST /api/v1/portal/sign-in-links/checks", "POST /api/v1/portal/sessions",
+		"POST /api/v1/portal/views",
 		"DELETE /api/v1/portal/sessions/current",
 	}
 )

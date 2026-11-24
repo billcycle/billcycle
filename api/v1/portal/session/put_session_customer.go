@@ -39,5 +39,5 @@ func (h *Handler) putSessionCustomer(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newSessionResponse(now, about))
+	response.OK(c, h.newSessionResponse(now, about))
 }

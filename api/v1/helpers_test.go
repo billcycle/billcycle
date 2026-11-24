@@ -103,6 +103,9 @@ type api struct {
 	runs *jobs.Runs
 	// staff is the staff service, for a test to move the setup window.
 	staff *staff.Service
+	// portal is the portal's service, for a test to start a view as admin at
+	// an address of its own does.
+	portal *portal.Service
 	// online is who takes payments online: no one until a test sets a
 	// provider into it.
 	online *provider.Switch
@@ -411,7 +414,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Exports:       taken,
 	})
 	return &api{
-		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank,
+		t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, portal: customerSignIn, online: online, bank: bank,
 		paypal: payPal, pal: pal, files: kept, imports: brought, exports: taken, dns: zone,
 	}
 }

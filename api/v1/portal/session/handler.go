@@ -21,7 +21,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/billcycle/billcycle/api/ui"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -35,11 +34,15 @@ type Handler struct {
 	portal   *portal.Service
 	invoices *invoices.Service
 	cookies  middlewares.Cookies
+	// admin is where admin's pages are: a path beside the portal, or the
+	// address of admin's own.
+	admin string
 }
 
-// NewHandler returns the handler.
-func NewHandler(s *portal.Service, inv *invoices.Service, cookies middlewares.Cookies) *Handler {
-	return &Handler{portal: s, invoices: inv, cookies: cookies}
+// NewHandler returns the handler. admin is where admin's pages are, for staff
+// who stop viewing the portal to go back to.
+func NewHandler(s *portal.Service, inv *invoices.Service, cookies middlewares.Cookies, admin string) *Handler {
+	return &Handler{portal: s, invoices: inv, cookies: cookies, admin: admin}
 }
 
 // linkRequest is the address a sign-in link is asked for, and whether the
@@ -92,6 +95,12 @@ type signInRequest struct {
 	Remember bool   `json:"remember"`
 }
 
+// viewRequest is the ticket of a view staff started in admin, from after the
+// "#" in the address admin sent the browser to.
+type viewRequest struct {
+	Ticket string `json:"ticket"`
+}
+
 // PersonResponse is who is signed in: a person, by the name and address they
 // sign in with, and the firm they work for, "" for none; or the person staff
 // see the portal as. FirstName is what the portal calls them, worked out
@@ -125,7 +134,7 @@ type CustomerResponse struct {
 
 // viewingResponse is staff viewing the portal as one of the customer's
 // people sees it, for the strip that says so: Back is the customer's page in
-// admin, where Stopping viewing goes, and EndsAt when the view ends by
+// admin, wherever admin is, where Stopping viewing goes, and EndsAt when the view ends by
 // itself.
 type viewingResponse struct {
 	Back   string    `json:"back"`
@@ -165,7 +174,7 @@ type signedInResponse struct {
 
 // newSessionResponse maps a signed-in person, or staff viewing the portal
 // as somebody, and what the frame says of them (portal.About).
-func newSessionResponse(p *portal.Principal, a *portal.About) sessionResponse {
+func (h *Handler) newSessionResponse(p *portal.Principal, a *portal.About) sessionResponse {
 	c := p.Customer
 	out := sessionResponse{
 		Person:   newPersonResponse(p.Person),
@@ -177,7 +186,7 @@ func newSessionResponse(p *portal.Principal, a *portal.About) sessionResponse {
 		out.Contact = &contact
 	}
 	if p.Viewing() {
-		out.Viewing = &viewingResponse{Back: ui.AdminPath + "/customers/" + c.Slug, EndsAt: p.Session.ExpiresAt}
+		out.Viewing = &viewingResponse{Back: h.admin + "/customers/" + c.Slug, EndsAt: p.Session.ExpiresAt}
 	}
 	return out
 }

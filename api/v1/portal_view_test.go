@@ -21,7 +21,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -165,6 +168,91 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view}),
 		http.StatusUnauthorized, "unauthorized")
+}
+
+// Where admin has an address of its own, the site opens the view, with the
+// ticket admin gave the browser: once, setting the view's cookie, which lasts
+// an hour, and leaving a session the browser has of its own as it was.
+func TestOpeningAViewHandedOver(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	hp := a.harborCustomer()
+	own := a.portalSignIn(hp)
+	var sam models.Staff
+	if err := a.db.Where("username = ?", "sortiz").First(&sam).Error; err != nil {
+		t.Fatal(err)
+	}
+	handed, err := a.portal.HandOver(t.Context(), audit.Staff(sam.ID, sam.Name), hp.Slug, 0, portal.Client{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(body any) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/portal/views", cookie: own, body: body})
+	}
+	expect(t, open([]string{"no", "ticket"}), http.StatusUnprocessableEntity, "validation_failed")
+
+	rec := open(map[string]string{"ticket": handed.Token})
+	expect(t, rec, http.StatusNoContent, "")
+	view := viewCookie(rec)
+	if view == nil || view.MaxAge != 60*60 || !view.HttpOnly || view.SameSite != http.SameSiteStrictMode || view.Path != "/" ||
+		view.Value == handed.Token {
+		t.Fatalf("view cookie %+v", view)
+	}
+	if portalCookie(rec) != nil {
+		t.Fatal("opening a view wrote the portal's own cookie")
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[viewingBody](t, rec); got.Viewing == nil || got.Customer.Name != "Harbor & Pine Dental" {
+		t.Fatalf("session %+v", got)
+	}
+
+	rec = open(map[string]string{"ticket": handed.Token})
+	expect(t, rec, http.StatusGone, "view_expired")
+	if viewCookie(rec) != nil {
+		t.Fatal("a view that was not opened set its cookie")
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: own}), http.StatusOK, "")
+}
+
+// Where admin has an address of its own, starting a view sets no cookie, as the
+// portal would never read it: the answer has a ticket, which opens the view at
+// the portal's address, and stopping it goes back to admin's.
+func TestViewingFromAnAddressOfAdminsOwn(t *testing.T) {
+	a := newAPIFor(t, config.Config{App: config.AppConfig{
+		PublicURL: "https://billing.example.com", AdminPublicURL: "http://10.0.4.2:8081", MailSender: config.MailSMTP,
+	}})
+	a.harborCustomer()
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	// Each side's cookies follow its own address: staff's are not secure
+	// here, where admin is not https, and the portal's are.
+	if sam.Secure || strings.HasPrefix(sam.Name, "__Host-") {
+		t.Fatalf("staff's cookie %+v", sam)
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/harbor-pine-dental/views", cookie: sam})
+	expect(t, rec, http.StatusCreated, "")
+	started := decode[struct {
+		EndsAt time.Time `json:"ends_at"`
+		Ticket string    `json:"ticket"`
+	}](t, rec)
+	if d := time.Until(started.EndsAt); d < 59*time.Minute || d > time.Hour || started.Ticket == "" {
+		t.Fatalf("started %+v", started)
+	}
+	if set := rec.Header()["Set-Cookie"]; len(set) != 0 {
+		t.Fatalf("cookies set from admin's address: %v", set)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/views", body: map[string]string{"ticket": started.Ticket}})
+	expect(t, rec, http.StatusNoContent, "")
+	view := viewCookie(rec)
+	if view == nil || !view.Secure || !strings.HasPrefix(view.Name, "__Host-") {
+		t.Fatalf("view cookie %+v", view)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[viewingBody](t, rec); got.Viewing == nil ||
+		got.Viewing.Back != "http://10.0.4.2:8081/customers/harbor-pine-dental" || !sameMoment(got.Viewing.EndsAt, started.EndsAt) {
+		t.Fatalf("session %+v, viewing %+v", got, got.Viewing)
+	}
 }
 
 // Staff may see the portal as any of a customer's people who can sign in:

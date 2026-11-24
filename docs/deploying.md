@@ -177,6 +177,9 @@ DB_NAME=/var/lib/billcycle/billcycle.db
   the addresses Stripe and PayPal send their events to are all made from
   it, so it stays the same when another server takes over. Being https,
   it also makes the sign-in cookies `Secure` and `__Host-` prefixed.
+- **`ADMIN_ADDR`** and **`ADMIN_PUBLIC_URL`**, set together, give admin a
+  listener and an address to itself, which can be kept off the internet:
+  see [Admin at an address of its own](#admin-at-an-address-of-its-own).
 - **`TRUSTED_PROXIES`** lists the proxies in front of BillCycle, as
   addresses or CIDR ranges. Only on a request from one of them does
   BillCycle believe its `X-Forwarded-For`, reading it from the right to
@@ -742,8 +745,9 @@ the rule lets in, as each section below shows for a Prometheus at
 `/api/v1/webhooks/paypal`, must be reachable from the internet.
 
 **Admin** is at `/admin/`, and its API at `/api/v1/admin/`, at the same
-address as the portal: BillCycle has no address of its own for admin. To
-keep admin to your own network, refuse those two paths at the proxy to
+address as the portal, unless it has
+[an address of its own](#admin-at-an-address-of-its-own). To keep it to
+your own network where it is, refuse those two paths at the proxy to
 everybody else, as each section below shows for a network of
 10.0.0.0/24; staff then reach admin, and the links in staff's own emails,
 from there alone. That also keeps the setup page, open for 30 minutes
@@ -961,6 +965,107 @@ frontend billing
 `timeout http-request` bounds the request's headers, not its body.
 `haproxy -c -f /etc/haproxy/haproxy.cfg` checks the file.
 
+### Admin at an address of its own
+
+Two settings take admin off the public address and give it a listener and
+an address to itself, which the internet need not reach:
+
+```bash
+ADMIN_ADDR=127.0.0.1:8081
+ADMIN_PUBLIC_URL=https://admin.example.com
+```
+
+Set both, or BillCycle does not start. Then:
+
+- **The public address has no admin.** `/admin/` there is a page that is
+  not found, and `/api/v1/admin/` is not there to be asked, so the rules
+  above that refuse the two are no longer needed. The other listener has
+  admin at its root, `https://admin.example.com/`, with admin's API and
+  `/health`, and nothing of the portal's, the document links' or the
+  webhooks'. `/metrics` stays on the first.
+- **What leads staff to admin leads there**: the links in their own
+  emails, the setup page's address in the log and the one `billcycle
+  setup` prints. Bookmarks under `/admin/` have to be made again, and
+  staff sign in once more, as the sign-in cookie belongs to the address.
+- **View as customer** still opens the portal at the public address, from
+  the browser of whoever pressed it, which has to reach both.
+- **It needs a name and a certificate**, as the public address does:
+  production refuses it without https. Neither has to be known outside
+  your own network. `TRUSTED_PROXIES` goes for both listeners.
+
+In Docker the listener is inside the container: `ADMIN_ADDR=0.0.0.0:8081`,
+published beside the other with `-p 127.0.0.1:8081:8081`.
+
+In nginx, a server of its own, and the public one without its two
+`location` blocks for admin:
+
+```nginx
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name admin.example.com;
+
+    ssl_certificate     /etc/ssl/admin.example.com/fullchain.pem;
+    ssl_certificate_key /etc/ssl/admin.example.com/privkey.pem;
+
+    # Your own network alone.
+    allow 10.0.0.0/24;
+    deny all;
+
+    client_max_body_size 65m;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 90s;
+    proxy_send_timeout 90s;
+
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+    }
+}
+```
+
+In Caddy, a site of its own, and the public one without `@outsiders`.
+Caddy asks for its certificate over the internet: for a name that is not
+reached from there, use a DNS challenge, or name a certificate of your
+own with `tls`.
+
+```caddy
+admin.example.com {
+	@outsiders not remote_ip 10.0.0.0/24
+	respond @outsiders 403
+
+	reverse_proxy 127.0.0.1:8081 {
+		health_uri /health
+	}
+}
+```
+
+In HAProxy, admin's certificate beside the others, a second line in each
+frontend, and a second backend; the public one no longer needs its rule on
+`/admin`:
+
+```haproxy
+    use_backend billcycle_admin if { req.hdr(host),host_only -i admin.example.com }
+```
+
+```haproxy
+backend billcycle_admin
+    mode http
+    timeout connect 5s
+    timeout server 90s
+    http-request redirect scheme https code 301 unless { ssl_fc }
+    # Your own network alone.
+    http-request deny unless { src 10.0.0.0/24 }
+    http-request set-header X-Forwarded-For %[src]
+    http-request set-header X-Forwarded-Proto https
+    option httpchk
+    http-check send meth GET uri /health ver HTTP/1.1 hdr Host admin.example.com
+    http-check expect status 200
+    server billcycle1 127.0.0.1:8081 check
+```
+
 ## The first start
 
 1. **Set it up** [under systemd](#under-systemd) or [in Docker](#in-docker),
@@ -978,7 +1083,7 @@ frontend billing
    - `payments online`, `"ready": false` until Settings › Payments has
      Stripe's keys and its signing secret, and `"paypal_ready": false`
      until PayPal is connected there;
-   - `listening`.
+   - `listening`, for each listener.
 3. **Check it answers**, from the server:
 
    ```bash
@@ -991,6 +1096,8 @@ frontend billing
    before it closes. Its steps are your account, with a password of your
    own; the business; payments and mail, either of which can wait; and
    done. Then sign in at `https://billing.example.com/admin/sign-in`.
+   Where admin has an address of its own, the two are at `/setup` and
+   `/sign-in` there.
 
    Whoever opens the setup page first makes the first Admin, so open it
    as soon as BillCycle starts, or keep it from everybody else: refuse

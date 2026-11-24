@@ -229,6 +229,6 @@ func staffWithSettings(ctx context.Context, cfg config.Config, gdb *gorm.DB) (*s
 // what to do with it.
 func sayTemporary(stdout io.Writer, cfg config.Config, set *staff.WithTemporary) {
 	printf(stdout, "\nTheir temporary password, shown this once:\n\n    %s\n\n", set.Temporary)
-	printf(stdout, "It works once, within %d hours. They sign in with it at %s/admin/sign-in as %s, "+
-		"and choose their own.\n", int(staff.TemporaryLifetime.Hours()), cfg.App.PublicURL, set.Staff.Username)
+	printf(stdout, "It works once, within %d hours. They sign in with it at %s/sign-in as %s, "+
+		"and choose their own.\n", int(staff.TemporaryLifetime.Hours()), cfg.App.AdminURL(), set.Staff.Username)
 }

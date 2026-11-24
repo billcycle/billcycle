@@ -11,10 +11,11 @@ import { ADMIN } from "./server";
 // one, which global-setup.ts starts with its first Admin; a test of a new install starts another, with nobody, and a
 // test that would upset the others starts one with its first Admin, to itself.
 
-// Started is a server running for the tests: where it answers, the folder it runs in, the log it writes, and what stops
-// it and throws the folder away.
+// Started is a server running for the tests: where it answers, where admin does, which is the same address unless it was
+// given one of its own, the folder it runs in, the log it writes, and what stops it and throws the folder away.
 export interface Started {
   address: string;
+  admin: string;
   directory: string;
   log: string;
   stop: () => Promise<void>;
@@ -31,10 +32,17 @@ export function binary(): string {
   return built;
 }
 
-// environment is all a server on port, running in directory, is given. Only what any program needs is taken from the
+// adminAddress is where admin answers on a server with a listener for it on port. It is another name for this machine
+// than the site's 127.0.0.1, as a browser keeps cookies by the name alone: by the same name the two would share theirs,
+// which at two addresses they never do.
+function adminAddress(port: number): string {
+  return `http://localhost:${port}`;
+}
+
+// environment is all a server on port, running in directory, is given, with admin on adminPort when there is one. Only what any program needs is taken from the
 // environment the tests run in: one of the server's own settings there would make it a different server from the one
 // the tests are written for. It writes its email to its log, as a development server does.
-export function environment(directory: string, port: number): NodeJS.ProcessEnv {
+export function environment(directory: string, port: number, adminPort?: number): NodeJS.ProcessEnv {
   const kept = Object.fromEntries(
     ["PATH", "HOME", "TMPDIR"].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
   );
@@ -44,6 +52,7 @@ export function environment(directory: string, port: number): NodeJS.ProcessEnv 
     ADDR: `127.0.0.1:${port}`,
     // The links in its email lead back to it.
     PUBLIC_URL: `http://127.0.0.1:${port}`,
+    ...(adminPort && { ADMIN_ADDR: `127.0.0.1:${adminPort}`, ADMIN_PUBLIC_URL: adminAddress(adminPort) }),
     DB_DRIVER: "sqlite",
     DB_NAME: path.join(directory, "billcycle.db"),
     LOG_FORMAT: "json",
@@ -56,12 +65,15 @@ export function environment(directory: string, port: number): NodeJS.ProcessEnv 
 
 // start starts a server on port, once prepare has done to its folder what the command line does to a database before
 // the server opens it, and returns it once it answers. A server that is already on the port would answer in place of
-// this one, so that is refused.
-export async function start(port: number, prepare?: (directory: string) => void): Promise<Started> {
+// this one, so that is refused. Given adminPort, admin has a listener and an address of its own there.
+export async function start(port: number, prepare?: (directory: string) => void, adminPort?: number): Promise<Started> {
   const address = `http://127.0.0.1:${port}`;
+  const admin = adminPort ? adminAddress(adminPort) : address;
   const server = binary();
-  if (await answers(address)) {
-    throw new Error(`something already answers at ${address}: stop it, or give the tests another port with E2E_PORT`);
+  for (const at of new Set([address, admin])) {
+    if (await answers(at)) {
+      throw new Error(`something already answers at ${at}: stop it, or give the tests another port with E2E_PORT`);
+    }
   }
   const directory = mkdtempSync(path.join(tmpdir(), "billcycle-e2e-"));
   try {
@@ -74,7 +86,11 @@ export async function start(port: number, prepare?: (directory: string) => void)
   // The server writes its log to the file itself, so nothing here has to keep up with it.
   const out = openSync(log, "a");
   // Started in the folder, so that a .env where the tests are run from is not read.
-  const running = spawn(server, [], { cwd: directory, env: environment(directory, port), stdio: ["ignore", out, out] });
+  const running = spawn(server, [], {
+    cwd: directory,
+    env: environment(directory, port, adminPort),
+    stdio: ["ignore", out, out],
+  });
   closeSync(out);
   let exited = false;
   const stopped = new Promise<void>((resolve) =>
@@ -94,23 +110,28 @@ export async function start(port: number, prepare?: (directory: string) => void)
   };
   try {
     await ready(address, running, () => exited);
+    await ready(admin, running, () => exited);
   } catch (error) {
     const said = existsSync(log) ? readFileSync(log, "utf8").slice(-4000) : "";
     await stop();
     throw new Error(`the server did not start: ${String(error)}\n${said}`, { cause: error });
   }
-  return { address, directory, log, stop };
+  return { address, admin, directory, log, stop };
 }
 
 // startWithAdmin starts a server on port (start) whose database starts with its first Admin (ADMIN), who has chosen
 // their password, and with an address for email to be from, so that email is sent.
-export async function startWithAdmin(port: number): Promise<Started> {
+export async function startWithAdmin(port: number, adminPort?: number): Promise<Started> {
   let temporary = "";
-  const server = await start(port, (directory) => {
-    temporary = addAdmin(directory, port);
-  });
+  const server = await start(
+    port,
+    (directory) => {
+      temporary = addAdmin(directory, port);
+    },
+    adminPort,
+  );
   try {
-    await sendEmailFrom(server.address, await chooseAdminPassword(server.address, temporary));
+    await sendEmailFrom(server.admin, await chooseAdminPassword(server.admin, temporary));
   } catch (error) {
     const said = readFileSync(server.log, "utf8").slice(-4000);
     await server.stop();

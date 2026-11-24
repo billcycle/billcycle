@@ -13,6 +13,7 @@ import { useFailingAutopayStore } from "@/stores/failingAutopay";
 import { useFailedEventsStore } from "@/stores/failedEvents";
 import { useOverdueStore } from "@/stores/overdue";
 import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
+import { sitePage } from "@/utils/site";
 
 // Admin's ink rail: the logo, the places, and at its foot Settings and Open the portal, which opens the portal's front
 // page as customers see it, in a tab of its own, for everybody. It is ink in either mode, so what is drawn on it
@@ -212,7 +213,7 @@ const product = computed(() => {
             <i class="bi bi-gear" aria-hidden="true"></i><span>{{ t("admin.settings") }}</span>
           </a>
         </RouterLink>
-        <a href="/" class="bc-rail-link" target="_blank" rel="noopener">
+        <a :href="sitePage('/')" class="bc-rail-link" target="_blank" rel="noopener">
           <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span>{{ t("admin.openPortal") }}</span
           ><span class="visually-hidden">{{ t("admin.newTab") }}</span>
         </a>

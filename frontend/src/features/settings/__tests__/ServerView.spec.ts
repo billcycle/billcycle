@@ -177,6 +177,8 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
     environment: {
       addr: "0.0.0.0:8080",
       public_url: "https://billing.harborpine.example",
+      admin_addr: "",
+      admin_url: "",
       app_env: "production",
       log_format: "json",
       database_driver: "mysql",
@@ -305,6 +307,13 @@ describe("Settings › Server", () => {
     expect(env("Listen address").value).toBe("0.0.0.0:8080");
     expect(source(w, "Listen address")).toBe("ADDR Set in the server's environment, so it is changed there");
     expect(env("Public address").value).toBe("https://billing.harborpine.example");
+    expect([env("Admin's own address").value, env("Admin's own address").placeholder]).toEqual(["", "Not set"]);
+    expect(row(w, "Admin's own address").get("p").text()).toContain(
+      "Not set: admin is at /admin on the public address.",
+    );
+    expect(source(w, "Admin's own address")).toBe(
+      "ADMIN_ADDR ADMIN_PUBLIC_URL Set in the server's environment, so it is changed there",
+    );
     expect(env("Running as").value).toBe("production");
     expect(env("Log format").value).toBe("json");
     expect(env("Database").value).toBe("10.0.4.12:3306/billcycle");
@@ -318,6 +327,21 @@ describe("Settings › Server", () => {
     expect(env("Trusted proxies").value).toBe("10.0.4.1");
     expect([env("Development stand-ins").value, env("Development stand-ins").placeholder]).toEqual(["", "Not set"]);
     expect(row(w, "Listen address").get("fieldset").attributes("disabled")).toBeDefined();
+  });
+
+  it("says where admin is, and listens, when it has an address of its own", async () => {
+    const r = report();
+    const environment = {
+      ...r.environment,
+      admin_addr: "10.0.4.12:8081",
+      admin_url: "https://admin.harborpine.example",
+    };
+    const w = await open(admin, { ...r, environment });
+    const own = row(w, "Admin's own address");
+    expect(own.get<HTMLInputElement>("input").element.value).toBe("https://admin.harborpine.example");
+    expect(own.get("p").text()).toBe(
+      "Admin is here alone, off the public address, on a listener of its own at 10.0.4.12:8081.",
+    );
   });
 
   it("says mail is failing at the top, in Health, among the workers and in the side nav", async () => {

@@ -15,10 +15,9 @@ package business
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the business's public facts to the site's API and to
-// admin's, each with no credential: admin's pages ask admin's API, so that they
-// keep working once admin listens on an address of its own.
-func RegisterRoutes(site, admin *gin.RouterGroup, h *Handler) {
-	site.GET("/business", h.getBusiness)
-	admin.GET("/business", h.getBusiness)
+// RegisterRoutes adds the business's public facts to g, a group with no
+// credential. The site's API has them and so has admin's: admin's pages ask
+// their own, as admin may be at an address of its own.
+func RegisterRoutes(g *gin.RouterGroup, h *Handler) {
+	g.GET("/business", h.getBusiness)
 }

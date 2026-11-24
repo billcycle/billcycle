@@ -235,7 +235,9 @@ func TestSetUpSaysWhenTheBusinessIsNotSaved(t *testing.T) {
 	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Create, Table: "settings", After: 1})
 
 	var out, errOut bytes.Buffer
-	cfg := config.Config{App: config.AppConfig{PublicURL: "https://billing.example.com"}}
+	cfg := config.Config{App: config.AppConfig{
+		PublicURL: "https://billing.example.com", AdminPublicURL: "https://admin.example.com",
+	}}
 	code := setUp(t.Context(), cfg, people, store,
 		staff.NewMember{Name: "Sam Ortiz", Username: "sortiz", Email: "sam@harborpine.example"},
 		map[string]string{
@@ -246,7 +248,7 @@ func TestSetUpSaysWhenTheBusinessIsNotSaved(t *testing.T) {
 		t.Fatalf("setUp = %d, want 1", code)
 	}
 	if !strings.Contains(out.String(), "Sam Ortiz (sortiz) is the first Admin.") || !shownTemporary.MatchString(out.String()) ||
-		!strings.Contains(out.String(), "Sign in with it at https://billing.example.com/admin/sign-in as sortiz") {
+		!strings.Contains(out.String(), "Sign in with it at https://admin.example.com/sign-in as sortiz") {
 		t.Fatalf("the Admin is not told how to sign in:\n%s", out.String())
 	}
 	if says := errOut.String(); !strings.Contains(says, "billcycle: the business was not saved: ") ||

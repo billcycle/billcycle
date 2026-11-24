@@ -170,6 +170,10 @@ type workerResponse struct {
 type environmentResponse struct {
 	Addr      string `json:"addr"`
 	PublicURL string `json:"public_url"`
+	// AdminAddr and AdminURL are admin's own listener and address, both ""
+	// while admin is beside the site.
+	AdminAddr string `json:"admin_addr"`
+	AdminURL  string `json:"admin_url"`
 	AppEnv    string `json:"app_env"`
 	LogFormat string `json:"log_format"`
 	// DatabaseDriver is sqlite, mysql or postgres, and Database where it is,
@@ -215,7 +219,8 @@ func toResponse(r status.Report) serverResponse {
 		},
 		Events: events, FailedEvents: r.FailedEvents, Workers: workers,
 		Environment: environmentResponse{
-			Addr: e.Addr, PublicURL: e.PublicURL, AppEnv: e.AppEnv, LogFormat: e.LogFormat,
+			Addr: e.Addr, PublicURL: e.PublicURL, AdminAddr: e.AdminAddr, AdminURL: e.AdminURL,
+			AppEnv: e.AppEnv, LogFormat: e.LogFormat,
 			DatabaseDriver: e.DatabaseDriver, Database: e.Database, SecretKeySet: e.SecretKeySet,
 			TrustedProxies: orEmpty(e.TrustedProxies), MailSender: e.MailSender, BillingProvider: e.BillingProvider,
 		},

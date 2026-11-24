@@ -386,3 +386,4 @@ release notes from pull request labels, not here.
 * [BUGFIX] A link followed just after typing in a list's search box opens its page. The search could take its place and leave somebody on the list, when it was a page they had not opened before.
 * [BUGFIX] What is typed in a window as it opens goes in the field clicked. The window took the focus as it finished opening, and the words were lost.
 * [BUGFIX] The hourly look for payment events that never arrived works for PayPal. It asked for more events at once than PayPal lists, and PayPal refused it every time.
+* [FEATURE] Admin can have an address and a listener of its own, to keep it off the internet: set `ADMIN_ADDR` and `ADMIN_PUBLIC_URL`, and the public address has no admin at all. View as customer opens the portal from there as before, and Settings › Server shows the address.

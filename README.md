@@ -53,6 +53,8 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 |---|---|---|
 | `ADDR` | `127.0.0.1:8080` | Listen address |
 | `PUBLIC_URL` | `http://localhost:8080` | The address people reach BillCycle at; https in production, and the same on a server that takes over from another, since emailed links and the addresses of payment events are made from it |
+| `ADMIN_ADDR` | *(empty)* | Where admin's own listener takes connections, set with `ADMIN_PUBLIC_URL`; empty, admin is at `/admin/` on the public address |
+| `ADMIN_PUBLIC_URL` | *(empty)* | The address staff reach admin at when it has [one of its own](docs/deploying.md#admin-at-an-address-of-its-own), to keep it off the public one |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated addresses or CIDR ranges of the proxies in front, whose `X-Forwarded-For` is believed; empty trusts nobody |
 | `HSTS_ENABLED` | `false` | Send `Strict-Transport-Security` for a year; browsers keep it, so turn it on once https is there to stay |
 | `APP_ENV` | `development` | `development` or `production` |
@@ -85,11 +87,12 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 
 ## The first Admin
 
-Staff sign in to admin, at `/admin/`, with a username and a password. On a
-start with no account in its database, BillCycle opens its setup page at
-`/admin/setup` for 30 minutes, and its log says where and until when. The first
-Admin is made there, with a password of their own, and goes on to name the
-business and set up sending mail. Starting BillCycle again while there is
+Staff sign in to admin, at `/admin/` or [an address of its
+own](docs/deploying.md#admin-at-an-address-of-its-own), with a username and a
+password. On a start with no account in its database, BillCycle opens its setup
+page at `/admin/setup` for 30 minutes, and its log says where and until when.
+The first Admin is made there, with a password of their own, and goes on to name
+the business and set up sending mail. Starting BillCycle again while there is
 still no account opens the page for another 30 minutes.
 
 Without a browser, or once the page has closed, the first Admin is made on the
@@ -183,7 +186,7 @@ across currencies.
 | Path | Purpose |
 |---|---|
 | `/` | Web interface: the customer's portal and the pages a document's link opens |
-| `/admin/` | Web interface: admin, for the people who run the business |
+| `/admin/` | Web interface: admin, for the people who run the business, unless it has an address of its own |
 | `/api/v1/…` | JSON API |
 | `/api/v1/webhooks/{provider}` | Payment events from `stripe` and `paypal`, set up under Settings › Payments |
 | `/health` | Health check (no credential, never cached) |

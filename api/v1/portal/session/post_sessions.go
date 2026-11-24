@@ -53,6 +53,6 @@ func (h *Handler) postSessions(c *gin.Context) {
 		return
 	}
 	response.Created(c, signedInResponse{
-		sessionResponse: newSessionResponse(&in.Principal, about), Opens: in.Opens, Choose: in.Choose,
+		sessionResponse: h.newSessionResponse(&in.Principal, about), Opens: in.Opens, Choose: in.Choose,
 	})
 }

@@ -130,6 +130,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import("@/features/portal-signin/PortalLinkView.vue"),
     meta: { title: "portalSignIn.title" },
   },
+  // The page View as customer opens from admin at an address of its own, with the view's ticket after the "#".
+  {
+    path: "/sign-in/view",
+    name: "portal-signin-view",
+    component: () => import("@/features/portal-signin/PortalStaffView.vue"),
+    meta: { title: "staffView.opening" },
+  },
   // Choosing which customer to open, for somebody who signs in for several, as a bookkeeper does, once they have signed
   // in from the sign-in page, drawn in the bare shell as signing in is.
   {

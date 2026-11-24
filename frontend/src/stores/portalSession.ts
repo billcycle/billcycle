@@ -175,6 +175,15 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     }
   }
 
+  // openView opens staff's view of the portal with the ticket admin gave them for it, where admin has an address of its
+  // own and cannot open it itself. Who the view is of, the page it opens asks afresh.
+  async function openView(ticket: string): Promise<void> {
+    await call<void>("POST", "/portal/views", { ticket });
+    me.value = null;
+    accounts.value = null;
+    known.value = false;
+  }
+
   // stopViewing ends staff's view of the portal, and only the view. What the store keeps is left as it was: the page
   // goes back to admin, where it came from, rather than to the portal's sign-in.
   async function stopViewing(): Promise<void> {
@@ -218,6 +227,7 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     loadAccounts,
     switchTo,
     signOut,
+    openView,
     stopViewing,
     forget,
     renamed,

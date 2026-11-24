@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -396,8 +397,13 @@ func TestSecurityHeadersGiveTheSitesPagesTheirSources(t *testing.T) {
 	own := map[string]string{
 		"script-src":  "script-src 'self' 'sha256-AAAA'",
 		"frame-src":   "",
+		"img-src":     "img-src 'self' data:",
 		"connect-src": "connect-src 'self'",
 	}
+	// Admin at an address of its own, which may show the site's pictures.
+	apart := middlewares.Pages{Admin: "/", AdminMay: middlewares.Sources{Image: []string{"https://billing.example.com"}}}
+	pictures := maps.Clone(own)
+	pictures["img-src"] = "img-src 'self' data: https://billing.example.com"
 	for _, tc := range []struct {
 		name  string
 		pages middlewares.Pages
@@ -411,6 +417,8 @@ func TestSecurityHeadersGiveTheSitesPagesTheirSources(t *testing.T) {
 		{"an address only starting as admin's", middlewares.Pages{Admin: "/admin", Site: stripe}, "/administrators", site},
 		{"with no admin address, every page", middlewares.Pages{Site: stripe}, "/admin/x", site},
 		{"with nothing beyond this origin", middlewares.Pages{Admin: "/admin"}, "/pay", own},
+		{"admin's home at its own address", apart, "/", pictures},
+		{"admin's pages at its own address", apart, "/payments/PAY-1", pictures},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := gin.New()
