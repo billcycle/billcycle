@@ -383,3 +383,5 @@ release notes from pull request labels, not here.
 * [BUGFIX] An invoice autopay was to charge says it is paid by hand, and is reminded as any other is, from the moment staff take its subscription off autopay. Until the day of the charge, its pages went on saying that autopay would pay it, and nobody was asked to.
 * [BUGFIX] Settings › Autopay & retries says PayPal accounts are not charged while Payments lets no customer save one. It said they were as long as PayPal was connected.
 * [BUGFIX] The email that tells a customer autopay is paused, as their PayPal account was removed at PayPal, lists only what is left for them to pay. It listed an invoice their bank payment was clearing for too, as $0.00.
+* [BUGFIX] A link followed just after typing in a list's search box opens its page. The search could take its place and leave somebody on the list, when it was a page they had not opened before.
+* [BUGFIX] What is typed in a window as it opens goes in the field clicked. The window took the focus as it finished opening, and the words were lost.

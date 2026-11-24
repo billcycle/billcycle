@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
 
@@ -11,6 +11,7 @@ import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
 import { useBeside } from "@/composables/useBeside";
 import { useLoad } from "@/composables/useLoad";
+import { useSearchWords } from "@/composables/useSearchWords";
 import { app } from "@/content/app";
 import {
   getActivity,
@@ -85,20 +86,8 @@ const chosenWho = computed({ get: () => who.value, set: (value: string) => choos
 const chosenWhat = computed({ get: () => what.value, set: (value: string) => choose({ what: value }) });
 const chosenWhen = computed({ get: () => when.value, set: (value: string) => choose({ when: value }) });
 
-// The words are searched for a moment after typing stops, rather than at every key; and typed again when the address
-// changes them, as Clear and Back do.
-const typed = ref(q.value);
-let typing: ReturnType<typeof setTimeout> | undefined;
-watch(typed, (now) => {
-  clearTimeout(typing);
-  typing = setTimeout(() => choose({ q: now.trim() }), 250);
-});
-watch(q, (now) => {
-  if (now !== typed.value.trim()) {
-    typed.value = now;
-  }
-});
-onBeforeUnmount(() => clearTimeout(typing));
+// The words typed go into the address a moment after typing stops, and the list follows the address.
+const typed = useSearchWords(q, (now) => choose({ q: now }));
 
 const filter = (): Filter => ({
   who: who.value,

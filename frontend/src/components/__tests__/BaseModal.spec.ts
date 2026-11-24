@@ -37,7 +37,7 @@ async function mounted(open = false): Promise<VueWrapper> {
       title: "Record a payment",
       "onUpdate:open": (value: boolean) => wrapper?.setProps({ open: value }),
     },
-    slots: { default: "<p>Inside</p>", footer: '<button type="submit">Record</button>' },
+    slots: { default: "<label>Amount <input /></label>", footer: '<button type="submit">Record</button>' },
     attachTo: document.body,
   });
   await flushPromises();
@@ -61,6 +61,28 @@ describe("a window", () => {
     expect(w.emitted("closed")).toEqual([[]]);
     expect(document.body.querySelector(".modal-backdrop")).toBeNull();
     expect(document.body.classList.contains("modal-open")).toBe(false);
+  });
+
+  it("leaves the focus in a field somebody is in before it has opened", async () => {
+    const w = await mounted();
+    const amount = win()!.querySelector<HTMLInputElement>("input")!;
+    // Opened with nobody in a field, the window has the focus, and says it is open for a field to take it.
+    let shown = once("shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    expect(document.activeElement).toBe(win());
+    expect(w.emitted("shown")).toHaveLength(1);
+    const hidden = once("hidden.bs.modal");
+    await w.setProps({ open: false });
+    await hidden;
+    shown = once("shown.bs.modal");
+    await w.setProps({ open: true });
+    // The window is there to click in once its backdrop is, and is opening for a moment yet.
+    const backdrop = document.body.querySelector(".modal-backdrop")!;
+    backdrop.addEventListener("transitionend", () => amount.focus(), { once: true });
+    await shown;
+    expect(document.activeElement).toBe(amount);
+    expect(w.emitted("shown")).toHaveLength(1);
   });
 
   it("takes with it what Bootstrap put on the page when it is taken away open", async () => {
