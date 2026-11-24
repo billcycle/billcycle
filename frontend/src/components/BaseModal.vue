@@ -7,7 +7,7 @@ import { useI18n } from "vue-i18n";
 // A window over the page: Bootstrap's modal, opened and closed through open (v-model:open). Its content is a form, so
 // that Enter in a field sends it (submit), and its buttons go in the footer slot. Closed by its own close button,
 // Escape or a click beside it, it says so through open, and emits closed once it has gone, for whatever waits on it.
-// shown is emitted once it is open, for a field to take the focus.
+// shown is emitted once it is open, for a field to take the focus, unless somebody has put it in one by then.
 const open = defineModel<boolean>("open", { required: true });
 withDefaults(defineProps<{ title: string; size?: "" | "sm" | "lg" }>(), { size: "" });
 const emit = defineEmits<{ submit: []; shown: []; closed: [] }>();
@@ -40,6 +40,16 @@ function follow(): void {
   }
 }
 
+// A window takes a moment to open, and somebody quick has put the focus in one of its fields by then. Bootstrap gives
+// it to the window itself as it finishes opening, and what they type next would go nowhere, so the field has it back.
+const within = (node: Element | null): boolean => node !== el.value && el.value!.contains(node);
+function keepFocus(event: FocusEvent): void {
+  const field = event.relatedTarget;
+  if (moving && event.target === el.value && field instanceof HTMLElement && within(field)) {
+    field.focus();
+  }
+}
+
 function opens(): void {
   moving = true;
 }
@@ -49,7 +59,9 @@ function closes(): void {
 }
 function shown(): void {
   moving = false;
-  emit("shown");
+  if (!within(document.activeElement)) {
+    emit("shown");
+  }
   follow();
 }
 // hidden says the window has gone, through open when Bootstrap closed it itself. open is not read again once it is
@@ -127,7 +139,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div ref="el" class="modal fade" tabindex="-1" :aria-labelledby="titleId" aria-hidden="true">
+    <div ref="el" class="modal fade" tabindex="-1" :aria-labelledby="titleId" aria-hidden="true" @focusin="keepFocus">
       <div class="modal-dialog" :class="size ? `modal-${size}` : ''">
         <form class="modal-content" novalidate @submit.prevent="emit('submit')">
           <div class="modal-header">
