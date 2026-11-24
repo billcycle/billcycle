@@ -2846,6 +2846,27 @@ export const en = {
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
     statement: "Statement",
+    // The window that emails a customer their statement, from the Overview's balance, for a role that sends invoices; the
+    // Overview says Statement to any other, and opens it.
+    statements: {
+      button: "Send a statement",
+      title: "Send a statement to {name}",
+      to: "To",
+      toHelp: "Every address {name}’s invoices go to. Take one off for this statement, or add another.",
+      toAdd: "Add a recipient",
+      subject: "Subject",
+      message: "Message",
+      from: "Starts on",
+      // Beside the day it starts, which opens the statement as it would be sent.
+      see: "See the PDF",
+      // Under the day it starts: "It runs to today, Dec 8."
+      fromHelp: "It runs to today, {day}.",
+      note: "The PDF is attached: every invoice and payment in that period, and what is still open. Emails keeps it as it was sent.",
+      cancel: "Cancel",
+      send: "Send statement",
+      // After it is sent: "Sent the statement to billing@kestrel.example."
+      sent: "Sent the statement to {to}.",
+    },
     // The Overview's balance: "Balance due", the figure, then "3 open invoices · next due Jan 7 · $1,200.00 overdue".
     balanceDue: "Balance due",
     openInvoices: "No open invoices | {n} open invoice | {n} open invoices",

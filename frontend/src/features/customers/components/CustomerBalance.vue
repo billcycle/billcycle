@@ -1,22 +1,26 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import StepsChart from "@/components/StepsChart.vue";
-import { customerStatement, type Account, type Owed } from "@/features/customers/api";
+import { customerStatement, type Account, type Owed, type SentStatement } from "@/features/customers/api";
+import SendStatementModal from "@/features/customers/components/SendStatementModal.vue";
 import { calendarDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // The Overview's first card, as the drawing's: what the customer owes, the page's one large figure, in their own
 // currency, with a line for each other currency they owe in, as nothing is converted; how many invoices are open, when
 // the next falls due and what is overdue; Record a payment, which starts one from them, for the roles that record
-// payments while they are not archived (record); and Statement, which opens their statement from the start of last
-// month as its PDF, as the Invoices tab's does. Beside it, their balance over the last twelve months, drawn as the
-// portal draws it, with the drawing's words under it.
-const props = defineProps<{ slug: string; account: Account; record: boolean }>();
+// payments while they are not archived (record); and Send a statement, which emails them theirs from a window, for the
+// roles that send invoices (send), saying so once it has gone (sent). Any other role opens it instead, from the start
+// of last month as its PDF, as the Invoices tab's Statement does. Beside it, their balance over the last twelve months,
+// drawn as the portal draws it, with the drawing's words under it.
+const props = defineProps<{ slug: string; name: string; account: Account; record: boolean; send: boolean }>();
+defineEmits<{ sent: [statement: SentStatement] }>();
 const { t, locale } = useI18n();
+const sending = ref(false);
 
 const amount = (o: Owed): string => money(o.total, o.currency, locale.value);
 const figure = computed(() => amount(props.account.owed[0] ?? { currency: props.account.currency, total: 0 }));
@@ -55,7 +59,16 @@ const line = computed(() => {
             >
               <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("customers.recordPayment") }}
             </RouterLink>
+            <button
+              v-if="send"
+              type="button"
+              class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+              @click="sending = true"
+            >
+              <i class="bi bi-file-earmark-text" aria-hidden="true"></i>{{ t("customers.statements.button") }}
+            </button>
             <a
+              v-else
               :href="customerStatement(slug)"
               target="_blank"
               rel="noopener"
@@ -76,5 +89,12 @@ const line = computed(() => {
         </div>
       </div>
     </div>
+    <SendStatementModal
+      v-if="send"
+      v-model:open="sending"
+      :slug="slug"
+      :customer="name"
+      @sent="$emit('sent', $event)"
+    />
   </div>
 </template>

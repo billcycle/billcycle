@@ -386,10 +386,46 @@ export function getAccount(slug: string, signal?: AbortSignal): Promise<Account>
   return call<Account>("GET", `/admin/customers/${encodeURIComponent(slug)}/account`, undefined, signal);
 }
 
-// customerStatement is the address of the customer's statement, from the start of last month, as its PDF, which the
-// browser opens in its own viewer.
-export function customerStatement(slug: string): string {
-  return apiURL(`${path(slug)}/statement`);
+// customerStatement is the address of the customer's statement, from the day from ("2026-11-01"), or the start of last
+// month, to today, as its PDF, which the browser opens in its own viewer.
+export function customerStatement(slug: string, from = ""): string {
+  return apiURL(`${path(slug)}/statement${from ? `?from=${encodeURIComponent(from)}` : ""}`);
+}
+
+// StatementEmail is the email the customer's statement would be sent with now, as the window it is sent from opens:
+// the addresses their invoices go to, its subject and its message as the template writes them, and the days the
+// statement covers, from from, until another is chosen, to today.
+export interface StatementEmail {
+  to: string[];
+  subject: string;
+  message: string;
+  from: string;
+  today: string;
+}
+
+export function getStatementEmail(slug: string): Promise<StatementEmail> {
+  return call<StatementEmail>("GET", `${path(slug)}/statement/outgoing`);
+}
+
+// OutgoingStatement is that window as it is sent. A refusal names these fields.
+export type OutgoingStatement = Omit<StatementEmail, "today">;
+
+// SentStatement is a statement as it was sent: the ID its PDF is kept under, the addresses it went to, and the first
+// and the last day it covers.
+export interface SentStatement {
+  id: number;
+  to: string[];
+  from: string;
+  until: string;
+}
+
+export function sendStatement(slug: string, email: OutgoingStatement): Promise<SentStatement> {
+  return call<SentStatement>("POST", `${path(slug)}/statements`, email);
+}
+
+// sentStatement is the address of a statement as it was sent to the customer, as its PDF.
+export function sentStatement(slug: string, id: number): string {
+  return apiURL(`${path(slug)}/statements/${id}`);
 }
 
 export function getCustomer(slug: string, signal?: AbortSignal): Promise<Customer> {
