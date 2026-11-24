@@ -58,6 +58,12 @@ describe("the portal's guard", () => {
       "/paid/PAY-2026-0415 portal-no-access",
     ],
     ["anybody, to a link's page", "/sign-in/link", null, "/sign-in/link portal-signin-link"],
+    [
+      "anybody, to the page a view opens",
+      "/sign-in/view?to=/invoices",
+      null,
+      "/sign-in/view?to=/invoices portal-signin-view",
+    ],
     ["anybody, to an invoice's link", "/i/a-token", null, "/i/a-token invoice-link"],
     ["anybody, to an address that leads nowhere", "/nowhere", null, "/nowhere not-found"],
     ["anybody, when the server cannot be asked", "/", new TypeError("Failed to fetch"), "/ portal-home"],

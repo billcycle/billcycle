@@ -581,6 +581,12 @@ export const en = {
     eachOwn: "Each customer added you on its own, and sees only its own account.",
     notYou: "Not you? {signOut}",
   },
+  // The page View as customer opens where admin has an address of its own, for the moment the portal takes to open, and
+  // when it cannot be, over what the server said.
+  staffView: {
+    opening: "Opening the portal…",
+    problem: "The portal could not be opened",
+  },
   // The portal's frame: its bar, the account card and the places down the side.
   portal: {
     home: "Billing home",

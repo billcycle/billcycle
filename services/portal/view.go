@@ -35,6 +35,11 @@ import (
 // screen soon closes.
 const ViewFor = time.Hour
 
+// HandOverFor is how long a view started where admin has an address of its
+// own waits to be opened at the portal's: the moment a browser takes to go
+// from the one to the other.
+const HandOverFor = time.Minute
+
 // ActionViewed is staff opening the portal as one of a customer's people
 // sees it. The strip they see while they look says that the visit is
 // logged; this is the entry, on the customer's Activity, naming whom they
@@ -54,10 +59,54 @@ const ActionViewed = "portal.viewed"
 // visit of the person's (Authenticate). An archived customer's portal is
 // closed, to staff as to its people.
 //
-// Admin and the portal are one site, so the cookie admin's answer sets is
-// the one the portal reads: the token never travels in an address, where a
-// log, the history or a screen share could keep it.
+// It is for admin beside the portal, at one address, where the cookie admin's
+// answer sets is the one the portal reads: the token never travels in an
+// address, where a log, the history or a screen share could keep it. Admin at
+// an address of its own hands the view over instead (HandOver).
 func (s *Service) View(ctx context.Context, by audit.Actor, slug string, personID uint64, client Client) (*SignedIn, error) {
+	return s.view(ctx, by, slug, personID, client, utils.HashToken)
+}
+
+// HandOver starts the view View does, for admin at an address of its own,
+// from which no cookie reaches the portal. Its Token is not the session's but
+// a ticket, for the browser to take to the portal, which opens the view with
+// it once, within HandOverFor (TakeOver).
+//
+// The ticket travels in an address, after its "#", which a browser sends to
+// no server but may keep in its history: it is worth nothing once used or a
+// minute old, and it is no session's token at any time (ticketHash).
+func (s *Service) HandOver(ctx context.Context, by audit.Actor, slug string, personID uint64, client Client) (*SignedIn, error) {
+	return s.view(ctx, by, slug, personID, client, ticketHash)
+}
+
+// ticketHash is what a view is stored under until it is opened: its ticket's
+// hash, marked with a letter no hash has, so that no cookie, whatever is put
+// in it, is ever found to be the view's (Authenticate).
+func ticketHash(ticket string) string { return "t" + utils.HashToken(ticket)[1:] }
+
+// TakeOver opens the view ticket was given for, and answers with the token
+// for its cookie, made now: the ticket opens it once. A view ends ViewFor
+// after it was started, as any does.
+func (s *Service) TakeOver(ctx context.Context, ticket string) (string, error) {
+	token := utils.NewToken()
+	// One statement, so that a ticket used twice at the same moment opens
+	// one view.
+	res := s.db.WithContext(ctx).Model(&models.PortalSession{}).
+		Where("token_hash = ? AND viewer_id IS NOT NULL AND created_at > ?", ticketHash(ticket), s.now().Add(-HandOverFor)).
+		Update("token_hash", utils.HashToken(token))
+	if res.Error != nil {
+		return "", fmt.Errorf("open the view: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return "", apierr.ViewExpired("A view opens once, within a minute of being started. Go back to admin and start it again.")
+	}
+	return token, nil
+}
+
+// view starts the view View and HandOver answer with, stored under the hash
+// that hash makes of its token.
+func (s *Service) view(ctx context.Context, by audit.Actor, slug string, personID uint64, client Client,
+	hash func(string) string) (*SignedIn, error) {
 	// Without a member of staff to mark it with, the session would be the
 	// contact's own, which may change everything: refused outright, as a
 	// mistake in the caller rather than anything the browser did.
@@ -84,7 +133,7 @@ func (s *Service) View(ctx context.Context, by audit.Actor, slug string, personI
 		token := utils.NewToken()
 		viewer := *by.ID
 		sess := models.PortalSession{
-			CustomerID: c.ID, PersonID: m.Person.ID, TokenHash: utils.HashToken(token),
+			CustomerID: c.ID, PersonID: m.Person.ID, TokenHash: hash(token),
 			CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(ViewFor),
 			IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255),
 			ViewerID: &viewer,

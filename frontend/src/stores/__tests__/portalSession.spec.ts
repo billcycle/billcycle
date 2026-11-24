@@ -84,6 +84,21 @@ describe("who is signed in to the portal", () => {
     expect(session.me).toEqual(viewed);
   });
 
+  it("asks afresh who is looking once a view admin handed over is opened", async () => {
+    const back = "https://admin.fjord.example/customers/harbor-pine-dental";
+    const viewed = { ...dana, viewing: { back, ends_at: "2026-12-28T17:00:00Z" } };
+    fetchMock.mockImplementation(() => Promise.resolve(json(jamie)));
+    const session = usePortalSessionStore();
+    await session.whoami();
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await session.openView("a-ticket");
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe("/api/v1/portal/views");
+    expect(fetchMock.mock.calls.at(-1)![1]).toMatchObject({ method: "POST", body: '{"ticket":"a-ticket"}' });
+    expect([session.me, session.known]).toEqual([null, false]);
+    fetchMock.mockImplementation(() => Promise.resolve(json(viewed)));
+    expect((await session.whoami())?.viewing?.back).toBe(back);
+  });
+
   it("names the customer by the name saved in Company details, once somebody is signed in", async () => {
     const session = usePortalSessionStore();
     session.renamed("Harbor & Pine Family Dental");

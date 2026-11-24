@@ -25,6 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/api/ui"
 	adminactivity "github.com/billcycle/billcycle/api/v1/admin/activity"
 	admincounters "github.com/billcycle/billcycle/api/v1/admin/counters"
 	admincreditnotes "github.com/billcycle/billcycle/api/v1/admin/creditnotes"
@@ -331,7 +332,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		admincreditnotes.NewHandler(d.CreditNotes))
 	links.RegisterRoutes(site, on(site, settings.SwitchPayFromLink), links.NewHandler(d.Invoices, d.Payments, d.Brand))
 	quotelinks.RegisterRoutes(site, on(site, settings.SwitchApproveFromLink), quotelinks.NewHandler(d.Quotes, d.Brand))
-	portalsession.RegisterRoutes(visitor, customer, acting, portalsession.NewHandler(d.Portal, d.Invoices, cookies))
+	portalsession.RegisterRoutes(visitor, customer, acting, portalsession.NewHandler(d.Portal, d.Invoices, cookies, ui.AdminPath))
 	portaloverview.RegisterRoutes(may(portal.SeeInvoices), portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(may(portal.SeeInvoices), portalinvoices.NewHandler(d.Invoices, d.Brand))
 	portalstatement.RegisterRoutes(may(portal.SeeInvoices), portalstatement.NewHandler(d.Invoices))

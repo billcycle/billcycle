@@ -29,5 +29,5 @@ func (h *Handler) getSession(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newSessionResponse(p, about))
+	response.OK(c, h.newSessionResponse(p, about))
 }

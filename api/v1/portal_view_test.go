@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -165,6 +167,50 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view}),
 		http.StatusUnauthorized, "unauthorized")
+}
+
+// Where admin has an address of its own, the site opens the view, with the
+// ticket admin gave the browser: once, setting the view's cookie, which lasts
+// an hour, and leaving a session the browser has of its own as it was.
+func TestOpeningAViewHandedOver(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	hp := a.harborCustomer()
+	own := a.portalSignIn(hp)
+	var sam models.Staff
+	if err := a.db.Where("username = ?", "sortiz").First(&sam).Error; err != nil {
+		t.Fatal(err)
+	}
+	handed, err := a.portal.HandOver(t.Context(), audit.Staff(sam.ID, sam.Name), hp.Slug, 0, portal.Client{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(body any) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/portal/views", cookie: own, body: body})
+	}
+	expect(t, open([]string{"no", "ticket"}), http.StatusUnprocessableEntity, "validation_failed")
+
+	rec := open(map[string]string{"ticket": handed.Token})
+	expect(t, rec, http.StatusNoContent, "")
+	view := viewCookie(rec)
+	if view == nil || view.MaxAge != 60*60 || !view.HttpOnly || view.SameSite != http.SameSiteStrictMode || view.Path != "/" ||
+		view.Value == handed.Token {
+		t.Fatalf("view cookie %+v", view)
+	}
+	if portalCookie(rec) != nil {
+		t.Fatal("opening a view wrote the portal's own cookie")
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[viewingBody](t, rec); got.Viewing == nil || got.Customer.Name != "Harbor & Pine Dental" {
+		t.Fatalf("session %+v", got)
+	}
+
+	rec = open(map[string]string{"ticket": handed.Token})
+	expect(t, rec, http.StatusGone, "view_expired")
+	if viewCookie(rec) != nil {
+		t.Fatal("a view that was not opened set its cookie")
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: own}), http.StatusOK, "")
 }
 
 // Staff may see the portal as any of a customer's people who can sign in:
