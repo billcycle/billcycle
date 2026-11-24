@@ -21,6 +21,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -424,6 +425,50 @@ func TestRouteTable(t *testing.T) {
 
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("route table changed:\n got: %v\nwant: %v", got, want)
+	}
+}
+
+// With admin at an address of its own, each listener has its own side's routes
+// and none of the other's: the site has no admin to ask, and admin nothing of
+// the portal's, the links' or the payment providers'. Between them they have
+// every route there is, /health and the files of the interface both.
+func TestEachListenersRoutes(t *testing.T) {
+	log := testsupport.Logger()
+	routes := func(part api.Part) map[string]bool {
+		r := gin.New()
+		d := api.Deps{
+			Part: part, Config: config.Load(), Log: log, Metrics: metrics.NewRegistry("test"),
+			DevPay: devpay.New(devpay.Options{}, log), DevPayPal: devpaypal.New(devpaypal.Options{}, log),
+		}
+		api.RegisterAPI(r, d)
+		api.RegisterFallback(r, d)
+		found := map[string]bool{}
+		for _, route := range r.Routes() {
+			found[route.Method+" "+route.Path] = true
+		}
+		return found
+	}
+	both, site, admin := routes(api.Both), routes(api.SiteOnly), routes(api.AdminOnly)
+	shared := []string{"GET /health", "GET /brand/:name", "GET /favicon.ico", "GET /robots.txt"}
+	for route := range both {
+		admins := strings.Contains(route, " /api/v1/admin/")
+		wantSite, wantAdmin := !admins, admins || slices.Contains(shared, route)
+		if site[route] != wantSite || admin[route] != wantAdmin {
+			t.Errorf("%s: on the site %v, on admin's %v; want %v, %v", route, site[route], admin[route], wantSite, wantAdmin)
+		}
+	}
+	if len(site) == 0 || len(admin) == 0 {
+		t.Fatalf("%d routes on the site, %d on admin's", len(site), len(admin))
+	}
+	for route := range site {
+		if !both[route] {
+			t.Errorf("%s is on the site alone", route)
+		}
+	}
+	for route := range admin {
+		if !both[route] {
+			t.Errorf("%s is on admin's alone", route)
+		}
 	}
 }
 

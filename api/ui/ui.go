@@ -24,7 +24,6 @@ package ui
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"html"
 	"io/fs"
@@ -38,6 +37,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/build"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/brand"
@@ -51,7 +51,7 @@ const (
 )
 
 // AdminPath is where admin's pages are when admin is served beside the site.
-const AdminPath = "/admin"
+const AdminPath = config.AdminPath
 
 // Looks is how the business looks now (services/brand), which the site's
 // page is sent with.
@@ -75,6 +75,9 @@ type Pages struct {
 	// and a slash beside the site, "/" at the root of an address of admin's
 	// own, and empty where admin is not served at all.
 	AdminBase string
+	// SiteURL is the site's address, for admin's page to link to it by, where
+	// admin has an address of its own; empty where the two share one.
+	SiteURL string
 	// Looks is how the business looks, written into the site's page; nil
 	// sends the page as it was built, in BillCycle's colours.
 	Looks Looks
@@ -83,11 +86,14 @@ type Pages struct {
 	Earlier Earlier
 }
 
-// adminBaseTag is the tag in admin.html that says where admin's pages are.
-// The router reads it, so the page has one base wherever it is served from,
-// and the server writes the base in as it starts: where admin is, is decided
-// here and nowhere else.
-var adminBaseTag = regexp.MustCompile(`<meta\s+name="billcycle-admin-base"\s+content="[^"]*"\s*/?>`)
+// The tags in admin.html that say where admin's pages are, which the router
+// reads, and where the site is, which the links to it are written with. The
+// page is the same build wherever it is served from, and the server writes the
+// two in as it starts: where admin is, is decided here and nowhere else.
+var (
+	adminBaseTag = regexp.MustCompile(`<meta\s+name="billcycle-admin-base"\s+content="[^"]*"\s*/?>`)
+	siteTag      = regexp.MustCompile(`<meta\s+name="billcycle-site"\s+content="[^"]*"\s*/?>`)
+)
 
 // The paths that must 404 as JSON rather than fall through to the application
 // shell: the API's, and the brand's pictures (/brand/), which are never a page.
@@ -154,8 +160,9 @@ type spa struct {
 	files fs.FS
 	pages Pages
 	log   *slog.Logger
-	// admin is admin.html with its base written in, made once; nil when
-	// admin is not served here, or its page could not be read.
+	// admin is admin.html with its base and the site's address written in,
+	// made once; nil when admin is not served here, or its page could not be
+	// read.
 	admin []byte
 	// site is index.html, read once; nil when it could not be.
 	site []byte
@@ -169,7 +176,7 @@ func newSPA(files fs.FS, p Pages, log *slog.Logger) *spa {
 		s.site, _ = fs.ReadFile(files, sitePage)
 	}
 	if p.AdminBase != "" {
-		page, err := withAdminBase(files, p.AdminBase)
+		page, err := withAddresses(files, p.AdminBase, p.SiteURL)
 		if err != nil {
 			// The portal, the document links and the API go on without it: a
 			// broken build of admin's page is no reason for customers to be
@@ -181,19 +188,29 @@ func newSPA(files fs.FS, p Pages, log *slog.Logger) *spa {
 	return s
 }
 
-// withAdminBase is admin's page with base written into its tag. The base is
-// one of a few fixed strings, escaped all the same.
-func withAdminBase(files fs.FS, base string) ([]byte, error) {
+// withAddresses is admin's page with base, where admin's pages are, and site,
+// the site's address, written into their tags. Both are the server's own words,
+// escaped all the same.
+func withAddresses(files fs.FS, base, site string) ([]byte, error) {
 	page, err := fs.ReadFile(files, adminPage)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", adminPage, err)
 	}
-	loc := adminBaseTag.FindIndex(page)
-	if loc == nil {
-		return nil, errors.New(adminPage + ` has no <meta name="billcycle-admin-base"> tag to say where admin is`)
+	for _, tag := range []struct {
+		name, content string
+		found         *regexp.Regexp
+	}{
+		{"billcycle-admin-base", base, adminBaseTag},
+		{"billcycle-site", site, siteTag},
+	} {
+		loc := tag.found.FindIndex(page)
+		if loc == nil {
+			return nil, fmt.Errorf(`%s has no <meta name=%q> tag to say where admin and the site are`, adminPage, tag.name)
+		}
+		written := `<meta name="` + tag.name + `" content="` + html.EscapeString(tag.content) + `" />`
+		page = bytes.Join([][]byte{page[:loc[0]], []byte(written), page[loc[1]:]}, nil)
 	}
-	tag := `<meta name="billcycle-admin-base" content="` + html.EscapeString(base) + `" />`
-	return bytes.Join([][]byte{page[:loc[0]], []byte(tag), page[loc[1]:]}, nil), nil
+	return page, nil
 }
 
 // serve answers a path with a file of the build when there is one, and

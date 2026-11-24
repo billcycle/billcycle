@@ -292,6 +292,10 @@ type Worker struct {
 type Environment struct {
 	Addr      string
 	PublicURL string
+	// AdminAddr and AdminURL are admin's own listener and address (ADMIN_ADDR
+	// and ADMIN_PUBLIC_URL), both "" while admin is beside the site.
+	AdminAddr string
+	AdminURL  string
 	AppEnv    string
 	LogFormat string
 	// DatabaseDriver is sqlite, mysql or postgres (DB_DRIVER), and Database
@@ -589,6 +593,7 @@ func (s *Service) environment() Environment {
 	c := s.opts.Config
 	return Environment{
 		Addr: c.Server.Addr, PublicURL: c.App.PublicURL, AppEnv: c.App.Env, LogFormat: c.App.LogFormat,
+		AdminAddr: c.Server.AdminAddr, AdminURL: c.App.AdminPublicURL,
 		DatabaseDriver: c.Database.Driver, Database: c.Database.Where(),
 		SecretKeySet:    len(c.App.SecretKey) > 0,
 		TrustedProxies:  slices.Clone(c.Server.TrustedProxies),

@@ -20,10 +20,11 @@ import (
 )
 
 // Sources are origins beyond this one that a page may load scripts from, draw
-// frames from, and send requests to.
+// frames and pictures from, and send requests to.
 type Sources struct {
 	Script  []string
 	Frame   []string
+	Image   []string
 	Connect []string
 }
 
@@ -32,14 +33,24 @@ type Sources struct {
 // payments: the portal's Pay page and the page an invoice's link opens, and
 // every page of the site with them, as the site is one application that moves
 // from page to page without loading another. Admin's pages take no card, and
-// are allowed nothing beyond this origin whatever the site's are, so a script
-// injected into one cannot send what staff see to Stripe's API either.
+// are allowed none of that, so a script injected into one cannot send what
+// staff see to Stripe's API either.
 type Pages struct {
-	// Admin is where admin's pages are: that address and every one under it.
+	// Admin is where admin's pages are: that address and every one under it,
+	// which is every address there is where admin has one of its own ("/").
 	// Empty, every page is the site's.
 	Admin string
 	// Site is what the site's pages, at every other address, may use.
 	Site Sources
+	// AdminMay is what admin's pages may use: nothing beside the site, and
+	// at an address of their own the site's pictures, as the emails admin
+	// shows have the business's logo from there.
+	AdminMay Sources
+}
+
+// admins reports whether the page at path is admin's.
+func (p Pages) admins(path string) bool {
+	return p.Admin == "/" || (p.Admin != "" && (path == p.Admin || strings.HasPrefix(path, p.Admin+"/")))
 }
 
 // SecurityHeaders sets the response headers that constrain what a browser will
@@ -57,12 +68,12 @@ type Pages struct {
 // is what lets script-src leave out 'unsafe-inline', so a script somebody
 // manages to inject into a page does not run.
 func SecurityHeaders(hstsEnabled bool, pages Pages, scriptHashes ...string) gin.HandlerFunc {
-	admin := policy(Sources{}, scriptHashes)
+	admin := policy(pages.AdminMay, scriptHashes)
 	site := policy(pages.Site, scriptHashes)
 
 	return func(c *gin.Context) {
 		csp := site
-		if p := c.Request.URL.Path; pages.Admin != "" && (p == pages.Admin || strings.HasPrefix(p, pages.Admin+"/")) {
+		if pages.admins(c.Request.URL.Path) {
 			csp = admin
 		}
 		h := c.Writer.Header()
@@ -107,7 +118,7 @@ func policy(from Sources, scriptHashes []string) string {
 		"base-uri 'self'",
 		directive("script-src", scriptHashes, from.Script),
 		"style-src 'self' 'unsafe-inline'",
-		"img-src 'self' data:",
+		directive("img-src", []string{"data:"}, from.Image),
 		"font-src 'self' data:",
 		directive("connect-src", nil, from.Connect),
 	}
@@ -121,8 +132,10 @@ func policy(from Sources, scriptHashes []string) string {
 	), "; ")
 }
 
-// directive is name allowing this origin, then the hashes, then the origins.
-func directive(name string, hashes, origins []string) string {
-	words := append([]string{name, "'self'"}, hashes...)
+// directive is name allowing this origin, then what else of the page's own
+// (its scripts, by their hashes, or pictures written into it), then the
+// origins.
+func directive(name string, own, origins []string) string {
+	words := append([]string{name, "'self'"}, own...)
 	return strings.Join(append(words, origins...), " ")
 }

@@ -493,6 +493,21 @@ describe("a customer's page", () => {
     expect(leaveFor).toHaveBeenCalledWith("/");
   });
 
+  it("takes the view's ticket to the portal's own address when admin has another", async () => {
+    document.head.innerHTML = '<meta name="billcycle-site" content="https://billing.fjord.example" />';
+    await open(
+      "/customers/harbor-pine-dental",
+      { ...admin, permissions: [...admin.permissions, "customers.view_as"] },
+      {
+        [`POST ${HARBOR}/views`]: () => json({ ends_at: "2026-12-08T18:00:00Z", ticket: "a-ticket" }, 201),
+      },
+    );
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(leaveFor).toHaveBeenCalledWith("https://billing.fjord.example/sign-in/view?to=%2F#a-ticket");
+    document.head.innerHTML = "";
+  });
+
   it("says when their portal could not be opened, and stays", async () => {
     await open(
       "/customers/harbor-pine-dental",

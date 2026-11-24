@@ -38,10 +38,11 @@ import (
 func init() { gin.SetMode(gin.TestMode) }
 
 // The two pages of the stand-in build, as they are written: admin's says
-// admin is where it is in the source, beside the site.
+// admin is where it is in the source, beside the site, at its address.
 const (
 	fakeSite  = "<!doctype html><div id=app></div>"
-	fakeAdmin = "<!doctype html><head>\n<meta name=\"billcycle-admin-base\" content=\"/admin/\" />\n</head><div id=app></div>"
+	fakeAdmin = "<!doctype html><head>\n<meta name=\"billcycle-admin-base\" content=\"/admin/\" />\n" +
+		"<meta name=\"billcycle-site\" content=\"\" />\n</head><div id=app></div>"
 )
 
 // fakeSPA stands in for the embedded build. Using fstest.MapFS rather than the
@@ -78,9 +79,15 @@ func serveAs(t *testing.T, p Pages, files fstest.MapFS, path string) *httptest.R
 	return w
 }
 
-// adminAt is admin's page as it is served with base.
+// adminAt is admin's page as it is served with base, beside the site.
 func adminAt(base string) string {
 	return strings.Replace(fakeAdmin, `content="/admin/" />`, `content="`+base+`" />`, 1)
+}
+
+// adminApart is admin's page as it is served at an address of its own, linking
+// to the site at its own.
+func adminApart(site string) string {
+	return strings.Replace(adminAt("/"), `content="" />`, `content="`+site+`" />`, 1)
 }
 
 // Beside the site, admin's addresses are admin's page and every other is the
@@ -112,17 +119,22 @@ func TestEachPageForItsAddresses(t *testing.T) {
 	}
 }
 
-// The base is written into admin's page wherever admin is served, so its
-// router follows the server and the page needs no build of its own for each.
-func TestAdminsBaseIsWrittenIn(t *testing.T) {
-	for _, base := range []string{"/admin/", "/", `/a"b/`} {
-		page, err := withAdminBase(fakeSPA(), base)
+// The base and the site's address are written into admin's page wherever admin
+// is served, so its router and its links follow the server, and the page needs
+// no build of its own for each.
+func TestTheAddressesAreWrittenIn(t *testing.T) {
+	for _, tt := range []struct{ base, site string }{
+		{"/admin/", ""}, {"/", "https://billing.example.com"}, {`/a"b/`, `https://a"b`},
+	} {
+		page, err := withAddresses(fakeSPA(), tt.base, tt.site)
 		if err != nil {
-			t.Fatalf("withAdminBase(%q): %v", base, err)
+			t.Fatalf("withAddresses(%q, %q): %v", tt.base, tt.site, err)
 		}
-		want := `<meta name="billcycle-admin-base" content="` + strings.ReplaceAll(base, `"`, "&#34;") + `" />`
-		if !strings.Contains(string(page), want) || strings.Count(string(page), "billcycle-admin-base") != 1 {
-			t.Errorf("withAdminBase(%q) = %q, want one tag %q", base, page, want)
+		for name, content := range map[string]string{"billcycle-admin-base": tt.base, "billcycle-site": tt.site} {
+			want := `<meta name="` + name + `" content="` + strings.ReplaceAll(content, `"`, "&#34;") + `" />`
+			if !strings.Contains(string(page), want) || strings.Count(string(page), name) != 1 {
+				t.Errorf("withAddresses(%q, %q) = %q, want one tag %q", tt.base, tt.site, page, want)
+			}
 		}
 	}
 }
@@ -131,7 +143,8 @@ func TestAdminsBaseIsWrittenIn(t *testing.T) {
 // addresses are nothing, and admin's serves admin's page at every address,
 // with its base at the root; each still serves the assets both pages share.
 func TestPagesOnEachListener(t *testing.T) {
-	site, admin := Pages{Site: true}, Pages{AdminBase: "/"}
+	site, admin := Pages{Site: true}, Pages{AdminBase: "/", SiteURL: "https://billing.example.com"}
+	apart := adminApart("https://billing.example.com")
 	tests := []struct {
 		name  string
 		pages Pages
@@ -143,9 +156,9 @@ func TestPagesOnEachListener(t *testing.T) {
 		{"the site's pages", site, "/invoices/INV-2026-0042", http.StatusOK, fakeSite},
 		{"no admin on the site", site, "/admin", http.StatusNotFound, fakeSite},
 		{"no admin's pages on the site", site, "/admin/customers/42", http.StatusNotFound, fakeSite},
-		{"admin's home", admin, "/", http.StatusOK, adminAt("/")},
-		{"admin's pages", admin, "/customers/42", http.StatusOK, adminAt("/")},
-		{"admin's own pages, not the site's", admin, "/invoices", http.StatusOK, adminAt("/")},
+		{"admin's home", admin, "/", http.StatusOK, apart},
+		{"admin's pages", admin, "/customers/42", http.StatusOK, apart},
+		{"admin's own pages, not the site's", admin, "/invoices", http.StatusOK, apart},
 		{"assets on admin's", admin, "/assets/js/abc123.js", http.StatusOK, "console.log(1)"},
 		{"the icon on admin's", admin, "/favicon.ico", http.StatusOK, "icon"},
 	}
@@ -176,9 +189,12 @@ func TestPagesOnEachListener(t *testing.T) {
 func TestAdminPageThatCannotBeServed(t *testing.T) {
 	without := fakeSPA()
 	delete(without, "admin.html")
-	untagged := fakeSPA()
+	untagged, siteless := fakeSPA(), fakeSPA()
 	untagged["admin.html"] = &fstest.MapFile{Data: []byte(fakeSite)}
-	for name, files := range map[string]fstest.MapFS{"missing": without, "without its tag": untagged} {
+	siteless["admin.html"] = &fstest.MapFile{Data: []byte(strings.Replace(fakeAdmin, "billcycle-site", "another", 1))}
+	for name, files := range map[string]fstest.MapFS{
+		"missing": without, "without its tags": untagged, "without the site's": siteless,
+	} {
 		t.Run(name, func(t *testing.T) {
 			if w := serveAs(t, beside, files, "/admin/customers"); w.Code != http.StatusNotFound {
 				t.Fatalf("admin = %d %q, want 404", w.Code, w.Body)

@@ -465,11 +465,18 @@ export function sendSignInLink(slug: string): Promise<Customer> {
   return call<Customer>("POST", `${path(slug)}/sign-in-links`);
 }
 
+// View is staff's view of a customer's portal, started (api/v1/admin/customers, viewResponse): when it ends, and the
+// ticket the portal opens it with, once, within a minute, where admin has an address of its own. Beside the portal
+// there is none (""): the server has set the view's cookie, which the portal reads.
+export interface View {
+  ends_at: string;
+  ticket: string;
+}
+
 // viewAsCustomer starts staff's view of the customer's portal, for an hour, as the person with the ID given sees it, or
-// as their contact (api/v1/admin/customers, viewRequest and viewResponse). The server sets the view's cookie, which the
-// portal reads, as admin and the portal are one site: all the page has to do then is go there.
-export function viewAsCustomer(slug: string, person?: number): Promise<{ ends_at: string }> {
-  return call<{ ends_at: string }>("POST", `${path(slug)}/views`, person === undefined ? undefined : { person });
+// as their contact. All the page has to do then is go there (useViewAsCustomer).
+export function viewAsCustomer(slug: string, person?: number): Promise<View> {
+  return call<View>("POST", `${path(slug)}/views`, person === undefined ? undefined : { person });
 }
 
 // MemberRole is what one of a customer's people can do there (services/portal/roles.go): everything, pay its invoices,

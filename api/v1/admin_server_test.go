@@ -70,6 +70,8 @@ type serverBody struct {
 	Environment struct {
 		Addr            string   `json:"addr"`
 		PublicURL       string   `json:"public_url"`
+		AdminAddr       string   `json:"admin_addr"`
+		AdminURL        string   `json:"admin_url"`
 		AppEnv          string   `json:"app_env"`
 		LogFormat       string   `json:"log_format"`
 		DatabaseDriver  string   `json:"database_driver"`

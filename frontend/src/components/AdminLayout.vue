@@ -21,6 +21,7 @@ import { useOverdueStore } from "@/stores/overdue";
 import { useWaitingQuotesStore } from "@/stores/waitingQuotes";
 import { useTitleStore } from "@/stores/title";
 import { letGo } from "@/utils/panels";
+import { sitePage } from "@/utils/site";
 
 // Admin's frame (the drawings' layout A): the ink rail down the left, and over the page a bar with where the page is
 // and who is signed in. Below 992px the rail folds away, and the menu button in the bar opens it as a panel over the
@@ -257,7 +258,12 @@ function signOut(): void {
               </RouterLink>
             </li>
             <li>
-              <a class="dropdown-item d-flex align-items-center gap-2" href="/" target="_blank" rel="noopener">
+              <a
+                class="dropdown-item d-flex align-items-center gap-2"
+                :href="sitePage('/')"
+                target="_blank"
+                rel="noopener"
+              >
                 <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i
                 ><span class="flex-grow-1">{{ t("admin.openPortal") }}</span
                 ><span class="visually-hidden">{{ t("admin.newTab") }}</span>

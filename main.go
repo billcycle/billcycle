@@ -459,7 +459,7 @@ func runContext(ctx context.Context) error {
 	)
 	staffService := staff.New(gdb, staff.Options{
 		Settings: store, Limits: limits, Hasher: hasher, Mailer: outbox, Runs: runs, Keys: keys,
-		ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset",
+		ResetURL: cfg.App.AdminURL() + "/reset",
 		AlsoSweep: func(ctx context.Context) error {
 			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx), fileService.Sweep(ctx),
 				importService.Sweep(ctx), exportService.Sweep(ctx))
@@ -471,7 +471,7 @@ func runContext(ctx context.Context) error {
 		return err
 	} else if required {
 		log.Info("BillCycle has no account yet: make the first Admin on the setup page before it closes, "+
-			"or with billcycle setup", "url", cfg.App.PublicURL+ui.AdminPath+"/setup",
+			"or with billcycle setup", "url", cfg.App.AdminURL()+"/setup",
 			"closes_at", staffService.SetupOpenUntil().Format(time.RFC3339))
 	}
 
@@ -501,7 +501,7 @@ func runContext(ctx context.Context) error {
 	// each project's lead told by email, through the outbox, as its hours
 	// near its budget.
 	timeService := timekeeping.New(gdb, store, outbox,
-		timekeeping.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath}, log)
+		timekeeping.Options{AdminPage: cfg.App.AdminURL()}, log)
 
 	// The counts documents are numbered by, in the form Settings › Invoices
 	// & quotes sets, and the year the business's time zone says it is.
@@ -638,7 +638,7 @@ func runContext(ctx context.Context) error {
 	// outbox, with links into the portal and admin.
 	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{
 		Runs: runs, Mailer: outbox, Autopay: paymentService, PortalPage: cfg.App.PublicURL,
-		AdminPage: cfg.App.PublicURL + ui.AdminPath,
+		AdminPage: cfg.App.AdminURL(),
 	}, log)
 	// Archiving a customer ends their subscriptions, in the archive's
 	// transaction; the customers are built before the invoices that read
@@ -658,7 +658,7 @@ func runContext(ctx context.Context) error {
 		Lines: invoiceService, Counters: counterService, Documents: documentService, Logos: brandService,
 		Links: linkService, Outbox: outbox, Words: renderer, Subscriptions: subscriptionService,
 		Invoices: invoiceService, Files: fileService,
-	}, quotes.Options{AdminPage: cfg.App.PublicURL + ui.AdminPath, Site: cfg.App.PublicSite()}, log)
+	}, quotes.Options{AdminPage: cfg.App.AdminURL(), Site: cfg.App.PublicSite()}, log)
 	invoiceService.MorningWith(quoteService)
 
 	// An invoice's email, a receipt's, a credit note's and a quote's carry
@@ -689,7 +689,7 @@ func runContext(ctx context.Context) error {
 	// charges an invoice the subscriptions have yet to issue, and tells
 	// staff, at admin's address, when it gives up on one.
 	paymentService.ChargeWith(payments.Charging{
-		Coming: subscriptionService, AdminPage: cfg.App.PublicURL + ui.AdminPath,
+		Coming: subscriptionService, AdminPage: cfg.App.AdminURL(),
 	})
 
 	// What admin's search box finds, among the customers, the invoices and the
@@ -747,9 +747,16 @@ func runContext(ctx context.Context) error {
 		Reports:        reportService,
 	}
 
-	r := newEngine(cfg, log, reg)
-	api.RegisterAPI(r, deps)
-	api.RegisterFallback(r, deps) // last: claims NoRoute
+	servers := []*http.Server{newServer(cfg, cfg.Server.Addr, newHandler(deps, reg, log))}
+	if cfg.App.AdminApart() {
+		// Admin has a listener to itself, and each serves its own side alone.
+		site, admin := deps, deps
+		site.Part, admin.Part = api.SiteOnly, api.AdminOnly
+		servers = []*http.Server{
+			newServer(cfg, cfg.Server.Addr, newHandler(site, reg, log)),
+			newServer(cfg, cfg.Server.AdminAddr, newHandler(admin, reg, log)),
+		}
+	}
 
 	// The background work stops when serve returns, for whatever reason, and
 	// is waited for. Deferred after the database's close, it runs before it:
@@ -784,7 +791,7 @@ func runContext(ctx context.Context) error {
 	// goroutine of its own; a shutdown stops each, marked failed.
 	workers.Go(func() { exportService.Run(workCtx) })
 
-	return serve(ctx, newServer(cfg, r), cfg, log)
+	return serve(ctx, cfg, log, servers...)
 }
 
 // watchSettings hands each change to the settings to what goes by them. Each
@@ -810,7 +817,16 @@ func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMa
 	store.OnChange(settings.SectionSignIn, staffService.SignInChanged)
 }
 
-// newEngine builds the Gin engine.
+// newHandler is everything one listener answers: the side of the API and of the
+// pages deps.Part names.
+func newHandler(deps api.Deps, reg *metrics.Registry, log *slog.Logger) http.Handler {
+	r := newEngine(deps.Config, deps.Part, log, reg)
+	api.RegisterAPI(r, deps)
+	api.RegisterFallback(r, deps) // last: claims NoRoute
+	return r
+}
+
+// newEngine builds the Gin engine of a listener that serves part.
 //
 // gin.New, never gin.Default: Default installs Gin's own logger and recovery,
 // which write their own format to stderr and would sit alongside — not instead
@@ -823,7 +839,7 @@ func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMa
 //	Recovery    turns a panic into a logged 500 rather than a dropped connection
 //	Security    headers set before any handler can write a body
 //	Logger      last, so the line it writes reports the status the others produced
-func newEngine(cfg config.Config, log *slog.Logger, reg *metrics.Registry) *gin.Engine {
+func newEngine(cfg config.Config, part api.Part, log *slog.Logger, reg *metrics.Registry) *gin.Engine {
 	if cfg.App.IsProduction() {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -833,7 +849,7 @@ func newEngine(cfg config.Config, log *slog.Logger, reg *metrics.Registry) *gin.
 		middlewares.RequestID(log),
 		reg.Middleware(),
 		middlewares.Recovery(),
-		middlewares.SecurityHeaders(cfg.Server.HSTSEnabled, pages(cfg), ui.ScriptHashes()...),
+		middlewares.SecurityHeaders(cfg.Server.HSTSEnabled, pages(cfg, part), ui.ScriptHashes()...),
 		middlewares.SkipPaths(middlewares.RequestLogger(), "/health", "/metrics"),
 	)
 
@@ -860,17 +876,25 @@ func newEngine(cfg config.Config, log *slog.Logger, reg *metrics.Registry) *gin.
 	return r
 }
 
-// pages says what the pages may use beyond this origin: the site's, Stripe's
-// script, frames and API while Stripe takes the payments, for the card field
-// the portal and an invoice's link draw; nothing under the development
-// stand-in, whose card field is the page's own. Admin's take no card.
+// pages says what the pages of a listener that serves part may use beyond its
+// origin: the site's, Stripe's script, frames and API while Stripe takes the
+// payments, for the card field the portal and an invoice's link draw; nothing
+// under the development stand-in, whose card field is the page's own. Admin's
+// take no card, and at an address of their own may only show the site's
+// pictures, as the emails admin shows have the business's logo from there.
 //
 // The provider is set for the server's life (BILLING_PROVIDER), so the policy
 // is too. Stripe's origins are allowed before its keys are saved, as the
 // settings put the keys in force without a restart, and a page that cannot
 // take a card yet loads nothing of Stripe's.
-func pages(cfg config.Config) middlewares.Pages {
-	p := middlewares.Pages{Admin: ui.AdminPath}
+func pages(cfg config.Config, part api.Part) middlewares.Pages {
+	if part == api.AdminOnly {
+		return middlewares.Pages{Admin: "/", AdminMay: middlewares.Sources{Image: []string{cfg.App.PublicURL}}}
+	}
+	var p middlewares.Pages
+	if part.Admin() {
+		p.Admin = ui.AdminPath
+	}
 	if cfg.App.BillingProvider == config.ProviderStripe {
 		p.Site = middlewares.Sources{
 			Script:  stripe.ScriptSources,
@@ -881,9 +905,9 @@ func pages(cfg config.Config) middlewares.Pages {
 	return p
 }
 
-func newServer(cfg config.Config, h http.Handler) *http.Server {
+func newServer(cfg config.Config, addr string, h http.Handler) *http.Server {
 	return &http.Server{
-		Addr:              cfg.Server.Addr,
+		Addr:              addr,
 		Handler:           h,
 		ReadHeaderTimeout: cfg.Server.ReadHeaderTimeout,
 		ReadTimeout:       cfg.Server.ReadTimeout,
@@ -892,21 +916,33 @@ func newServer(cfg config.Config, h http.Handler) *http.Server {
 	}
 }
 
-// serve runs the listener until the context is cancelled, then drains it.
-func serve(ctx context.Context, srv *http.Server, cfg config.Config, log *slog.Logger) error {
-	errCh := make(chan error, 1)
-	go func() {
-		log.Info("listening", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- fmt.Errorf("listen on %s: %w", srv.Addr, err)
-			return
-		}
-		errCh <- nil
-	}()
+// serve runs the listeners until the context is cancelled, then drains them
+// together. One that stops for any other reason, such as an address already
+// taken, stops the rest, and is what serve returns: a server that still
+// answered customers and none of its staff, or the other way about, would look
+// well to whatever watches the process.
+func serve(ctx context.Context, cfg config.Config, log *slog.Logger, servers ...*http.Server) error {
+	stopped := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func() {
+			log.Info("listening", "addr", srv.Addr)
+			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				stopped <- fmt.Errorf("listen on %s: %w", srv.Addr, err)
+				return
+			}
+			stopped <- nil
+		}()
+	}
 
+	// failed is the first thing to go wrong, and running how many listeners
+	// have yet to say they stopped.
+	var failed error
+	running := len(servers)
 	select {
-	case err := <-errCh:
-		return err
+	case failed = <-stopped:
+		if running--; running == 0 {
+			return failed
+		}
 	case <-ctx.Done():
 	}
 
@@ -918,14 +954,25 @@ func serve(ctx context.Context, srv *http.Server, cfg config.Config, log *slog.L
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.Server.ShutdownTimeout)
 	defer cancel()
 
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		// Deadline exceeded here means requests were still in flight when the
-		// timeout ran out: the difference between a clean restart and one that
-		// cut somebody off.
-		return fmt.Errorf("shutdown: %w", err)
+	drained := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func() { drained <- srv.Shutdown(shutdownCtx) }()
 	}
-	if err := <-errCh; err != nil {
-		return err
+	for range servers {
+		if err := <-drained; err != nil && failed == nil {
+			// Deadline exceeded here means requests were still in flight when the
+			// timeout ran out: the difference between a clean restart and one that
+			// cut somebody off.
+			failed = fmt.Errorf("shutdown: %w", err)
+		}
+	}
+	for range running {
+		if err := <-stopped; err != nil && failed == nil {
+			failed = err
+		}
+	}
+	if failed != nil {
+		return failed
 	}
 	log.Info("stopped")
 	return nil

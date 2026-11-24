@@ -26,8 +26,8 @@ import (
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"APP_ENV", "APP_VERSION", "LOG_LEVEL", "LOG_FORMAT", "PUBLIC_URL",
-		"ADDR", "TRUSTED_PROXIES", "HSTS_ENABLED", "METRICS_TOKEN",
+		"APP_ENV", "APP_VERSION", "LOG_LEVEL", "LOG_FORMAT", "PUBLIC_URL", "ADMIN_PUBLIC_URL",
+		"ADDR", "ADMIN_ADDR", "TRUSTED_PROXIES", "HSTS_ENABLED", "METRICS_TOKEN",
 		"SERVER_READ_HEADER_TIMEOUT", "SERVER_READ_TIMEOUT", "SERVER_WRITE_TIMEOUT",
 		"SERVER_IDLE_TIMEOUT", "SERVER_SHUTDOWN_TIMEOUT",
 		"DB_DRIVER", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE",
@@ -63,6 +63,19 @@ func TestValidateRejects(t *testing.T) {
 		{"a public address with a path", map[string]string{"PUBLIC_URL": "https://example.com/billing"}, "no path"},
 		{"a public address that is not the web's", map[string]string{"PUBLIC_URL": "ftp://example.com"}, "PUBLIC_URL"},
 		{"plain http in production", map[string]string{"APP_ENV": EnvProduction, "PUBLIC_URL": "http://billing.example.com"}, "https in production"},
+		{"a listener of admin's with no address", map[string]string{"ADMIN_ADDR": "127.0.0.1:8081"}, "ADMIN_ADDR is set without ADMIN_PUBLIC_URL"},
+		{"an address of admin's with no listener", map[string]string{"ADMIN_PUBLIC_URL": "https://admin.example.com"},
+			"ADMIN_PUBLIC_URL is set without ADMIN_ADDR"},
+		{"a listener of admin's that is not host:port", map[string]string{"ADMIN_ADDR": "8081", "ADMIN_PUBLIC_URL": "https://admin.example.com"},
+			`ADMIN_ADDR "8081" is not host:port`},
+		{"admin listening where the site does", map[string]string{"ADMIN_ADDR": "127.0.0.1:8080", "ADMIN_PUBLIC_URL": "https://admin.example.com"},
+			"ADMIN_ADDR and ADDR are both"},
+		{"an address of admin's with a path", map[string]string{"ADMIN_ADDR": "127.0.0.1:8081", "ADMIN_PUBLIC_URL": "https://example.com/admin"},
+			`ADMIN_PUBLIC_URL "https://example.com/admin" must be just the scheme and the host`},
+		{"admin over plain http in production", map[string]string{"APP_ENV": EnvProduction, "PUBLIC_URL": "https://billing.example.com",
+			"ADMIN_ADDR": "127.0.0.1:8081", "ADMIN_PUBLIC_URL": "http://admin.example.com"}, "ADMIN_PUBLIC_URL \"http://admin.example.com\" must be https in production"},
+		{"admin at the site's address", map[string]string{"PUBLIC_URL": "https://billing.example.com",
+			"ADMIN_ADDR": "127.0.0.1:8081", "ADMIN_PUBLIC_URL": "https://Billing.example.com/"}, "ADMIN_PUBLIC_URL and PUBLIC_URL are both"},
 		{"bad driver", map[string]string{"DB_DRIVER": "oracle"}, "DB_DRIVER"},
 		{"postgres without user", map[string]string{"DB_DRIVER": "postgres"}, "DB_USER"},
 		{"idle above open", map[string]string{"DB_MAX_OPEN_CONNS": "2", "DB_MAX_IDLE_CONNS": "3"}, "DB_MAX_IDLE_CONNS"},
@@ -263,6 +276,43 @@ func TestPublicURL(t *testing.T) {
 			}
 			if _, err := cfg.Validate(); err != nil {
 				t.Fatalf("refused: %v", err)
+			}
+		})
+	}
+}
+
+// Admin is under /admin on the public address until it is given an address
+// and a listener of its own, which its links and its cookies then follow.
+func TestWhereAdminIs(t *testing.T) {
+	tests := []struct {
+		name   string
+		env    map[string]string
+		url    string
+		apart  bool
+		secure bool
+	}{
+		{"by default", nil, "http://localhost:8080/admin", false, false},
+		{"beside the site", map[string]string{"PUBLIC_URL": "https://billing.example.com"}, "https://billing.example.com/admin", false, true},
+		{"at an address of its own", map[string]string{"PUBLIC_URL": "https://billing.example.com",
+			"ADMIN_ADDR": "127.0.0.1:8081", "ADMIN_PUBLIC_URL": "https://admin.example.com/"}, "https://admin.example.com", true, true},
+		{"at one that is not https", map[string]string{"PUBLIC_URL": "https://billing.example.com",
+			"ADMIN_ADDR": "10.0.4.2:8081", "ADMIN_PUBLIC_URL": "http://10.0.4.2:8081"}, "http://10.0.4.2:8081", true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearEnv(t)
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			cfg := Load()
+			if _, err := cfg.Validate(); err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			a := cfg.App
+			if a.AdminURL() != tt.url || a.AdminApart() != tt.apart || a.SecureAdminCookies() != tt.secure ||
+				cfg.Server.AdminAddr != tt.env["ADMIN_ADDR"] {
+				t.Fatalf("admin at %q (apart %v, secure %v), listening on %q", a.AdminURL(), a.AdminApart(),
+					a.SecureAdminCookies(), cfg.Server.AdminAddr)
 			}
 		})
 	}

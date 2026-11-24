@@ -337,6 +337,9 @@ export interface ServerReport {
   environment: {
     addr: string;
     public_url: string;
+    // Admin's own listener and address, both "" while admin is beside the site.
+    admin_addr: string;
+    admin_url: string;
     app_env: string;
     log_format: string;
     // sqlite, mysql or postgres, and where it is, without the user or the password.

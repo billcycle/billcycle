@@ -44,7 +44,8 @@ import (
 // invoices. The list, and where each customer stands, show the customer's
 // subscription, from the subscriptions. The form says what a contact invited
 // could save in the portal, from the payments. It writes the cookie of
-// staff's view of the portal, which admin and the portal share as one site.
+// staff's view of the portal, which admin beside the portal shares with it, or
+// gives a ticket for the view where admin has an address of its own.
 type Handler struct {
 	customers     *custsvc.Service
 	taxes         *taxsvc.Service
@@ -52,14 +53,19 @@ type Handler struct {
 	portal        *portalsvc.Service
 	subscriptions *subsvc.Service
 	payments      *paysvc.Service
-	cookies       middlewares.Cookies
+	// cookies are the portal's.
+	cookies middlewares.Cookies
+	// apart is whether admin has an address of its own.
+	apart bool
 }
 
-// NewHandler returns the handler.
+// NewHandler returns the handler. cookies are the portal's, and apart is
+// whether admin has an address of its own, from which they cannot be set.
 func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *portalsvc.Service,
-	subs *subsvc.Service, pays *paysvc.Service, cookies middlewares.Cookies) *Handler {
+	subs *subsvc.Service, pays *paysvc.Service, cookies middlewares.Cookies, apart bool) *Handler {
 	return &Handler{
 		customers: s, taxes: t, invoices: i, portal: p, subscriptions: subs, payments: pays, cookies: cookies,
+		apart: apart,
 	}
 }
 
@@ -777,9 +783,12 @@ type viewRequest struct {
 }
 
 // viewResponse is staff's view of the portal, started: when it ends, as
-// use never moves it.
+// use never moves it; and where admin has an address of its own, the ticket
+// the portal opens it with, once, within a minute, which is "" where admin is
+// beside the portal and has set the view's cookie itself.
 type viewResponse struct {
 	EndsAt time.Time `json:"ends_at"`
+	Ticket string    `json:"ticket"`
 }
 
 // remindersResponse is when reminders go: before the due date or not, and

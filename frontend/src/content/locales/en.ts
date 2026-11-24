@@ -10776,6 +10776,11 @@ export const en = {
     addrHelp: "Where the server takes connections, behind the proxy.",
     publicUrl: "Public address",
     publicUrlHelp: "Links in emails and documents start with it.",
+    adminUrl: "Admin's own address",
+    adminUrlHelp:
+      "Admin can have a listener and address of its own, to keep it off the internet. Not set: admin is at /admin on the public address.",
+    // Once it is set, with where admin's listener takes connections ("127.0.0.1:8081").
+    adminUrlSet: "Admin is here alone, off the public address, on a listener of its own at {addr}.",
     appEnv: "Running as",
     appEnvHelp: "Production insists on https, and refuses the development stand-ins.",
     logFormat: "Log format",

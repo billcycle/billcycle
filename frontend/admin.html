@@ -6,11 +6,14 @@
     <!-- Admin is for the people who run the business, who come here by its address: never indexed. -->
     <meta name="robots" content="noindex, nofollow" />
     <!--
-      Where admin's pages are, which the router reads (src/router/admin.ts). The server serves admin beside the site,
-      under /admin/, and writes the base it serves admin at into this tag once, when it starts (api/ui/ui.go): the
-      server alone decides where admin is. Keep the tag as it is: one line, this name, double quotes.
+      Where admin's pages are, which the router reads (src/router/admin.ts), and the site's address, which admin's links
+      to it are written with (src/utils/site.ts). The server serves admin beside the site, under /admin/, or at an
+      address of its own, and writes both into these tags once, when it starts (api/ui/ui.go): the server alone decides
+      where admin is. The site's is empty where the two share an address. Keep the tags as they are: one line each,
+      these names, double quotes.
     -->
     <meta name="billcycle-admin-base" content="/admin/" />
+    <meta name="billcycle-site" content="" />
     <!-- The brand kit's icons (favicon/head.html), for tabs, bookmarks and a phone's home screen. -->
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />

@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -38,9 +39,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/api"
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/initializers"
+	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -275,6 +278,54 @@ func TestRunContextServesAndStops(t *testing.T) {
 	t.Chdir(t.TempDir()) // so a developer's .env is not loaded
 
 	startServer(t, addr)()
+}
+
+// Admin given an address of its own is served there and nowhere else: the
+// site's listener has none of its API, admin's has none of the site's, and
+// both answer /health and stop together.
+func TestAdminAtAnAddressOfItsOwn(t *testing.T) {
+	site, admin := freeAddr(t), freeAddr(t)
+	t.Setenv("ADDR", site)
+	t.Setenv("ADMIN_ADDR", admin)
+	t.Setenv("ADMIN_PUBLIC_URL", "http://"+admin)
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_NAME", filepath.Join(t.TempDir(), "run.db"))
+	t.Chdir(t.TempDir()) // so a developer's .env is not loaded
+
+	stop := startServer(t, site)
+	if err := awaitHealthy(admin); err != nil {
+		t.Error(err)
+	}
+	for _, tt := range []struct {
+		addr, path string
+		want       int
+	}{
+		{site, "/api/v1/business", http.StatusOK},
+		{site, "/api/v1/admin/business", http.StatusNotFound},
+		{site, "/metrics", http.StatusOK},
+		{admin, "/api/v1/admin/business", http.StatusOK},
+		{admin, "/api/v1/business", http.StatusNotFound},
+		{admin, "/metrics", http.StatusNotFound},
+	} {
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+tt.addr+tt.path, nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Errorf("%s on %s: %v", tt.path, tt.addr, err)
+			continue
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tt.want {
+			t.Errorf("%s on %s's listener = %d, want %d", tt.path,
+				map[string]string{site: "the site", admin: "admin"}[tt.addr], resp.StatusCode, tt.want)
+		}
+	}
+	stop()
+	for _, addr := range []string{site, admin} {
+		if c, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", addr); err == nil {
+			_ = c.Close()
+			t.Errorf("%s still listens", addr)
+		}
+	}
 }
 
 // startServer runs the whole server on addr, as the environment configures
@@ -657,9 +708,31 @@ func TestServeReportsAnAddressItCannotListenOn(t *testing.T) {
 
 	cfg := config.Load()
 	cfg.Server.Addr = taken.Addr().String()
-	err = serve(t.Context(), newServer(cfg, http.NotFoundHandler()), cfg, testsupport.Logger())
+	err = serve(t.Context(), cfg, testsupport.Logger(), newServer(cfg, cfg.Server.Addr, http.NotFoundHandler()))
 	if err == nil || !strings.Contains(err.Error(), cfg.Server.Addr) {
 		t.Fatalf("serve on a taken address = %v, want an error naming %s", err, cfg.Server.Addr)
+	}
+}
+
+// Of two listeners, one that cannot listen stops the other: a server that
+// answered customers and none of its staff would look well from outside.
+func TestServeStopsBothWhenOneCannotListen(t *testing.T) {
+	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = taken.Close() })
+
+	cfg := config.Load()
+	site := newServer(cfg, freeAddr(t), http.NotFoundHandler())
+	admin := newServer(cfg, taken.Addr().String(), http.NotFoundHandler())
+	err = serve(t.Context(), cfg, testsupport.Logger(), site, admin)
+	if err == nil || !strings.HasPrefix(err.Error(), "listen on "+admin.Addr) {
+		t.Fatalf("serve = %v, want the address admin could not listen on", err)
+	}
+	if c, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", site.Addr); err == nil {
+		_ = c.Close()
+		t.Fatal("the site still listens")
 	}
 }
 
@@ -680,7 +753,7 @@ func TestServeSaysWhenARequestOutlastsTheShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, newServer(cfg, slow), cfg, testsupport.Logger()) }()
+	go func() { served <- serve(ctx, cfg, testsupport.Logger(), newServer(cfg, cfg.Server.Addr, slow)) }()
 
 	go func() {
 		// Asked until the server is listening; the request that gets in
@@ -714,7 +787,7 @@ func TestNewEngineSetsReleaseModeInProduction(t *testing.T) {
 	t.Cleanup(func() { gin.SetMode(gin.TestMode) })
 
 	cfg := config.Config{App: config.AppConfig{Env: config.EnvProduction}}
-	_ = newEngine(cfg, testsupport.Logger(), metrics.NewRegistry("test"))
+	_ = newEngine(cfg, api.Both, testsupport.Logger(), metrics.NewRegistry("test"))
 
 	if gin.Mode() != gin.ReleaseMode {
 		t.Fatalf("gin mode = %q, want release", gin.Mode())
@@ -726,7 +799,7 @@ func TestNewEngineSetsReleaseModeInProduction(t *testing.T) {
 // exists.
 func TestNewEngineAnswers405(t *testing.T) {
 	cfg := config.Config{App: config.AppConfig{Env: config.EnvDevelopment}}
-	r := newEngine(cfg, testsupport.Logger(), metrics.NewRegistry("test"))
+	r := newEngine(cfg, api.Both, testsupport.Logger(), metrics.NewRegistry("test"))
 	r.GET("/only-get", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	w := httptest.NewRecorder()
@@ -743,7 +816,7 @@ func clientIP(t *testing.T, proxies []string) string {
 	t.Helper()
 	cfg := config.Config{App: config.AppConfig{Env: config.EnvDevelopment}}
 	cfg.Server.TrustedProxies = proxies
-	r := newEngine(cfg, testsupport.Logger(), metrics.NewRegistry("test"))
+	r := newEngine(cfg, api.Both, testsupport.Logger(), metrics.NewRegistry("test"))
 
 	var seen string
 	r.GET("/ip", func(c *gin.Context) {
@@ -783,7 +856,7 @@ func TestNewEngineTrustsNobodyWhenGinCannotReadTheList(t *testing.T) {
 }
 
 func TestNewServerHasTimeouts(t *testing.T) {
-	srv := newServer(config.Load(), http.NotFoundHandler())
+	srv := newServer(config.Load(), "127.0.0.1:8080", http.NotFoundHandler())
 
 	// A server with no ReadHeaderTimeout holds a connection that has sent
 	// nothing for as long as the client likes, which is what a slowloris is and
@@ -818,9 +891,21 @@ func TestPagesAllowStripeOnlyWhileItTakesThePayments(t *testing.T) {
 		{config.ProviderDev, nil},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
-			p := pages(config.Config{App: config.AppConfig{BillingProvider: tc.provider}})
-			if p.Admin != "/admin" {
-				t.Errorf("Admin = %q, want /admin", p.Admin)
+			cfg := config.Config{App: config.AppConfig{BillingProvider: tc.provider, PublicURL: "https://billing.example.com"}}
+			p := pages(cfg, api.Both)
+			if p.Admin != "/admin" || len(p.AdminMay.Image) != 0 {
+				t.Errorf("Admin = %q, showing pictures from %v, want /admin and none", p.Admin, p.AdminMay.Image)
+			}
+			// Each at an address of its own: the site's pages may use the same
+			// with no admin among them, and every one of admin's only shows
+			// the site's pictures.
+			if site := pages(cfg, api.SiteOnly); site.Admin != "" || !reflect.DeepEqual(site.Site, p.Site) {
+				t.Errorf("the site alone: %+v", site)
+			}
+			if admin, want := pages(cfg, api.AdminOnly), (middlewares.Pages{
+				Admin: "/", AdminMay: middlewares.Sources{Image: []string{"https://billing.example.com"}},
+			}); !reflect.DeepEqual(admin, want) {
+				t.Errorf("admin alone: %+v", admin)
 			}
 			if fmt.Sprint(p.Site.Script) != fmt.Sprint(tc.script) {
 				t.Errorf("Script = %v, want %v", p.Site.Script, tc.script)

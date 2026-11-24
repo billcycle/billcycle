@@ -933,4 +933,15 @@ describe("admin's rail", () => {
       "Open the portal",
     ]);
   });
+
+  it("opens the portal at its own address, from both places, when admin has another", async () => {
+    document.head.innerHTML = '<meta name="billcycle-site" content="https://billing.fjord.example" />';
+    await open("/", { ...sam, permissions: [] });
+    const links = wrapper!.findAll(".bc-admin-rail .bc-rail-foot a, .bc-acct-menu a[target]");
+    expect(links.map((a) => a.attributes("href"))).toEqual([
+      "https://billing.fjord.example/",
+      "https://billing.fjord.example/",
+    ]);
+    document.head.innerHTML = "";
+  });
 });

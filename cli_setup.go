@@ -123,9 +123,9 @@ func setUp(ctx context.Context, cfg config.Config, people *staff.Service, store 
 	})
 	printf(stdout, "\n%s (%s) is the first Admin.\n", made.Staff.Name, made.Staff.Username)
 	printf(stdout, "\nYour temporary password, shown this once:\n\n    %s\n\n", made.Temporary)
-	printf(stdout, "It works once, within %d hours. Sign in with it at %s/admin/sign-in as %s, "+
+	printf(stdout, "It works once, within %d hours. Sign in with it at %s/sign-in as %s, "+
 		"and choose your own. Then set up sending mail, under Settings › Sending mail.\n",
-		int(staff.TemporaryLifetime.Hours()), cfg.App.PublicURL, made.Staff.Username)
+		int(staff.TemporaryLifetime.Hours()), cfg.App.AdminURL(), made.Staff.Username)
 	if saveErr != nil {
 		// The Admin is made, and their password shown above: what is left
 		// is the business, which they can name under Settings › General.

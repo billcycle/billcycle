@@ -98,10 +98,13 @@ func production() config.Config {
 	return config.Config{
 		App: config.AppConfig{
 			Version: "1.0.0", Env: config.EnvProduction, LogFormat: "json", PublicURL: "https://billing.example.com",
-			SecretKey: []byte("a key of the server's own, kept out of every answer"), MailSender: config.MailSMTP,
+			AdminPublicURL: "https://admin.example.com",
+			SecretKey:      []byte("a key of the server's own, kept out of every answer"), MailSender: config.MailSMTP,
 			BillingProvider: config.ProviderStripe,
 		},
-		Server: config.ServerConfig{Addr: "0.0.0.0:8080", TrustedProxies: []string{"10.0.4.1"}},
+		Server: config.ServerConfig{
+			Addr: "0.0.0.0:8080", AdminAddr: "10.0.4.12:8081", TrustedProxies: []string{"10.0.4.1"},
+		},
 		Database: config.DatabaseConfig{
 			Driver: config.DriverMySQL, Host: "10.0.4.12", Name: "billcycle", User: "quill-reader", Password: "lantern-s3cret",
 		},
@@ -234,6 +237,7 @@ func TestReport(t *testing.T) {
 
 	want := Environment{
 		Addr: "0.0.0.0:8080", PublicURL: "https://billing.example.com", AppEnv: "production", LogFormat: "json",
+		AdminAddr: "10.0.4.12:8081", AdminURL: "https://admin.example.com",
 		DatabaseDriver: "mysql", Database: "10.0.4.12:3306/billcycle", SecretKeySet: true,
 		TrustedProxies: []string{"10.0.4.1"}, MailSender: "smtp", BillingProvider: "stripe",
 	}

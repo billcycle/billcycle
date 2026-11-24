@@ -79,6 +79,13 @@ type AppConfig struct {
 	// production requires one: staff and customers sign in with those cookies.
 	PublicURL string
 
+	// AdminPublicURL is the address staff reach admin at, with no trailing
+	// slash, where admin has one of its own and a listener to itself
+	// (ServerConfig.AdminAddr), so that it can be kept off the internet
+	// while customers still reach the site. Empty, admin is beside the site,
+	// at AdminPath.
+	AdminPublicURL string
+
 	// SecretKey is SECRET_KEY: base64 of at least 32 bytes, from which the
 	// keys that seal saved secrets are made (services/secrets). Production
 	// requires it; nil in development, SealingKey stands the published
@@ -133,6 +140,26 @@ func (a AppConfig) IsProduction() bool { return a.Env == EnvProduction }
 // development server.
 func (a AppConfig) SecureCookies() bool { return strings.HasPrefix(a.PublicURL, "https://") }
 
+// AdminPath is where admin's pages are when admin is served beside the site.
+const AdminPath = "/admin"
+
+// AdminApart reports whether admin has an address and a listener of its own,
+// rather than a place beside the site.
+func (a AppConfig) AdminApart() bool { return a.AdminPublicURL != "" }
+
+// AdminURL is where admin's pages are, with no trailing slash: the address of
+// admin's own, or AdminPath on the public address.
+func (a AppConfig) AdminURL() string {
+	if a.AdminApart() {
+		return a.AdminPublicURL
+	}
+	return a.PublicURL + AdminPath
+}
+
+// SecureAdminCookies is SecureCookies for staff's cookies, which follow the
+// address admin is reached at.
+func (a AppConfig) SecureAdminCookies() bool { return strings.HasPrefix(a.AdminURL(), "https://") }
+
 // PublicSite is the public address as people type it, without its scheme
 // ("billing.example.com"), as an invoice names the portal to pay at. The
 // address has no path (Validate), so it is the host, and its port if any.
@@ -143,6 +170,11 @@ func (a AppConfig) PublicSite() string {
 // ServerConfig covers the HTTP listener.
 type ServerConfig struct {
 	Addr string
+
+	// AdminAddr is where admin's own listener takes connections, set with
+	// AppConfig.AdminPublicURL. Empty, admin is served on Addr, beside the
+	// site.
+	AdminAddr string
 
 	ReadHeaderTimeout time.Duration
 	ReadTimeout       time.Duration
@@ -184,6 +216,7 @@ func Load() Config {
 			LogLevel:        parseLogLevel(utils.GetEnv("LOG_LEVEL", "info")),
 			LogFormat:       strings.ToLower(utils.GetEnv("LOG_FORMAT", "text")),
 			PublicURL:       strings.TrimRight(utils.GetEnv("PUBLIC_URL", "http://localhost:8080"), "/"),
+			AdminPublicURL:  strings.TrimRight(utils.GetEnv("ADMIN_PUBLIC_URL", ""), "/"),
 			SecretKey:       r.secretKey("SECRET_KEY"),
 			MailSender:      strings.ToLower(strings.TrimSpace(utils.GetEnv("MAIL_SENDER", mailSender))),
 			BillingProvider: strings.ToLower(strings.TrimSpace(utils.GetEnv("BILLING_PROVIDER", billingProvider))),
@@ -191,7 +224,8 @@ func Load() Config {
 		Server: ServerConfig{
 			// Loopback by default, so an unconfigured instance is not reachable
 			// from the network until somebody decides it should be.
-			Addr: utils.GetEnv("ADDR", "127.0.0.1:8080"),
+			Addr:      utils.GetEnv("ADDR", "127.0.0.1:8080"),
+			AdminAddr: utils.GetEnv("ADMIN_ADDR", ""),
 
 			// ReadHeaderTimeout bounds a connection that has opened and sent
 			// nothing, which is what a slowloris is, and it is cheap to hold
@@ -243,6 +277,9 @@ func (c Config) Validate() (warnings []string, err error) {
 	if err := validatePublicURL("PUBLIC_URL", c.App.PublicURL, c.App.IsProduction()); err != nil {
 		return nil, err
 	}
+	if err := c.validateAdmin(); err != nil {
+		return nil, err
+	}
 
 	if err := c.App.validateSecrets(); err != nil {
 		return nil, err
@@ -273,6 +310,36 @@ func (c Config) Validate() (warnings []string, err error) {
 	}
 
 	return warnings, nil
+}
+
+// validateAdmin holds admin's own listener and address to each other, and
+// apart from the site's: a listener with no address would send staff to a
+// page the site does not have, and an address with no listener leads nowhere.
+func (c Config) validateAdmin() error {
+	listen, public := c.Server.AdminAddr, c.App.AdminPublicURL
+	switch {
+	case listen == "" && public == "":
+		return nil
+	case public == "":
+		return errors.New("ADMIN_ADDR is set without ADMIN_PUBLIC_URL: set the address staff reach admin at too, " +
+			"such as https://admin.example.com, or neither")
+	case listen == "":
+		return errors.New("ADMIN_PUBLIC_URL is set without ADMIN_ADDR: set the host:port admin listens on too, " +
+			"such as 127.0.0.1:8081, or neither")
+	}
+	if _, _, err := net.SplitHostPort(listen); err != nil {
+		return fmt.Errorf("ADMIN_ADDR %q is not host:port: %w", listen, err)
+	}
+	if listen == c.Server.Addr {
+		return fmt.Errorf("ADMIN_ADDR and ADDR are both %q: admin's listener needs one of its own", listen)
+	}
+	if err := validatePublicURL("ADMIN_PUBLIC_URL", public, c.App.IsProduction()); err != nil {
+		return err
+	}
+	if strings.EqualFold(public, c.App.PublicURL) {
+		return fmt.Errorf("ADMIN_PUBLIC_URL and PUBLIC_URL are both %q: admin needs an address of its own", public)
+	}
+	return nil
 }
 
 // validateSecrets holds production to a secret key of its own, to sending its

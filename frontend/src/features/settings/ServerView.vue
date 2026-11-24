@@ -410,6 +410,13 @@ const envRows = computed<EnvRow[]>(() => {
       variables: ["PUBLIC_URL"],
     },
     {
+      key: "admin_url",
+      title: t("server.adminUrl"),
+      help: e.admin_url ? t("server.adminUrlSet", { addr: e.admin_addr }) : t("server.adminUrlHelp"),
+      value: e.admin_url,
+      variables: ["ADMIN_ADDR", "ADMIN_PUBLIC_URL"],
+    },
+    {
       key: "app_env",
       title: t("server.appEnv"),
       help: t("server.appEnvHelp"),
