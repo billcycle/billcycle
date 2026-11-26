@@ -2873,6 +2873,32 @@ export const en = {
       // After it is sent: "Sent the statement to billing@kestrel.example."
       sent: "Sent the statement to {to}.",
     },
+    // The window that sends several customers their statements at once, from the Aging report.
+    statementsAtOnce: {
+      button: "Send statements",
+      title: "Send statements",
+      about:
+        "Each customer you choose is emailed their own statement as a PDF, at every address their invoices go to. The email itself is under Settings › Email templates.",
+      from: "Starts on",
+      // Under the day they start: "Each runs to today, Dec 8."
+      fromHelp: "Each runs to today, {day}.",
+      customer: "Customer",
+      overdue: "Overdue",
+      balance: "Balance",
+      none: "Nobody owes anything.",
+      chooseAll: "Choose every customer",
+      choose: "Choose {name}",
+      archived: "Archived",
+      sentToday: "Sent one today",
+      // Leads to a customer's statement as it would be sent, in a tab of its own.
+      see: "See {name}’s statement",
+      nothing: "—",
+      cancel: "Cancel",
+      send: "Send statements | Send {n} statement | Send {n} statements",
+      // Once they are sent, in a toast: "Sent 12 statements." and "Passed over: 1 sent one today already."
+      sent: "No statements sent. | Sent {n} statement. | Sent {n} statements.",
+      passedOver: "Passed over: {n} sent one today already.",
+    },
     // The Overview's balance: "Balance due", the figure, then "3 open invoices · next due Jan 7 · $1,200.00 overdue".
     balanceDue: "Balance due",
     openInvoices: "No open invoices | {n} open invoice | {n} open invoices",

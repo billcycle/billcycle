@@ -7,6 +7,7 @@ import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import ReportsView from "@/features/reports/ReportsView.vue";
 import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 
 import { aging, fees, lastYear, methods, oneRate, online, recurring, revenue, tax, time, way } from "./reports";
 
@@ -239,6 +240,60 @@ describe("Revenue", () => {
 });
 
 describe("Aging", () => {
+  it("sends those who owe their statements, for the roles that send invoices, and says what it came to", async () => {
+    const offered = {
+      currency: "USD",
+      from: "2026-11-01",
+      today: "2026-12-06",
+      customers: aging().customers.map((c) => ({
+        ...c,
+        to: [`billing@${c.slug}.example`],
+        archived: false,
+        sent_today: false,
+      })),
+    };
+    let came = { sent: 2, today: 1 };
+    const answers: Answers = {
+      "GET /admin/reports/aging": aging(),
+      "GET /admin/customers/statements/outgoing?currency=usd": offered,
+      "POST /admin/customers/statements": () => json(came),
+    };
+    const w = await open("/reports/aging", answers, ["records.read", "invoices.send"]);
+    const send = async (): Promise<void> => {
+      const win = () => document.body.querySelector<HTMLElement>(".modal")!;
+      const heard = (event: string) =>
+        new Promise<void>((resolve) => win().addEventListener(event, () => resolve(), { once: true }));
+      const shown = heard("shown.bs.modal");
+      await w.get("[data-test=by-customer] .bc-acts button").trigger("click");
+      await shown;
+      await flushPromises();
+      const hidden = heard("hidden.bs.modal");
+      win()
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { cancelable: true }));
+      await hidden;
+      await flushPromises();
+    };
+    expect(w.get("[data-test=by-customer] .bc-acts").text()).toBe("Send statements");
+    await send();
+    const said = () => useToastsStore().items.map((i) => [i.message, i.detail]);
+    expect(said()).toEqual([["Sent 2 statements.", "Passed over: 1 sent one today already."]]);
+    came = { sent: 1, today: 0 };
+    await send();
+    expect(said().at(-1)).toEqual(["Sent 1 statement.", undefined]);
+  });
+
+  it("offers no statements to who sends no invoices, or while nobody owes anything", async () => {
+    const w = await open("/reports/aging", { "GET /admin/reports/aging": aging() });
+    expect(w.find("[data-test=by-customer] .bc-acts").exists()).toBe(false);
+    w.unmount();
+    const none = await open("/reports/aging", { "GET /admin/reports/aging": aging({ customers: [] }) }, [
+      "records.read",
+      "invoices.send",
+    ]);
+    expect(none.find("[data-test=by-customer] .bc-acts").exists()).toBe(false);
+  });
+
   it("adds up what is owed by how late it is, the invoices overdue and each customer who owes", async () => {
     const w = await open("/reports/aging", { "GET /admin/reports/aging": aging() });
     expect(tiles(w)).toEqual([

@@ -104,7 +104,7 @@ test("staff email a customer their statement, which stays as it was sent, for th
   await page.goto("/admin/emails");
   await page.getByLabel("Find by subject, address or customer").fill(email);
   await page.getByLabel("Kind").selectOption({ label: "Invoices" });
-  const row = page.locator("tbody tr").filter({ hasText: subject });
+  const row = page.locator("tbody tr").filter({ hasText: subject }).filter({ hasText: email });
   await expect(row).toContainText("Statement · ");
   await row.locator("td").first().click();
   await page.locator(".bc-panel").getByRole("link", { name: "See the message" }).click();
@@ -127,4 +127,53 @@ test("staff email a customer their statement, which stays as it was sent, for th
   await expect(portal.locator(".bc-mail-head .subj")).toHaveText(subject);
   expect(await said(portal, /^Statement-.+\.pdf$/)).toBe(drawn);
   await theirs.close();
+});
+
+test("staff send several customers their statements at once, from who owes on the Aging report", async ({ page }) => {
+  const api = await request.newContext({ baseURL: ADDRESS });
+  const signedIn = await api.post("/api/v1/admin/sessions", {
+    data: { username: ADMIN.username, password: ADMIN.password },
+  });
+  expect(signedIn.status()).toBe(201);
+  const owing: { name: string; email: string; subject: string }[] = [];
+  for (const what of ["Kestrel Law", "Osprey Charter"]) {
+    const name = mine(`${what}, statements at once`);
+    const email = `${mine(`${what} at once`).replaceAll(" ", ".").toLowerCase()}@example.com`;
+    const added = await api.post("/api/v1/admin/customers", { data: { name, contact: "Nora Fields", email } });
+    expect(added.status()).toBe(201);
+    const { slug } = (await added.json()) as { slug: string };
+    await sent(api, slug, email, "Website care, December");
+    const offered = await api.get(`/api/v1/admin/customers/${slug}/statement/outgoing`);
+    owing.push({ name, email, subject: ((await offered.json()) as { subject: string }).subject });
+  }
+  await api.dispose();
+
+  await page.goto("/admin/reports/aging?currency=usd");
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+
+  // Everybody who owes is offered theirs, other tests' customers among them, so all are left out but these two.
+  await page.getByRole("button", { name: "Send statements" }).click();
+  const sending = page.getByRole("dialog", { name: "Send statements" });
+  await sending.getByLabel("Choose every customer").check();
+  await sending.getByLabel("Choose every customer").uncheck();
+  await expect(sending.getByRole("button", { name: "Send statements" })).toBeDisabled();
+  for (const { name } of owing) {
+    await sending.getByLabel(`Choose ${name}`, { exact: true }).check();
+  }
+  await sending.getByRole("button", { name: "Send 2 statements" }).click();
+  await expect(page.getByRole("status")).toContainText("Sent 2 statements.");
+
+  // Each has their own, and neither is offered another today.
+  for (const { email, subject } of owing) {
+    const got = await emailTitled(email, subject);
+    expect(got.text).toContain("Hi Nora,");
+    expect(got.attachments).toEqual([expect.stringMatching(/^Statement-.+\.pdf$/)]);
+  }
+  await page.getByRole("button", { name: "Send statements" }).click();
+  for (const { name } of owing) {
+    await expect(sending.getByLabel(`Choose ${name}`, { exact: true })).toBeDisabled();
+    await expect(sending.getByRole("row").filter({ hasText: name })).toContainText("Sent one today");
+  }
 });

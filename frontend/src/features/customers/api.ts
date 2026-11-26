@@ -423,6 +423,58 @@ export function sendStatement(slug: string, email: OutgoingStatement): Promise<S
   return call<SentStatement>("POST", `${path(slug)}/statements`, email);
 }
 
+// STATEMENTS_AT_ONCE is how many customers the server sends their statements in one request.
+export const STATEMENTS_AT_ONCE = 50;
+
+// StatementOffered is a customer who owes, as the window that sends several their statements lists them: what they owe
+// and what of it is overdue, in minor units; the addresses their invoices go to, which the statement goes to; and
+// whether they are archived, or were sent a statement today, who are passed over.
+export interface StatementOffered {
+  slug: string;
+  name: string;
+  total: number;
+  overdue: number;
+  to: string[];
+  archived: boolean;
+  sent_today: boolean;
+}
+
+// StatementsOffered is what that window opens with: those who owe in currency, the most overdue first, and the days
+// their statements would cover, from from, until another is chosen, to today.
+export interface StatementsOffered {
+  currency: string;
+  from: string;
+  today: string;
+  customers: StatementOffered[];
+}
+
+export function getStatementsOffered(currency: string): Promise<StatementsOffered> {
+  return call<StatementsOffered>(
+    "GET",
+    `/admin/customers/statements/outgoing?currency=${encodeURIComponent(currency.toLowerCase())}`,
+  );
+}
+
+// StatementsSent is what sending several customers their statements came to: how many were sent theirs, and how many
+// were passed over, having been sent one today already.
+export interface StatementsSent {
+  sent: number;
+  today: number;
+}
+
+// sendStatements emails the customers called slugs their statements, from the day from or the start of last month, in
+// as many requests as they take. Trouble stops the rest: asked again, the server passes over those who have theirs.
+export async function sendStatements(slugs: string[], from: string): Promise<StatementsSent> {
+  const all: StatementsSent = { sent: 0, today: 0 };
+  for (let i = 0; i < slugs.length; i += STATEMENTS_AT_ONCE) {
+    const customers = slugs.slice(i, i + STATEMENTS_AT_ONCE);
+    const r = await call<StatementsSent>("POST", "/admin/customers/statements", { customers, from });
+    all.sent += r.sent;
+    all.today += r.today;
+  }
+  return all;
+}
+
 // sentStatement is the address of a statement as it was sent to the customer, as its PDF.
 export function sentStatement(slug: string, id: number): string {
   return apiURL(`${path(slug)}/statements/${id}`);
