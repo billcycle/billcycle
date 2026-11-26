@@ -1,25 +1,32 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import KpiTile from "@/components/KpiTile.vue";
+import { usePageToasts } from "@/composables/usePageToasts";
+import type { StatementsSent } from "@/features/customers/api";
+import SendStatementsModal from "@/features/customers/components/SendStatementsModal.vue";
 import type { Aging } from "@/features/reports/api";
 import { AGES, AGE_COLOURS } from "@/features/reports/ages";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 
 // Aging, as drawn: what is owed today by how late it is, by admin's home's spans, so that its totals are home's. The
 // figures: in all, overdue (in red while anything is), not yet due, and the invoice overdue the longest. Then the spans
 // as home's stacked bar and as a table with each one's share; the invoices overdue, the longest first, each opening its
 // invoice; and every customer who owes anything in the same spans, the most overdue first, each opening the customer.
-// The drawing's Statement button over the customers is left out: a statement is one customer's, and this lists many.
+// Send statements over the customers, where the drawing has Statement, opens a window that emails each of those chosen
+// their own, for the roles that send invoices.
 // A due day is written as the drawing writes a short day, with its year when it is not this year's, so that an invoice
 // overdue since last year does not read as due this year.
 const props = defineProps<{ report: Aging }>();
 const { t } = useI18n();
 const words = useReportWords();
 const router = useRouter();
+const session = useAdminSessionStore();
+const toasts = usePageToasts();
 
 const say = (minor: number): string => words.amount(minor, props.report.currency);
 const oldest = computed(() => props.report.late[0] ?? null);
@@ -77,6 +84,15 @@ function open(to: RouteLocationRaw, event: MouseEvent): void {
   if (!(event.target as Element).closest("a, button")) {
     void router.push(to);
   }
+}
+
+// Statements sent change nothing on the report, so the page only says what they came to.
+const sending = ref(false);
+function sent(came: StatementsSent): void {
+  toasts.success(
+    t("customers.statementsAtOnce.sent", { n: words.count(came.sent) }, came.sent),
+    came.today ? t("customers.statementsAtOnce.passedOver", { n: words.count(came.today) }) : undefined,
+  );
 }
 </script>
 
@@ -233,6 +249,16 @@ function open(to: RouteLocationRaw, event: MouseEvent): void {
                 })
               }}
             </p>
+          </div>
+          <div v-if="report.customers.length > 0 && session.can('invoices.send')" class="bc-acts">
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
+              @click="sending = true"
+            >
+              <i class="bi bi-file-earmark-text" aria-hidden="true"></i>{{ t("customers.statementsAtOnce.button") }}
+            </button>
+            <SendStatementsModal v-model:open="sending" :currency="report.currency" @sent="sent" />
           </div>
         </div>
         <div class="table-responsive">

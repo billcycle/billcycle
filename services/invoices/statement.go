@@ -80,25 +80,42 @@ func (s *Service) customerCalled(ctx context.Context, slug string) (models.Custo
 // from the day from to today, as Statement draws it.
 func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.Customer, st documents.Statement, err error) {
 	today := s.Today()
-	switch {
-	case from == "":
-		from = startOfLastMonth(today)
-	case !isDay(from):
-		return c, st, invalid("from", "Give the day the statement starts as a date.")
-	case from > today:
-		return c, st, invalid("from", "A statement cannot start after today.")
+	if from, err = statementFrom(from, today); err != nil {
+		return c, st, err
 	}
 	if c, err = s.customerCalled(ctx, slug); err != nil {
 		return c, st, err
 	}
+	st, err = s.accountOf(ctx, c, from, today)
+	return c, st, err
+}
+
+// statementFrom is the day a statement asked for from the day from starts,
+// when it is drawn on today: that day, or the start of last month when none
+// is given. It is refused unless it is a day, and no later than today.
+func statementFrom(from, today string) (string, error) {
+	switch {
+	case from == "":
+		return startOfLastMonth(today), nil
+	case !isDay(from):
+		return "", invalid("from", "Give the day the statement starts as a date.")
+	case from > today:
+		return "", invalid("from", "A statement cannot start after today.")
+	}
+	return from, nil
+}
+
+// accountOf is customer c's account from the day from to the day today, as
+// Statement draws it.
+func (s *Service) accountOf(ctx context.Context, c models.Customer, from, today string) (st documents.Statement, err error) {
 	var sent []models.Invoice
 	if err := s.db.WithContext(ctx).
 		Where("customer_id = ? AND number IS NOT NULL AND status <> ? AND issued_on <= ?", c.ID, models.InvoiceVoid, today).
 		Order("issued_on, id").Find(&sent).Error; err != nil {
-		return c, st, fmt.Errorf("read the customer's invoices: %w", err)
+		return st, fmt.Errorf("read the customer's invoices: %w", err)
 	}
 	if err := s.autopayStands(ctx, s.db, utils.Pointers(sent)...); err != nil {
-		return c, st, err
+		return st, err
 	}
 	v := s.settings.Current()
 	as := s.sentAs(v, c, models.Invoice{Currency: c.Currency})
@@ -107,7 +124,7 @@ func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.
 		Today: today, From: from,
 	}
 	if st.Autopay, err = s.autopayOf(ctx, s.db, c); err != nil {
-		return c, st, err
+		return st, err
 	}
 	ids := make([]uint64, len(sent))
 	for i, inv := range sent {
@@ -115,14 +132,14 @@ func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.
 	}
 	fees, err := feesOfEach(ctx, s.db, ids)
 	if err != nil {
-		return c, st, err
+		return st, err
 	}
 	for _, inv := range sent {
 		standing := slices.DeleteFunc(slices.Clone(fees[inv.ID]), func(f models.LateFee) bool { return !f.Standing() })
 		if inv.Status == models.InvoiceDue {
 			o, err := s.openOn(ctx, v, &inv, &c, fees[inv.ID], standing)
 			if err != nil {
-				return c, st, err
+				return st, err
 			}
 			o.Autopay = inv.AutopayTrying()
 			st.Open = append(st.Open, o)
@@ -144,7 +161,7 @@ func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.
 		}
 		title, err := s.titleOf(ctx, inv)
 		if err != nil {
-			return c, st, err
+			return st, err
 		}
 		st.Lines = append(st.Lines, documents.StatementLine{
 			Day: inv.IssuedOn, Number: *inv.Number, Title: title, Amount: inv.Total - inv.AmountFees,
@@ -153,7 +170,7 @@ func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.
 	var paid []models.Payment
 	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status IN ?", c.ID, paidIn).
 		Order("received_on, id").Find(&paid).Error; err != nil {
-		return c, st, fmt.Errorf("read the customer's payments: %w", err)
+		return st, fmt.Errorf("read the customer's payments: %w", err)
 	}
 	for _, p := range paid {
 		if p.ReceivedOn < from {
@@ -178,7 +195,7 @@ func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.
 		Joins("JOIN payments ON payments.id = refunds.payment_id").
 		Joins("LEFT JOIN credit_notes ON credit_notes.id = refunds.credit_note_id").
 		Where("payments.customer_id = ?", c.ID).Order("refunds.refunded_on, refunds.id").Scan(&back).Error; err != nil {
-		return c, st, fmt.Errorf("read the customer's refunds: %w", err)
+		return st, fmt.Errorf("read the customer's refunds: %w", err)
 	}
 	for _, r := range back {
 		if r.RefundedOn < from {
@@ -200,7 +217,7 @@ func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.
 	}
 	credits, err := s.creditNoteLines(ctx, c, today)
 	if err != nil {
-		return c, st, err
+		return st, err
 	}
 	for _, l := range credits {
 		if l.Day < from {
@@ -216,7 +233,7 @@ func (s *Service) statementOf(ctx context.Context, slug, from string) (c models.
 	slices.SortStableFunc(st.Lines, func(a, b documents.StatementLine) int {
 		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(rank(a), rank(b)))
 	})
-	return c, st, nil
+	return st, nil
 }
 
 // drawStatement is st drawn as its PDF, on the paper and with the stamps

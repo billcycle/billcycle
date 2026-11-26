@@ -65,18 +65,24 @@ func (s *Service) StatementEmail(ctx context.Context, slug string) (StatementEma
 		return StatementEmail{}, err
 	}
 	today := s.Today()
-	params := map[string]any{"first": utils.FirstName(c.Contact), "until_long": utils.FullDay(today)}
-	subject, err := s.sending.Words.Block(c.Language, mailer.TemplateStatement, "default_subject", params)
-	if err != nil {
-		return StatementEmail{}, err
-	}
-	message, err := s.sending.Words.Block(c.Language, mailer.TemplateStatement, "default_message", params)
+	subject, message, err := s.statementWords(c, today)
 	if err != nil {
 		return StatementEmail{}, err
 	}
 	return StatementEmail{
 		To: invoicedTo(c), Subject: subject, Message: message, From: startOfLastMonth(today), Today: today,
 	}, nil
+}
+
+// statementWords are the subject and the message their template writes
+// customer c, in their language, for a statement that runs to the day until.
+func (s *Service) statementWords(c models.Customer, until string) (subject, message string, err error) {
+	params := map[string]any{"first": utils.FirstName(c.Contact), "until_long": utils.FullDay(until)}
+	if subject, err = s.sending.Words.Block(c.Language, mailer.TemplateStatement, "default_subject", params); err != nil {
+		return "", "", err
+	}
+	message, err = s.sending.Words.Block(c.Language, mailer.TemplateStatement, "default_message", params)
+	return subject, message, err
 }
 
 // StatementInput is what that window says: whom the statement goes to, its
@@ -119,45 +125,93 @@ func (s *Service) SendStatement(ctx context.Context, by audit.Actor, slug string
 	if err != nil {
 		return nil, nil, err
 	}
-	f, err := s.drawStatement(ctx, st)
-	if err != nil {
-		return nil, nil, err
-	}
-	params := s.statementParams(c, st)
-	params["subject"], params["message"] = subject, message
-	kept := models.Statement{
-		CustomerID: c.ID, StartsOn: st.From, EndsOn: st.Today, Name: f.Name, Pages: f.Pages, SentBy: by.Name,
-	}
-	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		row := kept
-		row.Content, row.SentAt = f.Data, s.now()
-		if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
-			return fmt.Errorf("keep the statement as it is sent: %w", err)
-		}
-		if err := s.mailStatement(ctx, tx, c, row.ID, to, params); err != nil {
-			return err
-		}
-		if err := audit.Record(ctx, tx, row.SentAt, audit.Event{
-			Actor: by, Action: ActionStatementSent, About: audit.Customer(c.ID),
-			Details: map[string]any{"to": to, "from": st.From, "until": st.Today},
-		}); err != nil {
-			return err
-		}
-		kept.ID, kept.SentAt = row.ID, row.SentAt
-		return nil
-	})
+	kept, err := s.sendStatement(ctx, by, c, st, StatementInput{To: to, Subject: subject, Message: message}, false)
 	if err != nil {
 		return nil, nil, err
 	}
 	s.log.Info("statement sent", "statement", kept.ID, "customer", c.ID, "to", len(to), "by", by.Name)
-	return &kept, to, nil
+	return kept, to, nil
+}
+
+// sendStatement draws st, the account of customer c, keeps it as it is drawn,
+// and queues the email that carries it, to the addresses and in the words in
+// says, in one transaction, as by sends it. It answers the statement kept,
+// without its PDF.
+//
+// With onceADay, a customer already sent a statement that runs to the same
+// day is sent no other, and it answers none. They are held first, so that
+// two members of staff at it at once do not both send them one; and each
+// email is keyed by the day as well, as two servers that share a database
+// cluster do not wait for each other's holds: the one that comes second is
+// made to look again.
+func (s *Service) sendStatement(ctx context.Context, by audit.Actor, c models.Customer, st documents.Statement,
+	in StatementInput, onceADay bool,
+) (*models.Statement, error) {
+	f, err := s.drawStatement(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	params := s.statementParams(c, st)
+	params["subject"], params["message"] = in.Subject, in.Message
+	var kept *models.Statement
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		kept = nil
+		if onceADay {
+			if had, err := hadStatement(ctx, tx, c.ID, st.Today); err != nil || had {
+				return err
+			}
+		}
+		row := models.Statement{
+			CustomerID: c.ID, StartsOn: st.From, EndsOn: st.Today, Name: f.Name, Pages: f.Pages, Content: f.Data,
+			SentBy: by.Name, SentAt: s.now(),
+		}
+		if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
+			return fmt.Errorf("keep the statement as it is sent: %w", err)
+		}
+		key := fmt.Sprintf("statement:%d", row.ID)
+		if onceADay {
+			key = fmt.Sprintf("statement:%d:%s", c.ID, st.Today)
+		}
+		if err := s.mailStatement(ctx, tx, c, row.ID, key, in.To, params); err != nil {
+			return err
+		}
+		if err := audit.Record(ctx, tx, row.SentAt, audit.Event{
+			Actor: by, Action: ActionStatementSent, About: audit.Customer(c.ID),
+			Details: map[string]any{"to": in.To, "from": st.From, "until": st.Today},
+		}); err != nil {
+			return err
+		}
+		row.Content = nil
+		kept = &row
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return kept, nil
+}
+
+// hadStatement reports whether customer id was sent a statement that runs to
+// the day until, which only one sent on that day does. The customer is held
+// for the rest of tx.
+func hadStatement(ctx context.Context, tx *gorm.DB, id uint64, until string) (bool, error) {
+	var c models.Customer
+	if err := db.LockForUpdate(tx.WithContext(ctx)).Select("id").Take(&c, id).Error; err != nil {
+		return false, fmt.Errorf("hold the customer to send a statement to: %w", err)
+	}
+	var n int64
+	if err := tx.WithContext(ctx).Model(&models.Statement{}).Where("customer_id = ? AND ends_on = ?", id, until).
+		Count(&n).Error; err != nil {
+		return false, fmt.Errorf("find whether the customer was sent a statement: %w", err)
+	}
+	return n > 0, nil
 }
 
 // mailStatement queues through tx the email that carries customer c's
-// statement id to each address in to, written with params, with the portal's
-// Invoices for whoever sees them there.
-func (s *Service) mailStatement(ctx context.Context, tx *gorm.DB, c models.Customer, id uint64, to []string,
-	params map[string]any,
+// statement id to each address in to, once for key, written with params, with
+// the portal's Invoices for whoever sees them there.
+func (s *Service) mailStatement(ctx context.Context, tx *gorm.DB, c models.Customer, id uint64, key string,
+	to []string, params map[string]any,
 ) error {
 	members, err := people.Of(ctx, tx, c.ID)
 	if err != nil {
@@ -173,7 +227,7 @@ func (s *Service) mailStatement(ctx context.Context, tx *gorm.DB, c models.Custo
 			Template: mailer.TemplateStatement, Language: c.Language, To: addressed(address, c, members),
 			Params: theirs, CustomerID: &c.ID,
 			Document:  &mailer.Document{Kind: models.DocumentStatement, ID: id, AttachPDF: true},
-			DedupeKey: fmt.Sprintf("statement:%d:c%d", id, i),
+			DedupeKey: fmt.Sprintf("%s:c%d", key, i),
 		}); err != nil {
 			return err
 		}

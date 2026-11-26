@@ -555,6 +555,62 @@ type sentStatementResponse struct {
 	Until string   `json:"until"`
 }
 
+// statementsOfferedResponse is what the window that sends several customers
+// their statements opens with: those who owe anything in Currency, the most
+// overdue first, and the days their statements would cover, from From, until
+// another is chosen, to Today, each as 2026-12-31.
+type statementsOfferedResponse struct {
+	Currency  string                     `json:"currency"`
+	From      string                     `json:"from"`
+	Today     string                     `json:"today"`
+	Customers []statementOfferedResponse `json:"customers"`
+}
+
+// statementOfferedResponse is one of them: what they owe and what of it is
+// overdue, in minor units; the addresses their statement would go to; and
+// whether they are archived, or were sent a statement today, who are passed
+// over.
+type statementOfferedResponse struct {
+	Slug      string   `json:"slug"`
+	Name      string   `json:"name"`
+	Total     int64    `json:"total"`
+	Overdue   int64    `json:"overdue"`
+	To        []string `json:"to"`
+	Archived  bool     `json:"archived"`
+	SentToday bool     `json:"sent_today"`
+}
+
+func newStatementsOfferedResponse(o invsvc.StatementsOffered) statementsOfferedResponse {
+	out := statementsOfferedResponse{
+		Currency: o.Currency, From: o.From, Today: o.Today,
+		Customers: make([]statementOfferedResponse, 0, len(o.Customers)),
+	}
+	for _, c := range o.Customers {
+		out.Customers = append(out.Customers, statementOfferedResponse{
+			Slug: c.Slug, Name: c.Name, Total: c.Total, Overdue: c.Overdue, To: c.To, Archived: c.Archived,
+			SentToday: c.SentToday,
+		})
+	}
+	return out
+}
+
+// statementsRequest is that window as it is sent: the customers chosen, by
+// their address names, and the day their statements start, as 2026-12-31, or
+// the start of last month when it is left out. A refusal names these fields
+// in its details.
+type statementsRequest struct {
+	Customers []string `json:"customers"`
+	From      string   `json:"from"`
+}
+
+// statementsSentResponse is what sending them came to: how many customers
+// were sent their statement, and how many were passed over, having been sent
+// one today already.
+type statementsSentResponse struct {
+	Sent  int `json:"sent"`
+	Today int `json:"today"`
+}
+
 // accountResponse is where a customer stands, for their page: today where
 // the business is, which says what is late; their own currency, which the
 // balance is written in when nothing is owed; what they owe, what of it is

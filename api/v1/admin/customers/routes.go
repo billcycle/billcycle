@@ -21,12 +21,13 @@ import "github.com/gin-gonic/gin"
 // bring them back, write and pin notes, add, change and remove their people,
 // send any of them who can sign in a way into the portal, and invite to it
 // every customer on the list who never signed in, at once; send may email
-// them their statement, as the email it is sent with offers; records may read
-// what happened with them; and viewAs may open the portal as their contact,
-// or any other of their people who can sign in, sees it. Giving somebody a
-// sign-in, or one that does more, takes staff.GiveSignIns besides, and
-// archiving a customer with a subscription staff.SendInvoices: each depends
-// on what is sent or on the customer, so the service is told of both (who).
+// them their statement, one customer's or several at once, as what each
+// window opens with; records may read what happened with them; and viewAs may
+// open the portal as their contact, or any other of their people who can sign
+// in, sees it. Giving somebody a sign-in, or one that does more, takes
+// staff.GiveSignIns besides, and archiving a customer with a subscription
+// staff.SendInvoices: each depends on what is sent or on the customer, so the
+// service is told of both (who).
 func RegisterRoutes(see, edit, send, records, viewAs *gin.RouterGroup, h *Handler) {
 	see.GET("/customers", h.getCustomers)
 	see.GET("/customers/:slug", h.getCustomer)
@@ -51,6 +52,8 @@ func RegisterRoutes(see, edit, send, records, viewAs *gin.RouterGroup, h *Handle
 	edit.PUT("/customers/:slug/people/:id", h.putPerson)
 	edit.DELETE("/customers/:slug/people/:id", h.deletePerson)
 	edit.POST("/customers/:slug/people/:id/sign-in-links", h.postPersonSignInLink)
+	send.GET("/customers/statements/outgoing", h.getStatementsOutgoing)
+	send.POST("/customers/statements", h.postStatements)
 	send.GET("/customers/:slug/statement/outgoing", h.getStatementOutgoing)
 	send.POST("/customers/:slug/statements", h.postStatement)
 	viewAs.POST("/customers/:slug/views", h.postView)

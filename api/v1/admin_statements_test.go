@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -164,5 +165,85 @@ func TestAStatementNotSentThroughTheAPI(t *testing.T) {
 	failed(t, a.do(request{method: http.MethodPost, path: statements, cookie: sam, body: sendBody("billing@kestrel.example")}))
 	if a.rows(&models.Statement{}) != kept || a.rows(&models.Email{}) != queued {
 		t.Error("a send that failed left something behind")
+	}
+}
+
+// statementsOffered is what the window that sends several their statements
+// opens with.
+type statementsOffered struct {
+	Currency  string `json:"currency"`
+	From      string `json:"from"`
+	Today     string `json:"today"`
+	Customers []struct {
+		Slug      string   `json:"slug"`
+		Name      string   `json:"name"`
+		Total     int64    `json:"total"`
+		Overdue   int64    `json:"overdue"`
+		To        []string `json:"to"`
+		Archived  bool     `json:"archived"`
+		SentToday bool     `json:"sent_today"`
+	} `json:"customers"`
+}
+
+// Everybody who owes is offered their statement, and those chosen are sent
+// theirs, the once that day, by whoever sends invoices and nobody else.
+func TestSendingSeveralStatementsThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sentDraft(t, a, sam)
+	const kimPassword = "kim-keeps-the-books-2026"
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	const several = "/api/v1/admin/customers/statements"
+	offered := func(asked string) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodGet, path: several + "/outgoing" + asked, cookie: sam})
+	}
+	send := func(cookie *http.Cookie, body any) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: several, cookie: cookie, body: body})
+	}
+
+	rec := offered("?currency=usd")
+	expect(t, rec, http.StatusOK, "")
+	o := decode[statementsOffered](t, rec)
+	if o.Currency != "USD" || !strings.HasSuffix(o.From, "-01") || o.Today <= o.From || len(o.Customers) != 1 {
+		t.Fatalf("offered %s", rec.Body)
+	}
+	if c := o.Customers[0]; c.Slug != "kestrel-law" || c.Name != "Kestrel Law" || c.Total <= 0 || c.Overdue != 0 ||
+		len(c.To) != 1 || c.To[0] != "billing@kestrel.example" || c.Archived || c.SentToday {
+		t.Errorf("offered %+v", c)
+	}
+	rec = offered("?currency=dollars")
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec).Details["field"]; got != "currency" {
+		t.Errorf("a currency there is none of names %v", got)
+	}
+
+	chosen := map[string]any{"customers": []string{"kestrel-law"}, "from": o.Today}
+	expect(t, a.do(request{method: http.MethodGet, path: several + "/outgoing", cookie: kim}), http.StatusForbidden, "forbidden")
+	expect(t, send(kim, chosen), http.StatusForbidden, "forbidden")
+	expect(t, a.do(request{method: http.MethodPost, path: several, cookie: sam, raw: []byte("{")}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	rec = send(sam, map[string]any{"customers": []string{}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec).Details["field"]; got != "customers" {
+		t.Errorf("statements to nobody name %v", got)
+	}
+	if a.rows(&models.Statement{}) != 0 {
+		t.Error("a request refused sent a statement")
+	}
+
+	for _, want := range []string{`{"sent":1,"today":0}`, `{"sent":0,"today":1}`} {
+		rec = send(sam, chosen)
+		expect(t, rec, http.StatusOK, "")
+		if got := strings.TrimSpace(rec.Body.String()); got != want {
+			t.Errorf("came to %s, want %s", got, want)
+		}
+	}
+	var kept models.Statement
+	if err := a.db.Take(&kept).Error; err != nil || kept.StartsOn != o.Today || kept.SentBy != "Sam Ortiz" {
+		t.Errorf("kept one from %s by %s (%v)", kept.StartsOn, kept.SentBy, err)
+	}
+	if o := decode[statementsOffered](t, offered("")); len(o.Customers) != 1 || !o.Customers[0].SentToday {
+		t.Errorf("offered once it went: %+v", o)
 	}
 }
