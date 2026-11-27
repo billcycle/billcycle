@@ -47,12 +47,23 @@ type Envelope struct {
 	// ReplyTo is where replies go, or "" for the from address.
 	ReplyTo string
 	To      mail.Address
+	// CopyFor is the address a blind copy is handed to the server for, in
+	// place of To, which its headers still name; "" for an email itself.
+	CopyFor string
 	Subject string
 	Text    string
 	HTML    string
 	// Attachments are the files the email carries: its document's PDF, when
 	// it carries one.
 	Attachments []Attachment
+}
+
+// recipient is the address the email is handed to the server for.
+func (e Envelope) recipient() string {
+	if e.CopyFor != "" {
+		return e.CopyFor
+	}
+	return e.To.Address
 }
 
 // Attachment is a file an email carries: its name and media type, what it
@@ -154,11 +165,14 @@ type LogSender struct {
 
 // Send logs the email, or refuses it when it is to nowhere.
 func (l LogSender) Send(_ context.Context, e Envelope) (Receipt, error) {
-	if _, domain, _ := strings.Cut(e.To.Address, "@"); strings.HasSuffix(strings.ToLower(domain), ".invalid") {
+	if _, domain, _ := strings.Cut(e.recipient(), "@"); strings.HasSuffix(strings.ToLower(domain), ".invalid") {
 		return Receipt{}, permanent(fmt.Errorf("550 5.1.2 %s does not exist: MAIL_SENDER=log refuses .invalid, as a mail server would", domain))
 	}
 	id := messageID(e.From.Address)
 	attrs := []any{"to", e.To.Address, "subject", e.Subject, "message_id", id, "text", e.Text}
+	if e.CopyFor != "" {
+		attrs = append(attrs, "copy_for", e.CopyFor)
+	}
 	if len(e.Attachments) > 0 {
 		// What it carries, by name, for a developer to see it went.
 		names := make([]string, len(e.Attachments))
@@ -212,7 +226,7 @@ func SMTPConfigFor(m settings.Mail, publicURL string) SMTPConfig {
 // MAIL_SENDER=log, through the server Sending mail names otherwise, and held
 // in the outbox while it names none.
 func DeliveryFor(sender, publicURL string, v settings.Values, log *slog.Logger) Delivery {
-	d := Delivery{From: v.From(), ReplyTo: v.Mail.ReplyTo, KeepTrying: v.Mail.KeepTrying}
+	d := Delivery{From: v.From(), ReplyTo: v.Mail.ReplyTo, CopyTo: v.Mail.CopyTo, KeepTrying: v.Mail.KeepTrying}
 	switch {
 	case sender == config.MailLog:
 		d.Sender = LogSender{Log: log.With("component", "mail")}
@@ -253,8 +267,8 @@ func (s *SMTPSender) Send(ctx context.Context, e Envelope) (Receipt, error) {
 	if err := c.Mail(e.From.Address); err != nil {
 		return Receipt{}, serverError{refused(host, stepFrom, "the from address "+e.From.Address, err)}
 	}
-	if err := c.Rcpt(e.To.Address); err != nil {
-		return Receipt{}, byReply(refused(host, stepTo, "the address "+e.To.Address, err))
+	if err := c.Rcpt(e.recipient()); err != nil {
+		return Receipt{}, byReply(refused(host, stepTo, "the address "+e.recipient(), err))
 	}
 	reply, err := data(c, body)
 	if err != nil {

@@ -156,10 +156,16 @@ const (
 	AttemptRetry = "retry"
 	// AttemptFailed is the try after which the email was given up on.
 	AttemptFailed = "failed"
+	// AttemptCopied is the blind copy staff asked for of the email, which
+	// the mail server took after it, and AttemptNotCopied one that did not
+	// go: neither changes what became of the email itself.
+	AttemptCopied    = "copied"
+	AttemptNotCopied = "not_copied"
 )
 
-// EmailAttempt is one try at handing an email to the mail server, or the
-// decision not to try again: the delivery timeline Emails shows.
+// EmailAttempt is one try at handing an email to the mail server, the
+// decision not to try again, or what came of its copy to staff: the delivery
+// timeline Emails shows.
 //
 // It has no foreign key to emails, which are never deleted while their
 // attempts are kept.
@@ -167,9 +173,10 @@ type EmailAttempt struct {
 	ID          uint64    `gorm:"column:id;primaryKey;autoIncrement"`
 	EmailID     uint64    `gorm:"column:email_id;not null;index:idx_email_attempts_email_id"`
 	AttemptedAt time.Time `gorm:"column:attempted_at;not null"`
-	// Result is AttemptSent, AttemptRetry or AttemptFailed.
+	// Result is one of the Attempt results above.
 	Result string `gorm:"column:result;size:16;not null"`
-	// Reply is what the mail server answered, or why it could not be asked.
+	// Reply is what the mail server answered, or why it could not be asked;
+	// for a copy that went, the address it went to.
 	Reply string `gorm:"column:reply;type:text;not null"`
 }
 

@@ -59,9 +59,12 @@ type Delivery struct {
 	// Sender hands email to the mail server. Nil holds the outbox, untried,
 	// until there is one: a server not set up yet is not a reason to give up
 	// on anything.
-	Sender     Sender
-	From       mail.Address
-	ReplyTo    string
+	Sender  Sender
+	From    mail.Address
+	ReplyTo string
+	// CopyTo is sent a blind copy of each email to a customer (staffcopy.go);
+	// empty, nobody is.
+	CopyTo     string
 	KeepTrying time.Duration
 }
 
@@ -83,6 +86,9 @@ type WorkerOptions struct {
 	Now func() time.Time
 	// Runs records each look at the outbox; nil records nothing.
 	Runs Runs
+	// AdminPage is where admin's pages are, with no trailing slash, which
+	// the links in a copy to staff open.
+	AdminPage string
 }
 
 // Pass is what one look at the outbox came to.
@@ -111,6 +117,7 @@ type Worker struct {
 	log      *slog.Logger
 	nudge    chan struct{}
 	runs     Runs
+	admin    string
 	// live is what the settings change while the server runs, swapped
 	// whole, so that one email is sent with one set.
 	live atomic.Pointer[Delivery]
@@ -154,7 +161,7 @@ func NewWorker(gdb *gorm.DB, s *secrets.Secrets, r *Renderer, opts WorkerOptions
 	if now == nil {
 		now = db.Now
 	}
-	w := &Worker{db: gdb, secrets: s, renderer: r, now: now, runs: opts.Runs,
+	w := &Worker{db: gdb, secrets: s, renderer: r, now: now, runs: opts.Runs, admin: opts.AdminPage,
 		log: log.With("component", "mail"), nudge: make(chan struct{}, 1)}
 	w.live.Store(&Delivery{})
 	return w
@@ -337,7 +344,10 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 			a := env.Attachments[0]
 			m.AttachedName, m.AttachedPages = utils.Truncate(a.Name, models.MaxAttachedName), a.Pages
 		}
-		return true, nil, w.finish(record, m, models.EmailSent, sender, receipt, nil, now)
+		if err := w.finish(record, m, models.EmailSent, sender, receipt, nil, now); err != nil {
+			return true, nil, err
+		}
+		return true, nil, w.copyToStaff(ctx, d, m, env, now)
 	case ctx.Err() != nil:
 		// Stopped mid-send: not a try, so it is let go as it was.
 		return false, nil, w.db.WithContext(record).Model(&models.Email{}).Where("id = ?", m.ID).

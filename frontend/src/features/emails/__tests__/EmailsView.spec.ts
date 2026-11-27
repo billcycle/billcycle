@@ -115,6 +115,19 @@ const records: Record<number, EmailRecord> = {
       { at: at(7, 16, 10), result: "failed", reply: `gave up after trying for 24 hours: ${REFUSED}` },
     ],
   }),
+  // Two emails copied to staff: one whose copy went, and one whose copy the server refused.
+  21: detail(email(21), {
+    tries: [
+      { at: at(2, 9, 12), result: "sent", reply: "250 2.0.0 Ok" },
+      { at: at(2, 9, 12), result: "copied", reply: "books@harborpine.example" },
+    ],
+  }),
+  22: detail(email(22), {
+    tries: [
+      { at: at(2, 9, 12), result: "sent", reply: "250 2.0.0 Ok" },
+      { at: at(2, 9, 12), result: "not_copied", reply: REFUSED },
+    ],
+  }),
 };
 
 const counted = { all: 3, queued: 1, failed: 1 };
@@ -837,6 +850,19 @@ describe("Emails", () => {
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/emails?status=failed");
     expect(panel().classList.contains("show")).toBe(false);
+  });
+
+  it("says that an email was copied to staff, or why it was not", async () => {
+    serve(everything);
+    await open("/emails?email=21");
+    expect(delivery()).toEqual([
+      ["Copied to books@harborpine.example", "Dec 2, 9:12 AM"],
+      ["Taken by the mail server: 250 2.0.0 Ok", "Dec 2, 9:12 AM"],
+      ["Put in the outbox", "Dec 2, 9:12 AM"],
+    ]);
+    await router.push("/emails?email=22");
+    await flushPromises();
+    expect(delivery()[0]).toEqual([`Not copied to staff: ${REFUSED}`, "Dec 2, 9:12 AM"]);
   });
 
   it("says when an email cannot be read", async () => {

@@ -9296,6 +9296,9 @@ export const en = {
       taken: "Taken by the mail server",
       notSent: "Not sent: {reply}",
       failed: "Failed: {reply}",
+      // The blind copy to staff that Sending mail asks for, sent right after the email.
+      copied: "Copied to {address}",
+      notCopied: "Not copied to staff: {reply}",
       customer: "Customer",
       // A failure dealt with: sent again, with the email that did it, or marked handled.
       handled: "Handled",
@@ -10251,7 +10254,8 @@ export const en = {
     replyToLabel: "Reply-to address",
     replyToDefault: "the from address",
     copyTo: "Copy to staff",
-    copyToHelp: "A blind copy of every email to customers.",
+    copyToHelp:
+      "A blind copy of every email to customers, but for sign-in links and codes. Its links open the page in admin.",
     copyToLabel: "Copy to",
     nobody: "Nobody",
     nobodyDefault: "nobody",
