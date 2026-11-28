@@ -305,7 +305,7 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 		if s.cfg.Security == "tls" && (errors.As(err, &certErr) || errors.As(err, &recordErr)) {
 			step = stepPrivate
 		}
-		return nil, nil, serverError{at(step, fmt.Errorf("could not reach %s: %s", addr, why(err)))}
+		return nil, nil, serverError{at(step, fmt.Errorf("could not reach %s: %s", addr, Why(err)))}
 	}
 	if s.cfg.wrap != nil {
 		conn = s.cfg.wrap(conn)
@@ -318,7 +318,7 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 	if err != nil {
 		stop()
 		_ = conn.Close()
-		return nil, nil, serverError{at(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err)))}
+		return nil, nil, serverError{at(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, Why(err)))}
 	}
 	closeConn := func() {
 		stop()
@@ -330,7 +330,7 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 	}
 	if s.cfg.HelloName != "" {
 		if err := c.Hello(s.cfg.HelloName); err != nil {
-			return fail(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err)))
+			return fail(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, Why(err)))
 		}
 	}
 	if s.cfg.Security == "starttls" {
@@ -338,7 +338,7 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 			return fail(stepPrivate, fmt.Errorf("%s does not offer STARTTLS: choose TLS for it, or another port", addr))
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return fail(stepPrivate, fmt.Errorf("could not make the connection to %s private: %s", addr, why(err)))
+			return fail(stepPrivate, fmt.Errorf("could not make the connection to %s private: %s", addr, Why(err)))
 		}
 	}
 	if s.cfg.Username != "" {
@@ -346,7 +346,7 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 			if lost(err) {
 				return fail(stepSignIn, hungUp(host, "during the sign-in", err))
 			}
-			return fail(stepSignIn, fmt.Errorf("%s refused the sign-in: %s", host, why(err)))
+			return fail(stepSignIn, fmt.Errorf("%s refused the sign-in: %s", host, Why(err)))
 		}
 	}
 	return c, closeConn, nil
@@ -398,7 +398,7 @@ func hungUp(host, when string, err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return fmt.Errorf("%s hung up %s", host, when)
 	}
-	return fmt.Errorf("the connection to %s broke %s: %s", host, when, why(err))
+	return fmt.Errorf("the connection to %s broke %s: %s", host, when, Why(err))
 }
 
 // lost reports whether err is the connection's rather than an answer: the
@@ -441,8 +441,8 @@ func byReply(err error) error {
 	return err
 }
 
-// why is what went wrong reaching the server, in words.
-func why(err error) string {
+// Why is what went wrong reaching a server, in words.
+func Why(err error) string {
 	var dnsErr *net.DNSError
 	var certErr *tls.CertificateVerificationError
 	var netErr net.Error
@@ -461,6 +461,12 @@ func why(err error) string {
 	}
 	return err.Error()
 }
+
+// EmailHeader is a header of BillCycle's own that says an email's Message-ID
+// again. Some relays give each email they take a Message-ID of their own, and
+// a notice that it could not be delivered then names it by one BillCycle
+// never saw; this one they leave as it is.
+const EmailHeader = "X-BillCycle-Email"
 
 // Build writes an email as MIME: a plain-text part and an HTML part,
 // quoted-printable, its headers encoded for anything beyond ASCII; and the
@@ -492,6 +498,7 @@ func Build(e Envelope, id string, date time.Time) ([]byte, error) {
 	header("Subject", mime.QEncoding.Encode("utf-8", e.Subject))
 	header("Date", date.UTC().Format(time.RFC1123Z))
 	header("Message-ID", id)
+	header(EmailHeader, id)
 	header("MIME-Version", "1.0")
 	// Sent by BillCycle itself, so that out-of-office replies stay quiet.
 	header("Auto-Submitted", "auto-generated")
