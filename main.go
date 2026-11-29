@@ -402,7 +402,7 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 	outbox := mail.NewOutbox(keys, renderer, nil)
-	mailer := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{Runs: runs}, log)
+	mailer := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{Runs: runs, AdminPage: cfg.App.AdminURL()}, log)
 	outbox.OnQueue(mailer.Nudge)
 	configureMail := func(v settings.Values) {
 		mailer.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))

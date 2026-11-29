@@ -30,7 +30,7 @@ const session = useAdminSessionStore();
 
 const when = (iso: string): string => startSentence(dayAndTime(iso));
 const tries = computed(() => [...props.record.tries].reverse());
-const TONES = { sent: "ok", retry: "warn", failed: "danger" } as const;
+const TONES = { sent: "ok", retry: "warn", failed: "danger", copied: "ok", not_copied: "warn" } as const;
 const queued = computed(() => props.record.status === "queued");
 
 const open = computed(() => props.record.status === "failed" && !props.record.handled);
@@ -53,6 +53,10 @@ function said(attempt: Try): string {
       return t("emails.record.notSent", { reply: attempt.reply });
     case "failed":
       return t("emails.record.failed", { reply: attempt.reply });
+    case "copied":
+      return t("emails.record.copied", { address: attempt.reply });
+    case "not_copied":
+      return t("emails.record.notCopied", { reply: attempt.reply });
     default:
       return t("emails.record.taken");
   }

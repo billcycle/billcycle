@@ -61,10 +61,11 @@ export interface EmailPage {
   held: boolean;
 }
 
-// Try is one try at sending an email, and what the server answered: sent, retry (tried again later) or failed.
+// Try is one try at sending an email, and what the server answered: sent, retry (tried again later) or failed. It is
+// also the blind copy of it to staff, which went to the address in reply (copied), or did not, and why (not_copied).
 export interface Try {
   at: string;
-  result: "sent" | "retry" | "failed";
+  result: "sent" | "retry" | "failed" | "copied" | "not_copied";
   reply: string;
 }
 
