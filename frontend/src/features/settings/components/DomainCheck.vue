@@ -105,14 +105,15 @@ const lines = computed<Line[]>(() => {
   const nested = spf.result === "broken" || spf.result === "cannot_tell";
   return [
     {
-      name: t("mail.domain.names.spf"),
+      // Bounces that go to another domain have SPF checked there, as receivers check it.
+      name: spf.of === a.domain ? t("mail.domain.names.spf") : t("mail.domain.names.spfOf", { domain: spf.of }),
       state: spf.state,
       words:
         spf.result === "unanswered"
           ? unanswered(spf.problem)
           : t(nested ? `mail.domain.spf.${spf.result}.${spf.why}` : `mail.domain.spf.${spf.result}`, {
               server,
-              domain: spf.domain || a.domain,
+              domain: spf.domain || spf.of,
               term: spf.term,
             }),
       record: "",

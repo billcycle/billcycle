@@ -39,6 +39,7 @@ function checked(change: Change = {}): MailDomain {
     stand_in: false,
     ...change,
     spf: {
+      of: "example.com",
       result: "pass",
       state: "ok",
       why: "",
@@ -65,7 +66,7 @@ const nothing = (state: "no_server" | "no_from"): MailDomain =>
   checked({
     state,
     server: "",
-    spf: { result: "", state: "", term: "", domain: "" },
+    spf: { of: "", result: "", state: "", term: "", domain: "" },
     dkim: { result: "", state: "", selector: "", name: "" },
     dmarc: { result: "", state: "", domain: "" },
   });
@@ -159,6 +160,13 @@ describe("Settings › Sending mail › Your domain", () => {
     expect(w.get<HTMLInputElement>("input").element.value).toBe("s1");
     expect(w.get("input").attributes("aria-label")).toBe("The DKIM selector, the name before ._domainkey in DNS");
     expect(source(w)).toBe("Checked today, 6:00 AM");
+  });
+
+  it("names the domain SPF is of when bounces go to another", async () => {
+    const w = await open(checked({ spf: { of: "bounces.example.org", result: "none", state: "warn", domain: "" } }));
+    expect(lines(w)[0]).toBe(
+      "warn | SPF of bounces.example.org has no record: nothing says mail.example.com may send for bounces.example.org",
+    );
   });
 
   it("says when the stand-in answered rather than DNS", async () => {

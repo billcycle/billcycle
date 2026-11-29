@@ -9163,6 +9163,7 @@ export const en = {
       queued: "Queued",
       sent: "Sent",
       failed: "Failed",
+      bounced: "Bounced",
     },
     nextTry: "Next try {time}",
     waitsForServer: "Waits for a server",
@@ -9217,16 +9218,20 @@ export const en = {
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",
+    bouncedMore: "The email to {address} on {day} was sent, and came back.",
     failedOthers: "One more is waiting on Failed. | {n} more are waiting on Failed.",
     open: "Open",
     nothingFailed: "Nothing has failed",
-    nothingFailedMore: "An email the mail server will not take shows here, with what it answered.",
+    nothingFailedMore: "An email the mail server will not take, or one that comes back, shows here with the reason.",
     handled: "How failures are handled",
     handledDown: "The mail server out of reach, or busy:",
     handledDownMore:
       "tried again after a minute, then every 5 minutes, for as long as Sending mail says to keep trying, then marked failed.",
     handledRefused: "An address or an email the server refuses:",
     handledRefusedMore: "marked failed at once, with what the server answered.",
+    handledBounced: "An email that is sent and then comes back:",
+    handledBouncedMore:
+      "marked failed, with the reason, where Sending mail reads the mailbox bounces go to. Otherwise it stays as sent.",
     handledLink: "A link that runs out first,",
     handledLinkMore: "such as a password reset's: marked failed when it does, since it would no longer work.",
     // Coming up, under Waiting to send: what BillCycle will send in the next 14 days.
@@ -9299,6 +9304,10 @@ export const en = {
       // The blind copy to staff that Sending mail asks for, sent right after the email.
       copied: "Copied to {address}",
       notCopied: "Not copied to staff: {reply}",
+      // What a mail server further on wrote back of it, read from the mailbox bounces go to.
+      delayed: "Not delivered yet: {reply}",
+      bounced: "Came back: {reply}",
+      cameBack: "Came back",
       customer: "Customer",
       // A failure dealt with: sent again, with the email that did it, or marked handled.
       handled: "Handled",
@@ -10087,6 +10096,14 @@ export const en = {
       from_address: "From address",
       reply_to: "Reply-To address",
       copy_to: "copy-to address",
+      bounce_address: "address bounces go to",
+      bounces: "reading of bounced email",
+      imap_host: "mailbox server",
+      imap_port: "mailbox port",
+      imap_security: "mailbox security",
+      imap_username: "mailbox username",
+      imap_password: "mailbox password",
+      imap_folder: "mailbox folder",
       smtp_host: "mail server",
       smtp_port: "mail server’s port",
       smtp_security: "mail server’s security",
@@ -10310,12 +10327,53 @@ export const en = {
         smtp_security: "Check the security.",
         smtp_password: "Check the username and password.",
         from_address: "Check the from address.",
+        bounce_address: "Check the address bounces go to.",
         to: "Check the address it went to.",
       },
       // Under the setting the server would not take.
       unreachable: "Could not reach it",
       security: "Did not work with this server",
       refused: "Refused by the server",
+    },
+    // Bounced email, under the server: where other mail servers send back what they could not deliver, and the mailbox
+    // BillCycle reads it from.
+    bounces: {
+      title: "Bounced email",
+      sub: "Another mail server can take an email and send it back later, as the mailbox is full or the address is gone.",
+      on: "on",
+      off: "off",
+      address: "Bounces go to",
+      addressHelp:
+        "Where other mail servers write when they cannot deliver an email. Best at {domain}, since SPF is checked for this address’s domain.",
+      addressHelpNoFrom: "Where other mail servers write when they cannot deliver an email.",
+      addressDefault: "the from address",
+      read: "Read the mailbox",
+      readHelp:
+        "Every 5 minutes, BillCycle looks there for emails that came back and marks each as failed, with the reason. Nothing in the mailbox is changed.",
+      readSwitch: "Find emails that came back",
+      server: "Mailbox server (IMAP)",
+      serverHelp: "Not one at Microsoft 365, which takes no password over IMAP.",
+      serverPlaceholder: "imap.example.com",
+      port: "Mailbox port",
+      security: "Mailbox security",
+      securities: {
+        tls: "TLS",
+        starttls: "STARTTLS",
+        none: "None (on this server)",
+      },
+      username: "Mailbox username",
+      password: "Mailbox password",
+      passwordHelp: "Sealed when saved, and never shown again. Gmail asks for an app password here.",
+      folder: "Folder",
+      folderHelp: "The folder of the mailbox that bounces land in.",
+      folderHint: "Check the folder.",
+      noFolder: "Could not be opened",
+      try: "Try the mailbox",
+      about: "Signs in with what is typed above, before anything is saved.",
+      signedIn: "Signed in.",
+      signedInMore:
+        "{host} answered in {took}, and {folder} is empty. | {host} answered in {took}, and {folder} holds {n} message. | {host} answered in {took}, and {folder} holds {n} messages.",
+      blocked: "the mailbox must be tried first",
     },
     delivery: "Delivery",
     down: "When the server is down",
@@ -10331,6 +10389,8 @@ export const en = {
     whyServer: "the server asks you to sign in again",
     whyPassword: "the password asks you to sign in again",
     whyBoth: "the server and the password ask you to sign in again",
+    whyMailbox: "the mailbox asks you to sign in again",
+    whyMailboxToo: "the mail server and the mailbox ask you to sign in again",
     blocked: "a test must pass first",
     // Your domain, under Delivery: whether the domain email is from lets the mail server send for it, as the servers
     // that receive the email check it. Each of SPF, DKIM and DMARC is a line, its name in bold and then what its
@@ -10349,7 +10409,7 @@ export const en = {
       selector: "DKIM selector",
       selectorLabel: "The DKIM selector, the name before ._domainkey in DNS",
       selectorNone: "None",
-      names: { spf: "SPF", dkim: "DKIM", dmarc: "DMARC" },
+      names: { spf: "SPF", spfOf: "SPF of {domain}", dkim: "DKIM", dmarc: "DMARC" },
       // The server, with the address of it a result is for, when its addresses came to different results.
       at: "{server} at {address}",
       // Where the DMARC record that answered is, when it is the organization's rather than the domain's own.
@@ -10708,6 +10768,13 @@ export const en = {
       mail: {
         name: "Mail",
         what: "Sends what is in the outbox, and tries again when the server is down. Every 10 seconds.",
+      },
+      // Reading the mailbox bounced email comes to, not drawn.
+      bounces: {
+        name: "Bounced email",
+        what: "Reads the mailbox bounces go to, and marks the emails that came back as failed. Every 5 minutes.",
+        // What its last look found.
+        result: "Nothing new | {n} email came back | {n} emails came back",
       },
       // The check of the domain email is from, not drawn.
       domain_check: {

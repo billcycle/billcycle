@@ -81,6 +81,10 @@ const (
 	// morning and whenever what it checks is saved (services/maildomain).
 	// Its runs count what needs a look.
 	DomainCheck = "domain_check"
+	// Bounces reads the notices about email that could not be delivered from
+	// the mailbox they come to, while Settings › Sending mail names one
+	// (services/bounces). Its runs count the emails each found news of.
+	Bounces = "bounces"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any

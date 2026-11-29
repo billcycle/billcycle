@@ -62,6 +62,9 @@ type Delivery struct {
 	Sender  Sender
 	From    mail.Address
 	ReplyTo string
+	// BounceTo is where notices of email that could not be delivered go;
+	// empty, to the from address.
+	BounceTo string
 	// CopyTo is sent a blind copy of each email to a customer (staffcopy.go);
 	// empty, nobody is.
 	CopyTo     string
@@ -393,7 +396,8 @@ func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Env
 		return Envelope{}, err
 	}
 	env := Envelope{
-		From: fromFor(d.From, m.Template), ReplyTo: d.ReplyTo, To: mail.Address{Name: m.ToName, Address: m.ToAddress},
+		From: fromFor(d.From, m.Template), ReplyTo: d.ReplyTo, BounceTo: d.BounceTo,
+		To: mail.Address{Name: m.ToName, Address: m.ToAddress},
 		// The subject as queued, which is what Emails lists it by.
 		Subject: m.Subject, Text: r.Text, HTML: r.HTML,
 	}

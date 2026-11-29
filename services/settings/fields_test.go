@@ -74,6 +74,8 @@ func TestTheSettings(t *testing.T) {
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
 		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration", "mail.dkim_selector text",
+		"mail.bounce_address text", "mail.bounces boolean", "mail.imap_host text", "mail.imap_port integer",
+		"mail.imap_security text", "mail.imap_username text", "mail.imap_password text", "mail.imap_folder text",
 		"signin.directory boolean", "signin.directory_servers text", "signin.directory_ca text",
 		"signin.bind_dn text", "signin.bind_password text", "signin.base_dn text", "signin.user_filter text",
 		"signin.directory_groups text",
@@ -171,7 +173,7 @@ func TestSecretAndRecentSettings(t *testing.T) {
 		}
 	}
 	if want := []string{
-		"stripe.stripe_secret_key", "stripe.stripe_webhook_secret", "paypal.paypal_secret", "mail.smtp_password",
+		"stripe.stripe_secret_key", "stripe.stripe_webhook_secret", "paypal.paypal_secret", "mail.smtp_password", "mail.imap_password",
 		"signin.bind_password",
 	}; !reflect.DeepEqual(secret, want) {
 		t.Fatalf("secret = %q, want %q", secret, want)
@@ -180,7 +182,7 @@ func TestSecretAndRecentSettings(t *testing.T) {
 		"stripe.stripe_publishable_key", "stripe.stripe_secret_key", "stripe.stripe_webhook_secret",
 		"paypal.paypal_client_id", "paypal.paypal_secret",
 		"portal.link_for", "portal.stay_for", "portal.links_for",
-		"mail.smtp_host", "mail.smtp_password",
+		"mail.smtp_host", "mail.smtp_password", "mail.imap_host", "mail.imap_password",
 		"signin.directory", "signin.directory_servers", "signin.directory_ca", "signin.bind_dn",
 		"signin.bind_password", "signin.base_dn", "signin.user_filter", "signin.directory_groups",
 		"signin.password_length", "signin.refuse_common", "signin.lock_tries", "signin.lock_minutes",

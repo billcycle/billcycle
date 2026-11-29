@@ -61,8 +61,10 @@ type Resolver interface {
 
 // Subject is what a check looks at, as Settings › Sending mail has it saved.
 type Subject struct {
-	// From is the address email is from.
-	From string
+	// From is the address email is from, and Bounces the one bounced email
+	// goes to, when that is another: receivers check SPF for its domain.
+	From    string
+	Bounces string
 	// Server is the mail server, by name or address. Relay is whether it is
 	// a relay on this server, which keeps no connection private (security
 	// none): it sends on from this server's own address on the internet,
@@ -116,10 +118,7 @@ type Answer struct {
 // record are looked up beside SPF's evaluation, which takes the most
 // lookups, so that a check takes about as long as SPF does.
 func Look(ctx context.Context, r Resolver, s Subject) Answer {
-	a := Answer{From: s.From, Server: s.Server}
-	if at := strings.LastIndexByte(s.From, '@'); at >= 0 {
-		a.Domain = strings.TrimSuffix(strings.ToLower(s.From[at+1:]), ".")
-	}
+	a := Answer{From: s.From, Server: s.Server, Domain: domainOf(s.From)}
 	switch {
 	case a.Domain == "":
 		a.State = NoFrom
@@ -132,9 +131,23 @@ func Look(ctx context.Context, r Resolver, s Subject) Answer {
 	var others sync.WaitGroup
 	others.Go(func() { a.DKIM = lookUpDKIM(ctx, r, s.Selector, a.Domain) })
 	others.Go(func() { a.DMARC = lookUpDMARC(ctx, r, a.Domain) })
-	a.SPF = lookUpSPF(ctx, r, a.Domain, s.Server, s.Relay)
+	sender := a.Domain
+	if d := domainOf(s.Bounces); d != "" {
+		sender = d
+	}
+	a.SPF = lookUpSPF(ctx, r, sender, s.Server, s.Relay)
+	a.SPF.Of = sender
 	others.Wait()
 	return a
+}
+
+// domainOf is address's domain, in lower case; "" for no address.
+func domainOf(address string) string {
+	at := strings.LastIndexByte(address, '@')
+	if at < 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(address[at+1:]), ".")
 }
 
 // NeedLook is how many of SPF, DKIM and DMARC are worth a look or wrong,

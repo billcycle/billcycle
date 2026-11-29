@@ -33,6 +33,7 @@ type mailDomainBody struct {
 	CheckedAt time.Time `json:"checked_at"`
 	StandIn   bool      `json:"stand_in"`
 	SPF       struct {
+		Of      string `json:"of"`
 		Result  string `json:"result"`
 		State   string `json:"state"`
 		Why     string `json:"why"`
@@ -102,7 +103,7 @@ func TestTheDomainCheck(t *testing.T) {
 		got.Server != "mail.example.com" || got.StandIn || got.CheckedAt.IsZero() {
 		t.Fatalf("checked: %+v", got)
 	}
-	if s := got.SPF; s.Result != "pass" || s.State != "ok" || s.Term != "ip4:192.0.2.0/24" || s.Domain != "example.com" ||
+	if s := got.SPF; s.Of != "example.com" || s.Result != "pass" || s.State != "ok" || s.Term != "ip4:192.0.2.0/24" || s.Domain != "example.com" ||
 		s.Why != "" || s.Address != "" || s.Problem != "" {
 		t.Fatalf("SPF: %+v", s)
 	}

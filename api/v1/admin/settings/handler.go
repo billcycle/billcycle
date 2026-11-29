@@ -555,6 +555,30 @@ type mailTestResponse struct {
 	TookMS int64 `json:"took_ms"`
 }
 
+// bouncesTestRequest is a try at the mailbox bounced email is read from, as
+// the page holds it: the section's settings, unsaved, by their own names, as
+// a test of the mail server has them.
+type bouncesTestRequest struct {
+	Settings map[string]json.RawMessage `json:"settings"`
+}
+
+// bouncesTestResponse is what came of a try, signed in or not: a server that
+// would not let BillCycle in is an answer too, which says why.
+type bouncesTestResponse struct {
+	SignedIn bool `json:"signed_in"`
+	// Server is the server and port that was tried, and Folder the folder
+	// opened there, which holds Messages.
+	Server   string `json:"server"`
+	Folder   string `json:"folder"`
+	Messages int    `json:"messages"`
+	// Problem is why it could not be read, and Setting the setting to look
+	// at for it, by its own name; "" for none in particular.
+	Problem string `json:"problem"`
+	Setting string `json:"setting"`
+	// TookMS is how long the server took to answer, in milliseconds.
+	TookMS int64 `json:"took_ms"`
+}
+
 // mailDomainResponse is the check of the domain email is from, which
 // Settings › Sending mail shows as Your domain: whether the domain lets the
 // mail server send for it, as the servers that receive the email check it.
@@ -580,11 +604,14 @@ type mailDomainResponse struct {
 	DMARC   dmarcResponse `json:"dmarc"`
 }
 
-// spfResponse is what the domain's SPF record says of the mail server: the
-// term that decided it, in the record of the domain named, for the server's
-// address named when its addresses came to different results, or what DNS
-// said when it did not answer.
+// spfResponse is what the SPF record says of the mail server, of the domain
+// it is told email comes from (Of), which is another than the from address's
+// when bounced email goes to an address elsewhere: the term that decided it,
+// in the record of the domain named, for the server's address named when its
+// addresses came to different results, or what DNS said when it did not
+// answer.
 type spfResponse struct {
+	Of      string `json:"of"`
 	Result  string `json:"result"`
 	State   string `json:"state"`
 	Why     string `json:"why"`
@@ -616,7 +643,7 @@ func newMailDomainResponse(c maildomain.Check) mailDomainResponse {
 	return mailDomainResponse{
 		State: c.State, From: c.From, Domain: c.Domain, Server: c.Server, CheckedAt: c.At, StandIn: c.StandIn,
 		SPF: spfResponse{
-			Result: c.SPF.Result, State: c.SPF.State(), Why: c.SPF.Why, Term: c.SPF.Term, Domain: c.SPF.Domain,
+			Of: c.SPF.Of, Result: c.SPF.Result, State: c.SPF.State(), Why: c.SPF.Why, Term: c.SPF.Term, Domain: c.SPF.Domain,
 			Address: c.SPF.Address, Problem: c.SPF.Problem,
 		},
 		DKIM: dkimResponse{

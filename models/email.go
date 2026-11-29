@@ -20,10 +20,12 @@ const (
 	// EmailQueued is waiting in the outbox: for its first try, for a try
 	// again after the mail server did not take it, or for a mail server.
 	EmailQueued = "queued"
-	// EmailSent was taken by the mail server, which delivers it from there.
+	// EmailSent was taken by the mail server, which delivers it from there,
+	// and has not come back.
 	EmailSent = "sent"
-	// EmailFailed will not be tried again: refused for good, given up on, or
-	// carrying a link that ran out before it could go.
+	// EmailFailed will not be tried again: refused for good, given up on,
+	// carrying a link that ran out before it could go, or taken and then
+	// sent back by a mail server further on (BouncedAt).
 	EmailFailed = "failed"
 )
 
@@ -89,9 +91,14 @@ type Email struct {
 	// LastError is why the last try did not send it, as the server said.
 	LastError string `gorm:"column:last_error;type:text;not null"`
 	// MessageID is the Message-ID it was sent with, for finding it in the
-	// mail server's logs.
-	MessageID string     `gorm:"column:message_id;size:255;not null"`
+	// mail server's logs, and by which a notice that it could not be
+	// delivered finds it.
+	MessageID string     `gorm:"column:message_id;size:255;not null;index:idx_emails_message_id"`
 	SentAt    *time.Time `gorm:"column:sent_at;index:idx_emails_sent_at"`
+	// BouncedAt is when the notice came that a server further on could not
+	// deliver an email the mail server had taken, which makes it a failed
+	// one, LastError what that server said; nil for any other.
+	BouncedAt *time.Time `gorm:"column:bounced_at"`
 
 	CreatedAt time.Time `gorm:"column:created_at;not null;index:idx_emails_created_at;index:idx_emails_status,priority:2"`
 	UpdatedAt time.Time `gorm:"column:updated_at;not null"`
@@ -161,11 +168,16 @@ const (
 	// go: neither changes what became of the email itself.
 	AttemptCopied    = "copied"
 	AttemptNotCopied = "not_copied"
+	// AttemptDelayed is a notice that a server further on has not delivered
+	// the email yet and keeps trying, and AttemptBounced one that it has
+	// given up, or never could.
+	AttemptDelayed = "delayed"
+	AttemptBounced = "bounced"
 )
 
 // EmailAttempt is one try at handing an email to the mail server, the
-// decision not to try again, or what came of its copy to staff: the delivery
-// timeline Emails shows.
+// decision not to try again, what came of its copy to staff, or what a mail
+// server further on wrote back about it: the delivery timeline Emails shows.
 //
 // It has no foreign key to emails, which are never deleted while their
 // attempts are kept.
@@ -176,7 +188,8 @@ type EmailAttempt struct {
 	// Result is one of the Attempt results above.
 	Result string `gorm:"column:result;size:16;not null"`
 	// Reply is what the mail server answered, or why it could not be asked;
-	// for a copy that went, the address it went to.
+	// for a copy that went, the address it went to; and for a notice, what
+	// the server that wrote it says it was answered.
 	Reply string `gorm:"column:reply;type:text;not null"`
 }
 

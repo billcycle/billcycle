@@ -143,13 +143,14 @@ func New(r Resolver, s Settings, opts Options, log *slog.Logger) *Checker {
 }
 
 // SubjectOf is what the settings v have checked: the address email is from,
-// as Sending mail gives it or else the billing email, the mail server it
+// as Sending mail gives it or else the billing email, the one bounced email
+// goes to when it gives that, the mail server it
 // leaves through, which is a relay on this server when it keeps no
 // connection private (security none), as Sending mail says, and the
 // selector DKIM signs with.
 func SubjectOf(v settings.Values) Subject {
 	return Subject{
-		From: v.From().Address, Server: v.Mail.SMTPHost, Relay: v.Mail.SMTPSecurity == "none",
+		From: v.From().Address, Bounces: v.Mail.BounceAddress, Server: v.Mail.SMTPHost, Relay: v.Mail.SMTPSecurity == "none",
 		Selector: v.Mail.DKIMSelector,
 	}
 }

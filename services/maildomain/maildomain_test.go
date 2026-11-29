@@ -61,7 +61,8 @@ func TestLook(t *testing.T) {
 	got := maildomain.Look(t.Context(), z, maildomain.Subject{From: "Billing@Example.com", Server: server, Selector: "s1"})
 	want := maildomain.Answer{
 		State: maildomain.Checked, From: "Billing@Example.com", Domain: "example.com", Server: server,
-		SPF:   maildomain.SPF{Result: maildomain.SPFPass, Term: "include:_spf.example.net", Domain: "example.com"},
+		SPF: maildomain.SPF{Of: "example.com", Result: maildomain.SPFPass, Term: "include:_spf.example.net",
+			Domain: "example.com"},
 		DKIM:  maildomain.DKIM{Result: maildomain.DKIMKey, Selector: "s1", Name: "s1._domainkey.example.com"},
 		DMARC: maildomain.DMARC{Result: maildomain.DMARCReject, Domain: "example.com"},
 	}
@@ -73,6 +74,27 @@ func TestLook(t *testing.T) {
 	}
 	if err := got.Trouble(); err != nil {
 		t.Fatalf("Trouble() = %v, want nil", err)
+	}
+}
+
+// Receivers check SPF for the domain the mail server says email comes from:
+// that of the address bounced email goes to, when it has one. DKIM and DMARC
+// stay the from address's.
+func TestLookWithBouncesElsewhere(t *testing.T) {
+	z := newZone(records{
+		"example.com":               {"v=spf1 -all"},
+		"bounces.example.org":       {"v=spf1 ip4:192.0.2.0/24 -all"},
+		"s1._domainkey.example.com": {"v=DKIM1; p=MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE="},
+		"_dmarc.example.com":        {"v=DMARC1; p=reject"},
+	}, nil, nil)
+	got := maildomain.Look(t.Context(), z, maildomain.Subject{
+		From: from, Bounces: "billing@Bounces.Example.org.", Server: server, Selector: "s1",
+	})
+	want := maildomain.SPF{Of: "bounces.example.org", Result: maildomain.SPFPass, Term: "ip4:192.0.2.0/24",
+		Domain: "bounces.example.org"}
+	if got.SPF != want || got.Domain != "example.com" || got.DKIM.Name != "s1._domainkey.example.com" ||
+		got.DMARC.Domain != "example.com" {
+		t.Fatalf("Look = %+v,\nwant SPF %+v", got, want)
 	}
 }
 

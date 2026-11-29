@@ -53,6 +53,7 @@ const email = (id: number, more: Partial<Email> = {}): Email => ({
   expires_at: null,
   last_error: "",
   sent_at: at(2, 9, 12),
+  bounced_at: null,
   created_at: at(2, 9, 12),
   customer: null,
   handled: false,
@@ -126,6 +127,14 @@ const records: Record<number, EmailRecord> = {
     tries: [
       { at: at(2, 9, 12), result: "sent", reply: "250 2.0.0 Ok" },
       { at: at(2, 9, 12), result: "not_copied", reply: REFUSED },
+    ],
+  }),
+  // One that the mail server took, and that came back a day after a server further on said it was late.
+  23: detail(email(23, { status: "failed", last_error: "552 5.2.2 Mailbox full", bounced_at: at(3, 10, 30) }), {
+    tries: [
+      { at: at(2, 9, 12), result: "sent", reply: "250 2.0.0 Ok" },
+      { at: at(2, 13, 12), result: "delayed", reply: "452 4.2.2 Mailbox full, try later" },
+      { at: at(3, 10, 30), result: "bounced", reply: "552 5.2.2 Mailbox full" },
     ],
   }),
 };
@@ -581,6 +590,7 @@ describe("Emails", () => {
     expect(handled.findAll("li").map((li) => li.get("b").text())).toEqual([
       "The mail server out of reach, or busy:",
       "An address or an email the server refuses:",
+      "An email that is sent and then comes back:",
       "A link that runs out first,",
     ]);
   });
@@ -612,7 +622,7 @@ describe("Emails", () => {
     expect(w.find("table").exists()).toBe(false);
     expect(w.get(".card .fw-semibold").text()).toBe("Nothing has failed");
     expect(w.get(".card .text-body-secondary").text()).toBe(
-      "An email the mail server will not take shows here, with what it answered.",
+      "An email the mail server will not take, or one that comes back, shows here with the reason.",
     );
     expect(w.findAll(".card").at(-1)!.get("h2").text()).toBe("How failures are handled");
   });
@@ -863,6 +873,24 @@ describe("Emails", () => {
     await router.push("/emails?email=22");
     await flushPromises();
     expect(delivery()[0]).toEqual([`Not copied to staff: ${REFUSED}`, "Dec 2, 9:12 AM"]);
+  });
+
+  it("says that an email came back, when and why, and what was said of it before", async () => {
+    serve(page([records[23]!]));
+    const w = await open("/emails?status=failed&email=23");
+    expect(w.findAll("tbody td").at(-1)!.text()).toBe("Bounced");
+    expect(panelTitle().textContent).toContain("Bounced");
+    expect(record().slice(-3)).toEqual([
+      ["Sent", "Dec 2, 9:12 AM"],
+      ["Came back", "Dec 3, 10:30 AM"],
+      ["Why", "552 5.2.2 Mailbox full"],
+    ]);
+    expect(delivery()).toEqual([
+      ["Came back: 552 5.2.2 Mailbox full", "Dec 3, 10:30 AM"],
+      ["Not delivered yet: 452 4.2.2 Mailbox full, try later", "Dec 2, 1:12 PM"],
+      ["Taken by the mail server: 250 2.0.0 Ok", "Dec 2, 9:12 AM"],
+      ["Put in the outbox", "Dec 2, 9:12 AM"],
+    ]);
   });
 
   it("says when an email cannot be read", async () => {
@@ -1322,6 +1350,14 @@ describe("Failures", () => {
     expect(w.get(".alert-warning .flex-grow-1").text()).toBe(
       "A password reset could not be delivered. The email to jordan@harborpine.example on Dec 6 failed, and " +
         "BillCycle stopped trying.",
+    );
+    wrapper!.unmount();
+
+    // One that the mail server took was sent, and came back.
+    serve(page([records[23]!], { counts: { all: 1, queued: 0, failed: 1 } }));
+    w = await open();
+    expect(w.get(".alert-warning .flex-grow-1").text()).toBe(
+      "A password reset could not be delivered. The email to sam@harborpine.example on Dec 2 was sent, and came back.",
     );
     wrapper!.unmount();
 

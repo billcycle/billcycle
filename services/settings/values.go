@@ -736,6 +736,28 @@ type Mail struct {
 	// before ._domainkey that says where in DNS its key is, which the domain
 	// check looks under. Empty, DKIM is not checked: no record names it.
 	DKIMSelector string `setting:"dkim_selector"`
+
+	// BounceAddress is where a mail server sends its notice of an email it
+	// could not deliver: the address the mail server is told email comes
+	// from, which its readers are not shown. Empty, the from address.
+	BounceAddress string `setting:"bounce_address"`
+	// Bounces is whether those notices are read, from the mailbox they come
+	// to, and each marked on the email it is about (services/bounces). The
+	// rest say how to reach the mailbox, over IMAP.
+	Bounces  bool   `setting:"bounces"`
+	IMAPHost string `setting:"imap_host,recent"`
+	IMAPPort int    `setting:"imap_port"`
+	// IMAPSecurity is how the connection is kept private, one of
+	// IMAPSecurities: none is for a mailbox on this server itself, as the
+	// password would cross any network in the clear.
+	IMAPSecurity string `setting:"imap_security"`
+	IMAPUsername string `setting:"imap_username"`
+	// IMAPPassword goes only to the server it was typed for: changing
+	// IMAPHost removes it (addresses).
+	IMAPPassword string `setting:"imap_password,secret,recent"`
+	// IMAPFolder is the folder the notices are in: INBOX, unless a rule of
+	// the mailbox's moves them to another.
+	IMAPFolder string `setting:"imap_folder"`
 }
 
 // HasServer reports whether there is a mail server to send through.
@@ -760,6 +782,7 @@ func (v Values) From() mail.Address {
 // would otherwise follow it anywhere, unread.
 var addresses = map[string][]string{ //nolint:gosec // names of settings, not their values
 	"mail.smtp_password": {"mail.smtp_host"},
+	"mail.imap_password": {"mail.imap_host"},
 	// The bind password is the directory's, for the servers, the authority
 	// that vouches for them, and the account it was typed for: a change to
 	// any of them would send it where it was never meant to go.
@@ -943,6 +966,9 @@ var (
 	DebugFors = []string{"1h", "24h", "until_changed"}
 	// SMTPSecurities are STARTTLS, TLS from the start, and none.
 	SMTPSecurities = []string{"starttls", "tls", "none"}
+	// IMAPSecurities are the same, for the mailbox notices come to, TLS from
+	// the start first, as nearly every mailbox's server has it.
+	IMAPSecurities = []string{"tls", "starttls", "none"}
 	// KeepTryingFor are how long an email may be tried again: an hour, a day
 	// and three days.
 	KeepTryingFor = []string{"1h", "24h", "72h"}
@@ -1005,6 +1031,7 @@ var choices = map[string][]string{
 	"portal.stay_for":              lengths(StayFors),
 	"portal.links_for":             lengths(LinksFors),
 	"mail.smtp_security":           SMTPSecurities,
+	"mail.imap_security":           IMAPSecurities,
 	"mail.keep_trying":             KeepTryingFor,
 	"signin.reset_link_lasts":      lengths(ResetLinkLengths),
 	"signin.idle_after":            lengths(IdleLengths),
@@ -1166,6 +1193,9 @@ func FromConfig(cfg config.Config) Values {
 			SMTPSecurity: "starttls",
 			SMTPTimeout:  15 * time.Second,
 			KeepTrying:   24 * time.Hour,
+			IMAPPort:     993,
+			IMAPSecurity: "tls",
+			IMAPFolder:   inbox,
 		},
 		SignIn: SignIn{
 			PasswordLength: password.Standard.MinLength,
@@ -1268,14 +1298,21 @@ func tidy(v Values) Values {
 		*s = strings.TrimSpace(*s)
 	}
 
-	// The password is kept as typed: spaces may be part of it.
+	// The passwords are kept as typed: spaces may be part of them.
 	m := &v.Mail
-	for _, s := range []*string{&m.FromName, &m.FromAddress, &m.ReplyTo, &m.CopyTo, &m.SMTPUsername} {
+	for _, s := range []*string{&m.FromName, &m.FromAddress, &m.ReplyTo, &m.CopyTo, &m.SMTPUsername, &m.BounceAddress,
+		&m.IMAPUsername, &m.IMAPFolder} {
 		*s = strings.TrimSpace(*s)
 	}
 	// A host is the same in any case, and with the dot DNS allows at its end.
-	m.SMTPHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(m.SMTPHost)), ".")
+	for _, host := range []*string{&m.SMTPHost, &m.IMAPHost} {
+		*host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(*host)), ".")
+	}
 	m.SMTPSecurity = strings.ToLower(strings.TrimSpace(m.SMTPSecurity))
+	m.IMAPSecurity = strings.ToLower(strings.TrimSpace(m.IMAPSecurity))
+	if m.IMAPFolder == "" {
+		m.IMAPFolder = inbox
+	}
 	// So is a selector, which pasted as the name its key is under is the part
 	// before ._domainkey.
 	m.DKIMSelector, _, _ = strings.Cut(strings.ToLower(strings.TrimSpace(m.DKIMSelector)), "._domainkey")
@@ -1526,6 +1563,7 @@ func checkMail(m Mail) error {
 	}
 	for _, a := range []struct{ name, value string }{
 		{"from_address", m.FromAddress}, {"reply_to", m.ReplyTo}, {"copy_to", m.CopyTo},
+		{"bounce_address", m.BounceAddress},
 	} {
 		if a.value != "" && (len(a.value) > maxEmail || !isAddress(a.value)) {
 			return invalid(SectionMail, a.name, "%s must be an email address, such as billing@example.com.")
@@ -1568,7 +1606,58 @@ func checkMail(m Mail) error {
 		return invalid(SectionMail, "dkim_selector",
 			"%s must be the name before ._domainkey in DNS, such as s1 or google, of letters, digits and hyphens.")
 	}
-	return oneOf(SectionMail, "keep_trying", formatDuration(m.KeepTrying))
+	if err := oneOf(SectionMail, "keep_trying", formatDuration(m.KeepTrying)); err != nil {
+		return err
+	}
+	return checkMailbox(m)
+}
+
+// inbox is the folder every mailbox has, and email comes to.
+const inbox = "INBOX"
+
+// checkMailbox checks the mailbox that notices of bounced email are read
+// from: each setting on its own, whether they are read or not, and that it
+// can be signed in to when they are.
+func checkMailbox(m Mail) error {
+	if m.IMAPHost != "" && !isHost(m.IMAPHost) {
+		return invalid(SectionMail, "imap_host", "%s must be a name such as imap.example.com, or an address, with no port.")
+	}
+	if m.IMAPPort < 1 || m.IMAPPort > 65535 {
+		return invalid(SectionMail, "imap_port", "%s must be from 1 to 65535.")
+	}
+	if err := oneOf(SectionMail, "imap_security", m.IMAPSecurity); err != nil {
+		return err
+	}
+	for _, s := range []struct{ name, value string }{{"imap_username", m.IMAPUsername}, {"imap_folder", m.IMAPFolder}} {
+		if strings.ContainsAny(s.value, "\r\n") || utf8.RuneCountInString(s.value) > maxLine {
+			return invalid(SectionMail, s.name, "%s is one line, of at most %d characters.", maxLine)
+		}
+	}
+	if utf8.RuneCountInString(m.IMAPPassword) > maxSecret {
+		return invalid(SectionMail, "imap_password", "%s is at most %d characters.", maxSecret)
+	}
+	switch {
+	case m.IMAPPassword != "" && m.IMAPHost == "":
+		return invalid(SectionMail, "imap_host", "%s must be set to keep a password, which is typed for one server.")
+	case m.IMAPHost != "" && m.IMAPSecurity == "none" && !isThisServer(m.IMAPHost):
+		return invalid(SectionMail, "imap_security",
+			"%s can be none only for a mailbox on this server itself, as the password would cross the network in the clear: use TLS or STARTTLS.")
+	case !m.Bounces:
+	case m.IMAPHost == "":
+		return invalid(SectionMail, "imap_host", "%s must be set for bounced email to be read.")
+	case m.IMAPUsername == "":
+		return invalid(SectionMail, "imap_username", "%s must be set for bounced email to be read.")
+	case m.IMAPPassword == "":
+		return invalid(SectionMail, "imap_password", "%s must be set for bounced email to be read.")
+	}
+	return nil
+}
+
+// isThisServer reports whether host is the server BillCycle runs on, by a
+// name or an address that never leaves it.
+func isThisServer(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 // maxQuoteDays is the longest a quote is good for: a year, as the longest
@@ -2043,7 +2132,7 @@ func invalid(section, setting, format string, args ...any) *apierr.Error {
 }
 
 // labels are the settings as a sentence starts with them, by whole name.
-var labels = map[string]string{
+var labels = map[string]string{ //nolint:gosec // the settings' names in words, not credentials
 	"general.business_name":             "The business name",
 	"general.legal_name":                "The legal name",
 	"general.address":                   "The address",
@@ -2167,6 +2256,14 @@ var labels = map[string]string{
 	"mail.smtp_timeout":                 "The wait for the mail server",
 	"mail.keep_trying":                  "How long to keep trying",
 	"mail.dkim_selector":                "The DKIM selector",
+	"mail.bounce_address":               "The address bounced email comes back to",
+	"mail.bounces":                      "Reading bounced email",
+	"mail.imap_host":                    "The mailbox's server",
+	"mail.imap_port":                    "The mailbox's port",
+	"mail.imap_security":                "The mailbox's security",
+	"mail.imap_username":                "The mailbox's username",
+	"mail.imap_password":                "The mailbox's password",
+	"mail.imap_folder":                  "The mailbox's folder",
 	"signin.directory":                  "Whether staff sign in with the directory",
 	"signin.directory_servers":          "The directory's servers",
 	"signin.directory_ca":               "The directory's certificate",

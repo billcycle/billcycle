@@ -33,6 +33,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/bounces"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
@@ -76,8 +77,9 @@ type Schedule struct {
 // run once a day first, the subscriptions' runs and the milestones' drafts,
 // made at the same hour, before autopay, which charges what the runs issue an
 // hour later, mail and the payment events next, card expiry after them, and
-// the clean-up last, as the page is drawn. The domain check, which the
-// drawing has not, follows mail, whose delivery it is about. The catch-ups on
+// the clean-up last, as the page is drawn. Reading bounced email, while it is
+// on, and the domain check, which the drawing has not, follow mail, whose
+// delivery they are about. The catch-ups on
 // the payment events have no rows of their own: each one's trouble is its
 // provider's, which that provider's row of Health says (Events).
 var Workers = []Schedule{
@@ -86,6 +88,7 @@ var Workers = []Schedule{
 	{Name: jobs.Autopay, Every: payments.AutopayDaily},
 	{Name: jobs.Reminders, Every: invoices.RemindDaily},
 	{Name: jobs.Mail, Every: mail.Poll},
+	{Name: jobs.Bounces, Every: bounces.Every},
 	{Name: jobs.DomainCheck, Every: maildomain.CheckDaily},
 	{Name: jobs.PaymentEvents, Every: payments.EventsPoll},
 	{Name: jobs.CardExpiry, Every: payments.ExpiryDaily},
@@ -140,6 +143,9 @@ type Options struct {
 	// Autopay says when autopay next tries a charge; nil means the report
 	// says nothing of it.
 	Autopay Autopay
+	// Off says whether the worker called name has nothing to do as the
+	// settings stand, and so is not listed; nil means that none has.
+	Off func(name string) bool
 	// StartedAt is when this server started.
 	StartedAt time.Time
 	// Now is the clock; nil means db.Now.
@@ -566,6 +572,9 @@ func mailState(held bool, run models.JobRun) string {
 func (s *Service) workers(runs map[string]models.JobRun, now time.Time, failedEvents int64) []Worker {
 	out := make([]Worker, 0, len(Workers))
 	for _, sched := range Workers {
+		if s.opts.Off != nil && s.opts.Off(sched.Name) {
+			continue
+		}
 		w := Worker{Schedule: sched, State: OK}
 		since := s.opts.StartedAt
 		if run, ok := runs[sched.Name]; ok {

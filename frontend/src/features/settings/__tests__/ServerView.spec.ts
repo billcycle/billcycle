@@ -98,6 +98,7 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
   every_seconds:
     {
       mail: 10,
+      bounces: 300,
       payment_events: 15,
       sending: 60,
       reminders: 86_400,
@@ -110,6 +111,7 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
   last_run_at:
     {
       mail: at(7, 16, 59),
+      bounces: at(7, 16, 56),
       payment_events: at(7, 16, 59),
       reminders: at(7, 7, 0),
       subscriptions: at(7, 6, 0),
@@ -168,6 +170,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       worker("milestones"),
       worker("reminders"),
       worker("mail"),
+      worker("bounces"),
       worker("domain_check"),
       worker("payment_events"),
       worker("card_expiry"),
@@ -233,6 +236,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
       { path: "/settings/server", name: "admin-settings-server", component: ServerView },
       { path: "/settings/data", name: "admin-settings-data", component: Blank },
       { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
+      { path: "/emails", name: "admin-emails", component: Blank },
     ],
   });
   await router.push("/settings/server");
@@ -293,6 +297,7 @@ describe("Settings › Server", () => {
       "Milestones | Drafts the invoices of the day’s milestones, for staff to send. Daily at 6:00 AM. | Last run today, 6:00 AM | 2 invoices drafted",
       "Reminders and late fees | Sends reminders and adds late fees, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
+      "Bounced email | Reads the mailbox bounces go to, and marks the emails that came back as failed. Every 5 minutes. | Last run today, 4:56 PM | Nothing new",
       "Domain check | Checks that your domain lets the mail server send for it: SPF, DKIM and DMARC. Daily at 6:00 AM. | Last run today, 6:00 AM | 1 record needs a look",
       "Payment events | Records what Stripe and PayPal report, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
       "Card expiry | Reminds customers whose saved card is about to expire. Daily at 9:00 AM. | Last run today, 9:00 AM | 1 card ending this month",
@@ -772,6 +777,21 @@ describe("Settings › Server", () => {
     ]);
     const links = section(w, "Workers").findAll(".bc-set-run a");
     expect(links.map((a) => [a.text(), a.attributes("href")])).toEqual([["2 records need a look", "/settings/mail"]]);
+  });
+
+  it("says how many emails came back, leading to Emails, and when none did", async () => {
+    const back = { workers: [worker("bounces", { count: 2 }), worker("bounces", { count: 0 })] };
+    const w = await open({ ...admin, permissions: [...admin.permissions, "records.read"] }, report(back));
+    expect(items(w, "Workers").map((i) => i.split(" | ").at(-1))).toEqual(["2 emails came back", "Nothing new"]);
+    const links = () =>
+      section(wrapper!, "Workers")
+        .findAll(".bc-set-run a")
+        .map((a) => [a.text(), a.attributes("href")]);
+    expect(links()).toEqual([["2 emails came back", "/emails?status=failed"]]);
+    w.unmount();
+    // Whoever may not read the emails is told, and led nowhere.
+    await open(admin, report(back));
+    expect(links()).toEqual([]);
   });
 
   it("checks again at Check now, and every minute on its own", async () => {

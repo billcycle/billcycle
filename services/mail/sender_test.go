@@ -331,6 +331,9 @@ func TestSMTPFailures(t *testing.T) {
 		{"TLS to a port that does not speak it", &fakeSMTP{}, "tls", nil, nil, "could not reach", false, true, stepPrivate, ""},
 		{"the from address refused", refuse("MAIL", "553 5.7.1 Sender not allowed"), "none", nil, nil,
 			"refused the from address billing@fjord.example: 553", false, true, stepFrom, "EHLO MAIL"},
+		{"the address bounced email goes to refused", refuse("MAIL", "553 5.7.1 Sender not allowed"), "none", nil,
+			func(e *Envelope) { e.BounceTo = "bounces@fjord.example" },
+			"refused the address bounced email goes to, bounces@fjord.example: 553", false, true, stepBounce, "EHLO MAIL"},
 		// A server that hangs up refuses nothing: it says nothing of the
 		// address or the email, so the failure points to no setting, and is
 		// worth trying again.
@@ -469,10 +472,12 @@ func TestDeliveryFor(t *testing.T) {
 		t.Fatalf("to the log: %+v", d)
 	}
 	v.Mail.SMTPHost, v.Mail.ReplyTo = "mail.fjord.example", "replies@fjord.example"
+	v.Mail.BounceAddress = "bounces@fjord.example"
 	d := DeliveryFor(config.MailSMTP, "https://billing.fjord.example:8443", v, log)
 	s, ok := d.Sender.(*SMTPSender)
 	if !ok || s.cfg.Host != "mail.fjord.example" || s.cfg.Port != 587 || s.cfg.HelloName != "billing.fjord.example" ||
-		d.From.Address != "billing@fjord.example" || d.ReplyTo != "replies@fjord.example" || d.KeepTrying != 24*time.Hour {
+		d.From.Address != "billing@fjord.example" || d.ReplyTo != "replies@fjord.example" ||
+		d.BounceTo != "bounces@fjord.example" || d.KeepTrying != 24*time.Hour {
 		t.Fatalf("through the server: %+v", d)
 	}
 }

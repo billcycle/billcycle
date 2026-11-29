@@ -348,6 +348,7 @@ function failure(id: number, more: Partial<Email> = {}): Email {
     expires_at: null,
     last_error: "550 5.1.1 No such user",
     sent_at: null,
+    bounced_at: null,
     created_at: "2026-12-09T14:00:00Z",
     customer: { slug: "kestrel-law", name: "Kestrel Law" },
     handled: false,

@@ -51,6 +51,7 @@ func RegisterRoutes(see, billing, revoke, payments, providers, team, server *gin
 	payments.PATCH("/settings/autopay", h.patchAutopay)
 	providers.PATCH("/settings/mail", h.patchMail)
 	providers.POST("/settings/mail/tests", h.postMailTests)
+	providers.POST("/settings/mail/bounces/tests", h.postMailBouncesTests)
 	see.GET("/settings/mail/domain", h.getMailDomain)
 	providers.POST("/settings/mail/domain/checks", h.postMailDomainChecks)
 	providers.PATCH("/settings/stripe", h.patchStripe)

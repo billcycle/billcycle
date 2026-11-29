@@ -208,8 +208,9 @@ func TestTheCheckerKeepsItsAnswer(t *testing.T) {
 }
 
 // What the settings have checked: the from address, or the billing email
-// without one, the server, which is a relay on this server when it keeps no
-// connection private, and the selector DKIM signs with.
+// without one, the address bounced email goes to, the server, which is a
+// relay on this server when it keeps no connection private, and the selector
+// DKIM signs with.
 func TestSubjectOf(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -226,6 +227,9 @@ func TestSubjectOf(t *testing.T) {
 			want: maildomain.Subject{From: from}},
 		{name: "with a selector", change: func(v *settings.Values) { v.Mail.DKIMSelector = "s1" },
 			want: maildomain.Subject{From: from, Server: server, Selector: "s1"}},
+		{name: "with an address for bounced email", change: func(v *settings.Values) {
+			v.Mail.BounceAddress = "bounces@example.org"
+		}, want: maildomain.Subject{From: from, Bounces: "bounces@example.org", Server: server}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

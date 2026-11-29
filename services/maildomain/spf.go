@@ -80,6 +80,10 @@ const (
 
 // SPF is what the domain's SPF record says of the mail server.
 type SPF struct {
+	// Of is the domain it is checked for: the one the mail server is told
+	// email comes from, which is the from address's unless bounced email
+	// goes to an address elsewhere.
+	Of string
 	// Result is one of SPF's results.
 	Result string
 	// Why says why SPF is broken, or cannot tell.

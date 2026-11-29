@@ -66,7 +66,7 @@ function open(e: Email, event: MouseEvent): void {
             <span v-if="e.customer || e.to_name" class="bc-cell-sub">{{ e.customer?.name || e.to_name }}</span>
           </td>
           <td>
-            <EmailStatus :status="e.status" />
+            <EmailStatus :status="e.status" :bounced="e.bounced_at !== null" />
             <span
               v-if="resends && e.resendable && session.can('records.resend')"
               class="d-inline-flex flex-wrap gap-2 ms-2"
