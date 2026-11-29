@@ -344,6 +344,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// above, and one for the directory while it is on.
 	report := status.New(gdb, runs, mailer, status.Options{
 		Config: cfg, Providers: pays, Directory: svc, Autopay: pays, StartedAt: time.Now(),
+		Off: func(worker string) bool { return worker == jobs.Bounces && !store.Current().Mail.Bounces },
 	})
 
 	// The invoices, which keep how the payments said they could be paid

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json, sam } from "@/__tests__/staff";
-import type { Health, MailTest, Setting, Settings } from "@/features/settings/api";
+import type { BouncesTest, Health, MailTest, Setting, Settings } from "@/features/settings/api";
 import DomainCheck from "@/features/settings/components/DomainCheck.vue";
 import MailView from "@/features/settings/MailView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -58,6 +58,14 @@ function view(
     setting("smtp_timeout", "15s", { kind: "duration", default: "15s", changed: null }),
     setting("keep_trying", "24h", { kind: "duration", default: "24h", changed: null, choices: ["1h", "24h", "72h"] }),
     setting("dkim_selector", ""),
+    setting("bounce_address", ""),
+    setting("bounces", false, { kind: "boolean", default: false, changed: null }),
+    setting("imap_host", "", { recent: true }),
+    setting("imap_port", 993, { kind: "integer", default: 993, changed: null }),
+    setting("imap_security", "tls", { default: "tls", changed: null, choices: ["tls", "starttls", "none"] }),
+    setting("imap_username", ""),
+    setting("imap_password", null, { default: null, secret: true, recent: true, changed: null }),
+    setting("imap_folder", "INBOX", { default: "INBOX", changed: null }),
   ].map((s) => ({ ...s, ...change[s.name] }));
   return {
     sections: [
@@ -301,6 +309,13 @@ describe("Settings › Sending mail", () => {
   it.each([
     ["the security", "smtp_security", "Security", "Check the security.", "Did not work with this server"],
     ["the from address", "from_address", "From address", "Check the from address.", "Refused by the server"],
+    [
+      "the address bounces go to",
+      "bounce_address",
+      "Bounces go to",
+      "Check the address bounces go to.",
+      "Refused by the server",
+    ],
   ])("says what to look at when the server would not take %s", async (_, name, title, hint, under) => {
     const w = await open();
     fetchMock.mockResolvedValueOnce(
@@ -615,7 +630,7 @@ describe("Settings › Sending mail", () => {
   it("gives Your domain what it checks, as saved, and saves the selector typed in it", async () => {
     const w = await open(admin, view({ from_address: { value: "invoices@harborpine.example" } }));
     const domain = () => w.getComponent(DomainCheck);
-    const subject = JSON.stringify(["invoices@harborpine.example", "mail.harborpine.example", "starttls", ""]);
+    const subject = JSON.stringify(["invoices@harborpine.example", "", "mail.harborpine.example", "starttls", ""]);
     expect(domain().props()).toEqual({
       from: "invoices@harborpine.example",
       subject,
@@ -656,7 +671,7 @@ describe("Settings › Sending mail", () => {
       selector: "s1",
       dirty: false,
       error: "",
-      subject: JSON.stringify(["invoices@harborpine.example", "mail.harborpine.example", "starttls", "s1"]),
+      subject: JSON.stringify(["invoices@harborpine.example", "", "mail.harborpine.example", "starttls", "s1"]),
     });
   });
 
@@ -664,7 +679,7 @@ describe("Settings › Sending mail", () => {
     const w = await open();
     expect(w.getComponent(DomainCheck).props()).toMatchObject({
       from: "billing@harborpine.example",
-      subject: JSON.stringify(["billing@harborpine.example", "mail.harborpine.example", "starttls", ""]),
+      subject: JSON.stringify(["billing@harborpine.example", "", "mail.harborpine.example", "starttls", ""]),
     });
   });
 
@@ -699,5 +714,247 @@ describe("Settings › Sending mail", () => {
     expect(bar(w)).toBe("Your role can look at these settings, not change them.");
     expect(w.findAll(".bc-set").some((r) => r.get("h3").text() === "The outbox")).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Settings › Sending mail › Bounced email", () => {
+  // section is the section's card, and rowIn one of its rows, some of which are named as the mail server's are.
+  const section = (w: VueWrapper) => w.findAll(".card").find((c) => c.find("h2").text() === "Bounced email")!;
+  const rowIn = (w: VueWrapper, title: string) =>
+    section(w)
+      .findAll(".bc-set")
+      .find((r) => r.get("h3").text().startsWith(title));
+  const sourceIn = (w: VueWrapper, title: string) =>
+    rowIn(w, title)!
+      .findAll(".src > *")
+      .map((part) => part.text())
+      .join(" ");
+  const fill = (w: VueWrapper, title: string, value: string) => rowIn(w, title)!.get("input").setValue(value);
+  const flip = (w: VueWrapper, to: boolean) => rowIn(w, "Read the mailbox")!.get("input").setValue(to);
+  // triedIt answers a try of the mailbox.
+  const triedIt = (more: Partial<BouncesTest> = {}) =>
+    json({
+      signed_in: true,
+      server: "imap.harborpine.example:993",
+      folder: "INBOX",
+      messages: 3,
+      problem: "",
+      setting: "",
+      took_ms: 420,
+      ...more,
+    });
+  async function tryIt(w: VueWrapper, answer: Response): Promise<void> {
+    fetchMock.mockResolvedValueOnce(answer);
+    await button(w, "Try the mailbox").trigger("click");
+    await flushPromises();
+  }
+  // Bounces read from a mailbox, as saved.
+  const reading: Record<string, Partial<Setting>> = {
+    bounce_address: { value: "bounces@harborpine.example", changed: stamp },
+    bounces: { value: true, changed: stamp },
+    imap_host: { value: "imap.harborpine.example", changed: stamp },
+    imap_port: { value: 143, changed: stamp },
+    imap_security: { value: "starttls", changed: stamp },
+    imap_username: { value: "bounces@harborpine.example", changed: stamp },
+    imap_password: { set: true, changed: stamp },
+    imap_folder: { value: "Bounces", changed: stamp },
+  };
+
+  it("says where bounces go, and asks for a mailbox only once it is to be read", async () => {
+    const w = await open();
+    const address = rowIn(w, "Bounces go to")!;
+    const field = address.get<HTMLInputElement>("input").element;
+    expect(sourceIn(w, "Bounces go to")).toBe("Default: the from address");
+    expect(field.placeholder).toBe("billing@harborpine.example");
+    expect(address.text()).toContain("Best at harborpine.example, since SPF is checked for this address’s domain.");
+    await row(w, "From address").get("input").setValue("accounts@Pine.example");
+    expect(field.placeholder).toBe("accounts@Pine.example");
+    expect(address.text()).toContain("Best at pine.example,");
+    await row(w, "From address").get("input").setValue("accounts");
+    expect(address.text()).not.toContain("Best at");
+
+    expect(sourceIn(w, "Read the mailbox")).toBe("Default: off");
+    expect(rowIn(w, "Mailbox server")).toBeUndefined();
+    await flip(w, true);
+    expect(sourceIn(w, "Read the mailbox")).toBe("Not saved yet · was off");
+    expect(sourceIn(w, "Mailbox server")).toBe("Default: none, port 993");
+    expect(sourceIn(w, "Security")).toBe("Default: TLS");
+    expect(sourceIn(w, "Username")).toBe("Default: none");
+    expect(sourceIn(w, "Password")).toBe("Default: none");
+    expect(sourceIn(w, "Folder")).toBe("Default: INBOX");
+    expect(button(w, "Try the mailbox").classes()).toContain("btn-outline-secondary");
+  });
+
+  it("waits for a try of the mailbox before saving it, and sends the try nothing else", async () => {
+    const w = await open();
+    await row(w, "From name").get("input").setValue("Harbor & Pine Billing");
+    await flip(w, true);
+    expect(bar(w)).toBe("2 unsaved changes · the mailbox must be tried first");
+    expect(saveButton(w).disabled).toBe(true);
+    await fill(w, "Mailbox server", "imap.harborpine.example");
+    await fill(w, "Username", "bounces@harborpine.example");
+    await fill(w, "Password", "app-password");
+    const typed = {
+      imap_host: "imap.harborpine.example",
+      imap_username: "bounces@harborpine.example",
+      imap_password: "app-password",
+    };
+
+    await tryIt(w, triedIt());
+    expect(sent(2)).toEqual({
+      method: "POST",
+      path: "/api/v1/admin/settings/mail/bounces/tests",
+      body: { settings: typed },
+    });
+    expect(section(w).get(".alert-success").text()).toBe(
+      "Signed in. imap.harborpine.example answered in 0.4 seconds, and INBOX holds 3 messages.",
+    );
+    expect(bar(w)).toBe("5 unsaved changes · the mailbox asks you to sign in again");
+
+    // Typed again, it is to be tried again, and what the try said is gone.
+    await fill(w, "Folder", "Bounces");
+    expect(section(w).find(".alert").exists()).toBe(false);
+    expect(bar(w)).toBe("6 unsaved changes · the mailbox must be tried first");
+    await tryIt(w, triedIt({ folder: "Bounces", messages: 0, took_ms: 1000 }));
+    expect(section(w).get(".alert-success").text()).toContain("answered in 1 second, and Bounces is empty.");
+
+    fetchMock.mockResolvedValueOnce(saved({ ...reading, imap_port: {}, imap_security: {} }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(4).body).toEqual({
+      from_name: "Harbor & Pine Billing",
+      bounces: true,
+      ...typed,
+      imap_folder: "Bounces",
+    });
+    expect(sourceIn(w, "Password")).toBe("Sealed and write-only · saved by Sam Ortiz, Nov 2");
+    expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
+    expect(button(w, "Try the mailbox").classes()).toContain("btn-outline-primary");
+  });
+
+  it.each([
+    ["imap_host", "Mailbox server (IMAP)", "Check the server and port. ", "Could not reach it"],
+    ["imap_security", "Security", "Check the security. ", "Did not work with this server"],
+    ["imap_password", "Password", "Check the username and password. ", "Refused by the server"],
+    ["imap_folder", "Folder", "Check the folder. ", "Could not be opened"],
+    ["", "", "", ""],
+  ])("says why a try failed, and marks what to look at: %s", async (name, title, hint, under) => {
+    const w = await open(admin, view(reading));
+    await fill(w, "Username", "post@harborpine.example");
+    await tryIt(w, triedIt({ signed_in: false, messages: 0, setting: name, problem: "imap said no: NO, not today" }));
+    const alert = section(w).get(".alert-danger");
+    expect(alert.get("b").text()).toBe("Imap said no:");
+    expect(alert.text()).toBe(`Imap said no: NO, not today. ${hint}Nothing was saved.`);
+    const marked = section(w)
+      .findAll(".bc-set")
+      .filter((r) => r.find(".invalid-feedback").exists())
+      .map((r) => [r.get("h3 span").text(), r.get(".invalid-feedback").text()]);
+    expect(marked).toEqual(under ? [[title, under]] : []);
+    expect(bar(w)).toBe("1 unsaved change · the mailbox must be tried first");
+  });
+
+  it("says what was wrong with what was typed, under its row or by the button", async () => {
+    const w = await open();
+    await flip(w, true);
+    await tryIt(w, refused("The mailbox's server must be set for bounced email to be read.", "imap_host"));
+    expect(rowIn(w, "Mailbox server")!.get(".invalid-feedback").text()).toBe(
+      "The mailbox's server must be set for bounced email to be read.",
+    );
+    expect(section(w).find(".alert").exists()).toBe(false);
+    await tryIt(w, json({ error: "The database is not answering.", code: "unavailable" }, 503));
+    expect(section(w).get(".alert-danger").text()).toBe("The database is not answering.");
+  });
+
+  it("tries the mailbox once at a time", async () => {
+    const w = await open(admin, view(reading));
+    let answer: (r: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const press = button(w, "Try the mailbox");
+    await press.trigger("click");
+    expect(press.find(".spinner-border").exists()).toBe(true);
+    (press.element as HTMLButtonElement).disabled = false;
+    await press.trigger("click");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    answer(triedIt({ messages: 1 }));
+    await flushPromises();
+    expect(section(w).get(".alert-success").text()).toContain("INBOX holds 1 message.");
+  });
+
+  it("says what a save refused under its row, and saves without a try once the mailbox is not read", async () => {
+    const w = await open(admin, view(reading));
+    await fill(w, "Folder", "Returned");
+    await tryIt(w, triedIt({ folder: "Returned" }));
+    fetchMock.mockResolvedValueOnce(refused("The folder is one line.", "imap_folder"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(rowIn(w, "Folder")!.get(".invalid-feedback").text()).toBe("The folder is one line.");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+
+    await fill(w, "Folder", "Another");
+    expect(bar(w)).toBe("1 unsaved change · the mailbox must be tried first");
+    await flip(w, false);
+    expect(bar(w)).toBe("2 unsaved changes");
+    expect(rowIn(w, "Folder")).toBeUndefined();
+  });
+
+  it("says when a save removed the mailbox's password with its server, and which servers ask for a sign-in", async () => {
+    const w = await open(admin, view(reading));
+    await fill(w, "Mailbox server", "mail.pine.example");
+    expect(sourceIn(w, "Password")).toBe("Not saved yet · removed with the old server");
+    await tryIt(w, triedIt());
+    expect(bar(w)).toBe("1 unsaved change · the mailbox asks you to sign in again");
+    await row(w, "Password").get("button").trigger("click");
+    await row(w, "Password").get('input[type="password"]').setValue("s3cret-pass");
+    fetchMock.mockResolvedValueOnce(tested({ reply: "250 OK" }));
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    expect(bar(w)).toBe("2 unsaved changes · the mail server and the mailbox ask you to sign in again");
+    fetchMock.mockResolvedValueOnce(
+      saved({ ...reading, imap_host: { value: "mail.pine.example" }, imap_password: { changed: null } }, [
+        "imap_password",
+      ]),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(section(w).get(".alert-warning").text()).toBe(
+      "The sealed password was removed with the server it was typed for.",
+    );
+    // The mail server's own section says nothing of it.
+    expect(w.findAll(".alert-warning")).toHaveLength(1);
+  });
+
+  it("puts each default back with Reset, and leaves a password the environment sets to it", async () => {
+    const w = await open(
+      admin,
+      view({ ...reading, imap_password: { set: true, pinned: "BILLCYCLE_IMAP_PASSWORD", changed: null } }),
+    );
+    expect(sourceIn(w, "Password")).toBe(
+      "BILLCYCLE_IMAP_PASSWORD Set in the server's environment, so it is changed there",
+    );
+    const was = [
+      ["Bounces go to", "bounces@harborpine.example"],
+      ["Mailbox server", "imap.harborpine.example, port 143"],
+      ["Security", "STARTTLS"],
+      ["Username", "bounces@harborpine.example"],
+      ["Folder", "Bounces"],
+      ["Read the mailbox", "on"],
+    ] as const;
+    for (const [title, value] of was) {
+      const reset = rowIn(w, title)!.get(".src button");
+      await reset.trigger("click");
+      expect(sourceIn(w, title)).toBe(`Not saved yet · was ${value}`);
+    }
+    expect(rowIn(w, "Mailbox server")).toBeUndefined();
+  });
+
+  it("lets each control of the mailbox be typed", async () => {
+    const w = await open(admin, view(reading));
+    await fill(w, "Bounces go to", "returned@harborpine.example");
+    await rowIn(w, "Mailbox server")!.findAll("input")[1]!.setValue("993");
+    await rowIn(w, "Security")!.get("select").setValue("tls");
+    await tryIt(w, triedIt());
+    expect(sent(2).body).toEqual({ settings: { imap_port: 993, imap_security: "tls" } });
+    // The address is one the mail server takes mail by, so it waits for a test too.
+    expect(bar(w)).toBe("3 unsaved changes · a test must pass first");
   });
 });

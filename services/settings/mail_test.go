@@ -37,6 +37,11 @@ func fjordMail() Mail {
 	return m
 }
 
+// reading has m's bounced email read from a mailbox of Fjord Works's.
+func reading(m *Mail) {
+	m.Bounces, m.IMAPHost, m.IMAPUsername, m.IMAPPassword = true, "imap.fjord.example", "bounces@fjord.example", "correct horse"
+}
+
 // server is the edit that sets Fjord Works's server.
 func server() map[string]any {
 	return map[string]any{"smtp_host": "mail.fjord.example", "smtp_username": "billing@fjord.example", "smtp_password": smtpPassword}
@@ -79,6 +84,14 @@ func TestMailIsTidied(t *testing.T) {
 		// Spaces may be part of a password, so it is kept as typed.
 		{"a password with spaces around it", func(m *Mail) { m.SMTPPassword = " pass word " },
 			func(m Mail) bool { return m.SMTPPassword == " pass word " }},
+		{"a mailbox's server in capitals, with spaces around the rest", func(m *Mail) {
+			m.IMAPHost, m.IMAPSecurity, m.IMAPUsername = "IMAP.Fjord.example.", " TLS ", " bounces@fjord.example "
+			m.BounceAddress, m.IMAPFolder, m.IMAPPassword = " bounces@fjord.example ", " Mail/Bounces ", " pass word "
+		}, func(m Mail) bool {
+			return m.IMAPHost == "imap.fjord.example" && m.IMAPSecurity == "tls" && m.IMAPUsername == "bounces@fjord.example" &&
+				m.BounceAddress == "bounces@fjord.example" && m.IMAPFolder == "Mail/Bounces" && m.IMAPPassword == " pass word "
+		}},
+		{"no folder", func(m *Mail) { m.IMAPFolder = " " }, func(m Mail) bool { return m.IMAPFolder == "INBOX" }},
 		{"a selector in capitals", func(m *Mail) { m.DKIMSelector = " S1 " },
 			func(m Mail) bool { return m.DKIMSelector == "s1" }},
 		{"a selector pasted as the name its key is under", func(m *Mail) { m.DKIMSelector = "s1._domainkey.example.com" },
@@ -137,6 +150,41 @@ func TestMailIsChecked(t *testing.T) {
 		{"a wait over five minutes", func(m *Mail) { m.SMTPTimeout = 6 * time.Minute }, "smtp_timeout"},
 		{"trying for three days", func(m *Mail) { m.KeepTrying = 72 * time.Hour }, ""},
 		{"trying for a week", func(m *Mail) { m.KeepTrying = 7 * 24 * time.Hour }, "keep_trying"},
+		{"a bounce address that is not one", func(m *Mail) { m.BounceAddress = "bounces" }, "bounce_address"},
+		{"bounces read", func(m *Mail) { reading(m) }, ""},
+		{"bounces read by STARTTLS, from a folder of their own", func(m *Mail) {
+			reading(m)
+			m.IMAPSecurity, m.IMAPPort, m.IMAPFolder = "starttls", 143, "Mail/Unzustellbar & Zurück"
+		}, ""},
+		{"bounces read from this server, in the clear", func(m *Mail) {
+			reading(m)
+			m.IMAPHost, m.IMAPSecurity = "127.0.0.1", "none"
+		}, ""},
+		{"bounces read from this server by name", func(m *Mail) {
+			reading(m)
+			m.IMAPHost, m.IMAPSecurity = "localhost", "none"
+		}, ""},
+		{"a mailbox elsewhere, in the clear", func(m *Mail) {
+			reading(m)
+			m.IMAPSecurity = "none"
+		}, "imap_security"},
+		{"a mailbox with its port", func(m *Mail) { m.IMAPHost = "imap.fjord.example:993" }, "imap_host"},
+		{"a mailbox's port 0", func(m *Mail) { m.IMAPPort = 0 }, "imap_port"},
+		{"a mailbox's port beyond the last", func(m *Mail) { m.IMAPPort = 65536 }, "imap_port"},
+		{"a mailbox's security that is not one", func(m *Mail) { m.IMAPSecurity = "ssl" }, "imap_security"},
+		{"a mailbox's username on two lines", func(m *Mail) { m.IMAPUsername = "bounces\n@fjord.example" }, "imap_username"},
+		{"a folder too long", func(m *Mail) { m.IMAPFolder = strings.Repeat("x", maxLine+1) }, "imap_folder"},
+		{"a mailbox's password too long", func(m *Mail) { m.IMAPPassword = strings.Repeat("x", maxSecret+1) }, "imap_password"},
+		{"a mailbox's password without its server", func(m *Mail) { m.IMAPPassword = "correct horse" }, "imap_host"},
+		{"bounces read from nowhere", func(m *Mail) { m.Bounces = true }, "imap_host"},
+		{"bounces read by nobody", func(m *Mail) {
+			reading(m)
+			m.IMAPUsername = ""
+		}, "imap_username"},
+		{"bounces read without a password", func(m *Mail) {
+			reading(m)
+			m.IMAPPassword = ""
+		}, "imap_password"},
 		{"a selector", func(m *Mail) { m.DKIMSelector = "s1" }, ""},
 		{"a selector of two labels", func(m *Mail) { m.DKIMSelector = "2026.mail" }, ""},
 		{"a selector with a space", func(m *Mail) { m.DKIMSelector = "s 1" }, "dkim_selector"},

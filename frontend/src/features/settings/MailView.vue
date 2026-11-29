@@ -11,15 +11,15 @@ import { usePageToasts } from "@/composables/usePageToasts";
 import { getEmails } from "@/features/emails/api";
 import { testMail, type MailTest, type Value } from "@/features/settings/api";
 import DomainCheck from "@/features/settings/components/DomainCheck.vue";
+import MailBounces from "@/features/settings/components/MailBounces.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SecretField from "@/features/settings/components/SecretField.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
+import { problemSaid, useMailServer, type Row } from "@/features/settings/composables/useMailServer";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { shortDay } from "@/utils/dates";
 import { duration, seconds } from "@/utils/durations";
-import { startSentence } from "@/utils/words";
 
 // Settings › Sending mail: who BillCycle's email is from, the server it goes through, and how long an email the server
 // will not take is tried again. Admins change it (settings.providers): where mail goes decides where a password reset
@@ -29,6 +29,9 @@ import { startSentence } from "@/utils/words";
 // change to anything the server takes or refuses mail by is saved only once a test of it has gone through, so a typo in
 // the server or the password cannot stop every email until somebody notices. The server and the password ask for the
 // person's password again (recent) when saved; the server's own test does not, as it goes only where a save could send.
+//
+// Bounced email, under the server, is where other mail servers send back what they could not deliver, and the mailbox
+// BillCycle reads it from (MailBounces), which is tried and saved in the same way.
 //
 // Your domain, under Delivery, is whether the domain email is from lets the server send for it (SPF, DKIM and DMARC),
 // as the server last checked it as saved (DomainCheck). The selector DKIM signs with, which the check looks for DKIM's
@@ -110,12 +113,6 @@ const timeout = computed({
   },
 });
 
-// The password: null while the one sealed is kept, text while it is replaced.
-const password = computed({
-  get: () => (typeof values.smtp_password === "string" ? values.smtp_password : null),
-  set: (typed: string | null) => (values.smtp_password = typed),
-});
-
 // ---- Send a test
 // The settings a mail server takes or refuses mail by. A test is of these as typed, and a change to any of them is
 // saved once a test of it has gone through.
@@ -127,6 +124,7 @@ const TRIED = [
   "smtp_password",
   "smtp_timeout",
   "from_address",
+  "bounce_address",
 ];
 const typed = computed(() => JSON.stringify(TRIED.map((n) => values[n] ?? null)));
 const to = ref(session.me?.email ?? "");
@@ -172,13 +170,7 @@ const failure = computed(() => {
   if (!r || r.sent) {
     return null;
   }
-  const cut = r.problem.indexOf(": ");
-  const lead = startSentence(cut < 0 ? r.problem : r.problem.slice(0, cut + 1));
-  let rest = cut < 0 ? "" : r.problem.slice(cut + 2);
-  if (rest && !/[.!?]$/.test(rest)) {
-    rest += ".";
-  }
-  return { lead, rest, hint: hint(r.setting) };
+  return { ...problemSaid(r.problem), hint: hint(r.setting) };
 });
 function hint(setting: string): string {
   switch (setting) {
@@ -190,6 +182,8 @@ function hint(setting: string): string {
       return t("mail.test.hints.smtp_password");
     case "from_address":
       return t("mail.test.hints.from_address");
+    case "bounce_address":
+      return t("mail.test.hints.bounce_address");
     case "to":
       return t("mail.test.hints.to");
     default:
@@ -224,7 +218,7 @@ const toError = computed(() => errorFor("to"));
 
 // row is what a row shows of its setting: where its value came from, whether it is changed and not saved, and what is
 // wrong with it.
-function row(name: string) {
+function row(name: string): Row {
   const s = settings.value[name];
   return {
     setting: s ?? null,
@@ -235,38 +229,23 @@ function row(name: string) {
   };
 }
 
-// The server's row stands for the server and its port: changed when either is, set by whoever last changed one.
-const SERVER = ["smtp_host", "smtp_port"];
-function serverSaid(host: Value | null | undefined, port: Value | null | undefined): string {
-  const h = typeof host === "string" ? host.trim() : "";
-  const p = String(port ?? "");
-  return h ? t("mail.serverIs", { host: h, port: p }) : t("mail.serverNone", { port: p });
-}
-const serverRow = computed(() => {
-  const host = settings.value.smtp_host;
-  const port = settings.value.smtp_port;
-  const changed =
-    [host?.changed, port?.changed].filter((c) => c != null).sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
-  return {
-    setting: host ? { ...host, changed, pinned: host.pinned || port?.pinned || "" } : null,
-    dirty: SERVER.some((n) => form.isDirty(n)),
-    was: serverSaid(host?.value, port?.value),
-    byDefault: serverSaid(host?.default, port?.default),
-    error: errorFor("smtp_host") || errorFor("smtp_port"),
-  };
-});
-function resetServer(): void {
-  SERVER.forEach((n) => form.reset(n));
-}
+const {
+  row: serverRow,
+  reset: resetServer,
+  password,
+  passwordSource,
+  cleared,
+} = useMailServer(form, { host: "smtp_host", port: "smtp_port", password: "smtp_password" }, errorFor);
 
 // ---- Your domain
-// What the domain check is of, as saved: the address email is from, the server and how it is reached, and the selector.
+// What the domain check is of, as saved: the address email is from, the one bounces go to, the server and how it is
+// reached, and the selector.
 // The row reads the check again whenever any of them is saved.
 const savedFrom = computed(() => String(settings.value.from_address?.value ?? "").trim() || billingEmail.value);
 const checks = computed(() =>
   JSON.stringify([
     savedFrom.value,
-    ...["smtp_host", "smtp_security", "dkim_selector"].map((n) => settings.value[n]?.value),
+    ...["bounce_address", "smtp_host", "smtp_security", "dkim_selector"].map((n) => settings.value[n]?.value),
   ]),
 );
 const selector = computed({
@@ -274,44 +253,28 @@ const selector = computed({
   set: (typed: string) => (values.dkim_selector = typed),
 });
 
-// What the line under the password says: whether one is sealed, and what a save would do to it.
-const passwordSource = computed(() => {
-  const s = settings.value.smtp_password;
-  const typedNow = password.value;
-  if (!s) {
-    return null;
-  }
-  if (typedNow === null) {
-    if (form.isDirty("smtp_host")) {
-      return { notSaved: true, text: t("mail.goesWithServer") };
-    }
-    const by = s.changed;
-    return { notSaved: false, text: by ? t("mail.sealedBy", { who: by.by, when: shortDay(by.at) }) : t("mail.sealed") };
-  }
-  if (typedNow === "") {
-    return s.set
-      ? { notSaved: true, text: t("mail.removesSealed") }
-      : { notSaved: false, text: t("settings.source.default", { value: t("mail.none") }) };
-  }
-  return { notSaved: true, text: t("settings.source.was", { value: s.set ? t("mail.wasSealed") : t("mail.none") }) };
-});
-
 // With no server saved, email waits in the outbox, which the section says, unless email is written to the log.
 const noServer = computed(() => !String(settings.value.smtp_host?.value ?? "") && form.health.value?.mail === "warn");
-const cleared = computed(() => form.cleared.value.includes("smtp_password"));
 
 // The outbox's counts, from Emails, for whoever may read it.
 const counts = computed(() => outbox.data.value?.counts ?? null);
 
-// What the bar counts is rows, as the person changed them: the server and its port are one change.
-const changes = computed(() => new Set(form.dirty.value.map((n) => (n === "smtp_port" ? "smtp_host" : n))).size);
+// What the bar counts is rows, as the person changed them: a server and its port are one change.
+const changes = computed(() => new Set(form.dirty.value.map((n) => n.replace(/_port$/, "_host"))).size);
+const mailboxUntried = ref(false);
 const blocked = computed(() => {
   const server = TRIED.some((n) => form.isDirty(n)) && text("smtp_host").trim() !== "";
-  return server && !passed.value ? t("mail.blocked") : "";
+  if (server && !passed.value) {
+    return t("mail.blocked");
+  }
+  return mailboxUntried.value ? t("mail.bounces.blocked") : "";
 });
 const why = computed(() => {
   const server = form.isDirty("smtp_host");
   const pass = form.isDirty("smtp_password");
+  if (form.isDirty("imap_host") || form.isDirty("imap_password")) {
+    return server || pass ? t("mail.whyMailboxToo") : t("mail.whyMailbox");
+  }
   if (server && pass) {
     return t("mail.whyBoth");
   }
@@ -321,7 +284,8 @@ const why = computed(() => {
   return pass ? t("mail.whyPassword") : "";
 });
 // A refusal the server named no row for is said above the bar.
-const ROWS = ["from_name", "from_address", "reply_to", "copy_to", ...TRIED, "keep_trying", "dkim_selector"];
+const MAILBOX = ["bounces", "imap_host", "imap_port", "imap_security", "imap_username", "imap_password", "imap_folder"];
+const ROWS = ["from_name", "reply_to", "copy_to", ...TRIED, ...MAILBOX, "keep_trying", "dkim_selector"];
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
 // So is a test's refusal of nothing in particular, such as a role that may not send one.
 const testUnplaced = computed(() => {
@@ -605,6 +569,13 @@ async function submit(): Promise<void> {
             <div v-if="testUnplaced" class="alert alert-danger mt-3 mb-0" role="alert">{{ testUnplaced }}</div>
           </div>
         </SettingsSection>
+
+        <MailBounces
+          v-model:blocked="mailboxUntried"
+          :form="form"
+          :from="text('from_address').trim() || billingEmail"
+          :address-error="errorFor('bounce_address')"
+        />
 
         <SettingsSection :title="t('mail.delivery')">
           <SettingRow

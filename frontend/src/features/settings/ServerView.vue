@@ -48,6 +48,7 @@ const JOBS = [
   "autopay",
   "reminders",
   "mail",
+  "bounces",
   "domain_check",
   "payment_events",
   "card_expiry",
@@ -310,6 +311,11 @@ function job(w: ServerWorker, r: ServerReport): Job {
     }
   } else if (w.name === "card_expiry") {
     out.result = t("server.jobs.card_expiry.result", w.count);
+  } else if (w.name === "bounces") {
+    out.result = t("server.jobs.bounces.result", w.count);
+    if (w.count > 0 && session.can("records.read")) {
+      out.to = { name: "admin-emails", query: { status: "failed" } };
+    }
   } else if (w.name === "domain_check") {
     out.result = t("server.jobs.domain_check.result", w.count);
     if (w.count > 0) {

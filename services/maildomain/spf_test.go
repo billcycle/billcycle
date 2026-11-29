@@ -380,11 +380,24 @@ func TestSPF(t *testing.T) {
 			if s.From == "" {
 				s = subject
 			}
-			if got := maildomain.Look(t.Context(), z, s).SPF; got != tt.want {
+			if got := lookSPF(t, z, s); got != tt.want {
 				t.Fatalf("SPF = %+v,\nwant %+v", got, tt.want)
 			}
 		})
 	}
+}
+
+// lookSPF is s's SPF as z answers, but for the domain it was checked for,
+// which is the from address's wherever bounced email has no address of its
+// own.
+func lookSPF(t *testing.T, z *zone, s maildomain.Subject) maildomain.SPF {
+	t.Helper()
+	got := maildomain.Look(t.Context(), z, s)
+	if got.SPF.Of != got.Domain {
+		t.Fatalf("SPF of %q, want %q", got.SPF.Of, got.Domain)
+	}
+	got.SPF.Of = ""
+	return got.SPF
 }
 
 // broken is example.com's record broken by term.
@@ -490,7 +503,7 @@ func TestSPFThroughAProvider(t *testing.T) {
 			}
 			addrs := records{strings.ToLower(strings.TrimSuffix(s.Server, ".")): {"192.0.2.10"}}
 			maps.Copy(addrs, tt.addrs)
-			if got := maildomain.Look(t.Context(), newZone(tt.txt, nil, addrs, tt.down...), s).SPF; got != tt.want {
+			if got := lookSPF(t, newZone(tt.txt, nil, addrs, tt.down...), s); got != tt.want {
 				t.Fatalf("SPF = %+v,\nwant %+v", got, tt.want)
 			}
 		})

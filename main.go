@@ -48,6 +48,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/bounces"
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/creditnotes"
@@ -410,6 +411,11 @@ func runContext(ctx context.Context) error {
 	configureMail(store.Current())
 	mailService := mail.NewService(gdb, renderer, mailer,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
+	// What mail servers write back about email they could not deliver is read
+	// from the mailbox Settings › Sending mail names, while it names one.
+	bounced := bounces.New(mailService, bounces.Options{Runs: runs}, log)
+	configureBounced := func(v settings.Values) { bounced.Configure(bounces.MailboxFor(v.Mail)) }
+	configureBounced(store.Current())
 	// The domain check, for Settings › Sending mail: whether the domain email
 	// is from lets the mail server send for it, asked of DNS as the servers
 	// that receive the email ask it. A development server, which writes its
@@ -581,6 +587,8 @@ func runContext(ctx context.Context) error {
 	// read.
 	serverStatus := status.New(gdb, runs, mailService, status.Options{
 		Config: cfg, Providers: paymentService, Directory: staffService, Autopay: paymentService, StartedAt: started,
+		// Bounced email is read only where Sending mail says from.
+		Off: func(worker string) bool { return worker == jobs.Bounces && !store.Current().Mail.Bounces },
 	})
 
 	// The invoices, whose totals take each customer's rates from the tax engine
@@ -771,10 +779,12 @@ func runContext(ctx context.Context) error {
 	// From here on, a change to the settings, made through this instance or
 	// another, reaches whatever goes by it.
 	watchSettings(store, logLevel, configureMail, domainCheck.Changed, providerKeys, staffService)
+	store.OnChange(settings.SectionMail, configureBounced)
 	workers.Go(func() { store.Run(workCtx) })
 	workers.Go(func() { staffService.Run(workCtx) })
 	workers.Go(func() { mailer.Run(workCtx) })
 	workers.Go(func() { domainCheck.Run(workCtx) })
+	workers.Go(func() { bounced.Run(workCtx) })
 	workers.Go(func() { invoiceService.RunScheduled(workCtx) })
 	workers.Go(func() { invoiceService.RunReminders(workCtx) })
 	workers.Go(func() { paymentService.RunEvents(workCtx) })

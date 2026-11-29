@@ -46,7 +46,10 @@ type Envelope struct {
 	From mail.Address
 	// ReplyTo is where replies go, or "" for the from address.
 	ReplyTo string
-	To      mail.Address
+	// BounceTo is where a server that cannot deliver the email sends its
+	// notice, or "" for the from address.
+	BounceTo string
+	To       mail.Address
 	// CopyFor is the address a blind copy is handed to the server for, in
 	// place of To, which its headers still name; "" for an email itself.
 	CopyFor string
@@ -126,8 +129,11 @@ const (
 	stepPrivate = "private"
 	stepSignIn  = "sign_in"
 	stepFrom    = "from"
-	stepTo      = "to"
-	stepData    = "data"
+	// stepBounce is stepFrom when bounced email goes to an address of its
+	// own, which is the one the server is told email comes from.
+	stepBounce = "bounce"
+	stepTo     = "to"
+	stepData   = "data"
 )
 
 // stepError is a failure at one step.
@@ -226,7 +232,8 @@ func SMTPConfigFor(m settings.Mail, publicURL string) SMTPConfig {
 // MAIL_SENDER=log, through the server Sending mail names otherwise, and held
 // in the outbox while it names none.
 func DeliveryFor(sender, publicURL string, v settings.Values, log *slog.Logger) Delivery {
-	d := Delivery{From: v.From(), ReplyTo: v.Mail.ReplyTo, CopyTo: v.Mail.CopyTo, KeepTrying: v.Mail.KeepTrying}
+	d := Delivery{From: v.From(), ReplyTo: v.Mail.ReplyTo, BounceTo: v.Mail.BounceAddress, CopyTo: v.Mail.CopyTo,
+		KeepTrying: v.Mail.KeepTrying}
 	switch {
 	case sender == config.MailLog:
 		d.Sender = LogSender{Log: log.With("component", "mail")}
@@ -264,8 +271,12 @@ func (s *SMTPSender) Send(ctx context.Context, e Envelope) (Receipt, error) {
 	defer closeConn()
 
 	host := s.cfg.Host
-	if err := c.Mail(e.From.Address); err != nil {
-		return Receipt{}, serverError{refused(host, stepFrom, "the from address "+e.From.Address, err)}
+	step, sender, what := stepFrom, e.From.Address, "the from address "
+	if e.BounceTo != "" {
+		step, sender, what = stepBounce, e.BounceTo, "the address bounced email goes to, "
+	}
+	if err := c.Mail(sender); err != nil {
+		return Receipt{}, serverError{refused(host, step, what+sender, err)}
 	}
 	if err := c.Rcpt(e.recipient()); err != nil {
 		return Receipt{}, byReply(refused(host, stepTo, "the address "+e.recipient(), err))

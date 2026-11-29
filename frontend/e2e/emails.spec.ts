@@ -2,7 +2,9 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { newEmail } from "./mail";
-import { ADDRESS, ADMIN } from "./server";
+import { notice, startMailbox, type Mailbox } from "./mailbox";
+import { ADDRESS, ADMIN, OWN_SERVERS } from "./server";
+import { startWithAdmin, type Started } from "./start";
 
 // A failed email dealt with through the real server: an invoice sent to an address that can never exist, which the
 // server under test refuses as a mail server would (MAIL_SENDER=log refuses .invalid); Sent's warning; the failure's
@@ -10,6 +12,9 @@ import { ADDRESS, ADMIN } from "./server";
 // inbox; the message as it was sent, on a page of its own, in a frame where nothing runs; and another failure marked
 // handled. One server serves every test in both browsers (e2e/global-setup.ts), so each browser bills customers of its
 // own, finds its failures by their addresses, and says nothing of which failure is the latest.
+//
+// And one that the server took and that came back, read from the mailbox Sending mail names, which is one per install:
+// its test has a server to itself.
 
 // mine is a name no other test uses, in either browser, on a retry included.
 function mine(what: string): string {
@@ -17,8 +22,8 @@ function mine(what: string): string {
 }
 const address = (who: string, domain: string) => `${mine(who).replaceAll(" ", "-").toLowerCase()}@${domain}`;
 
-async function asAdmin(): Promise<APIRequestContext> {
-  const api = await request.newContext({ baseURL: ADDRESS });
+async function asAdmin(at = ADDRESS): Promise<APIRequestContext> {
+  const api = await request.newContext({ baseURL: at });
   expect(
     (
       await api.post("/api/v1/admin/sessions", { data: { username: ADMIN.username, password: ADMIN.password } })
@@ -41,10 +46,23 @@ interface Bounce {
   id: number;
 }
 
-// bounced adds a customer whose invoices go to email, and sends them an invoice of one line that is not taxed; it
-// returns the customer, the invoice's number, and its email, once the server has refused it.
+// bounced sends an invoice that the server refuses, and returns the customer, the invoice's number, and its email.
 async function bounced(customer: string, email: string, title: string): Promise<Bounce> {
   const api = await asAdmin();
+  const bounce = await billed(api, customer, email, title, "failed");
+  await api.dispose();
+  return bounce;
+}
+
+// billed adds a customer whose invoices go to email, and sends them an invoice of one line that is not taxed; it
+// returns the customer, the invoice's number, and its email, once that is as it becomes.
+async function billed(
+  api: APIRequestContext,
+  customer: string,
+  email: string,
+  title: string,
+  becomes: "sent" | "failed",
+): Promise<Bounce> {
   const added = await api.post("/api/v1/admin/customers", {
     data: {
       name: customer,
@@ -104,12 +122,21 @@ async function bounced(customer: string, email: string, title: string): Promise<
         id = listed.items[0]?.id ?? 0;
         return listed.items[0]?.status;
       },
-      { message: `the email to ${email} refused`, timeout: 15_000 },
+      { message: `the email to ${email} ${becomes}`, timeout: 15_000 },
     )
-    .toBe("failed");
-  await api.dispose();
+    .toBe(becomes);
   return { slug, number, id };
 }
+
+// What a test has to itself, stopped after it, whatever became of the test.
+let ownServer: Started | undefined;
+let mailbox: Mailbox | undefined;
+
+test.afterEach(async () => {
+  await ownServer?.stop();
+  await mailbox?.stop();
+  ownServer = mailbox = undefined;
+});
 
 test("staff resend a failed invoice email to another address, made the billing email, and see the message", async ({
   page,
@@ -251,4 +278,50 @@ test("staff mark a failure dealt with some other way as handled", async ({ page 
   const row = page.locator("tbody tr").filter({ hasText: nowhere });
   await expect(row.locator(".bc-badge")).toHaveText("Failed");
   await expect(row).toContainText("Handled");
+});
+
+test("an email that comes back is marked failed, once the mailbox bounces go to is read", async ({ page }) => {
+  ownServer = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  mailbox = await startMailbox();
+  const to = "dana@harborpine.example";
+  const api = await asAdmin(ownServer.address);
+  const { id } = await billed(api, "Harbor & Pine Dental", to, "Website care", "sent");
+  const { message_id: messageID } = (await (await api.get(`/api/v1/admin/emails/${id}`)).json()) as {
+    message_id: string;
+  };
+  await api.dispose();
+  mailbox.put(notice(messageID, to));
+
+  // The mailbox is tried before it is saved, and read as soon as it is.
+  await page.goto(`${ownServer.address}/admin/settings/mail`);
+  await signIn(page);
+  await page.getByRole("switch", { name: "Find emails that came back" }).check();
+  await page.getByRole("textbox", { name: "Mailbox server (IMAP)" }).fill("127.0.0.1");
+  await page.getByRole("textbox", { name: "Mailbox port" }).fill(String(mailbox.port));
+  await page.getByRole("combobox", { name: "Mailbox security" }).selectOption("none");
+  await page.getByRole("textbox", { name: "Mailbox username" }).fill("billing@example.com");
+  await page.getByPlaceholder("Mailbox password").fill("app-password");
+  await expect(page.locator(".bc-savebar")).toContainText("the mailbox must be tried first");
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  await page.getByRole("button", { name: "Try the mailbox" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Signed in." })).toContainText("INBOX holds 1 message.");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(toast(page, "Saved.")).toBeVisible();
+
+  // The email that came back is among the failed, with why, and can be sent again.
+  await expect(async () => {
+    await page.goto(`${ownServer!.address}/admin/emails?status=failed`);
+    await expect(page.locator("tbody tr .bc-badge")).toHaveText("Bounced", { timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
+  await page.getByRole("link", { name: "New invoice: Website care" }).click();
+  const panel = page.locator(".bc-panel");
+  await expect(panel.getByRole("button", { name: "Resend" })).toBeVisible();
+  await expect(panel.locator(".bc-tl li").first()).toContainText("Came back: 552 5.2.2 Mailbox full");
+  await expect(panel.locator(".bc-tl li").nth(1)).toContainText("Taken by the mail server");
+
+  await page.goto(`${ownServer.address}/admin/settings/server`);
+  await expect(page.getByRole("link", { name: "1 email came back" })).toHaveAttribute(
+    "href",
+    "/admin/emails?status=failed",
+  );
 });

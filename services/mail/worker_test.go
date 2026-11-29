@@ -103,7 +103,7 @@ func newHarness(t *testing.T) *harness {
 // delivery is Fjord Works's, through the fake sender.
 func (h *harness) delivery() Delivery {
 	return Delivery{Sender: h.sender, From: mail.Address{Name: "Fjord Works", Address: "billing@fjord.example"},
-		ReplyTo: "replies@fjord.example", KeepTrying: 24 * time.Hour}
+		ReplyTo: "replies@fjord.example", BounceTo: "bounces@fjord.example", KeepTrying: 24 * time.Hour}
 }
 
 // test is the test email to Sam Ortiz.
@@ -193,6 +193,7 @@ func TestAnEmailIsSent(t *testing.T) {
 	}
 	got := h.sender.sent[0]
 	if got.From.Address != "billing@fjord.example" || got.ReplyTo != "replies@fjord.example" ||
+		got.BounceTo != "bounces@fjord.example" ||
 		got.To.Address != "sam@fjord.example" || got.Subject != "A test from BillCycle" ||
 		!strings.Contains(got.HTML, "Sam Ortiz sent this test") || !strings.Contains(got.Text, "Sam Ortiz sent this test") {
 		t.Fatalf("envelope %+v", got)

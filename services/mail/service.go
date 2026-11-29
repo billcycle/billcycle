@@ -124,7 +124,8 @@ func (s *Service) Test(ctx context.Context, v settings.Values, to string, by aud
 
 	started := time.Now()
 	receipt, sendErr := d.Sender.Send(ctx, Envelope{
-		From: d.From, ReplyTo: d.ReplyTo, To: *addr, Subject: written.Subject, Text: written.Text, HTML: written.HTML,
+		From: d.From, ReplyTo: d.ReplyTo, BounceTo: d.BounceTo, To: *addr, Subject: written.Subject, Text: written.Text,
+		HTML: written.HTML,
 	})
 	result := TestResult{Server: server, Log: logged, Took: time.Since(started)}
 	details := map[string]any{"to": addr.Address, "server": server, "log": logged}
@@ -189,6 +190,8 @@ func settingAt(step string) string {
 		return "smtp_password"
 	case stepFrom:
 		return "from_address"
+	case stepBounce:
+		return "bounce_address"
 	case stepTo:
 		return "to"
 	}

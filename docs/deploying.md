@@ -1156,7 +1156,8 @@ Before the first invoice goes out:
    Until a server is set, every email waits in the outbox. Your domain,
    under Delivery, says whether the domain lets the server send for it,
    once the DKIM selector the server signs with is typed there: the name
-   before `._domainkey` in its DKIM record.
+   before `._domainkey` in its DKIM record. Then have email that comes
+   back marked as failed, as [Bounced email](#bounced-email) says.
 5. **Settings › Payments.** Each provider is a few steps on its card:
    - **Stripe:** paste the publishable key and the secret key, and Check
      with Stripe. Then have Stripe send its payment events to BillCycle,
@@ -1185,6 +1186,47 @@ Before the first invoice goes out:
    Use each provider's test or sandbox keys first, and pay an invoice of
    your own. The card says when each provider's last event came: one that
    never comes is a webhook that does not reach BillCycle.
+
+### Bounced email
+
+A mail server that takes an email can still send it back later: the
+mailbox is full, the address is gone, or a filter refuses it. It says so
+in a notice to the address the email came from, which nobody may be
+reading. BillCycle reads those notices, once it is told where they go,
+and marks each email that came back as failed, with the reason. It is set
+under **Settings › Sending mail**, Bounced email:
+
+1. **Bounces go to** is where the notices are sent: the from address,
+   unless another is typed. A mailbox for them alone, such as
+   `bounces@example.com`, keeps them out of people's way. The mail server
+   must let BillCycle send with that address, which Send a test tries.
+
+   Keep it at the from address's domain, or a subdomain of it. Receivers
+   check SPF for the domain bounces go to, and DMARC counts that check
+   only when the two domains belong together: with bounces at another
+   domain, an email passes DMARC by its DKIM signature alone.
+2. **Read the mailbox** signs in to that mailbox over IMAP every five
+   minutes. It takes the mailbox's server (port 993 and TLS unless set),
+   its username and password, and the folder the notices land in, `INBOX`
+   unless a rule moves them. The folder is opened to read only, and
+   nothing in it is marked, moved or deleted, so people can use the same
+   mailbox. The first look goes back seven days.
+   - **Gmail and Google Workspace** take an app password, which the
+     account can have once 2-Step Verification is on. The server is
+     `imap.gmail.com`.
+   - **Microsoft 365** takes no password over IMAP, so a mailbox there
+     cannot be read. Have bounces go to a mailbox at another host that
+     takes one; a subdomain, such as `bounces.example.com`, can have its
+     mail there while the domain's stays where it is.
+3. **Try the mailbox**, which signs in with what is typed and says how
+   many messages the folder holds. A change to the mailbox is saved once
+   a try of it has got in.
+
+An email that came back is on **Emails › Failed** as Bounced, to send
+again or to another address. A notice that an email is only late is
+written on its record, and it stays as sent. How the last look went is
+under Workers on **Settings › Server**, which says when the mailbox can no
+longer be read, such as after its password changed.
 
 ### Stripe's payment events
 
@@ -1649,9 +1691,10 @@ backups, but not beside them: whoever has both has what `SECRET_KEY`
 seals.
 
 **`SECRET_KEY`** seals what the database must not give up to whoever
-copies it: the mail server's password, Stripe's and PayPal's secret keys,
-Stripe's signing secret, the emails waiting in the outbox and the keys of
-staff's two-step sign-in; and it signs the links in emails. Without it
+copies it: the passwords of the mail server and of the mailbox bounced
+email is read from, Stripe's and PayPal's secret keys, Stripe's signing
+secret, the emails waiting in the outbox and the keys of staff's two-step
+sign-in; and it signs the links in emails. Without it
 the database still opens, but the links already emailed open nothing, the
 emails in the outbox fail, and while two-step sign-in is on, nobody signs
 in until theirs is reset ([Two-step sign-in](#two-step-sign-in)).

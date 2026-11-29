@@ -477,6 +477,26 @@ export function testMail(to: string, settings: Changes): Promise<MailTest> {
   return call<MailTest>("POST", "/admin/settings/mail/tests", { to, settings });
 }
 
+// BouncesTest is what came of a try at the mailbox bounced email is read from (bouncesTestResponse): signed in or not,
+// an answer.
+export interface BouncesTest {
+  signed_in: boolean;
+  // The server and port that was tried, and the folder opened there, with how many messages it holds.
+  server: string;
+  folder: string;
+  messages: number;
+  // Why it could not be read, and the setting to look at for it, "" for none in particular.
+  problem: string;
+  setting: string;
+  took_ms: number;
+}
+
+// testBounces signs in to the mailbox as typed, before it is saved, and opens its folder, which it changes nothing in:
+// settings are the mailbox's changes, as a save would send them.
+export function testBounces(settings: Changes): Promise<BouncesTest> {
+  return call<BouncesTest>("POST", "/admin/settings/mail/bounces/tests", { settings });
+}
+
 // How a part of the domain check is drawn: as it should be, worth a look, wrong, or "" for neither, when it could not
 // be told.
 export type DomainState = "ok" | "warn" | "danger" | "";
@@ -493,9 +513,11 @@ export interface MailDomain {
   server: string;
   checked_at: string;
   stand_in: boolean;
-  // What the domain's SPF record says of the server: why it is broken or cannot tell, the term that decided it, in the
-  // record of the domain named, and the server's address it is for when its addresses came to different results.
+  // What the SPF record says of the server, of the domain it is told email comes from (of), which is another than the
+  // from address's when bounces go elsewhere: why it is broken or cannot tell, the term that decided it, in the record
+  // of the domain named, and the server's address it is for when its addresses came to different results.
   spf: {
+    of: string;
     result:
       | ""
       | "pass"
