@@ -9163,6 +9163,7 @@ export const en = {
       queued: "Queued",
       sent: "Sent",
       failed: "Failed",
+      bounced: "Bounced",
     },
     nextTry: "Next try {time}",
     waitsForServer: "Waits for a server",
@@ -9217,16 +9218,20 @@ export const en = {
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",
+    bouncedMore: "The email to {address} on {day} was sent, and came back.",
     failedOthers: "One more is waiting on Failed. | {n} more are waiting on Failed.",
     open: "Open",
     nothingFailed: "Nothing has failed",
-    nothingFailedMore: "An email the mail server will not take shows here, with what it answered.",
+    nothingFailedMore: "An email the mail server will not take, or one that comes back, shows here with the reason.",
     handled: "How failures are handled",
     handledDown: "The mail server out of reach, or busy:",
     handledDownMore:
       "tried again after a minute, then every 5 minutes, for as long as Sending mail says to keep trying, then marked failed.",
     handledRefused: "An address or an email the server refuses:",
     handledRefusedMore: "marked failed at once, with what the server answered.",
+    handledBounced: "An email that is sent and then comes back:",
+    handledBouncedMore:
+      "marked failed, with the reason, where Sending mail reads the mailbox bounces go to. Otherwise it stays as sent.",
     handledLink: "A link that runs out first,",
     handledLinkMore: "such as a password reset's: marked failed when it does, since it would no longer work.",
     // Coming up, under Waiting to send: what BillCycle will send in the next 14 days.
@@ -9299,6 +9304,10 @@ export const en = {
       // The blind copy to staff that Sending mail asks for, sent right after the email.
       copied: "Copied to {address}",
       notCopied: "Not copied to staff: {reply}",
+      // What a mail server further on wrote back of it, read from the mailbox bounces go to.
+      delayed: "Not delivered yet: {reply}",
+      bounced: "Came back: {reply}",
+      cameBack: "Came back",
       customer: "Customer",
       // A failure dealt with: sent again, with the email that did it, or marked handled.
       handled: "Handled",

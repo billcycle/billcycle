@@ -32,6 +32,9 @@ export interface Email {
   // Why the last try did not send it, or why it failed.
   last_error: string;
   sent_at: string | null;
+  // When the notice came that a server further on could not deliver it, for one that failed after it was sent; null for
+  // any other.
+  bounced_at: string | null;
   created_at: string;
   // Who it is about; null when it is about nobody, as an email to staff is.
   customer: Customer | null;
@@ -62,10 +65,11 @@ export interface EmailPage {
 }
 
 // Try is one try at sending an email, and what the server answered: sent, retry (tried again later) or failed. It is
-// also the blind copy of it to staff, which went to the address in reply (copied), or did not, and why (not_copied).
+// also the blind copy of it to staff, which went to the address in reply (copied), or did not, and why (not_copied);
+// and what a server further on wrote back of it: that it is late (delayed), or that it came back (bounced), and why.
 export interface Try {
   at: string;
-  result: "sent" | "retry" | "failed" | "copied" | "not_copied";
+  result: "sent" | "retry" | "failed" | "copied" | "not_copied" | "delayed" | "bounced";
   reply: string;
 }
 

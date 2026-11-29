@@ -20,7 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -39,6 +41,7 @@ type emailBody struct {
 	ExpiresAt     *time.Time `json:"expires_at"`
 	LastError     string     `json:"last_error"`
 	SentAt        *time.Time `json:"sent_at"`
+	BouncedAt     *time.Time `json:"bounced_at"`
 	CreatedAt     time.Time  `json:"created_at"`
 }
 
@@ -176,6 +179,44 @@ func TestReadingEmails(t *testing.T) {
 		cookie: a.signIn("kim", kimPassword, computerUA)}), http.StatusOK, "")
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails",
 		cookie: a.signIn("pat", patPassword, computerUA)}), http.StatusForbidden, "forbidden")
+}
+
+// An email that came back is one of the failed, which says when, and its
+// record says both that it was sent and what the notice gave as the reason.
+func TestReadingABouncedEmail(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	sent := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	e := models.Email{Template: "invoice", Language: "en", ToName: "Dana Whitfield", ToAddress: "dana@harborpine.example",
+		Subject: "Invoice FJORD-2026-0001", Status: models.EmailSent, Attempts: 1, MessageID: "<1@fjord.example>",
+		SentAt: &sent, CreatedAt: sent, UpdatedAt: sent}
+	if err := a.db.Create(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	came := sent.Add(5 * time.Minute)
+	mailer := mail.NewService(a.db, nil, nil, mail.ServiceOptions{Sender: config.MailSMTP}, testsupport.Logger())
+	if ok, err := mailer.Bounced(t.Context(), mail.Bounce{MessageID: "<1@fjord.example>", Address: "dana@harborpine.example",
+		Reply: "552 5.2.2 Mailbox full", At: came}); !ok || err != nil {
+		t.Fatalf("bounced: %t, %v", ok, err)
+	}
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails?status=failed", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[emailsBody](t, rec).Items; len(got) != 1 || got[0].BouncedAt == nil || !got[0].BouncedAt.Equal(came) ||
+		got[0].SentAt == nil || got[0].LastError != "552 5.2.2 Mailbox full" {
+		t.Fatalf("listed: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/emails/%d", e.ID), cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Tries []struct {
+			Result string `json:"result"`
+			Reply  string `json:"reply"`
+		} `json:"tries"`
+	}](t, rec).Tries; len(got) != 1 || got[0].Result != models.AttemptBounced || got[0].Reply != "552 5.2.2 Mailbox full" {
+		t.Fatalf("its record: %s", rec.Body)
+	}
 }
 
 // Emails are read whole or not at all: a database that fails answers 500

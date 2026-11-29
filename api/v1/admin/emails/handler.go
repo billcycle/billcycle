@@ -321,6 +321,10 @@ type emailResponse struct {
 	// LastError is why the last try did not send it, or why it failed.
 	LastError string     `json:"last_error"`
 	SentAt    *time.Time `json:"sent_at"`
+	// BouncedAt is when the notice came that a server further on could not
+	// deliver it, for one that failed so after it was sent; null for any
+	// other.
+	BouncedAt *time.Time `json:"bounced_at"`
 	CreatedAt time.Time  `json:"created_at"`
 	// Customer is who the email is about, as they are now; null when it is
 	// about nobody, as an email to staff is.
@@ -339,7 +343,7 @@ func newEmailResponse(l *mail.Listed) emailResponse {
 		ID: l.ID, Template: l.Template, Language: l.Language, ToName: l.ToName, ToAddress: l.ToAddress,
 		StaffID: l.StaffID, Subject: l.Subject, Status: l.Status, Attempts: l.Attempts,
 		NextAttemptAt: l.NextAttemptAt, ExpiresAt: l.ExpiresAt, LastError: l.LastError,
-		SentAt: l.SentAt, CreatedAt: l.CreatedAt, Handled: l.HandledAt != nil, Resendable: l.Resendable(),
+		SentAt: l.SentAt, BouncedAt: l.BouncedAt, CreatedAt: l.CreatedAt, Handled: l.HandledAt != nil, Resendable: l.Resendable(),
 	}
 	if l.CustomerSlug != "" {
 		out.Customer = &customerResponse{Slug: l.CustomerSlug, Name: l.CustomerName}

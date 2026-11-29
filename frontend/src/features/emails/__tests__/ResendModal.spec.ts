@@ -32,6 +32,7 @@ const bounced: EmailRecord = {
   expires_at: null,
   last_error: "mail.harborpine.example refused the address: 552 5.2.2 Mailbox full",
   sent_at: null,
+  bounced_at: null,
   created_at: "2026-12-07T14:24:00Z",
   customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
   handled: false,

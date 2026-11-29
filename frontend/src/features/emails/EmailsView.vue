@@ -33,7 +33,7 @@ import { periodStart, shortDay } from "@/utils/dates";
 
 // Emails: everything BillCycle sends, and what became of it, so that staff can answer "did they get it?" and fix the
 // ones that failed. Sent is every email; Outbox is what waits for the mail server, normally nothing; Failed is what the
-// server would not take, or what was given up on, until somebody deals with it. Each tab's count is the outbox's whole,
+// server would not take, what was given up on or what came back, until somebody deals with it. Each tab's count is the outbox's whole,
 // whatever the filters, which only Sent has: words in the subject, the address or the customer's name, a kind, and how
 // far back. The tab is in the address (?status=), and so is an email opened beside the list (?email=).
 //
@@ -303,7 +303,12 @@ function resent(r: EmailDetail, to: string): void {
       <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
         <b>{{ warningTitle(warning) }}</b>
-        {{ t("emails.failedMore", { address: warning.to_address, day: shortDay(warning.created_at) }) }}
+        {{
+          t(warning.bounced_at ? "emails.bouncedMore" : "emails.failedMore", {
+            address: warning.to_address,
+            day: shortDay(warning.created_at),
+          })
+        }}
         <template v-if="failures > 1">{{ t("emails.failedOthers", failures - 1) }}</template>
       </div>
       <div class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
@@ -426,6 +431,9 @@ function resent(r: EmailDetail, to: string): void {
           <li class="mb-2">
             <b>{{ t("emails.handledRefused") }}</b> {{ t("emails.handledRefusedMore") }}
           </li>
+          <li class="mb-2">
+            <b>{{ t("emails.handledBounced") }}</b> {{ t("emails.handledBouncedMore") }}
+          </li>
           <li>
             <b>{{ t("emails.handledLink") }}</b> {{ t("emails.handledLinkMore") }}
           </li>
@@ -438,7 +446,7 @@ function resent(r: EmailDetail, to: string): void {
     <template #title>
       <template v-if="record.data.value">
         <span class="min-w-0">{{ record.data.value.subject }}</span>
-        <EmailStatus :status="record.data.value.status" />
+        <EmailStatus :status="record.data.value.status" :bounced="record.data.value.bounced_at !== null" />
       </template>
       <template v-else>{{ t("emails.email") }}</template>
     </template>

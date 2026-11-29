@@ -11,7 +11,8 @@ import { dayAndTime } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // An email's delivery record: who it went to and for which customer, its kind, when it was queued and sent, or when it
-// is tried next, and then each try with what the server answered, newest first, down to when it went into the outbox.
+// is tried next, or came back, and then each try with what the server answered, and what servers further on wrote back,
+// newest first, down to when it went into the outbox.
 // Under it is what the email said, opened on a page of its own (See the message), for an email whose words were kept.
 //
 // A failure nobody has dealt with opens with what can be done about it, as the drawing has it: Resend, for an invoice's
@@ -30,7 +31,15 @@ const session = useAdminSessionStore();
 
 const when = (iso: string): string => startSentence(dayAndTime(iso));
 const tries = computed(() => [...props.record.tries].reverse());
-const TONES = { sent: "ok", retry: "warn", failed: "danger", copied: "ok", not_copied: "warn" } as const;
+const TONES = {
+  sent: "ok",
+  retry: "warn",
+  failed: "danger",
+  copied: "ok",
+  not_copied: "warn",
+  delayed: "warn",
+  bounced: "danger",
+} as const;
 const queued = computed(() => props.record.status === "queued");
 
 const open = computed(() => props.record.status === "failed" && !props.record.handled);
@@ -57,6 +66,10 @@ function said(attempt: Try): string {
       return t("emails.record.copied", { address: attempt.reply });
     case "not_copied":
       return t("emails.record.notCopied", { reply: attempt.reply });
+    case "delayed":
+      return t("emails.record.delayed", { reply: attempt.reply });
+    case "bounced":
+      return t("emails.record.bounced", { reply: attempt.reply });
     default:
       return t("emails.record.taken");
   }
@@ -115,6 +128,10 @@ function said(attempt: Try): string {
     <template v-if="record.sent_at">
       <dt>{{ t("emails.record.sent") }}</dt>
       <dd>{{ when(record.sent_at) }}</dd>
+    </template>
+    <template v-if="record.bounced_at">
+      <dt>{{ t("emails.record.cameBack") }}</dt>
+      <dd>{{ when(record.bounced_at) }}</dd>
     </template>
     <template v-if="queued">
       <dt>{{ t("emails.record.nextTry") }}</dt>
