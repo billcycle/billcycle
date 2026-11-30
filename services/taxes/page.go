@@ -20,9 +20,10 @@ import (
 	"slices"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
-// Page is Settings › Taxes as it stands: the states listed, the customers in
+// Page is Settings › Taxes as it stands: the places listed, the customers in
 // each and elsewhere, the named rates, and the customers who are exempt.
 type Page struct {
 	// Today is the day where the business is, the earliest a rate can
@@ -34,19 +35,30 @@ type Page struct {
 	Exempt    []Exempt
 }
 
-// Region is a listed state: its rate today, the next change set for it if
-// any, its towns' rates in the order they were given, and how many customers
-// are there and in those towns. A customer archived is not counted. Quotes
-// are the open quotes the state's rate taxes, which a change names: each
-// shows the rate of the day it was sent until it is sent again.
+// Region is a listed place: a US state, a region of another country, or a
+// whole country (Region empty), by the ID of the first of its taxes, by which
+// it is changed; the taxes charged there; a state's towns' rates in the order
+// they were given; and how many customers pay them, and how many of those are
+// in the towns. A customer archived is not counted. Quotes are the open
+// quotes its taxes are on, which a change names: each shows the rate of the
+// day it was sent until it is sent again.
 type Region struct {
-	models.TaxRegion
-	Rate      int
-	Next      *Change
+	ID        uint64
+	Country   string
+	Region    string
+	Taxes     []RegionTax
 	Locals    []models.TaxLocalRate
 	Customers int
 	InTowns   int
 	Quotes    []OpenQuote
+}
+
+// RegionTax is a tax of a place: its rate today, and the next change set for
+// it if any.
+type RegionTax struct {
+	models.TaxRegion
+	Rate int
+	Next *Change
 }
 
 // OpenQuote is an open quote a state's rate taxes, by its number and the
@@ -63,7 +75,7 @@ type Change struct {
 	From string
 }
 
-// Elsewhere are the customers in no listed state, who pay no tax by
+// Elsewhere are the customers in no listed place, who pay no tax by
 // location: how many, the places they are in with how many are in each, and
 // how many have an address that says neither a country nor, in the United
 // States, a state.
@@ -73,10 +85,11 @@ type Elsewhere struct {
 	NoPlace   int
 }
 
-// Count is how many customers are in a place: a US state, by its country
-// and its code, or another country, by its code alone, since tax is charged
-// by state in the United States only. The two are kept apart because a code
-// can be both: CA is California and Canada.
+// Count is how many customers are in a place: a US state or a Canadian
+// province, by its country and its code, or another country, by its code
+// alone, since those two are where tax is charged by state or province. The
+// country is kept beside the code because one can be both: CA is California
+// and Canada.
 type Count struct {
 	Country   string
 	Region    string
@@ -97,56 +110,68 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 	out := Page{Today: s.Today(), Regions: []Region{}, Exempt: []Exempt{}, Elsewhere: Elsewhere{Places: []Count{}}}
 	q := s.db.WithContext(ctx)
 
-	// The states are listed in the order they were added, which is usually
-	// the business's own first, and a state's towns in the order they were
-	// typed: the list reads as whoever keeps it wrote it.
-	var regions []models.TaxRegion
-	if err := q.Order("id").Find(&regions).Error; err != nil {
-		return Page{}, fmt.Errorf("read the states: %w", err)
+	// The places are listed in the order they were added, which is usually
+	// the business's own first, and a place's taxes and a state's towns in
+	// the order they were typed: the list reads as whoever keeps it wrote it.
+	var listed []models.TaxRegion
+	if err := q.Order("id").Find(&listed).Error; err != nil {
+		return Page{}, fmt.Errorf("read the places: %w", err)
 	}
 	var rates []models.TaxRegionRate
 	if err := q.Order("region_id").Order("starts_on").Find(&rates).Error; err != nil {
-		return Page{}, fmt.Errorf("read the states' rates: %w", err)
+		return Page{}, fmt.Errorf("read the taxes' rates: %w", err)
 	}
 	var locals []models.TaxLocalRate
 	if err := q.Order("region_id").Order("id").Find(&locals).Error; err != nil {
 		return Page{}, fmt.Errorf("read the towns' rates: %w", err)
 	}
-	for _, r := range regions {
-		region := Region{TaxRegion: r, Locals: []models.TaxLocalRate{}, Quotes: []OpenQuote{}}
+	// at is where the place t is charged in is listed.
+	at := func(t *models.TaxRegion) int {
+		return slices.IndexFunc(out.Regions, func(r Region) bool { return r.Country == t.Country && r.Region == t.Region })
+	}
+	for i := range listed {
+		t := &listed[i]
+		tax := RegionTax{TaxRegion: *t}
 		for _, rate := range rates {
 			switch {
-			case rate.RegionID != r.ID:
+			case rate.RegionID != t.ID:
 			case rate.StartsOn <= out.Today:
-				region.Rate = rate.Rate
-			case region.Next == nil:
-				region.Next = &Change{Rate: rate.Rate, From: rate.StartsOn}
+				tax.Rate = rate.Rate
+			case tax.Next == nil:
+				tax.Next = &Change{Rate: rate.Rate, From: rate.StartsOn}
 			}
 		}
+		if at(t) < 0 {
+			out.Regions = append(out.Regions, Region{
+				ID: t.ID, Country: t.Country, Region: t.Region, Locals: []models.TaxLocalRate{}, Quotes: []OpenQuote{},
+			})
+		}
+		r := &out.Regions[at(t)]
+		r.Taxes = append(r.Taxes, tax)
 		for _, l := range locals {
-			if l.RegionID == r.ID {
-				region.Locals = append(region.Locals, l)
+			if l.RegionID == t.ID {
+				r.Locals = append(r.Locals, l)
 			}
 		}
-		out.Regions = append(out.Regions, region)
 	}
 
 	// An open quote is one sent and waiting on an answer that has not run
-	// out, as the quotes' list counts it. One with a line the state taxes is
-	// named once, however many of its lines the state taxes, with the name
-	// its customer goes by now.
-	var open []struct{ Region, Number, Name string }
-	if err := q.Table("quote_taxes").Select("DISTINCT quote_taxes.region, quotes.number, customers.name").
+	// out, as the quotes' list counts it. One with a line a place taxes is
+	// named once, however many of its lines and however many taxes, with the
+	// name its customer goes by now.
+	var open []struct{ Kind, Region, Number, Name string }
+	if err := q.Table("quote_taxes").
+		Select("DISTINCT quote_taxes.kind, quote_taxes.region, quotes.number, customers.name").
 		Joins("JOIN quotes ON quotes.id = quote_taxes.quote_id").
 		Joins("JOIN customers ON customers.id = quotes.customer_id").
-		Where("quote_taxes.kind = ? AND quotes.status = ? AND quotes.valid_until >= ?",
-			KindState, models.QuotePending, out.Today).
+		Where("quote_taxes.kind IN ? AND quotes.status = ? AND quotes.valid_until >= ?",
+			[]string{KindState, KindPlace}, models.QuotePending, out.Today).
 		Order("quotes.number").Scan(&open).Error; err != nil {
 		return Page{}, fmt.Errorf("read the open quotes: %w", err)
 	}
 	for _, o := range open {
-		if at := slices.IndexFunc(out.Regions, func(r Region) bool { return r.Region == o.Region }); at >= 0 {
-			out.Regions[at].Quotes = append(out.Regions[at].Quotes, OpenQuote{Number: o.Number, Customer: o.Name})
+		if i := slices.IndexFunc(out.Regions, func(r Region) bool { return r.TaxedAs(o.Kind, o.Region) }); i >= 0 {
+			out.Regions[i].Quotes = append(out.Regions[i].Quotes, OpenQuote{Number: o.Number, Customer: o.Name})
 		}
 	}
 
@@ -159,9 +184,8 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 		return Page{}, fmt.Errorf("count the customers by place: %w", err)
 	}
 	for _, p := range places {
-		at := slices.IndexFunc(out.Regions, func(r Region) bool { return r.Country == p.Country && r.Region == p.Region })
-		if at >= 0 {
-			r := &out.Regions[at]
+		if there := levels(listed, p.Country, p.Region); len(there) > 0 {
+			r := &out.Regions[at(&there[0][0])]
 			r.Customers += p.N
 			if fold(p.City) != "" && slices.ContainsFunc(r.Locals, func(l models.TaxLocalRate) bool { return l.TownKey == fold(p.City) }) {
 				r.InTowns += p.N
@@ -171,8 +195,8 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 		e := &out.Elsewhere
 		e.Customers += p.N
 		where := Count{Country: p.Country}
-		if p.Country == "US" {
-			where.Region = p.Region
+		if len(utils.Regions(p.Country)) > 0 {
+			where.Region = utils.Region(p.Country, p.Region)
 		}
 		if where.Country == "" || where.Country == "US" && where.Region == "" {
 			e.NoPlace += p.N
@@ -204,6 +228,15 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 		return Page{}, fmt.Errorf("read the exempt customers: %w", err)
 	}
 	return out, nil
+}
+
+// TaxedAs reports whether a document's tax line of this kind and region is
+// for one of r's taxes: a state's by its code, any other place's by PlaceCode.
+func (r *Region) TaxedAs(kind, region string) bool {
+	if kind == KindState {
+		return r.Country == "US" && r.Region == region
+	}
+	return kind == KindPlace && PlaceCode(r.Country, r.Region) == region
 }
 
 // boolRank is true as 1 and false as 0, for sorting by it.

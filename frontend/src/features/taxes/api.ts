@@ -11,32 +11,42 @@ export interface Local {
   rate: string;
 }
 
-// Region is a state the business collects sales tax in (regionResponse): its rate today, the next change set for it,
-// its towns' rates, how many customers are there and in those towns, and the open quotes its rate taxes, each by its
-// number and the name of the customer it is to.
-export interface Region {
+// RegionTax is a tax of a listed place (regionTaxResponse): its name, "" for a US state's sales tax; the number the
+// business is registered under for it; its rate today; and the next change set for it.
+export interface RegionTax {
   id: number;
-  country: string;
-  // The state's postal code, such as VT.
-  region: string;
+  name: string;
   registration: string;
   rate: string;
   next: { rate: string; from: string } | null;
+}
+
+// Region is a place the business collects tax in (regionResponse): a US state, a region of another country, or a whole
+// country; its taxes, a state's one sales tax or as many as another place charges, by the first of which it is edited
+// and taken off; a state's towns' rates; how many customers are there and in those towns; and the open quotes its taxes
+// are on, each by its number and the name of the customer it is to.
+export interface Region {
+  id: number;
+  country: string;
+  // A US state or a Canadian province by its postal code, such as VT; another country's region as it was typed; or ""
+  // for the whole country.
+  region: string;
+  taxes: RegionTax[];
   locals: Local[];
   customers: number;
   in_towns: number;
   quotes: { number: string; customer: string }[];
 }
 
-// Place is how many customers are in a place no state listed covers (countResponse): a US state, by its country and
-// its code, or another country, by its code with region "".
+// Place is how many customers are in a place not listed (countResponse): a US state or a Canadian province, by its
+// country and its code, or another country, by its code with region "".
 export interface Place {
   country: string;
   region: string;
   customers: number;
 }
 
-// Elsewhere are the customers in no listed state (elsewhereResponse): how many, where, and how many have an address
+// Elsewhere are the customers in no listed place (elsewhereResponse): how many, where, and how many have an address
 // that says neither a country nor, in the United States, a state.
 export interface Elsewhere {
   customers: number;
@@ -70,11 +80,12 @@ export interface Collected {
 }
 
 // TaxPage is Settings › Taxes as it stands (pageResponse). today is the day where the business is, the earliest a
-// rate can change from. collected is the tax collected this year in each currency there is anything to report in, the
+// rate can change from, and countries the codes of the countries a place can be listed in. collected is the tax collected this year in each currency there is anything to report in, the
 // business's own first, and exempt_invoices how many invoices the exempt customers were sent this year, both as
 // Reports › Tax collected says them.
 export interface TaxPage {
   today: string;
+  countries: string[];
   regions: Region[];
   elsewhere: Elsewhere;
   rates: Rate[];
@@ -90,9 +101,10 @@ export type TaxBy = "location" | "one_rate";
 export type NoTax = "" | "exempt" | "no_place" | "not_registered" | "no_tax" | "no_rate";
 
 // Applied is one rate a customer pays (appliedResponse): a state's, with its code; a town's, with its state's code and
-// the town; or the one-rate way's, with its name.
+// the town; a tax of another country, with its name and the place's code (GB, CA-QC); or the one-rate way's, with its
+// name.
 export interface Applied {
-  kind: "state" | "local" | "rate";
+  kind: "state" | "local" | "place" | "rate";
   region: string;
   town: string;
   name: string;
@@ -107,18 +119,26 @@ export interface Tax {
   none: NoTax;
 }
 
-// RegionForm is Add a state or region as it is sent: the state by its code, its rate from today, its registration
-// number, and its towns' rates. RegionEdit is Edit of a listed state, which leaves its rate to Change.
+// TaxForm is a tax of a place as it is sent: a listed tax by its id, whose rate is left to Change, or a new one with no
+// id, at its rate from today.
+export interface TaxForm {
+  id?: number;
+  name: string;
+  rate: string;
+  registration: string;
+}
+
+// RegionForm is Add a state or region, or a country, as it is sent: where it is, region "" being the whole country, its
+// taxes and, for a US state, its towns' rates. RegionEdit is Edit of a listed place: a tax left out is taken off.
 export interface RegionForm {
   country: string;
   region: string;
-  rate: string;
-  registration: string;
+  taxes: TaxForm[];
   locals: Local[];
 }
 
 export interface RegionEdit {
-  registration: string;
+  taxes: TaxForm[];
   locals: Local[];
 }
 
@@ -152,7 +172,7 @@ export function removeRegion(id: number): Promise<TaxPage> {
   return call<TaxPage>("DELETE", `/admin/taxes/regions/${id}`);
 }
 
-// changeRate sets a state's rate from a day, as 2006-01-02, today or later.
+// changeRate sets the rate of a listed tax, by its id, from a day, as 2006-01-02, today or later.
 export function changeRate(id: number, change: { rate: string; from: string }): Promise<TaxPage> {
   return call<TaxPage>("POST", `/admin/taxes/regions/${id}/rates`, change);
 }

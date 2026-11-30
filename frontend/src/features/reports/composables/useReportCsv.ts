@@ -186,7 +186,7 @@ export function useReportCsv() {
         ? tax.state(x.region)
         : x.kind === "local"
           ? t("reports.csv.local", { town: x.town, state: tax.state(x.region) })
-          : x.name;
+          : tax.inPlace(x);
     return [
       [t("reports.tax.collected"), n(r.collected)],
       [t("reports.tax.taxable"), n(r.taxable)],

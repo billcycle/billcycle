@@ -93,9 +93,23 @@ var sam = audit.Staff(7, "Sam Ortiz")
 // of its towns add.
 func vermont() taxes.RegionInput {
 	return taxes.RegionInput{
-		Country: "US", Region: "VT", Rate: "6", Registration: "SUT-0042871",
+		Country: "US", Region: "VT", Taxes: []taxes.TaxInput{{Rate: "6", Registration: "SUT-0042871"}},
 		Locals: []taxes.LocalInput{{Town: "Burlington", Rate: "1"}, {Town: "St. Johnsbury", Rate: "1"}},
 	}
+}
+
+// at is a place with its taxes, as Add a state or region sends it: each by
+// its name and its rate from today, in pairs, with a number made of the two.
+func at(country, region string, taxed ...string) taxes.RegionInput {
+	in := taxes.RegionInput{Country: country, Region: region}
+	for i := 0; i+1 < len(taxed); i += 2 {
+		number := ""
+		if taxed[i] != "" {
+			number = taxed[i] + "-1"
+		}
+		in.Taxes = append(in.Taxes, taxes.TaxInput{Name: taxed[i], Rate: taxed[i+1], Registration: number})
+	}
+	return in
 }
 
 // addRegion lists in, failing the test if it cannot.

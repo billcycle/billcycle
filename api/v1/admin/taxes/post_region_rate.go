@@ -22,8 +22,8 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// postRegionRate changes a state's rate from a day, today or later, and
-// answers with the page.
+// postRegionRate changes the rate of a tax, the one with the ID in the path,
+// from a day, today or later, and answers with the page.
 func (h *Handler) postRegionRate(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {

@@ -564,6 +564,43 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a place in another country listed, with its taxes",
+      entry(1, "taxes.region_added", {
+        details: {
+          country: "CA",
+          region: "QC",
+          taxes: [
+            { name: "GST", rate: "5" },
+            { name: "QST", rate: "9.975" },
+          ],
+        },
+      }),
+      "listed Quebec for tax, with GST 5% and QST 9.975%",
+      "",
+    ],
+    [
+      "a country's taxes changed",
+      entry(1, "taxes.region_changed", {
+        details: { country: "NO", region: "", fields: ["taxes", "registration"] },
+      }),
+      "changed Norway’s taxes and registration number",
+      "",
+    ],
+    [
+      "another country's rate changed",
+      entry(1, "taxes.region_rate_changed", {
+        details: { country: "CA", region: "QC", name: "QST", before: "9.975", after: "10" },
+      }),
+      "changed Quebec’s QST from 9.975% to 10%",
+      "",
+    ],
+    [
+      "a country taken off",
+      entry(1, "taxes.region_removed", { details: { country: "NO", region: "" } }),
+      "took Norway off the list of places taxed",
+      "",
+    ],
+    [
       "a state the words have no name for",
       entry(1, "taxes.region_removed", { details: { region: "ZZ" } }),
       "took ZZ off the sales tax list",

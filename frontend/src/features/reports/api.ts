@@ -96,9 +96,10 @@ export interface Methods extends Of {
   brands: { brand: string; payments: number; amount: number }[];
 }
 
-// TaxRate is the tax at one rate (rateResponse): kind is state, local (a town's) or rate (a named rate's).
+// TaxRate is the tax at one rate (rateResponse): kind is state, local (a town's), place (a tax of another country, whose
+// region is the place's code: GB, CA-QC) or rate (a named rate's).
 export interface TaxRate {
-  kind: "state" | "local" | "rate";
+  kind: "state" | "local" | "place" | "rate";
   region: string;
   town: string;
   name: string;
@@ -110,7 +111,7 @@ export interface TaxRate {
   to_collect: number;
 }
 
-// Tax is the sales tax collected on the invoices paid over the period, less the credit notes' (taxResponse), and how tax
+// Tax is the tax collected on the invoices paid over the period, less the credit notes' (taxResponse), and how tax
 // is worked out now: by is location or one_rate.
 export interface Tax extends Of {
   by: "location" | "one_rate";
@@ -122,7 +123,12 @@ export interface Tax extends Of {
   to_collect: number;
   rates: TaxRate[];
   quarters: { quarter: string; invoices: number; sales: number; taxable: number; tax: number }[];
-  regions: { region: string; rate: string; locals: { town: string; rate: string }[] }[];
+  regions: {
+    country: string;
+    region: string;
+    taxes: { name: string; rate: string }[];
+    locals: { town: string; rate: string }[];
+  }[];
   named: { name: string; rate: string; default: boolean }[];
   exempt: { slug: string; name: string; certificate: string; invoices: number; billed: number }[];
 }

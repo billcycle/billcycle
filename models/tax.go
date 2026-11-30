@@ -15,7 +15,7 @@ package models
 
 import "time"
 
-// Sales tax is kept two ways, as Settings › Taxes offers them: by where each
+// Tax is kept two ways, as Settings › Taxes offers them: by where each
 // customer is (TaxRegion, with its TaxRegionRate and TaxLocalRate rows), or
 // one rate for everyone (TaxRate). Which one the business goes by is a
 // setting; both are kept, so that switching back finds what was there.
@@ -23,18 +23,24 @@ import "time"
 // Every rate is in thousandths of a percent, so that the three decimals a
 // state may give (8.875%) are kept exactly: 6% is 6000, 6.5% is 6500.
 
-// TaxRegion is a state where the business is registered to collect sales
-// tax, with the number it was registered under. Its rate is in
-// TaxRegionRate, and the rates its towns add in TaxLocalRate. A customer
-// whose billing address is in no listed state pays no tax.
+// TaxRegion is a tax the business is registered to collect in a place, with
+// the number it was registered under: a state of the United States, a
+// province or a region of another country, or a whole country. A place that
+// charges two taxes, as Quebec charges the GST and the QST, has a row for
+// each. Its rate is in TaxRegionRate, and the rates a state's towns add in
+// TaxLocalRate. A customer pays the taxes of the most exact place listed that
+// their billing address is in, and one who is in none pays no tax.
 type TaxRegion struct {
 	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
-	// Country is the two-letter code (US), and Region the state as a
-	// customer's address keeps it (VT): one row for each.
-	Country string `gorm:"column:country;size:2;not null;uniqueIndex:idx_tax_regions_place"`
-	Region  string `gorm:"column:region;size:64;not null;uniqueIndex:idx_tax_regions_place"`
-	// Registration is the number the state registered the business under,
-	// as the state wrote it; empty where none is needed.
+	// Country is the two-letter code (US), and Region the state or region as
+	// a customer's address keeps it (VT), or empty for the whole country.
+	Country string `gorm:"column:country;size:2;not null;uniqueIndex:idx_tax_regions_tax"`
+	Region  string `gorm:"column:region;size:64;not null;uniqueIndex:idx_tax_regions_tax"`
+	// Name is what the tax is called there, as documents print it: VAT, GST.
+	// A state's sales tax has none, as documents name it by the state.
+	Name string `gorm:"column:name;size:64;not null;default:'';uniqueIndex:idx_tax_regions_tax"`
+	// Registration is the number the business is registered under for it, as
+	// whoever gave it wrote it; empty where none is needed.
 	Registration string    `gorm:"column:registration;size:255;not null"`
 	CreatedAt    time.Time `gorm:"column:created_at;not null"`
 	UpdatedAt    time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
@@ -43,7 +49,7 @@ type TaxRegion struct {
 // TableName is the tax_regions table.
 func (TaxRegion) TableName() string { return "tax_regions" }
 
-// TaxRegionRate is a state's rate from a day on: the rate in force on a day
+// TaxRegionRate is a tax's rate from a day on: the rate in force on a day
 // is the one that starts latest on or before it. A change is a new row from
 // the day it takes effect, so that a document issued before it keeps the
 // rate it was issued with, and one can be set ahead of the day.

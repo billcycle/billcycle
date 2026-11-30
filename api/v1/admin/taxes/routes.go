@@ -16,7 +16,7 @@ package taxes
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the taxes. see may read Settings › Taxes; billing may
-// list and change the states and the named rates; customers may ask what a
+// list and change the places and the named rates; customers may ask what a
 // place pays, which the customer form says as an address is typed.
 func RegisterRoutes(see, billing, customers *gin.RouterGroup, h *Handler) {
 	see.GET("/taxes", h.getTaxes)

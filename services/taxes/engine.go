@@ -15,8 +15,8 @@ package taxes
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -24,10 +24,12 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Place is where a customer is, as their billing address has it: the
-// two-letter country, the state as the address keeps it (VT), and the town.
+// two-letter country, the state or region as the address keeps it (VT), and
+// the town.
 type Place struct {
 	Country string
 	Region  string
@@ -35,22 +37,37 @@ type Place struct {
 }
 
 // The kinds of rate a customer can pay, each a line of its own on a
-// document: a state's, a town's on top of it, or the one-rate way's.
+// document: a US state's, a town's on top of it, a tax charged by its own
+// name in any other country (VAT, GST), or the one-rate way's.
 const (
 	KindState = "state"
 	KindLocal = "local"
+	KindPlace = "place"
 	KindRate  = "rate"
 )
 
 // Applied is a rate a customer's taxable lines take, with what it is named
-// by: the state's code for a state's and a town's, the town for a town's,
-// and the rate's own name for the one-rate way's.
+// by: the state's code for a state's and a town's, the town for a town's, and
+// the tax's own name for the others, a tax of a place with that place's code
+// (PlaceCode). Registration is the number a tax of a place is collected
+// under, which the documents that charge it print; a state's is not printed.
 type Applied struct {
-	Kind   string
-	Region string
-	Town   string
-	Name   string
-	Rate   int
+	Kind         string
+	Region       string
+	Town         string
+	Name         string
+	Rate         int
+	Registration string
+}
+
+// PlaceCode is a place outside the United States as a document's tax lines
+// keep it: its country's code, and for one of its regions a hyphen and the
+// region as addresses keep it. "DE", "CA-QC", "ES-Canary Islands".
+func PlaceCode(country, region string) string {
+	if region == "" {
+		return country
+	}
+	return country + "-" + region
 }
 
 // Why a customer pays no tax, when they pay none.
@@ -97,43 +114,89 @@ func (s *Service) find(ctx context.Context, t settings.Taxes, p Place, exempt bo
 	if p.Country == "" || p.Country == "US" && p.Region == "" {
 		return Result{None: NoneNoPlace}, nil
 	}
-	var region models.TaxRegion
-	err := s.db.WithContext(ctx).Where("country = ? AND region = ?", p.Country, p.Region).Take(&region).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return Result{None: NoneNotRegistered}, nil
-	case err != nil:
-		return Result{}, fmt.Errorf("read the state's tax: %w", err)
+	var listed []models.TaxRegion
+	if err := s.db.WithContext(ctx).Where("country = ?", p.Country).Order("id").Find(&listed).Error; err != nil {
+		return Result{}, fmt.Errorf("read the taxes there: %w", err)
 	}
-	rate, ok, err := rateOn(ctx, s.db, region.ID, day)
-	if err != nil {
-		return Result{}, err
-	}
-	if !ok {
-		// Listed since the day asked about: the business did not collect
-		// tax there then, which is the same as not being registered there.
-		return Result{None: NoneNotRegistered}, nil
-	}
-	var out Result
-	if rate > 0 {
-		out.Rates = append(out.Rates, Applied{Kind: KindState, Region: region.Region, Rate: rate})
-	}
-	if key := fold(p.City); key != "" {
-		var locals []models.TaxLocalRate
-		if err := s.db.WithContext(ctx).Where("region_id = ? AND town_key = ?", region.ID, key).
-			Limit(1).Find(&locals).Error; err != nil {
-			return Result{}, fmt.Errorf("read the town's tax: %w", err)
-		}
-		for _, l := range locals {
-			if l.Rate > 0 {
-				out.Rates = append(out.Rates, Applied{Kind: KindLocal, Region: region.Region, Town: l.Town, Rate: l.Rate})
-			}
+	for _, there := range levels(listed, p.Country, p.Region) {
+		rates, started, err := s.ratesOf(ctx, there, p.City, day)
+		switch {
+		case err != nil:
+			return Result{}, err
+		case started && len(rates) == 0:
+			return Result{None: NoneNoTax}, nil
+		case started:
+			return Result{Rates: rates}, nil
 		}
 	}
-	if len(out.Rates) == 0 {
-		out.None = NoneNoTax
+	return Result{None: NoneNotRegistered}, nil
+}
+
+// ratesOf are the rates of the taxes a place lists on a day, with the town's
+// on top of a state's, and whether any had started by then. Before the place
+// was listed the business did not collect its taxes, which is the same as it
+// not being listed.
+func (s *Service) ratesOf(ctx context.Context, there []models.TaxRegion, city, day string) ([]Applied, bool, error) {
+	var out []Applied
+	var started bool
+	for i := range there {
+		rate, ok, err := rateOn(ctx, s.db, there[i].ID, day)
+		if err != nil {
+			return nil, false, err
+		}
+		started = started || ok
+		if rate > 0 {
+			out = append(out, applied(&there[i], rate))
+		}
 	}
-	return out, nil
+	state := there[0]
+	key := fold(city)
+	if !started || key == "" || state.Country != "US" {
+		return out, started, nil
+	}
+	var locals []models.TaxLocalRate
+	if err := s.db.WithContext(ctx).Where("region_id = ? AND town_key = ?", state.ID, key).
+		Limit(1).Find(&locals).Error; err != nil {
+		return nil, false, fmt.Errorf("read the town's tax: %w", err)
+	}
+	for _, l := range locals {
+		if l.Rate > 0 {
+			out = append(out, Applied{Kind: KindLocal, Region: state.Region, Town: l.Town, Rate: l.Rate})
+		}
+	}
+	return out, true, nil
+}
+
+// levels are the taxes, of those listed, that can be charged in region of
+// country, the most exact place first: those of the region, when it is
+// listed itself, then those of the whole country. A region's stand in place
+// of its country's, never on top of them, so that Ontario's HST is not
+// charged with the GST the rest of Canada pays, and Quebec lists both of the
+// taxes charged there. The country's count only on a day before the region
+// was listed.
+func levels(listed []models.TaxRegion, country, region string) [][]models.TaxRegion {
+	var there, whole []models.TaxRegion
+	for _, t := range listed {
+		switch {
+		case t.Country != country:
+		case t.Region == "":
+			whole = append(whole, t)
+		case sameRegion(country, t.Region, region):
+			there = append(there, t)
+		}
+	}
+	return slices.DeleteFunc([][]models.TaxRegion{there, whole}, func(ts []models.TaxRegion) bool { return len(ts) == 0 })
+}
+
+// applied is a tax of a place at the rate given, as a customer's lines take
+// it.
+func applied(t *models.TaxRegion, rate int) Applied {
+	if t.Country == "US" {
+		return Applied{Kind: KindState, Region: t.Region, Rate: rate}
+	}
+	return Applied{
+		Kind: KindPlace, Region: PlaceCode(t.Country, t.Region), Name: t.Name, Rate: rate, Registration: t.Registration,
+	}
 }
 
 // oneRate is what every customer pays the one-rate way: the default rate.
@@ -148,13 +211,12 @@ func (s *Service) oneRate(ctx context.Context) (Result, error) {
 	return Result{Rates: []Applied{{Kind: KindRate, Name: rates[0].Name, Rate: rates[0].Rate}}}, nil
 }
 
-// rateOn is a state's rate on a day, and false when none had started by
-// then.
+// rateOn is a tax's rate on a day, and false when none had started by then.
 func rateOn(ctx context.Context, tx *gorm.DB, regionID uint64, day string) (int, bool, error) {
 	var rates []models.TaxRegionRate
 	if err := tx.WithContext(ctx).Where("region_id = ? AND starts_on <= ?", regionID, day).
 		Order("starts_on DESC").Limit(1).Find(&rates).Error; err != nil {
-		return 0, false, fmt.Errorf("read the state's rate: %w", err)
+		return 0, false, fmt.Errorf("read the tax's rate: %w", err)
 	}
 	if len(rates) == 0 {
 		return 0, false, nil
@@ -167,4 +229,20 @@ func rateOn(ctx context.Context, tx *gorm.DB, regionID uint64, day string) (int,
 // customer's city typed "st. johnsbury" is in St. Johnsbury.
 func fold(name string) string {
 	return strings.ToLower(norm.NFC.String(strings.Join(strings.Fields(name), " ")))
+}
+
+// sameRegion reports whether two names are one region of country, as an
+// address may have either: the same state or province however it is written,
+// and elsewhere the same name in any case, with its accents or without them,
+// as a customer in São Paulo may write Sao Paulo.
+func sameRegion(country, a, b string) bool {
+	plain := func(name string) string {
+		return strings.Map(func(r rune) rune {
+			if r >= 0x0300 && r <= 0x036f { // the accents, once each stands apart from its letter
+				return -1
+			}
+			return r
+		}, norm.NFD.String(fold(utils.Region(country, name))))
+	}
+	return plain(a) == plain(b)
 }

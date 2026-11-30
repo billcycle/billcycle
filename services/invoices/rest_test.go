@@ -72,7 +72,7 @@ func TestTheRestOfAQuoteThatFails(t *testing.T) {
 		fault testsupport.Fault
 		says  string
 	}{
-		{"its tax", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the state's tax"},
+		{"its tax", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the taxes there"},
 		{"its lines", testsupport.Fault{Op: testsupport.Create, Table: "invoice_lines"}, "write the draft's lines"},
 	}
 	for _, tt := range tests {

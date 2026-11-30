@@ -11,8 +11,8 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 
 // Tax collected, as drawn: the tax on the invoices paid over the period, less the credit notes' issued in it, from each
 // invoice's own tax lines; what it was on, of all the sales; what is still to collect on the invoices not yet paid; and
-// the customers marked exempt. Then each rate charged, a state's with its registration and its towns' under it, or the
-// one-rate way's named rates; each quarter, by the day the invoices were paid; and how tax is worked out now, as
+// the customers marked exempt. Then each rate charged, a state's with its registration and its towns' under it, another
+// country's tax by its place and name with its registration, or the one-rate way's named rates; each quarter, by the day the invoices were paid; and how tax is worked out now, as
 // Settings › Taxes sets it, with the exempt customers and what they were billed.
 //
 // What is taxed is said as BillCycle taxes it: the lines marked taxable, whatever they are, where the drawing named
@@ -57,13 +57,16 @@ const tiles = computed(() => {
 });
 
 // where is a rate's row as the table names it: a state by its name, with its registration under it; a town by its
-// name, its local tax under it; a named rate by its name.
+// name, its local tax under it; another country's tax by its place and name, "Quebec QST", with its registration; a
+// named rate by its name.
 function where(r: TaxRate): { main: string; sub: string } {
   switch (r.kind) {
     case "state":
       return { main: tax.state(r.region), sub: r.registration };
     case "local":
       return { main: r.town, sub: t("reports.tax.localTax") };
+    case "place":
+      return { main: tax.inPlace(r), sub: r.registration };
     default:
       return { main: r.name, sub: "" };
   }
@@ -71,7 +74,8 @@ function where(r: TaxRate): { main: string; sub: string } {
 
 const list = (names: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(names);
 
-// How tax is worked out now, a line to each state listed with its rate and its towns', or to each named rate.
+// How tax is worked out now, a line to each state listed with its rate and its towns', to each other place with its
+// taxes, or to each named rate.
 const how = computed(() => {
   const r = props.report;
   if (!byLocation.value) {
@@ -90,11 +94,11 @@ const how = computed(() => {
         towns: t("reports.tax.towns", { n: words.count(n) }, n),
       });
     });
-    let value = Number(g.rate) > 0 ? tax.percent(g.rate) : t("reports.tax.noSalesTax");
+    let value = tax.untaxed(g) ? t("reports.tax.noSalesTax") : tax.charged(g.taxes);
     if (towns.length > 0) {
       value = t("reports.tax.plus", { rate: value, towns: list(towns) });
     }
-    return { key: g.region, label: tax.state(g.region), value };
+    return { key: `${g.country}-${g.region}`, label: tax.listed(g.country, g.region), value };
   });
   return [...lines, { key: "", label: t("reports.tax.elsewhere"), value: t("reports.tax.noneElsewhere") }];
 });

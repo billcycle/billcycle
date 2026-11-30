@@ -11,15 +11,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package taxes keeps sales tax as Settings › Taxes sets it, and works out
-// what a customer pays.
+// Package taxes keeps tax as Settings › Taxes sets it, and works out what a
+// customer pays.
 //
 // There are two ways to charge it, and the business chooses one (the
-// taxes.tax_by setting): by where each customer is, from the states the
-// business is registered in, each with its rate over time and the rates its
-// towns add; or one rate for everyone, from a short list of named rates, one
-// the default. Both are kept whichever is chosen, so that switching back
-// finds what was there.
+// taxes.tax_by setting): by where each customer is, from the places the
+// business is registered in; or one rate for everyone, from a short list of
+// named rates, one the default. Both are kept whichever is chosen, so that
+// switching back finds what was there.
+//
+// A place is a country or one of its regions, and lists every tax charged
+// there, each by its own name with its own number and its rate over time: VAT
+// in the United Kingdom, the GST and the QST in Quebec. The most exact place
+// listed is the one that counts, so Ontario's HST stands in place of the GST
+// the rest of Canada pays. In the United States a place is a state, with one
+// sales tax, named by the state, and the rates its towns add.
 //
 // A rate changes from a day, never in place: a document issued before the
 // change keeps the rate it was issued with, and a change can be set ahead of
@@ -44,7 +50,7 @@ import (
 const (
 	ActionRegionAdded   = "taxes.region_added"
 	ActionRegionChanged = "taxes.region_changed"
-	// ActionRegionRate is a state's rate changed from a day.
+	// ActionRegionRate is a tax's rate changed from a day.
 	ActionRegionRate    = "taxes.region_rate_changed"
 	ActionRegionRemoved = "taxes.region_removed"
 	ActionRateAdded     = "taxes.rate_added"

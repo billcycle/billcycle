@@ -3208,7 +3208,6 @@ export const en = {
     phone: "Phone",
     taxId: "Tax ID",
     terms: "Terms",
-    salesTax: "Sales tax",
     currency: "Currency",
     language: "Language",
     sendTo: "Invoices go to",
@@ -7542,11 +7541,12 @@ export const en = {
     taxBy: "Tax by",
     byLocation: "By location",
     byLocationHelp:
-      "Each customer pays the rates where their billing address is: the state’s, and the town’s where it adds one.",
+      "Each customer pays the rates where their billing address is: the state’s or the country’s, and the town’s where it adds one.",
     oneRate: "One rate everywhere",
     oneRateHelp: "The same rates for every customer, wherever they are.",
     where: "Where a customer is",
-    whereHelp: "Read from the billing address on the customer: the state, and the town for a local rate.",
+    whereHelp:
+      "Read from the billing address on the customer: the country, the state or region, and the town for a local rate.",
     fromAddress: "From the billing address",
     always: "How BillCycle always works",
     // What choosing one rate everywhere would do, before it is saved.
@@ -7561,7 +7561,8 @@ export const en = {
     // The states the business collects sales tax in.
     unitedStates: "United States",
     unitedStatesAbout:
-      "Each state where the business is registered to collect sales tax. Elsewhere, no tax is charged.",
+      "Each state where the business is registered to collect sales tax. In the others, no tax is charged.",
+    noStates: "No state is listed, so customers in the United States pay no tax.",
     state: "State",
     rate: "Rate",
     registration: "Registration",
@@ -7590,9 +7591,35 @@ export const en = {
     inTowns:
       "No customers are in a town with a local tax. | {n} customer is in a town with a local tax. | {n} customers are in a town with a local tax.",
     addRegion: "Add a state or region",
+    // The countries outside the United States the business collects tax in, each with its taxes by name.
+    otherCountries: "Other countries",
+    otherCountriesAbout:
+      "Each country, or region of one, where the business is registered to collect a tax such as VAT or GST.",
+    noCountries: "None is listed, so customers outside the United States pay no tax.",
+    place: "Place",
+    tax: "Tax",
+    salesTax: "Sales tax",
+    // Under a whole country with regions listed by themselves: "Except Quebec and Ontario".
+    except: "Except {places}",
+    addCountry: "Add a country",
     // Add a state or region, and Edit of a state listed.
     editRegion: "Edit {state}",
     country: "Country",
+    chooseCountry: "Choose a country",
+    province: "Province",
+    region: "Region",
+    regionOptional: "(optional)",
+    regionHelp:
+      "Only for a region with taxes of its own, such as the Canary Islands. They take the place of the country’s.",
+    allOf: "All of {country}",
+    // A tax of a place outside the United States, which may charge several.
+    taxNumbered: "Tax {n}",
+    taxPlaceholder: "VAT",
+    numberPlaceholder: "As invoices should print it",
+    takeOffTax: "Take {tax} off",
+    addTax: "Add another tax",
+    filledIn: "The standard rate as of {date} is filled in. Check it before adding it.",
+    rateByChange: "A listed tax’s rate changes from a day, with Change.",
     thereNow: "No customers are there yet | {n} customer is there | {n} customers are there",
     registrationNumber: "Registration number",
     registrationPlaceholder: "As the state issued it",
@@ -7605,7 +7632,10 @@ export const en = {
     addNote:
       "Customers whose billing address is there are charged it from today. Invoices already sent keep their tax.",
     editNote: "Invoices issued from today use the towns’ rates as saved. Invoices already sent keep their tax.",
+    editPlaceNote: "Invoices issued from today use the taxes as saved. Invoices already sent keep theirs.",
     addState: "Add state",
+    addOneRegion: "Add region",
+    addOneCountry: "Add country",
     save: "Save",
     takeOff: "Take off the list",
     keepIt: "Keep it",
@@ -7613,13 +7643,21 @@ export const en = {
     removeAsk: "Take {state} off the list?",
     removeMore:
       "Customers there pay no sales tax from today, as everywhere not listed. Invoices already sent keep their tax.",
+    // The same of a place outside the United States, and of a region whose country is listed too.
+    removePlaceMore:
+      "Customers there pay no tax from today, as everywhere not listed. Invoices already sent keep their tax.",
+    removePartMore:
+      "Customers there pay the taxes of the rest of {country} from today. Invoices already sent keep their tax.",
     regionAdded: "Added {state}.",
     regionAddedMore: "Its customers pay its sales tax from today.",
+    placeAddedMore: "Its customers pay its tax from today.",
     regionSaved: "Saved {state}.",
     regionRemoved: "Took {state} off the list.",
     regionRemovedMore: "Its customers pay no sales tax from today.",
-    // Change of a state's rate from a day.
-    changeTitle: "Change {state} sales tax",
+    placeRemovedMore: "Its customers pay no tax from today.",
+    partRemovedMore: "Its customers pay the taxes of the rest of {country} from today.",
+    // Change of a tax's rate from a day: "Change Vermont sales tax", "Change Quebec QST".
+    changeTitle: "Change {tax}",
     newRate: "New rate",
     nowRate: "Now {rate}",
     fromDay: "From",
@@ -7638,9 +7676,9 @@ export const en = {
       "Open quote {quotes} shows the rate it was sent with until it is sent again. | Open quotes {quotes} show the rate they were sent with until they are sent again.",
     moreQuotes: "{n} more",
     changeFrom: "Change from {date}",
-    rateChanged: "{state} sales tax changes to {rate} on {date}.",
-    rateChangedToday: "{state} sales tax is {rate} from today.",
-    rateTakenBack: "{state} sales tax stays {rate}.",
+    rateChanged: "{tax} changes to {rate} on {date}.",
+    rateChangedToday: "{tax} is {rate} from today.",
+    rateTakenBack: "{tax} stays {rate}.",
     rateTakenBackMore: "The change set for {date} is taken back.",
     // The named rates of the one-rate way.
     rates: "Tax rates",
@@ -7684,7 +7722,7 @@ export const en = {
     onTheTotal: "On the invoice’s taxable total",
     onEachLine: "On each line",
     onDocuments: "On documents",
-    onDocumentsHelp: "Each rate is its own line under the subtotal: the state’s, then the town’s.",
+    onDocumentsHelp: "Each tax is its own line under the subtotal, such as the state’s, then the town’s.",
     showRates: "Show the rate on each line",
     lateFees: "Tax on late fees",
     lateFeesHelp: "Whether tax is worked out on a late fee too.",
@@ -7739,6 +7777,8 @@ export const en = {
     names: {
       state: "{state} sales tax",
       local: "{town} local tax",
+      // Another country's tax where several places' are listed: "Quebec QST". Its own customer's documents name it alone.
+      place: "{place} {tax}",
     },
     applied: "{name} {rate}",
     // Why a customer pays no tax, by the reason the server gives.
@@ -8916,7 +8956,7 @@ export const en = {
       exempt: "Exempt customers",
       noneExempt: "None",
       byRegion: "By region",
-      byRegionSub: "From each invoice's own tax lines: the state's rate, and the town's where it has one",
+      byRegionSub: "From each invoice's own tax lines: the state's or country's, and the town's where it has one",
       byRate: "By rate",
       byRateSub: "From each invoice's own tax lines",
       where: "Where",
@@ -8934,8 +8974,8 @@ export const en = {
       invoicesPaid: "Invoices paid",
       sales: "Sales",
       taxHead: "Tax",
-      // How tax is worked out now: each state with its rate and its towns', "6%, plus 1% in 6 towns", or each named
-      // rate; what is taxed; where each town's local tax is charged; and the customers marked exempt.
+      // How tax is worked out now: each state with its rate and its towns', "6%, plus 1% in 6 towns", each other place
+      // with its taxes, "GST 5% and QST 9.975%", or each named rate; what is taxed; where each town's local tax is charged; and the customers marked exempt.
       how: "How tax is worked out",
       howByLocation: "By where the customer is",
       howOneRate: "One rate everywhere",
@@ -9873,9 +9913,12 @@ export const en = {
       },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
+        region_addedPlace: "listed {state} for tax, with {taxes}",
         region_changed: "changed {state}’s {fields}",
         region_rate_changed: "changed {state}’s sales tax from {before} to {after}",
+        region_rate_changedPlace: "changed {state}’s {name} from {before} to {after}",
         region_removed: "took {state} off the sales tax list",
+        region_removedPlace: "took {state} off the list of places taxed",
         rate_added: "added the tax rate “{name}”, at {rate}",
         rate_changed: "changed the tax rate “{name}”",
         rate_removed: "took the tax rate “{name}” off the list",
@@ -10024,6 +10067,7 @@ export const en = {
     },
     // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
     taxFields: {
+      taxes: "taxes",
       registration: "registration number",
       locals: "local rates",
     },

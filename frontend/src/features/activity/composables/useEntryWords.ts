@@ -340,12 +340,17 @@ export function useEntryWords() {
     if (e.action === "data.exported" && e.details.kind === "accountant") {
       return "activity.entries.data.exportedPeriod";
     }
+    // A place taxed outside the United States is named with its taxes, a state by its sales tax alone.
+    const abroad = e.action.startsWith("taxes.region_") && text(e.details.country) ? "Place" : "";
     const key = `activity.entries.${e.action}`;
+    if (abroad && te(`${key}${abroad}`)) {
+      return `${key}${abroad}`;
+    }
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
 
-  // fields are what a change to a customer, to somebody's own profile, to a state listed for sales tax, to a product
-  // or to a project changed: "name, address, and terms".
+  // fields are what a change to a customer, to somebody's own profile, to a place listed for tax, to a product or to a
+  // project changed: "name, address, and terms".
   function fields(e: Entry): string {
     if (e.action === "staff.profile_changed") {
       return and(objects(e.details.changes).map((c) => known(`activity.profile.${text(c.field)}`, text(c.field))));
@@ -389,7 +394,8 @@ export function useEntryWords() {
       settings: settings(e),
       before: taxes ? rate(e.details.before) : role(e.details.before),
       after: taxes ? rate(e.details.after) : role(e.details.after),
-      state: tax.state(text(e.details.region)),
+      state: tax.listed(text(e.details.country) || "US", text(e.details.region)),
+      taxes: tax.charged(objects(e.details.taxes).map((x) => ({ name: text(x.name), rate: text(x.rate) }))),
       rate: rate(e.details.rate),
       kind: known(`activity.numberKinds.${text(e.details.kind)}`, text(e.details.kind)),
       // The invoice autopay paused a customer's autopay or a subscription over is kept apart from a payment's number.

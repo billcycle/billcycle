@@ -22,8 +22,8 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// deleteRegion stops charging tax in a state, and answers with the page.
-// Documents already issued keep their tax.
+// deleteRegion stops charging tax in a place, all of its taxes together, and
+// answers with the page. Documents already issued keep their tax.
 func (h *Handler) deleteRegion(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {

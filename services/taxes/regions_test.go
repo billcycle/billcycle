@@ -33,7 +33,7 @@ import (
 func TestAddingAState(t *testing.T) {
 	w := newWorld(t, byLocation())
 	in := vermont()
-	in.Country, in.Region, in.Registration = " us ", "Vermont", "  SUT   0042871 "
+	in.Country, in.Region, in.Taxes[0].Registration = " us ", "Vermont", "  SUT   0042871 "
 	in.Locals[1].Town = "  St.   Johnsbury "
 	vt := w.addRegion(t, in)
 
@@ -56,7 +56,7 @@ func TestAddingAState(t *testing.T) {
 	}
 
 	// A state listed already is told so, under the state.
-	_, err := w.svc.AddRegion(t.Context(), sam, taxes.RegionInput{Country: "US", Region: "vt", Rate: "7"})
+	_, err := w.svc.AddRegion(t.Context(), sam, at("US", "vt", "", "7"))
 	if e, field := refusal(t, err); e.Status != http.StatusConflict || field != "region" ||
 		e.Message != "VT is listed already: change its rate or edit it instead." {
 		t.Errorf("listed again = %v (%s)", err, field)
@@ -77,12 +77,14 @@ func TestAddingAStateRefuses(t *testing.T) {
 		field string
 		says  string
 	}{
-		{"another country", func(in *taxes.RegionInput) { in.Country = "CA" }, "country", "Only states of the United States can be listed."},
-		{"no country", func(in *taxes.RegionInput) { in.Country = "" }, "country", "Only states of the United States can be listed."},
+		{"no country", func(in *taxes.RegionInput) { in.Country = "" }, "country", "Choose a country."},
+		{"a country nobody knows", func(in *taxes.RegionInput) { in.Country = "XX" }, "country", "Choose a country."},
 		{"no state", func(in *taxes.RegionInput) { in.Region = " " }, "region", `"" is not a state of the United States.`},
 		{"not a state", func(in *taxes.RegionInput) { in.Region = " Vermonty " }, "region", `"Vermonty" is not a state of the United States.`},
-		{"no rate", func(in *taxes.RegionInput) { in.Rate = "" }, "rate", "A rate is a percentage"},
-		{"a registration too long", func(in *taxes.RegionInput) { in.Registration = long }, "registration", "A registration number is 255 characters at most."},
+		{"no rate", func(in *taxes.RegionInput) { in.Taxes[0].Rate = "" }, "taxes.0.rate", "A rate is a percentage"},
+		{"no tax", func(in *taxes.RegionInput) { in.Taxes = nil }, "taxes", "Give the tax charged there, with its rate."},
+		{"two taxes of a state's", func(in *taxes.RegionInput) { in.Taxes = append(in.Taxes, in.Taxes[0]) }, "taxes", "A state has one sales tax"},
+		{"a registration too long", func(in *taxes.RegionInput) { in.Taxes[0].Registration = long }, "taxes.0.registration", "A registration number is 255 characters at most."},
 		{"a town with no name", func(in *taxes.RegionInput) { in.Locals[1].Town = " " }, "locals.1.town", "Each town's rate needs its town."},
 		{"a town's name too long", func(in *taxes.RegionInput) { in.Locals[0].Town = long[:129] }, "locals.0.town", "A town's name is 128 characters at most."},
 		{"a town's name that is not text", func(in *taxes.RegionInput) { in.Locals[0].Town = "Burl\xffington" }, "locals.0.town", "A town's name is 128 characters at most."},
@@ -122,7 +124,8 @@ func TestEditingAState(t *testing.T) {
 		}
 		return got
 	}
-	same := taxes.RegionEdit{Registration: "SUT-0042871", Locals: []taxes.LocalInput{
+	number := func(n string) []taxes.TaxInput { return []taxes.TaxInput{{ID: vt.ID, Registration: n}} }
+	same := taxes.RegionEdit{Taxes: number("SUT-0042871"), Locals: []taxes.LocalInput{
 		{Town: "St. Johnsbury", Rate: "1.000"}, {Town: "Burlington", Rate: "1"},
 	}}
 	w.clock = now.Add(time.Hour)
@@ -130,7 +133,7 @@ func TestEditingAState(t *testing.T) {
 		t.Errorf("nothing changed, yet the state was saved (%v) or the trail written", got.UpdatedAt)
 	}
 
-	got := edit(taxes.RegionEdit{Registration: "SUT-0042872", Locals: same.Locals})
+	got := edit(taxes.RegionEdit{Taxes: number("SUT-0042872"), Locals: same.Locals})
 	if got.Registration != "SUT-0042872" || !got.UpdatedAt.Equal(now.Add(time.Hour)) {
 		t.Errorf("edited = %+v", got)
 	}
@@ -139,13 +142,13 @@ func TestEditingAState(t *testing.T) {
 	}
 
 	// A town's name written another way is a change; so is a town's rate.
-	edit(taxes.RegionEdit{Registration: "SUT-0042872", Locals: []taxes.LocalInput{
+	edit(taxes.RegionEdit{Taxes: number("SUT-0042872"), Locals: []taxes.LocalInput{
 		{Town: "St. johnsbury", Rate: "1"}, {Town: "Burlington", Rate: "1"},
 	}})
 	if e := w.last(t); said(t, e.Details) != `{"fields":["locals"],"region":"VT"}` {
 		t.Errorf("entry = %+v", e)
 	}
-	edit(taxes.RegionEdit{Locals: []taxes.LocalInput{{Town: "Winooski", Rate: "1"}}})
+	edit(taxes.RegionEdit{Taxes: number(""), Locals: []taxes.LocalInput{{Town: "Winooski", Rate: "1"}}})
 	if e := w.last(t); said(t, e.Details) != `{"fields":["registration","locals"],"region":"VT"}` {
 		t.Errorf("entry = %+v", e)
 	}
@@ -157,10 +160,11 @@ func TestEditingAState(t *testing.T) {
 		t.Errorf("towns = %+v, want Winooski alone", locals)
 	}
 
-	// What it refuses, it refuses before reading anything.
+	// What it refuses, it refuses under the field it is about.
 	for name, e := range map[string]taxes.RegionEdit{
-		"registration":  {Registration: strings.Repeat("x", 256)},
-		"locals.0.rate": {Locals: []taxes.LocalInput{{Town: "Winooski", Rate: "110"}}},
+		"taxes":                {},
+		"taxes.0.registration": {Taxes: number(strings.Repeat("x", 256))},
+		"locals.0.rate":        {Taxes: number(""), Locals: []taxes.LocalInput{{Town: "Winooski", Rate: "110"}}},
 	} {
 		if _, err := w.svc.EditRegion(t.Context(), sam, vt.ID, e); err == nil {
 			t.Errorf("EditRegion took a bad %s", name)
@@ -170,7 +174,7 @@ func TestEditingAState(t *testing.T) {
 	}
 	if _, err := w.svc.EditRegion(t.Context(), sam, vt.ID+100, same); err == nil {
 		t.Error("EditRegion found a state never listed")
-	} else if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != "That state is not listed." {
+	} else if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != "That place is not listed." {
 		t.Errorf("EditRegion of a state never listed = %v", err)
 	}
 }
@@ -180,7 +184,7 @@ func TestEditingAState(t *testing.T) {
 func TestRemovingAState(t *testing.T) {
 	w := newWorld(t, byLocation())
 	vt := w.addRegion(t, vermont())
-	nh := w.addRegion(t, taxes.RegionInput{Country: "US", Region: "NH", Rate: "0"})
+	nh := w.addRegion(t, at("US", "NH", "", "0"))
 	if err := w.svc.ScheduleRate(t.Context(), sam, vt.ID, "6.5", "2027-01-01"); err != nil {
 		t.Fatal(err)
 	}

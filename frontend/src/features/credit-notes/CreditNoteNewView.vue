@@ -544,7 +544,7 @@ async function issue(): Promise<void> {
             >
           </div>
           <div v-if="noTax" class="bc-row-line">
-            <span class="text-body-secondary">{{ t("invoices.salesTax") }}</span><span
+            <span class="text-body-secondary">{{ taxWords.label(mine?.customer?.country ?? "") }}</span><span
               class="text-end text-body-secondary"
               >{{ noTax }}</span
             >

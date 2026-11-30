@@ -7,7 +7,7 @@ import { json } from "@/__tests__/staff";
 import type { Region, TaxPage } from "@/features/taxes/api";
 import RateChangeModal from "@/features/taxes/components/RateChangeModal.vue";
 
-import { button, field, footer, maine, once, page, submit, under, vermont, win } from "./taxes";
+import { button, field, footer, maine, once, page, quebec, submit, under, vermont, win } from "./taxes";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -35,6 +35,12 @@ async function open(region: Region | null = vermont, answers: Answers = { [CHANG
   await shown;
   return wrapper;
 }
+
+// changing is Vermont with a change of its rate set already.
+const changing: Region = {
+  ...vermont,
+  taxes: [{ ...vermont.taxes[0]!, next: { rate: "6.5", from: "2027-07-01" } }],
+};
 
 const list = () =>
   win()
@@ -94,7 +100,7 @@ describe("Change of a state's sales tax", () => {
   });
 
   it("starts from the change set, and takes it back when the state's own rate is typed for its day", async () => {
-    const w = await open({ ...vermont, next: { rate: "6.5", from: "2027-07-01" } });
+    const w = await open(changing);
     expect(field("New rate").element.value).toBe("6.5");
     expect(field("From").element.value).toBe("2027-07-01");
     await field("New rate").setValue("6");
@@ -106,7 +112,7 @@ describe("Change of a state's sales tax", () => {
   });
 
   it("moves a change set to another day as a change", async () => {
-    const w = await open({ ...vermont, next: { rate: "6.5", from: "2027-07-01" } });
+    const w = await open(changing);
     await field("From").setValue("2027-04-01");
     await submit();
     expect(w.emitted("saved")).toEqual([[answered, "Vermont sales tax changes to 6.5% on Apr 1, 2027.", ""]]);
@@ -155,6 +161,30 @@ describe("Change of a state's sales tax", () => {
     expect(list().at(-1)).toBe(
       "Open quotes QUO-2026-0090 (Harbor & Pine Dental), QUO-2026-0091 (Kestrel Law), and 2 more show the rate they were sent with until they are sent again.",
     );
+  });
+
+  it("asks which of a place's taxes, each starting from its own rate and the change set for it", async () => {
+    const w = await open(quebec, { "POST /admin/taxes/regions/5/rates": () => json(answered, 201) });
+    expect(win().get(".modal-title").text()).toBe("Change Quebec GST");
+    const which = field("Tax");
+    expect(which.findAll("option").map((o) => o.text())).toEqual(["GST", "QST"]);
+    expect([field("New rate").element.value, field("From").element.value]).toEqual(["", "2027-01-01"]);
+    expect(win().get(".form-text").text()).toBe("Now 5%");
+
+    await which.setValue("5");
+    expect(win().get(".modal-title").text()).toBe("Change Quebec QST");
+    expect([field("New rate").element.value, field("From").element.value]).toEqual(["10", "2027-01-01"]);
+    expect(win().get(".form-text").text()).toBe("Now 9.975%");
+    expect(list()).toEqual([
+      "Drafts, and invoices from subscriptions, issued from then on use the new rate, for the 3 customers in Quebec.",
+      "Invoices already sent keep the rate they were sent with.",
+    ]);
+    await field("New rate").setValue("9.975");
+    await submit();
+    expect(sent(fetchMock, "POST /admin/taxes/regions/5/rates")).toEqual({ rate: "9.975", from: "2027-01-01" });
+    expect(w.emitted("saved")).toEqual([
+      [answered, "Quebec QST stays 9.975%.", "The change set for Jan 1, 2027 is taken back."],
+    ]);
   });
 
   it("waits for a day before it can be sent", async () => {

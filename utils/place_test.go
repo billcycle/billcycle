@@ -70,6 +70,14 @@ func TestCountries(t *testing.T) {
 	}
 }
 
+func TestCountryName(t *testing.T) {
+	for code, want := range map[string]string{"AE": "United Arab Emirates", "AD": "Andorra", "XX": "XX"} {
+		if got := utils.CountryName(code); got != want {
+			t.Errorf("CountryName(%q) = %q, want %q", code, got, want)
+		}
+	}
+}
+
 func TestRegions(t *testing.T) {
 	codes := utils.Regions("US")
 	if len(codes) != 56 || !slices.IsSorted(codes) || !slices.Contains(codes, "VT") || !slices.Contains(codes, "DC") {

@@ -134,7 +134,7 @@ var sam = audit.Staff(7, "Sam Ortiz")
 func (w *world) vermont(t *testing.T) {
 	t.Helper()
 	if _, err := w.taxes.AddRegion(t.Context(), sam, taxes.RegionInput{
-		Country: "US", Region: "VT", Rate: "6", Registration: "SUT-0042871",
+		Country: "US", Region: "VT", Taxes: []taxes.TaxInput{{Rate: "6", Registration: "SUT-0042871"}},
 		Locals: []taxes.LocalInput{{Town: "Burlington", Rate: "1"}},
 	}); err != nil {
 		t.Fatal(err)

@@ -29,10 +29,10 @@ import (
 func TestWhatACustomerPaysByLocation(t *testing.T) {
 	w := newWorld(t, byLocation())
 	w.addRegion(t, vermont())
-	w.addRegion(t, taxes.RegionInput{Country: "US", Region: "NH", Rate: "0"})
+	w.addRegion(t, at("US", "NH", "", "0"))
 	// Alaska has no state sales tax, but some of its towns charge their own.
 	w.addRegion(t, taxes.RegionInput{
-		Country: "US", Region: "AK", Rate: "0",
+		Country: "US", Region: "AK", Taxes: []taxes.TaxInput{{Rate: "0"}},
 		Locals: []taxes.LocalInput{{Town: "Juneau", Rate: "5"}, {Town: "Wasilla", Rate: "0"}},
 	})
 
@@ -77,6 +77,83 @@ func TestWhatACustomerPaysByLocation(t *testing.T) {
 	}
 }
 
+// Outside the United States a customer pays the taxes of the most exact place
+// listed that they are in, each by its own name with its number: a region's in
+// place of its country's, never on top of them, and however its name is
+// written.
+func TestWhatACustomerPaysInAnyCountry(t *testing.T) {
+	w := newWorld(t, byLocation())
+	w.addRegion(t, at("CA", "", "GST", "5"))
+	w.addRegion(t, at("CA", "Quebec", "GST", "5", "QST", "9.975"))
+	w.addRegion(t, at("CA", "ON", "HST", "13"))
+	w.addRegion(t, at("GB", "", "VAT", "20"))
+	w.addRegion(t, at("IN", "", "IGST", "18"))
+	w.addRegion(t, at("IN", "Karnataka", "CGST", "9", "SGST", "9"))
+	w.addRegion(t, at("ES", "Santa Cruz de Tenerife", "IGIC", "7"))
+	w.addRegion(t, at("ES", "Ceuta", "VAT", "0"))
+	w.addRegion(t, at("BR", "São Paulo", "ISS", "5"))
+
+	tax := func(place, name string, rate int) taxes.Applied {
+		return taxes.Applied{Kind: taxes.KindPlace, Region: place, Name: name, Rate: rate, Registration: name + "-1"}
+	}
+	tests := []struct {
+		name  string
+		place taxes.Place
+		rates []taxes.Applied
+		none  string
+	}{
+		{"a whole country", taxes.Place{Country: "GB", Region: "Kent", City: "Dover"}, []taxes.Applied{tax("GB", "VAT", 20000)}, ""},
+		{"the rest of a country", taxes.Place{Country: "CA", Region: "AB", City: "Calgary"}, []taxes.Applied{tax("CA", "GST", 5000)}, ""},
+		{"a country, its region not given", taxes.Place{Country: "CA"}, []taxes.Applied{tax("CA", "GST", 5000)}, ""},
+		{"a province with two", taxes.Place{Country: "CA", Region: "QC", City: "Montréal"}, []taxes.Applied{
+			tax("CA-QC", "GST", 5000), tax("CA-QC", "QST", 9975),
+		}, ""},
+		{"a province kept by its name", taxes.Place{Country: "CA", Region: "Québec"}, []taxes.Applied{
+			tax("CA-QC", "GST", 5000), tax("CA-QC", "QST", 9975),
+		}, ""},
+		{"a province with one in place of the country's", taxes.Place{Country: "CA", Region: "ON"}, []taxes.Applied{tax("CA-ON", "HST", 13000)}, ""},
+		{"a state in place of the country", taxes.Place{Country: "IN", Region: "KARNATAKA"}, []taxes.Applied{
+			tax("IN-Karnataka", "CGST", 9000), tax("IN-Karnataka", "SGST", 9000),
+		}, ""},
+		{"a region spaced oddly", taxes.Place{Country: "ES", Region: "santa  cruz de tenerife "}, []taxes.Applied{tax("ES-Santa Cruz de Tenerife", "IGIC", 7000)}, ""},
+		{"a region without its accents", taxes.Place{Country: "BR", Region: "Sao Paulo"}, []taxes.Applied{tax("BR-São Paulo", "ISS", 5000)}, ""},
+		{"a region that charges none", taxes.Place{Country: "ES", Region: "Ceuta"}, nil, taxes.NoneNoTax},
+		{"elsewhere in a country not listed whole", taxes.Place{Country: "ES", Region: "Madrid"}, nil, taxes.NoneNotRegistered},
+		{"a country not listed", taxes.Place{Country: "DE", Region: "Bayern"}, nil, taxes.NoneNotRegistered},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := w.svc.For(t.Context(), tt.place, false, today)
+			if err != nil || !reflect.DeepEqual(got.Rates, tt.rates) || got.None != tt.none {
+				t.Fatalf("For = %+v, %v; want rates %+v, none %q", got, err, tt.rates, tt.none)
+			}
+		})
+	}
+}
+
+// A region listed after its country counts from the day it was listed: a
+// document dated before then takes the country's taxes, which are what the
+// business charged there.
+func TestWhatACustomerPaysBeforeARegionWasListed(t *testing.T) {
+	w := newWorld(t, byLocation())
+	w.addRegion(t, at("CA", "", "GST", "5"))
+	w.clock = now.AddDate(0, 0, 10)
+	w.addRegion(t, at("CA", "ON", "HST", "13"))
+	for day, want := range map[string]string{"2026-12-05": "", "2026-12-15": "GST", "2026-12-16": "HST"} {
+		got, err := w.svc.For(t.Context(), taxes.Place{Country: "CA", Region: "ON"}, false, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := ""
+		if len(got.Rates) == 1 {
+			name = got.Rates[0].Name
+		}
+		if name != want || want == "" && got.None != taxes.NoneNotRegistered {
+			t.Errorf("For on %s = %+v, want %q", day, got, want)
+		}
+	}
+}
+
 // A state's rate is the one in force on the day asked about: a document
 // issued before a change keeps the rate before it, and before the state was
 // listed the business did not collect tax there.
@@ -86,14 +163,14 @@ func TestWhatACustomerPaysOnADay(t *testing.T) {
 	if err := w.svc.ScheduleRate(t.Context(), sam, vt.ID, "6.5", "2027-01-01"); err != nil {
 		t.Fatal(err)
 	}
-	at := taxes.Place{Country: "US", Region: "VT", City: "Montpelier"}
+	montpelier := taxes.Place{Country: "US", Region: "VT", City: "Montpelier"}
 	for day, want := range map[string]int{"2026-12-06": 6000, "2026-12-31": 6000, "2027-01-01": 6500, "2031-06-30": 6500} {
-		got, err := w.svc.For(t.Context(), at, false, day)
+		got, err := w.svc.For(t.Context(), montpelier, false, day)
 		if err != nil || len(got.Rates) != 1 || got.Rates[0].Rate != want {
 			t.Errorf("For on %s = %+v, %v; want %d", day, got, err, want)
 		}
 	}
-	if got, err := w.svc.For(t.Context(), at, false, "2026-12-05"); err != nil || got.None != taxes.NoneNotRegistered {
+	if got, err := w.svc.For(t.Context(), montpelier, false, "2026-12-05"); err != nil || got.None != taxes.NoneNotRegistered {
 		t.Errorf("For before VT was listed = %+v, %v; want not registered", got, err)
 	}
 }
@@ -139,8 +216,8 @@ func TestWhatACustomerPaysWhenTheDatabaseFails(t *testing.T) {
 		fault testsupport.Fault
 		says  string
 	}{
-		{"the state", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the state's tax"},
-		{"the state's rate", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_region_rates"}, "read the state's rate"},
+		{"the state", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the taxes there"},
+		{"the state's rate", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_region_rates"}, "read the tax's rate"},
 		{"the town's", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_local_rates"}, "read the town's tax"},
 		{"the default", oneRate(), testsupport.Fault{Op: testsupport.Query, Table: "tax_rates"}, "read the default rate"},
 	}

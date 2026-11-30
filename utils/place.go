@@ -378,6 +378,19 @@ var countryByName = func() map[string]string {
 	return out
 }()
 
+// CountryName is the country with code by its name in English, for what is
+// said of it where no catalog of words is at hand, or the code when nobody
+// knows it.
+func CountryName(code string) string {
+	for line := range strings.Lines(strings.TrimSpace(countryNames)) {
+		if c, names, _ := strings.Cut(strings.TrimSpace(line), " "); c == code {
+			name, _, _ := strings.Cut(names, "|")
+			return name
+		}
+	}
+	return code
+}
+
 // countryKey is a country's name as names are told apart: its letters and
 // digits without accents, in lower case (Slug), without "the", "and" or
 // "of", "&" being "and", and with "saint" as "st"; so that "St. Kitts &

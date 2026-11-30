@@ -14,6 +14,7 @@
 package taxes
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,28 +33,45 @@ import (
 )
 
 // The longest each field may be, in bytes, which is never more characters
-// than its column holds on any engine; and the most towns a state may list,
-// more than any state has with a rate of its own.
+// than its column holds on any engine; and the most taxes a place and towns
+// a state may list, more than any has. A region leaves room for its country
+// in front of it, as a document's tax lines keep a place (PlaceCode).
 const (
+	maxRegion       = 60
+	maxTaxName      = 64
 	maxRegistration = 255
 	maxTown         = 128
+	maxTaxes        = 5
 	maxLocals       = 200
 )
 
-// RegionInput is a state as Add a state or region sends it.
+// RegionInput is a place as Add a state or region sends it: its country, its
+// state or region, empty for the whole country, the taxes charged there, and
+// for a US state the rates its towns add.
 type RegionInput struct {
-	Country      string
-	Region       string
-	Rate         string
-	Registration string
-	Locals       []LocalInput
+	Country string
+	Region  string
+	Taxes   []TaxInput
+	Locals  []LocalInput
 }
 
-// RegionEdit is what Edit changes of a listed state: its registration and
-// its towns' rates. Its own rate changes from a day (ScheduleRate).
-type RegionEdit struct {
+// TaxInput is a tax of a place: what it is called there (VAT, GST), which a
+// US state's sales tax has no need of and is not kept; its rate from today;
+// and the number the business is registered under for it. ID is a listed
+// tax's own when Edit saves it, whose rate is left as it is, since that
+// changes from a day (ScheduleRate), and 0 for a tax to add.
+type TaxInput struct {
+	ID           uint64
+	Name         string
+	Rate         string
 	Registration string
-	Locals       []LocalInput
+}
+
+// RegionEdit is a listed place as Edit saves it: all of its taxes, those left
+// out being taken off, and all of a state's towns' rates.
+type RegionEdit struct {
+	Taxes  []TaxInput
+	Locals []LocalInput
 }
 
 // LocalInput is a town's rate, as the forms send it.
@@ -62,142 +80,261 @@ type LocalInput struct {
 	Rate string
 }
 
-// AddRegion lists a state, charged from today at the rate given: from now
-// on, a customer whose billing address is there pays it.
+// taxRow is a tax as it was typed, made fit to keep.
+type taxRow struct {
+	id           uint64
+	name         string
+	registration string
+	rate         int
+}
+
+// AddRegion lists a place, charged from today at the rates given: from now
+// on, a customer whose billing address is there pays them. It returns the
+// first of its taxes, by whose ID the place is changed.
 func (s *Service) AddRegion(ctx context.Context, by audit.Actor, in RegionInput) (*models.TaxRegion, error) {
-	if c := strings.ToUpper(strings.TrimSpace(in.Country)); c != "US" {
-		return nil, invalid("country", "Only states of the United States can be listed.")
-	}
-	code := utils.Region("US", in.Region)
-	if !slices.Contains(utils.Regions("US"), code) {
-		return nil, invalid("region", "%q is not a state of the United States.", strings.TrimSpace(in.Region))
-	}
-	rate, err := ParseRate("rate", in.Rate)
+	country, region, err := placeOf(in.Country, in.Region)
 	if err != nil {
 		return nil, err
 	}
-	registration, err := registrationOf(in.Registration)
+	rows, err := taxesOf(country, in.Taxes)
 	if err != nil {
 		return nil, err
 	}
-	locals, err := localsOf(in.Locals)
+	locals, err := localsOf(country, in.Locals)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now()
-	region := &models.TaxRegion{Country: "US", Region: code, Registration: registration, CreatedAt: now, UpdatedAt: now}
+	var first *models.TaxRegion
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		var listed int64
-		if err := tx.WithContext(ctx).Model(&models.TaxRegion{}).
-			Where("country = ? AND region = ?", region.Country, code).Count(&listed).Error; err != nil {
-			return fmt.Errorf("look for the state: %w", err)
-		}
-		if listed > 0 {
-			return listedAlready(code)
-		}
-		if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(region).Error; err != nil {
-			if db.IsDuplicateKey(err) {
-				return listedAlready(code)
-			}
-			return fmt.Errorf("list the state: %w", err)
-		}
-		first := models.TaxRegionRate{RegionID: region.ID, StartsOn: s.Today(), Rate: rate, CreatedAt: now}
-		if err := tx.WithContext(ctx).Create(&first).Error; err != nil {
-			return fmt.Errorf("set the state's rate: %w", err)
-		}
-		if err := putLocals(ctx, tx, region.ID, locals, now); err != nil {
+		there, err := listedAt(ctx, tx, country, region)
+		if err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionRegionAdded, Details: map[string]any{"region": code, "rate": FormatRate(rate)},
-		})
+		if len(there) > 0 {
+			return listedAlready(country, region)
+		}
+		first = nil
+		for _, r := range rows {
+			added, err := s.addTax(ctx, tx, country, region, r, now)
+			if err != nil {
+				return err
+			}
+			if first == nil {
+				first = added
+			}
+		}
+		if err := putLocals(ctx, tx, first.ID, locals, now); err != nil {
+			return err
+		}
+		details := map[string]any{"region": region}
+		if country == "US" {
+			details["rate"] = FormatRate(rows[0].rate)
+		} else {
+			charged := make([]map[string]any, len(rows))
+			for i, r := range rows {
+				charged[i] = map[string]any{"name": r.name, "rate": FormatRate(r.rate)}
+			}
+			details["country"], details["taxes"] = country, charged
+		}
+		return audit.Record(ctx, tx, now, audit.Event{Actor: by, Action: ActionRegionAdded, Details: details})
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("state listed for sales tax", "region", code, "by", by.Name)
-	return region, nil
+	s.log.Info("place listed for tax", "country", country, "region", region, "by", by.Name)
+	return first, nil
 }
 
-// EditRegion saves a listed state's registration and its towns' rates. The
-// trail names what changed, and nothing is written when nothing did.
+// addTax lists a tax of a place, charged from today at r's rate.
+func (s *Service) addTax(ctx context.Context, tx *gorm.DB, country, region string, r taxRow, now time.Time) (
+	*models.TaxRegion, error,
+) {
+	t := &models.TaxRegion{
+		Country: country, Region: region, Name: r.name, Registration: r.registration, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(t).Error; err != nil {
+		if db.IsDuplicateKey(err) {
+			return nil, listedAlready(country, region)
+		}
+		return nil, fmt.Errorf("list the tax: %w", err)
+	}
+	first := models.TaxRegionRate{RegionID: t.ID, StartsOn: s.Today(), Rate: r.rate, CreatedAt: now}
+	if err := tx.WithContext(ctx).Create(&first).Error; err != nil {
+		return nil, fmt.Errorf("set the tax's rate: %w", err)
+	}
+	return t, nil
+}
+
+// EditRegion saves the place that the tax with the ID given is charged in:
+// the names and the numbers of its taxes, those added and taken off, and a
+// state's towns' rates. The trail names what changed, and nothing is written
+// when nothing did. It returns the first of the place's taxes.
 func (s *Service) EditRegion(ctx context.Context, by audit.Actor, id uint64, in RegionEdit) (*models.TaxRegion, error) {
-	registration, err := registrationOf(in.Registration)
-	if err != nil {
-		return nil, err
-	}
-	locals, err := localsOf(in.Locals)
-	if err != nil {
-		return nil, err
-	}
-	var region *models.TaxRegion
-	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		if region, err = findRegion(ctx, tx, id); err != nil {
+	var first *models.TaxRegion
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		place, err := findRegion(ctx, tx, id)
+		if err != nil {
 			return err
 		}
+		rows, err := taxesOf(place.Country, in.Taxes)
+		if err != nil {
+			return err
+		}
+		locals, err := localsOf(place.Country, in.Locals)
+		if err != nil {
+			return err
+		}
+		there, err := listedAt(ctx, tx, place.Country, place.Region)
+		if err != nil {
+			return err
+		}
+		ids := idsOf(there)
+		for i, r := range rows {
+			if r.id != 0 && !slices.Contains(ids, r.id) {
+				return invalid(fmt.Sprintf("taxes.%d.name", i),
+					"Somebody has taken that tax off since. Take it off here too, or add it again.")
+			}
+		}
 		var before []models.TaxLocalRate
-		if err := tx.WithContext(ctx).Where("region_id = ?", id).Find(&before).Error; err != nil {
+		if err := tx.WithContext(ctx).Where("region_id IN ?", ids).Find(&before).Error; err != nil {
 			return fmt.Errorf("read the towns' rates: %w", err)
 		}
+		now := s.now()
 		var fields []string
-		if registration != region.Registration {
-			fields = append(fields, "registration")
+		changed := func(field string) {
+			if !slices.Contains(fields, field) {
+				fields = append(fields, field)
+			}
+		}
+
+		// The taxes taken off go first and those renamed next, so that a name
+		// one had can be given to another.
+		for i := range there {
+			if !slices.ContainsFunc(rows, func(r taxRow) bool { return r.id == there[i].ID }) {
+				changed("taxes")
+				if err := dropTax(ctx, tx, &there[i]); err != nil {
+					return err
+				}
+			}
+		}
+		first = nil
+		keep := func(t *models.TaxRegion) {
+			if first == nil || t.ID < first.ID {
+				first = t
+			}
+		}
+		for i, r := range rows {
+			if r.id == 0 {
+				continue
+			}
+			kept := &there[slices.Index(ids, r.id)]
+			keep(kept)
+			renamed, renumbered := kept.Name != r.name, kept.Registration != r.registration
+			if renamed {
+				changed("taxes")
+			}
+			if renumbered {
+				changed("registration")
+			}
+			if renamed || renumbered {
+				kept.Name, kept.Registration, kept.UpdatedAt = r.name, r.registration, now
+				if err := tx.WithContext(db.ExpectDuplicate(ctx)).Save(kept).Error; err != nil {
+					if db.IsDuplicateKey(err) {
+						return apierr.Conflict("Another tax there is still called %s: give that one its new name first.", r.name).
+							WithDetails(map[string]any{"field": fmt.Sprintf("taxes.%d.name", i)})
+					}
+					return fmt.Errorf("change the tax: %w", err)
+				}
+			}
+		}
+		for _, r := range rows {
+			if r.id == 0 {
+				changed("taxes")
+				added, err := s.addTax(ctx, tx, place.Country, place.Region, r, now)
+				if err != nil {
+					return err
+				}
+				keep(added)
+			}
 		}
 		if !sameLocals(before, locals) {
-			fields = append(fields, "locals")
+			changed("locals")
+			if err := tx.WithContext(ctx).Where("region_id IN ?", ids).Delete(&models.TaxLocalRate{}).Error; err != nil {
+				return fmt.Errorf("take off the towns' rates: %w", err)
+			}
+			if err := putLocals(ctx, tx, first.ID, locals, now); err != nil {
+				return err
+			}
 		}
 		if len(fields) == 0 {
 			return nil
 		}
-		now := s.now()
-		region.Registration, region.UpdatedAt = registration, now
-		if err := tx.WithContext(ctx).Save(region).Error; err != nil {
-			return fmt.Errorf("change the state: %w", err)
-		}
-		if slices.Contains(fields, "locals") {
-			if err := tx.WithContext(ctx).Where("region_id = ?", id).Delete(&models.TaxLocalRate{}).Error; err != nil {
-				return fmt.Errorf("take off the towns' rates: %w", err)
-			}
-			if err := putLocals(ctx, tx, id, locals, now); err != nil {
-				return err
-			}
-		}
 		return audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionRegionChanged, Details: map[string]any{"region": region.Region, "fields": fields},
+			Actor: by, Action: ActionRegionChanged, Details: placed(place, map[string]any{"fields": fields}),
 		})
 	})
 	if err != nil {
 		return nil, err
 	}
-	return region, nil
+	return first, nil
 }
 
-// RemoveRegion stops charging tax in a state: from now on, a customer there
-// pays none. Documents already issued keep the tax they were issued with.
+// RemoveRegion stops charging tax in the place that the tax with the ID given
+// is charged in, all of its taxes together: from now on, a customer there
+// pays what their country lists, or none. Documents already issued keep the
+// tax they were issued with.
 func (s *Service) RemoveRegion(ctx context.Context, by audit.Actor, id uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		region, err := findRegion(ctx, tx, id)
+		place, err := findRegion(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		for _, rows := range []any{&models.TaxLocalRate{}, &models.TaxRegionRate{}} {
-			if err := tx.WithContext(ctx).Where("region_id = ?", id).Delete(rows).Error; err != nil {
-				return fmt.Errorf("take off the state's rates: %w", err)
+		there, err := listedAt(ctx, tx, place.Country, place.Region)
+		if err != nil {
+			return err
+		}
+		for i := range there {
+			if err := tx.WithContext(ctx).Where("region_id = ?", there[i].ID).Delete(&models.TaxLocalRate{}).
+				Error; err != nil {
+				return fmt.Errorf("take off the towns' rates: %w", err)
+			}
+			if err := dropTax(ctx, tx, &there[i]); err != nil {
+				return err
 			}
 		}
-		if err := tx.WithContext(ctx).Delete(region).Error; err != nil {
-			return fmt.Errorf("take off the state: %w", err)
-		}
 		return audit.Record(ctx, tx, s.now(), audit.Event{
-			Actor: by, Action: ActionRegionRemoved, Details: map[string]any{"region": region.Region},
+			Actor: by, Action: ActionRegionRemoved, Details: placed(place, map[string]any{}),
 		})
 	})
 }
 
-// ScheduleRate changes a state's rate from a day, today or later: a
-// document issued before that day keeps the rate it was issued with. A
-// second change for the same day replaces the first, and a change to the
-// rate the state already has then takes back any change set for that day.
+// dropTax takes a tax off its place, with its rates.
+func dropTax(ctx context.Context, tx *gorm.DB, t *models.TaxRegion) error {
+	if err := tx.WithContext(ctx).Where("region_id = ?", t.ID).Delete(&models.TaxRegionRate{}).Error; err != nil {
+		return fmt.Errorf("take off the tax's rates: %w", err)
+	}
+	if err := tx.WithContext(ctx).Delete(t).Error; err != nil {
+		return fmt.Errorf("take off the tax: %w", err)
+	}
+	return nil
+}
+
+// placed is what the trail says of a change to a place: where it is, by its
+// state's code in the United States and with its country elsewhere, and more.
+func placed(t *models.TaxRegion, more map[string]any) map[string]any {
+	more["region"] = t.Region
+	if t.Country != "US" {
+		more["country"] = t.Country
+	}
+	return more
+}
+
+// ScheduleRate changes the rate of the tax with the ID given from a day,
+// today or later: a document issued before that day keeps the rate it was
+// issued with. A second change for the same day replaces the first, and a
+// change to the rate the tax already has then takes back any change set for
+// that day.
 func (s *Service) ScheduleRate(ctx context.Context, by audit.Actor, id uint64, typed, from string) error {
 	rate, err := ParseRate("rate", typed)
 	if err != nil {
@@ -221,12 +358,12 @@ func (s *Service) ScheduleRate(ctx context.Context, by audit.Actor, id uint64, t
 			return err
 		}
 		if before == rate {
-			return invalid("rate", "That is %s's rate on that day already.", region.Region)
+			return invalid("rate", "That is %s's rate on that day already.", cmp.Or(region.Name, region.Region))
 		}
 		now := s.now()
 		var same []models.TaxRegionRate
 		if err := tx.WithContext(ctx).Where("region_id = ? AND starts_on = ?", id, starts).Find(&same).Error; err != nil {
-			return fmt.Errorf("read the state's rates: %w", err)
+			return fmt.Errorf("read the tax's rates: %w", err)
 		}
 		if len(same) > 0 {
 			same[0].Rate = rate
@@ -235,26 +372,26 @@ func (s *Service) ScheduleRate(ctx context.Context, by audit.Actor, id uint64, t
 			err = tx.WithContext(ctx).Create(&models.TaxRegionRate{RegionID: id, StartsOn: starts, Rate: rate, CreatedAt: now}).Error
 		}
 		if err != nil {
-			return fmt.Errorf("set the state's rate: %w", err)
+			return fmt.Errorf("set the tax's rate: %w", err)
 		}
 		if err := tidyRates(ctx, tx, id); err != nil {
 			return err
 		}
-		return audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionRegionRate, Details: map[string]any{
-				"region": region.Region, "before": FormatRate(before), "after": FormatRate(rate), "from": starts,
-			},
-		})
+		details := map[string]any{"before": FormatRate(before), "after": FormatRate(rate), "from": starts}
+		if region.Name != "" {
+			details["name"] = region.Name
+		}
+		return audit.Record(ctx, tx, now, audit.Event{Actor: by, Action: ActionRegionRate, Details: placed(region, details)})
 	})
 }
 
-// tidyRates takes out each of a state's rates that changes nothing: one the
+// tidyRates takes out each of a tax's rates that changes nothing: one the
 // same as the rate before it, as setting a day's rate back to what it was
-// leaves. The first stays: it is the day the state was listed.
+// leaves. The first stays: it is the day the tax was listed.
 func tidyRates(ctx context.Context, tx *gorm.DB, regionID uint64) error {
 	var rates []models.TaxRegionRate
 	if err := tx.WithContext(ctx).Where("region_id = ?", regionID).Order("starts_on").Find(&rates).Error; err != nil {
-		return fmt.Errorf("read the state's rates: %w", err)
+		return fmt.Errorf("read the tax's rates: %w", err)
 	}
 	var idle []uint64
 	for i := 1; i < len(rates); i++ {
@@ -271,39 +408,123 @@ func tidyRates(ctx context.Context, tx *gorm.DB, regionID uint64) error {
 	return nil
 }
 
-// findRegion is the listed state with the ID given, locked for the change.
+// findRegion is the listed tax with the ID given, locked for the change.
 func findRegion(ctx context.Context, tx *gorm.DB, id uint64) (*models.TaxRegion, error) {
 	var region models.TaxRegion
 	err := db.LockForUpdate(tx.WithContext(ctx)).Where("id = ?", id).Take(&region).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, apierr.NotFound("That state is not listed.")
+		return nil, apierr.NotFound("That place is not listed.")
 	case err != nil:
-		return nil, fmt.Errorf("read the state: %w", err)
+		return nil, fmt.Errorf("read the tax: %w", err)
 	}
 	return &region, nil
 }
 
-// listedAlready refuses a state listed already, which the form marks.
-func listedAlready(code string) error {
-	return apierr.Conflict("%s is listed already: change its rate or edit it instead.", code).
-		WithDetails(map[string]any{"field": "region"})
+// listedAt are the taxes a place lists itself, in the order they were
+// listed: a region's own, or a whole country's.
+func listedAt(ctx context.Context, tx *gorm.DB, country, region string) ([]models.TaxRegion, error) {
+	var listed []models.TaxRegion
+	if err := tx.WithContext(ctx).Where("country = ?", country).Order("id").Find(&listed).Error; err != nil {
+		return nil, fmt.Errorf("look for the place: %w", err)
+	}
+	return slices.DeleteFunc(listed, func(t models.TaxRegion) bool {
+		return !sameRegion(country, t.Region, region)
+	}), nil
 }
 
-// registrationOf is a registration number as it is kept: trimmed, with its
-// runs of spaces made one.
-func registrationOf(typed string) (string, error) {
-	r := strings.Join(strings.Fields(typed), " ")
-	if len(r) > maxRegistration {
-		return "", invalid("registration", "A registration number is %d characters at most.", maxRegistration)
+// idsOf are the IDs of the taxes given, in their order.
+func idsOf(ts []models.TaxRegion) []uint64 {
+	ids := make([]uint64, len(ts))
+	for i, t := range ts {
+		ids[i] = t.ID
 	}
-	return r, nil
+	return ids
+}
+
+// listedAlready refuses a place listed already, which the form marks: by its
+// region, or by its country when it is the whole of one.
+func listedAlready(country, region string) error {
+	field, name := "region", region
+	if region == "" {
+		field, name = "country", utils.CountryName(country)
+	}
+	return apierr.Conflict("%s is listed already: change its rate or edit it instead.", name).
+		WithDetails(map[string]any{"field": field})
+}
+
+// placeOf is the place named as it is kept: a US state or a Canadian
+// province by its postal code, any other region as it was typed, and a whole
+// country by its code alone; or which of the two is wrong. The United States
+// charges no sales tax of its own, so there it takes a state.
+func placeOf(country, region string) (string, string, error) {
+	c := strings.ToUpper(strings.TrimSpace(country))
+	if !utils.IsCountry(c) {
+		return "", "", invalid("country", "Choose a country.")
+	}
+	r := utils.Region(c, region)
+	known := slices.Contains(utils.Regions(c), r)
+	switch {
+	case c == "US" && !known:
+		return "", "", invalid("region", "%q is not a state of the United States.", strings.TrimSpace(region))
+	case c == "CA" && !known && r != "":
+		return "", "", invalid("region", "%q is not a province of Canada.", strings.TrimSpace(region))
+	case len(r) > maxRegion || !utf8.ValidString(r):
+		return "", "", invalid("region", "A region's name is %d characters at most.", maxRegion)
+	}
+	return c, r, nil
+}
+
+// taxesOf is a place's taxes as they are kept, in the order given, or which
+// is wrong. Each has a name of its own but a state's sales tax, which is the
+// only one a state has: what its towns charge is listed under it.
+func taxesOf(country string, in []TaxInput) ([]taxRow, error) {
+	switch {
+	case len(in) == 0:
+		return nil, invalid("taxes", "Give the tax charged there, with its rate.")
+	case country == "US" && len(in) > 1:
+		return nil, invalid("taxes", "A state has one sales tax: what its towns charge is listed under it.")
+	case len(in) > maxTaxes:
+		return nil, invalid("taxes", "A place can list %d taxes at most.", maxTaxes)
+	}
+	out := make([]taxRow, 0, len(in))
+	seen := map[string]bool{}
+	for i, x := range in {
+		field := fmt.Sprintf("taxes.%d.", i)
+		r := taxRow{id: x.ID, name: strings.Join(strings.Fields(x.Name), " ")}
+		switch {
+		case country == "US":
+			r.name = ""
+		case r.name == "":
+			return nil, invalid(field+"name", "Say what the tax is called there, such as VAT or GST.")
+		case len(r.name) > maxTaxName || !utf8.ValidString(r.name):
+			return nil, invalid(field+"name", "A tax's name is %d characters at most.", maxTaxName)
+		case seen[fold(r.name)]:
+			return nil, invalid(field+"name", "%s is listed twice.", r.name)
+		}
+		seen[fold(r.name)] = true
+		if r.registration = strings.Join(strings.Fields(x.Registration), " "); len(r.registration) > maxRegistration {
+			return nil, invalid(field+"registration", "A registration number is %d characters at most.", maxRegistration)
+		}
+		if x.ID == 0 {
+			var err error
+			if r.rate, err = ParseRate(field+"rate", x.Rate); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // localsOf is the towns' rates as they are kept, in the order given, or
-// which town is wrong. Each town is listed once.
-func localsOf(in []LocalInput) ([]models.TaxLocalRate, error) {
-	if len(in) > maxLocals {
+// which town is wrong. Each town is listed once, and only a US state's towns
+// have rates of their own.
+func localsOf(country string, in []LocalInput) ([]models.TaxLocalRate, error) {
+	switch {
+	case len(in) > 0 && country != "US":
+		return nil, invalid("locals", "Only the towns of a US state have rates of their own here.")
+	case len(in) > maxLocals:
 		return nil, invalid("locals", "A state can list %d towns' rates at most.", maxLocals)
 	}
 	out := make([]models.TaxLocalRate, 0, len(in))
@@ -332,7 +553,7 @@ func localsOf(in []LocalInput) ([]models.TaxLocalRate, error) {
 // putLocals writes a state's towns' rates.
 func putLocals(ctx context.Context, tx *gorm.DB, regionID uint64, locals []models.TaxLocalRate, now time.Time) error {
 	for i := range locals {
-		locals[i].RegionID, locals[i].CreatedAt = regionID, now
+		locals[i].ID, locals[i].RegionID, locals[i].CreatedAt = 0, regionID, now
 		if err := tx.WithContext(ctx).Create(&locals[i]).Error; err != nil {
 			return fmt.Errorf("set %s's rate: %w", locals[i].Town, err)
 		}

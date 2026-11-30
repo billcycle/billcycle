@@ -58,14 +58,21 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	var (
 		addRegion = func(w *world, _ ids) error {
 			_, err := w.svc.AddRegion(t.Context(), sam, taxes.RegionInput{
-				Country: "US", Region: "AK", Rate: "0", Locals: []taxes.LocalInput{{Town: "Juneau", Rate: "5"}},
+				Country: "US", Region: "AK", Taxes: []taxes.TaxInput{{Rate: "0"}},
+				Locals: []taxes.LocalInput{{Town: "Juneau", Rate: "5"}},
 			})
 			return err
 		}
 		editRegion = func(w *world, id ids) error {
 			_, err := w.svc.EditRegion(t.Context(), sam, id.vt, taxes.RegionEdit{
-				Registration: "SUT-1", Locals: []taxes.LocalInput{{Town: "Winooski", Rate: "1"}},
+				Taxes:  []taxes.TaxInput{{ID: id.vt, Registration: "SUT-1"}},
+				Locals: []taxes.LocalInput{{Town: "Winooski", Rate: "1"}},
 			})
+			return err
+		}
+		// swapTax takes Vermont's tax off and lists another in its place.
+		swapTax = func(w *world, id ids) error {
+			_, err := w.svc.EditRegion(t.Context(), sam, id.vt, taxes.RegionEdit{Taxes: []taxes.TaxInput{{Rate: "5"}}})
 			return err
 		}
 		removeRegion = func(w *world, id ids) error { return w.svc.RemoveRegion(t.Context(), sam, id.vt) }
@@ -104,31 +111,35 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		do    func(*world, ids) error
 		says  string
 	}{
-		{"add a state: looking for it", q("tax_regions", 0), addRegion, "look for the state"},
-		{"add a state: listing it", op(testsupport.Create, "tax_regions", 0), addRegion, "list the state"},
-		{"add a state: its rate", op(testsupport.Create, "tax_region_rates", 0), addRegion, "set the state's rate"},
+		{"add a state: looking for it", q("tax_regions", 0), addRegion, "look for the place"},
+		{"add a state: listing it", op(testsupport.Create, "tax_regions", 0), addRegion, "list the tax"},
+		{"add a state: its rate", op(testsupport.Create, "tax_region_rates", 0), addRegion, "set the tax's rate"},
 		{"add a state: a town's rate", op(testsupport.Create, "tax_local_rates", 0), addRegion, "set Juneau's rate"},
 		{"add a state: the trail", op(testsupport.Create, "activity", 0), addRegion, "record taxes.region_added"},
 
-		{"edit a state: reading it", q("tax_regions", 0), editRegion, "read the state"},
+		{"edit a state: reading it", q("tax_regions", 0), editRegion, "read the tax"},
+		{"edit a state: its taxes", q("tax_regions", 1), editRegion, "look for the place"},
+		{"edit a state: taking a tax off", op(testsupport.Delete, "tax_regions", 0), swapTax, "take off the tax"},
+		{"edit a state: adding a tax", op(testsupport.Create, "tax_regions", 0), swapTax, "list the tax"},
 		{"edit a state: its towns", q("tax_local_rates", 0), editRegion, "read the towns' rates"},
-		{"edit a state: saving it", op(testsupport.Update, "tax_regions", 0), editRegion, "change the state"},
+		{"edit a state: saving it", op(testsupport.Update, "tax_regions", 0), editRegion, "change the tax"},
 		{"edit a state: taking off its towns", op(testsupport.Delete, "tax_local_rates", 0), editRegion, "take off the towns' rates"},
 		{"edit a state: a town's rate", op(testsupport.Create, "tax_local_rates", 0), editRegion, "set Winooski's rate"},
 		{"edit a state: the trail", op(testsupport.Create, "activity", 0), editRegion, "record taxes.region_changed"},
 
-		{"remove a state: reading it", q("tax_regions", 0), removeRegion, "read the state"},
-		{"remove a state: its towns", op(testsupport.Delete, "tax_local_rates", 0), removeRegion, "take off the state's rates"},
-		{"remove a state: its rates", op(testsupport.Delete, "tax_region_rates", 0), removeRegion, "take off the state's rates"},
-		{"remove a state: the state", op(testsupport.Delete, "tax_regions", 0), removeRegion, "take off the state"},
+		{"remove a state: reading it", q("tax_regions", 0), removeRegion, "read the tax"},
+		{"remove a state: its taxes", q("tax_regions", 1), removeRegion, "look for the place"},
+		{"remove a state: its towns", op(testsupport.Delete, "tax_local_rates", 0), removeRegion, "take off the towns' rates"},
+		{"remove a state: its rates", op(testsupport.Delete, "tax_region_rates", 0), removeRegion, "take off the tax's rates"},
+		{"remove a state: its tax", op(testsupport.Delete, "tax_regions", 0), removeRegion, "take off the tax"},
 		{"remove a state: the trail", op(testsupport.Create, "activity", 0), removeRegion, "record taxes.region_removed"},
 
-		{"change a rate: reading the state", q("tax_regions", 0), scheduleNew, "read the state"},
-		{"change a rate: the rate then", q("tax_region_rates", 0), scheduleNew, "read the state's rate"},
-		{"change a rate: the day's", q("tax_region_rates", 1), scheduleNew, "read the state's rates"},
-		{"change a rate: adding it", op(testsupport.Create, "tax_region_rates", 0), scheduleNew, "set the state's rate"},
-		{"change a rate: changing the day's", op(testsupport.Update, "tax_region_rates", 0), scheduleSame, "set the state's rate"},
-		{"change a rate: reading them to tidy", q("tax_region_rates", 2), scheduleNew, "read the state's rates"},
+		{"change a rate: reading the tax", q("tax_regions", 0), scheduleNew, "read the tax"},
+		{"change a rate: the rate then", q("tax_region_rates", 0), scheduleNew, "read the tax's rate"},
+		{"change a rate: the day's", q("tax_region_rates", 1), scheduleNew, "read the tax's rates"},
+		{"change a rate: adding it", op(testsupport.Create, "tax_region_rates", 0), scheduleNew, "set the tax's rate"},
+		{"change a rate: changing the day's", op(testsupport.Update, "tax_region_rates", 0), scheduleSame, "set the tax's rate"},
+		{"change a rate: reading them to tidy", q("tax_region_rates", 2), scheduleNew, "read the tax's rates"},
 		{"change a rate: tidying", op(testsupport.Delete, "tax_region_rates", 0), scheduleBack, "take off a rate that changes nothing"},
 		{"change a rate: the trail", op(testsupport.Create, "activity", 0), scheduleNew, "record taxes.region_rate_changed"},
 

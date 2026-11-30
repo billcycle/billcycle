@@ -1025,7 +1025,7 @@ function turnedOff(now: StaffAutopay): void {
                 <div :id="ids.languageHelp" class="form-text">{{ t("customers.languageHelp") }}</div>
               </div>
               <div class="col-12">
-                <div :id="ids.taxLabel" class="form-label">{{ t("customers.salesTax") }}</div>
+                <div :id="ids.taxLabel" class="form-label">{{ taxWords.label(form.country) }}</div>
                 <div role="radiogroup" :aria-labelledby="ids.taxLabel">
                   <div class="form-check">
                     <input
