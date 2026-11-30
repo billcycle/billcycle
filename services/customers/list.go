@@ -500,10 +500,10 @@ type Choices struct {
 	Language  string
 	Terms     []int
 	TermsDays int
-	// Countries are the codes an address may have, and USRegions those a
-	// US address's state is kept as.
+	// Countries are the codes an address may have, and Regions, by country,
+	// those its state or province is kept as, where it is kept by a code.
 	Countries []string
-	USRegions []string
+	Regions   map[string][]string
 	// AskCertificate is whether an exempt customer's certificate number is
 	// needed (Settings › Taxes).
 	AskCertificate bool
@@ -576,7 +576,8 @@ func (s *Service) Choices() Choices {
 		Currencies: currencies, Choose: g.CustomersChoose, Currency: g.Currency,
 		Languages: slices.Clone(settings.Languages), Language: g.Language,
 		Terms: TermsOffered(), TermsDays: v.Invoicing.PaymentTerms,
-		Countries: utils.Countries(), USRegions: utils.USRegions(),
+		Countries:      utils.Countries(),
+		Regions:        map[string][]string{"US": utils.Regions("US"), "CA": utils.Regions("CA")},
 		AskCertificate: v.Taxes.AskCertificate,
 		RemindBefore:   v.LateFees.RemindBefore, RemindAfter: append([]int{}, v.LateFees.After()...),
 		LateFee: v.LateFees.Rule(), CardFee: card, PayPalFee: paypal, Invite: v.Portal.Invite,

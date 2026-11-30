@@ -1998,6 +1998,7 @@ export const en = {
     city: "City",
     // Outside the US, the state is a region and the ZIP code a postcode, as the customer form has them.
     state: "State",
+    province: "Province",
     region: "Region",
     zip: "ZIP code",
     postcode: "Postcode",
@@ -3469,8 +3470,9 @@ export const en = {
     addressHelp: "Its state and town set the sales tax.",
     line2: "Address line 2",
     city: "City",
-    // A US address's state and code, and anywhere else's.
+    // A US address's state and code, a Canadian one's province, and anywhere else's.
     state: "State",
+    province: "Province",
     zip: "ZIP code",
     region: "State or region",
     postcode: "Postcode",
@@ -11577,6 +11579,22 @@ export const en = {
     SGD: "Singapore dollar | Singapore dollars",
     THB: "Thai baht | Thai baht",
     TWD: "New Taiwan dollar | New Taiwan dollars",
+  },
+  // The provinces and the territories of Canada, by their postal codes (content/places.ts).
+  caProvinces: {
+    AB: "Alberta",
+    BC: "British Columbia",
+    MB: "Manitoba",
+    NB: "New Brunswick",
+    NL: "Newfoundland and Labrador",
+    NS: "Nova Scotia",
+    NT: "Northwest Territories",
+    NU: "Nunavut",
+    ON: "Ontario",
+    PE: "Prince Edward Island",
+    QC: "Quebec",
+    SK: "Saskatchewan",
+    YT: "Yukon",
   },
   // The states, the district and the territories of the United States, by their postal codes (content/places.ts).
   usStates: {

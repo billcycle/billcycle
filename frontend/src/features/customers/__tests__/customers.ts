@@ -145,7 +145,7 @@ export const choices: Choices = {
   terms: [0, 7, 15, 30, 45, 60],
   terms_days: 15,
   countries: ["CA", "GB", "US"],
-  us_regions: ["ME", "NH", "VT"],
+  regions: { US: ["ME", "NH", "VT"], CA: ["ON", "QC"] },
   ask_certificate: true,
   reminders: { before: true, after: [3, 7, 14] },
   late_fee: null,

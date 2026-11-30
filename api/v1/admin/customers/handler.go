@@ -709,10 +709,10 @@ type choicesResponse struct {
 	Terms     []int `json:"terms"`
 	TermsDays int   `json:"terms_days"`
 	// Countries are the two-letter codes an address may have, and
-	// USRegions the postal codes of the US states and territories, which a
-	// US address's state is kept as.
-	Countries []string `json:"countries"`
-	USRegions []string `json:"us_regions"`
+	// Regions, by country, the postal codes an address's state or province is
+	// kept as: the United States' and Canada's.
+	Countries []string            `json:"countries"`
+	Regions   map[string][]string `json:"regions"`
 	// AskCertificate is whether an exempt customer needs their
 	// certificate's number (Settings › Taxes).
 	AskCertificate bool `json:"ask_certificate"`

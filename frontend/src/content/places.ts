@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-// The places an address's state can be in the United States: each state, the District of Columbia and the territories,
-// by its postal code, as the server keeps them (utils.USRegions). Their names are words, under usStates in each
-// language's file.
+// The places an address's state or province can be, by its postal code, as the server keeps them (utils.Regions): in the
+// United States, each state, the District of Columbia and the territories; in Canada, each province and territory.
+// Their names are words, under usStates and caProvinces in each language's file. Anywhere else, an address keeps its
+// region as it is typed.
 
 export const usStates = [
   "AK",
@@ -61,3 +62,5 @@ export const usStates = [
   "WV",
   "WY",
 ] as const;
+
+export const caProvinces = ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"] as const;

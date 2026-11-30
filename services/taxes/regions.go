@@ -69,7 +69,7 @@ func (s *Service) AddRegion(ctx context.Context, by audit.Actor, in RegionInput)
 		return nil, invalid("country", "Only states of the United States can be listed.")
 	}
 	code := utils.Region("US", in.Region)
-	if !slices.Contains(utils.USRegions(), code) {
+	if !slices.Contains(utils.Regions("US"), code) {
 		return nil, invalid("region", "%q is not a state of the United States.", strings.TrimSpace(in.Region))
 	}
 	rate, err := ParseRate("rate", in.Rate)

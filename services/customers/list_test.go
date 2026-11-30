@@ -299,7 +299,8 @@ func TestChoices(t *testing.T) {
 	got := w.svc.Choices()
 	if !slices.Equal(got.Currencies, []string{"USD"}) || got.Choose || got.Currency != "USD" || got.Language != "en" ||
 		!slices.Equal(got.Languages, []string{"en"}) || !slices.Equal(got.Terms, customers.TermsOffered()) ||
-		got.TermsDays != 30 || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") ||
+		got.TermsDays != 30 || len(got.Countries) != 249 || !slices.Contains(got.Regions["US"], "VT") ||
+		!slices.Contains(got.Regions["CA"], "QC") ||
 		got.AskCertificate || got.RemindBefore || got.RemindAfter == nil || len(got.RemindAfter) != 0 || got.Invite {
 		t.Errorf("choices with one currency %+v", got)
 	}

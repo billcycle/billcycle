@@ -56,11 +56,32 @@ var usRegions = map[string]string{
 	"us virgin islands": "VI", "virgin islands": "VI",
 }
 
-// USRegions is every US state, district and territory by its postal code,
-// in the order of the codes.
-func USRegions() []string {
+// caRegions are the provinces and the territories of Canada, by name in
+// English and in French, and postal code: what a Canadian address's province
+// may be typed as, and is kept as. PQ and NF are the codes Quebec and
+// Newfoundland had before, which some addresses still have.
+var caRegions = map[string]string{
+	"alberta": "AB", "british columbia": "BC", "colombie-britannique": "BC", "manitoba": "MB",
+	"new brunswick": "NB", "nouveau-brunswick": "NB", "newfoundland and labrador": "NL", "newfoundland": "NL",
+	"terre-neuve-et-labrador": "NL", "nf": "NL", "northwest territories": "NT",
+	"territoires du nord-ouest": "NT", //nolint:misspell // It is French.
+	"nova scotia":               "NS", "nouvelle-écosse": "NS", "nunavut": "NU", "ontario": "ON", "prince edward island": "PE",
+	"île-du-prince-édouard": "PE", "pei": "PE", "quebec": "QC", "québec": "QC", "pq": "QC", "saskatchewan": "SK",
+	"yukon": "YT",
+}
+
+// regions are the countries whose states or provinces an address keeps by
+// their postal codes, each with what they may be typed as. Tax is charged by
+// state in the United States and by province in Canada, so what is typed has
+// to say which.
+var regions = map[string]map[string]string{"US": usRegions, "CA": caRegions}
+
+// Regions is every state or province of country by its postal code, in the
+// order of the codes, or nothing for a country whose addresses keep theirs
+// as typed.
+func Regions(country string) []string {
 	var codes []string
-	for _, code := range usRegions {
+	for _, code := range regions[country] {
 		if !slices.Contains(codes, code) {
 			codes = append(codes, code)
 		}
@@ -70,23 +91,21 @@ func USRegions() []string {
 }
 
 // Region is an address's state or province as it is kept: for the United
-// States, the postal code of a state named or abbreviated in any case
-// ("vermont", "Vt" and "VT" are all VT); anywhere else, or for a US state
-// nobody knows, what was typed, without the spaces round it.
+// States and Canada, the postal code of one named or abbreviated in any case
+// ("vermont", "Vt" and "VT" are all VT); anywhere else, or for one nobody
+// knows, what was typed, without the spaces round it.
 func Region(country, typed string) string {
 	typed = strings.Join(strings.Fields(typed), " ")
-	if country != "US" {
+	known, ok := regions[country]
+	if !ok {
 		return typed
 	}
-	lower := strings.ToLower(strings.TrimSuffix(typed, "."))
-	if code, ok := usRegions[lower]; ok {
+	name := FoldName(strings.TrimSuffix(typed, "."))
+	if code, ok := known[name]; ok {
 		return code
 	}
-	upper := strings.ToUpper(lower)
-	for _, code := range usRegions {
-		if code == upper {
-			return code
-		}
+	if code := strings.ToUpper(name); slices.Contains(Regions(country), code) {
+		return code
 	}
 	return typed
 }
