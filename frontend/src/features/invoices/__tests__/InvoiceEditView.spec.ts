@@ -68,6 +68,7 @@ const maine = (base: number, amount: number): Tax => ({
   rate: "5.5",
   base,
   amount,
+  registration: "",
 });
 
 const WORK = "POST /admin/invoices/work-out";

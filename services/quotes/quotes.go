@@ -585,7 +585,7 @@ func taxesOf(q models.Quote, r ready) []models.QuoteTax {
 	for i, t := range r.checked.Worked.Taxes {
 		out = append(out, models.QuoteTax{
 			QuoteID: q.ID, LineNo: i + 1, Kind: t.Kind, Region: t.Region, Town: t.Town, Name: t.Name, Rate: t.Rate,
-			Base: t.Base, Amount: t.Amount,
+			Base: t.Base, Amount: t.Amount, Registration: t.Registration,
 		})
 	}
 	return out

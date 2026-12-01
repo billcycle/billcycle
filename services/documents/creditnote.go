@@ -100,10 +100,14 @@ func (s *Service) creditNoteLayout(n CreditNote, opt Options) (*creditNoteSheet,
 	if !ok {
 		pp = papers[PaperLetter]
 	}
+	taxes := make([]models.InvoiceTax, len(n.Taxes))
+	for i, x := range n.Taxes {
+		taxes[i] = x.Invoiced()
+	}
 	return &creditNoteSheet{
 		doc: doc{
 			tf: s.faces, w: w, lang: lang, business: n.Business, currency: n.Note.Currency, opt: opt, stamps: s.stamps,
-			width: pp.w - 2*marginX,
+			width: pp.w - 2*marginX, taxes: taxes,
 		},
 		n: n,
 	}, pp
@@ -232,10 +236,8 @@ func (s *creditNoteSheet) numbers() string {
 func (s *creditNoteSheet) totals() block {
 	n := s.n.Note
 	rows := make([]totalRow, 0, len(s.n.Taxes)+len(s.n.Applied)+len(s.n.Refunds)+4)
-	for _, x := range s.n.Taxes {
-		rows = append(rows, s.mutedRow(s.w.tax(models.InvoiceTax{
-			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate,
-		}), s.amount(x.Amount)))
+	for _, x := range s.taxes {
+		rows = append(rows, s.mutedRow(s.w.tax(x), s.amount(x.Amount)))
 	}
 	rows = append(rows, s.mutedRow(s.w.t("creditNote.credit"), s.amount(n.Total)))
 	if len(s.n.Applied) == 0 && len(s.n.Refunds) == 0 && n.TakenBack == 0 {

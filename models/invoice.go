@@ -538,10 +538,12 @@ type InvoiceTax struct {
 	InvoiceID uint64 `gorm:"column:invoice_id;not null;index:idx_invoice_taxes_invoice_id"`
 	LineNo    int    `gorm:"column:line_no;not null"`
 	// Kind is where the rate comes from, as the tax engine says it: a
-	// state's, a town's, or one of the business's named rates. Region is the
-	// state's code for a state's and a town's, Town the town for a town's,
-	// and Name the rate's own name for a named rate, from which a document
-	// writes the tax in its customer's words: "Vermont sales tax".
+	// state's, a town's, a tax charged by its own name in another country, or
+	// one of the business's named rates. Region is the state's code for a
+	// state's and a town's, and the place's for a tax of another country
+	// (GB, CA-QC); Town the town for a town's; and Name the tax's own name
+	// for the last two, from which a document writes the tax in its
+	// customer's words: "Vermont sales tax", "VAT".
 	Kind   string `gorm:"column:kind;size:16;not null"`
 	Region string `gorm:"column:region;size:64;not null"`
 	Town   string `gorm:"column:town;size:128;not null"`
@@ -551,6 +553,11 @@ type InvoiceTax struct {
 	Rate   int   `gorm:"column:rate;not null"`
 	Base   int64 `gorm:"column:base;not null"`
 	Amount int64 `gorm:"column:amount;not null"`
+	// Registration is the number the business collected it under when the
+	// invoice was issued, which the invoice prints under the business's
+	// address: "GST number 123456789 RT0001". A tax whose number is not
+	// printed, as a state's is not, has none.
+	Registration string `gorm:"column:registration;size:255;not null;default:''"`
 }
 
 // TableName is the invoice_taxes table.

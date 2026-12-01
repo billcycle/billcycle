@@ -5387,6 +5387,8 @@ export const en = {
       billTo: "Bill to",
       for: "For",
       taxId: "Tax ID {id}",
+      // The number a tax is collected under, under the business's address: "GST number 123456789 RT0001".
+      taxNumber: "{name} number {number}",
       description: "Description",
       qty: "Qty",
       rate: "Rate",

@@ -62,12 +62,14 @@ type Worked struct {
 
 // Tax is one of the customer's rates on the taxable lines, each a line of
 // its own under the subtotal: what it is named by (taxes.Applied), its rate
-// in thousandths of a percent, what it is on, and what it comes to. With no
-// taxable lines, it is on nothing and comes to nothing.
+// in thousandths of a percent, what it is on, what it comes to, and the
+// number it is collected under. With no taxable lines, it is on nothing and
+// comes to nothing.
 type Tax struct {
 	Kind, Region, Town, Name string
 	Rate                     int
 	Base, Amount             int64
+	Registration             string
 }
 
 // work works out the totals of lines, setting each line's Amount, for a
@@ -148,7 +150,7 @@ func (s *Service) work(ctx context.Context, c *models.Customer, issuedOn string,
 		for i, a := range r.Rates {
 			w.Taxes = append(w.Taxes, Tax{
 				Kind: a.Kind, Region: a.Region, Town: a.Town, Name: a.Name, Rate: a.Rate,
-				Base: worked.Net, Amount: worked.Taxes[i],
+				Base: worked.Net, Amount: worked.Taxes[i], Registration: a.Registration,
 			})
 			w.TaxTotal += worked.Taxes[i]
 		}

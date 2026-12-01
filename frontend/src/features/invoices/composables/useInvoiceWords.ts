@@ -35,6 +35,21 @@ export function useInvoiceWords() {
   // taxName is a tax by its name and rate: "Vermont sales tax 6%".
   const taxName = (x: Tax): string => tax.applied(x);
 
+  // taxNumbers are the business's tax numbers as a document says them under its address, a line each, as the PDF does:
+  // its Tax ID, then the number it collects each tax the document charges under, by the tax's name. A number that is
+  // both is said once, by the tax's name.
+  function taxNumbers(own: string, taxes: Tax[]): string[] {
+    const plain = (s: string): string => s.replace(/\s+/g, "").toUpperCase();
+    const numbered = taxes.filter((x) => x.registration && x.base !== 0);
+    const said = numbered.map((x) => t("invoices.sheet.taxNumber", { name: tax.name(x), number: x.registration }));
+    return own && !numbered.some((x) => plain(x.registration) === plain(own))
+      ? [t("invoices.sheet.taxId", { id: own }), ...said]
+      : said;
+  }
+
+  // taxLabel is what the row saying there is no tax is called: "Sales tax", or "Tax" outside the United States.
+  const taxLabel = (country: string): string => tax.label(country);
+
   // noTax is why there is no tax: before a customer is chosen, that it comes from their address; after, why they pay
   // none, naming their place where the reason does.
   const noTax = (none: NoTax, where: Place): string => {
@@ -60,5 +75,5 @@ export function useInvoiceWords() {
   // quantity is a quantity in thousandths as a document prints it: "9.25".
   const quantity = (n: number): string => thousandthsShown(n, locale.value);
 
-  return { status, terms, termsWords, taxName, noTax, rate, day, amount, quantity };
+  return { status, terms, termsWords, taxName, taxNumbers, taxLabel, noTax, rate, day, amount, quantity };
 }

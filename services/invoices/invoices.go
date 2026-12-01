@@ -508,7 +508,7 @@ func taxRows(id uint64, worked Worked) []models.InvoiceTax {
 	for i, t := range worked.Taxes {
 		out = append(out, models.InvoiceTax{
 			InvoiceID: id, LineNo: i + 1, Kind: t.Kind, Region: t.Region, Town: t.Town, Name: t.Name,
-			Rate: t.Rate, Base: t.Base, Amount: t.Amount,
+			Rate: t.Rate, Base: t.Base, Amount: t.Amount, Registration: t.Registration,
 		})
 	}
 	return out
@@ -592,7 +592,7 @@ func same(before models.Invoice, beforeLines []models.InvoiceLine, beforeTaxes [
 	}
 	for i, t := range taxes {
 		b := beforeTaxes[i]
-		if (Tax{b.Kind, b.Region, b.Town, b.Name, b.Rate, b.Base, b.Amount}) != t {
+		if (Tax{b.Kind, b.Region, b.Town, b.Name, b.Rate, b.Base, b.Amount, b.Registration}) != t {
 			return false
 		}
 	}

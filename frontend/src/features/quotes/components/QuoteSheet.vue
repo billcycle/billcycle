@@ -193,7 +193,7 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
         <p v-if="seller" class="bc-sheet-seller">{{ seller }}</p>
         <p v-if="business.legal_name && business.legal_name !== seller">{{ business.legal_name }}</p>
         <p v-if="business.address">{{ business.address }}</p>
-        <p v-if="business.tax_number">{{ t("invoices.sheet.taxId", { id: business.tax_number }) }}</p>
+        <p v-for="line in words.taxNumbers(business.tax_number, taxes)" :key="line">{{ line }}</p>
         <p v-if="business.email">{{ business.email }}</p>
       </div>
       <div class="bc-sheet-heading">

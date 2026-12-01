@@ -65,27 +65,43 @@ func Lines(lines []models.InvoiceLine, products map[uint64]string) []Line {
 }
 
 // Tax is one tax under the subtotal: a state's (Region, VT), a town's
-// (Region and Town), or one of the business's named rates (Name), which the
-// page writes in words; its rate as a percent, as the Taxes page writes it
-// ("6.5"); what it is on; and what it comes to.
+// (Region and Town), a tax of another country (Region, the place's code, and
+// Name), or one of the business's named rates (Name), which the page writes
+// in words; its rate as a percent, as the Taxes page writes it ("6.5"); what
+// it is on; what it comes to; and the number the business collects it under,
+// which the sheet prints under the business's address, "" for none.
 type Tax struct {
-	Kind   string `json:"kind"`
-	Region string `json:"region"`
-	Town   string `json:"town"`
-	Name   string `json:"name"`
-	Rate   string `json:"rate"`
-	Base   int64  `json:"base"`
-	Amount int64  `json:"amount"`
+	Kind         string `json:"kind"`
+	Region       string `json:"region"`
+	Town         string `json:"town"`
+	Name         string `json:"name"`
+	Rate         string `json:"rate"`
+	Base         int64  `json:"base"`
+	Amount       int64  `json:"amount"`
+	Registration string `json:"registration"`
+}
+
+func newTax(x models.InvoiceTax) Tax {
+	return Tax{
+		Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
+		Amount: x.Amount, Registration: x.Registration,
+	}
 }
 
 // Taxes are an invoice's taxes as they were kept.
 func Taxes(ts []models.InvoiceTax) []Tax {
 	out := make([]Tax, 0, len(ts))
 	for _, x := range ts {
-		out = append(out, Tax{
-			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
-			Amount: x.Amount,
-		})
+		out = append(out, newTax(x))
+	}
+	return out
+}
+
+// CreditNoteTaxes are a credit note's taxes as they were kept.
+func CreditNoteTaxes(ts []models.CreditNoteTax) []Tax {
+	out := make([]Tax, 0, len(ts))
+	for _, x := range ts {
+		out = append(out, newTax(x.Invoiced()))
 	}
 	return out
 }
@@ -96,7 +112,7 @@ func Worked(ts []invsvc.Tax) []Tax {
 	for _, x := range ts {
 		out = append(out, Tax{
 			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
-			Amount: x.Amount,
+			Amount: x.Amount, Registration: x.Registration,
 		})
 	}
 	return out

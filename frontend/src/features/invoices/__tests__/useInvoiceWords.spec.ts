@@ -30,6 +30,7 @@ const tax = (more: Partial<Tax>): Tax => ({
   rate: "6",
   base: 100_000,
   amount: 6000,
+  registration: "",
   ...more,
 });
 
@@ -56,6 +57,19 @@ describe("an invoice's facts in words", () => {
     expect(w.rate([tax({}), tax({ kind: "local", town: "Burlington", rate: "1" })])).toBe("7%");
     expect(w.rate([tax({ rate: "5.5" }), tax({ rate: "0.125" })])).toBe("5.625%");
     expect(w.rate([])).toBe("0%");
+  });
+
+  it("say the business's own number, and what it collects each tax under, one that is both once", () => {
+    const w = words();
+    const gst = tax({ kind: "place", region: "CA-QC", name: "GST", registration: "123456789 RT0001" });
+    const qst = tax({ kind: "place", region: "CA-QC", name: "QST", registration: "1234567890 TQ0001" });
+    const both = ["GST number 123456789 RT0001", "QST number 1234567890 TQ0001"];
+    expect(w.taxNumbers("12-3456789", [gst, qst])).toEqual(["Tax ID 12-3456789", ...both]);
+    expect(w.taxNumbers("123456789rt0001", [gst, qst])).toEqual(both);
+    // A tax on nothing is not printed, nor is its number; a state's has none to print.
+    expect(w.taxNumbers("12-3456789", [{ ...gst, base: 0 }, tax({})])).toEqual(["Tax ID 12-3456789"]);
+    expect(w.taxNumbers("", [tax({})])).toEqual([]);
+    expect([w.taxLabel("US"), w.taxLabel("NO")]).toEqual(["Sales tax", "Tax"]);
   });
 
   it("say why there is no tax, naming the customer's place where the reason does", () => {

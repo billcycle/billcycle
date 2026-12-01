@@ -6,7 +6,7 @@ import { ADDRESS, ADMIN } from "./server";
 // Settings › Taxes through the real server: a state listed with a town's rate, its rate changed from New Year's Day and
 // its registration number changed; a customer in the town, who pays both rates, then is marked exempt with their
 // certificate; one rate everywhere, chosen and discarded; and the state taken off again. Then a province of Canada, with
-// both taxes charged there, which start at their standard rates. One server serves every test
+// both taxes charged there, which start at their standard rates and are printed with their numbers. One server serves every test
 // in both browsers (e2e/global-setup.ts), and how tax is charged is one setting per install, so each browser lists a
 // state of its own, and the only setting saved is the one both save alike, before the test: tax by location.
 
@@ -177,7 +177,9 @@ test("staff list a state with a town's rate, change it from New Year's Day, and 
   await expect(row).toHaveCount(0);
 });
 
-test("staff list a province with both of its taxes, and a customer there pays them", async ({ page }) => {
+test("staff list a province with both of its taxes, and a customer there is billed them by name and number", async ({
+  page,
+}) => {
   const { code, province, tax, rate, town } = own().abroad;
   const name = mine("Atelier Nord");
   const section = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Other countries" }) });
@@ -217,6 +219,19 @@ test("staff list a province with both of its taxes, and a customer there pays th
   );
   await page.getByRole("button", { name: "Save customer" }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
+  // An invoice to them charges both, and says the number each is collected under.
+  await page.goto("/admin/invoices/new");
+  await page.getByRole("combobox", { name: "Customer", exact: true }).selectOption({ label: name });
+  await page.getByRole("textbox", { name: "Item" }).fill("Showroom display");
+  await page.getByRole("textbox", { name: "Rate" }).fill("1000");
+  await page.getByRole("combobox", { name: "Tax", exact: true }).selectOption({ label: "Taxable" });
+  await expect(page.locator(".bc-admin-totals")).toContainText(`${tax} ${rate}%`);
+  await page.getByRole("navigation", { name: "Edit or preview" }).getByRole("link", { name: "Preview" }).click();
+  const sheet = page.getByRole("article", { name: /^Invoice/ });
+  await expect(sheet).toContainText("GST number 123456789 RT0001");
+  await expect(sheet).toContainText(`${tax} number ${tax}-0042871`);
+  await expect(sheet).toContainText(`${tax} ${rate}% on $1,000.00`);
 
   await page.goto("/admin/settings/taxes");
   await takeOff(page, province);

@@ -432,9 +432,7 @@ func (c *carrier) quotes() {
 			}, cur), Monthly: l.Monthly})
 		}
 		for _, x := range c.r.quoteTaxes[q.ID] {
-			f.Taxes = append(f.Taxes, c.tax(models.InvoiceTax{
-				Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate,
-			}, x.Base, x.Amount, cur))
+			f.Taxes = append(f.Taxes, c.tax(x.Invoiced(), x.Base, x.Amount, cur))
 		}
 		// A draft was never offered, whatever an earlier version was: one
 		// sent again once it was changed is sent as it now stands.
@@ -906,9 +904,7 @@ func (c *carrier) creditNotes() {
 		}
 		if n.Taxable {
 			for _, x := range c.r.noteTaxes[n.ID] {
-				f.Taxes = append(f.Taxes, c.tax(models.InvoiceTax{
-					Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate,
-				}, x.Base, x.Amount, cur))
+				f.Taxes = append(f.Taxes, c.tax(x.Invoiced(), x.Base, x.Amount, cur))
 			}
 		}
 		left := n.Total - back[n.ID]
