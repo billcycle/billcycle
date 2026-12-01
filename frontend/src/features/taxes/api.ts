@@ -38,6 +38,19 @@ export interface Region {
   quotes: { number: string; customer: string }[];
 }
 
+// EUCountry is a country of the European Union (euCountryResponse): its rate of VAT today and the next change to it; its
+// standard rate today, and whether the rate, or the change, was set in place of that; how many customers are there; and
+// the open quotes its VAT is on.
+export interface EUCountry {
+  country: string;
+  rate: string;
+  next: { rate: string; from: string } | null;
+  standard: string;
+  own: boolean;
+  customers: number;
+  quotes: { number: string; customer: string }[];
+}
+
 // Place is how many customers are in a place not listed (countResponse): a US state or a Canadian province, by its
 // country and its code, or another country, by its code with region "".
 export interface Place {
@@ -80,13 +93,15 @@ export interface Collected {
 }
 
 // TaxPage is Settings › Taxes as it stands (pageResponse). today is the day where the business is, the earliest a
-// rate can change from, and countries the codes of the countries a place can be listed in. collected is the tax collected this year in each currency there is anything to report in, the
-// business's own first, and exempt_invoices how many invoices the exempt customers were sent this year, both as
-// Reports › Tax collected says them.
+// rate can change from, and countries the codes of the countries a place can be listed in. eu is the European Union, with
+// how many customers are in it, whether they are charged its VAT or not (the taxes.tax_eu_vat setting). collected is the
+// tax collected this year in each currency there is anything to report in, the business's own first, and exempt_invoices
+// how many invoices the exempt customers were sent this year, both as Reports › Tax collected says them.
 export interface TaxPage {
   today: string;
   countries: string[];
   regions: Region[];
+  eu: { customers: number; countries: EUCountry[] };
   elsewhere: Elsewhere;
   rates: Rate[];
   exempt: Exempt[];
@@ -175,6 +190,16 @@ export function removeRegion(id: number): Promise<TaxPage> {
 // changeRate sets the rate of a listed tax, by its id, from a day, as 2006-01-02, today or later.
 export function changeRate(id: number, change: { rate: string; from: string }): Promise<TaxPage> {
   return call<TaxPage>("POST", `/admin/taxes/regions/${id}/rates`, change);
+}
+
+// changeEURate sets the rate of VAT in a country of the European Union, by its code, from a day likewise, in place of its
+// standard rate; resetEURate takes back every rate set there.
+export function changeEURate(country: string, change: { rate: string; from: string }): Promise<TaxPage> {
+  return call<TaxPage>("POST", `/admin/taxes/eu/${country}/rates`, change);
+}
+
+export function resetEURate(country: string): Promise<TaxPage> {
+  return call<TaxPage>("DELETE", `/admin/taxes/eu/${country}/rates`);
 }
 
 export function addRate(form: RateForm): Promise<TaxPage> {

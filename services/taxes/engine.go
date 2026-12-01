@@ -129,6 +129,9 @@ func (s *Service) find(ctx context.Context, t settings.Taxes, p Place, exempt bo
 			return Result{Rates: rates}, nil
 		}
 	}
+	if t.ChargesEUVAT() && utils.InEU(p.Country) {
+		return s.euVAT(ctx, t, p, day)
+	}
 	return Result{None: NoneNotRegistered}, nil
 }
 
@@ -173,12 +176,13 @@ func (s *Service) ratesOf(ctx context.Context, there []models.TaxRegion, city, d
 // of its country's, never on top of them, so that Ontario's HST is not
 // charged with the GST the rest of Canada pays, and Quebec lists both of the
 // taxes charged there. The country's count only on a day before the region
-// was listed.
+// was listed. A whole country of the European Union is never one of them:
+// what is listed of it is the rate of its VAT, which euVAT charges.
 func levels(listed []models.TaxRegion, country, region string) [][]models.TaxRegion {
 	var there, whole []models.TaxRegion
 	for _, t := range listed {
 		switch {
-		case t.Country != country:
+		case t.Country != country || ofEU(&t):
 		case t.Region == "":
 			whole = append(whole, t)
 		case sameRegion(country, t.Region, region):

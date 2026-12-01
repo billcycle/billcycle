@@ -254,6 +254,7 @@ type taxResponse struct {
 	Rates     []rateResponse    `json:"rates"`
 	Quarters  []quarterResponse `json:"quarters"`
 	Regions   []regionResponse  `json:"regions"`
+	EU        *euResponse       `json:"eu"`
 	Named     []namedResponse   `json:"named"`
 	Exempt    []exemptResponse  `json:"exempt"`
 }
@@ -319,6 +320,14 @@ type exemptResponse struct {
 	Billed      int64  `json:"billed"`
 }
 
+// euResponse is VAT in the European Union as it is charged now: the country
+// whose rate every customer there pays, with its rate, both "" while each pays
+// their own country's. It is null when it is not charged.
+type euResponse struct {
+	Country string `json:"country"`
+	Rate    string `json:"rate"`
+}
+
 func newTaxResponse(x *reports.Tax) taxResponse {
 	out := taxResponse{
 		ofResponse: newOfResponse(&x.Of), By: x.By, Collected: x.Collected, Taxable: x.Taxable, Sales: x.Sales,
@@ -350,6 +359,12 @@ func newTaxResponse(x *reports.Tax) taxResponse {
 			region.Locals = append(region.Locals, localResponse{Town: l.Town, Rate: taxsvc.FormatRate(l.Rate)})
 		}
 		out.Regions = append(out.Regions, region)
+	}
+	if x.EU != nil {
+		out.EU = &euResponse{Country: x.EU.Country}
+		if x.EU.Country != "" {
+			out.EU.Rate = taxsvc.FormatRate(x.EU.Rate)
+		}
 	}
 	for _, n := range x.Named {
 		out.Named = append(out.Named, namedResponse{Name: n.Name, Rate: taxsvc.FormatRate(n.Rate), Default: n.Default})

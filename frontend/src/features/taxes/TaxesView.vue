@@ -12,11 +12,12 @@ import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
-import { type Collected, getTaxes, type Rate, type Region, type TaxPage } from "@/features/taxes/api";
+import { type Collected, type EUCountry, getTaxes, type Rate, type Region, type TaxPage } from "@/features/taxes/api";
 import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import RateChangeModal from "@/features/taxes/components/RateChangeModal.vue";
 import RegionModal from "@/features/taxes/components/RegionModal.vue";
 import TaxCountries from "@/features/taxes/components/TaxCountries.vue";
+import TaxEU from "@/features/taxes/components/TaxEU.vue";
 import TaxRateModal from "@/features/taxes/components/TaxRateModal.vue";
 import TaxRates from "@/features/taxes/components/TaxRates.vue";
 import TaxRegions from "@/features/taxes/components/TaxRegions.vue";
@@ -24,9 +25,9 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { money } from "@/utils/money";
 
-// Settings › Taxes: how tax is charged, by where each customer is or one rate everywhere; the states and the other
-// countries the business collects tax in, or the named rates; how tax is worked out; and the customers who pay none. Admins and Billing
-// change it (settings.billing); the other roles that may see settings see it.
+// Settings › Taxes: how tax is charged, by where each customer is or one rate everywhere; the states the business
+// collects tax in, the European Union's VAT, and the other countries, or the named rates; how tax is worked out; and the
+// customers who pay none. Admins and Billing change it (settings.billing); the other roles that may see settings see it.
 //
 // The settings are saved together, at the foot of the page. The places and the rates are saved as each window is, and
 // the page shows what each answered. What the page shows follows Tax by as the form holds it, saved or not: choosing
@@ -37,15 +38,24 @@ import { money } from "@/utils/money";
 //
 // Under how tax is worked out, the processing fee's row says, as drawn, where the fee is set, Settings › Payments, for
 // each payment provider, and that it is not taxed. Nothing taxes a fee, as Payments has no setting to tax it, so where
-// that comes from is said as how BillCycle always works, rather than as the drawing's Follows Payments. The drawing's
-// EU VAT section joins when a customer can be in the EU.
+// that comes from is said as how BillCycle always works, rather than as the drawing's Follows Payments.
 const BY = ["location", "one_rate"];
 const PRICES = ["before_tax", "including_tax"];
 const ROUNDINGS = ["total", "line"];
+const CONSUMERS = ["their_rate", "our_rate"];
 // The settings with a row here; a refusal that names another is said above the bar.
-const ROWS = ["tax_by", "tax_prices", "tax_rounding", "tax_show_rates", "tax_late_fees", "tax_ask_certificate"];
+const EU_ROWS = ["tax_eu_vat", "tax_eu_number", "tax_eu_consumers"];
+const ROWS = [
+  "tax_by",
+  "tax_prices",
+  "tax_rounding",
+  "tax_show_rates",
+  "tax_late_fees",
+  "tax_ask_certificate",
+  ...EU_ROWS,
+];
 // The settings whose change reaches documents not yet issued, which the bar says leaves those sent as they are.
-const REACH = ["tax_by", "tax_prices", "tax_rounding"];
+const REACH = ["tax_by", "tax_prices", "tax_rounding", ...EU_ROWS];
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
@@ -74,6 +84,9 @@ const prices = choice("tax_prices");
 const showRates = flag("tax_show_rates");
 const lateFees = flag("tax_late_fees");
 const askCertificate = flag("tax_ask_certificate");
+const euCharge = flag("tax_eu_vat");
+const euNumber = choice("tax_eu_number");
+const euConsumers = choice("tax_eu_consumers");
 
 const byOptions = computed(() => [
   { value: "location", label: t("taxes.byLocation"), help: t("taxes.byLocationHelp") },
@@ -95,6 +108,10 @@ function said(name: string, value: Value | null | undefined): string {
       return PRICES.includes(v) ? t(`taxes.said.prices.${v}`) : v;
     case "tax_rounding":
       return ROUNDINGS.includes(v) ? t(`taxes.said.rounding.${v}`) : v;
+    case "tax_eu_consumers":
+      return CONSUMERS.includes(v) ? t(`taxes.said.consumers.${v}`) : v;
+    case "tax_eu_number":
+      return v || t("taxes.said.none");
     default:
       return value === true ? t("taxes.said.on") : t("taxes.said.off");
   }
@@ -145,7 +162,10 @@ const oneRateNote = computed(() => {
 });
 
 const why = computed(() => (REACH.some((n) => form.isDirty(n)) ? t("taxes.why") : ""));
-const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
+// A refusal of a setting with no row on the page now, as the European Union's have none with one rate everywhere, is
+// said over the bar too.
+const rows = computed(() => (byLocation.value ? ROWS : ROWS.filter((name) => !EU_ROWS.includes(name))));
+const unplaced = computed(() => (refused.message && !rows.value.includes(refused.setting) ? refused.message : ""));
 const exemptCount = computed(() => data.value?.exempt.length ?? 0);
 
 // The tax collected this year: in the business's currency, though nothing was collected, and a line for each other
@@ -177,6 +197,7 @@ const region = ref<Region | null>(null);
 const inStates = ref(true);
 const changeOpen = ref(false);
 const changing = ref<Region | null>(null);
+const changingEU = ref<EUCountry | null>(null);
 const rateOpen = ref(false);
 const rate = ref<Rate | null>(null);
 
@@ -185,8 +206,9 @@ function openRegion(r: Region | null, states = true): void {
   inStates.value = states;
   regionOpen.value = true;
 }
-function openChange(r: Region): void {
+function openChange(r: Region | null, eu: EUCountry | null = null): void {
   changing.value = r;
+  changingEU.value = eu;
   changeOpen.value = true;
 }
 function openRate(r: Rate | null): void {
@@ -236,14 +258,25 @@ function saved(answer: TaxPage, message: string, detail: string): void {
               :page="data"
               :can-change="canChange"
               @add="openRegion(null)"
-              @change="openChange"
+              @change="(r) => openChange(r)"
               @edit="(r) => openRegion(r)"
+            />
+            <TaxEU
+              v-model:charge="euCharge"
+              v-model:number="euNumber"
+              v-model:consumers="euConsumers"
+              :page="data"
+              :can-change="canChange"
+              :row="row"
+              @reset="(name) => form.reset(name)"
+              @change="(c) => openChange(null, c)"
             />
             <TaxCountries
               :page="data"
               :can-change="canChange"
+              :eu-charged="euCharge"
               @add="openRegion(null, false)"
-              @change="openChange"
+              @change="(r) => openChange(r)"
               @edit="(r) => openRegion(r)"
             />
           </template>
@@ -410,7 +443,13 @@ function saved(answer: TaxPage, message: string, detail: string): void {
     </form>
     <template v-if="data">
       <RegionModal v-model:open="regionOpen" :region="region" :page="data" :states="inStates" @saved="saved" />
-      <RateChangeModal v-model:open="changeOpen" :region="changing" :today="data.today" @saved="saved" />
+      <RateChangeModal
+        v-model:open="changeOpen"
+        :region="changing"
+        :eu="changingEU"
+        :today="data.today"
+        @saved="saved"
+      />
       <TaxRateModal v-model:open="rateOpen" :rate="rate" :rates="data.rates" @saved="saved" />
     </template>
   </SettingsPage>

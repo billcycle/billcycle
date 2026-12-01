@@ -1185,6 +1185,7 @@ export function useEntryWords() {
     tax_by: (by) => upperFirst(known(`taxes.said.by.${by}`, by)),
     tax_prices: (prices) => upperFirst(known(`taxes.said.prices.${prices}`, prices)),
     tax_rounding: (rounding) => upperFirst(known(`taxes.said.rounding.${rounding}`, rounding)),
+    tax_eu_consumers: (rate) => upperFirst(known(`taxes.said.consumers.${rate}`, rate)),
     smtp_timeout: (value) => lasting(value, (s) => t("mail.seconds", { s }, s === 1 ? 1 : 2)),
     keep_trying: (value) =>
       lasting(value, (s) => (s > 86_400 && s % 86_400 === 0 ? t("mail.days", s / 86_400) : t("mail.hours", s / 3600))),
@@ -1281,6 +1282,7 @@ export function useEntryWords() {
           { what: t("activity.panel.role"), before: shown(role(e.details.before)), after: role(e.details.after) },
         ];
       case "taxes.region_rate_changed":
+      case "taxes.eu_rate_reset":
         return [{ what: t("activity.panel.rate"), before: rate(e.details.before), after: rate(e.details.after) }];
       case "products.changed": {
         const price = prices(e);

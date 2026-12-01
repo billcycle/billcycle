@@ -250,8 +250,13 @@ describe("Add a country", () => {
     expect(field("Country").element.value).toBe("");
     expect(field("Country").text()).toContain("Choose a country");
     expect(win().findAll(".modal-footer button")[1]!.attributes("disabled")).toBe("");
+    // Spain's own VAT is the European Union's, so a region of it is needed.
     await field("Country").setValue("ES");
-    await field("Region (optional)").setValue(" Canary Islands ");
+    expect(under("Region")).toBe(
+      "Spain’s VAT is charged under EU VAT. Name a region that has taxes of its own instead, such as the Canary Islands.",
+    );
+    expect(button("Add country").attributes("disabled")).toBe("");
+    await field("Region").setValue(" Canary Islands ");
     expect(win().find('[aria-label^="Take"]').exists()).toBe(false);
     for (let i = 0; i < 4; i++) {
       await button("Add another tax").trigger("click");
@@ -282,6 +287,17 @@ describe("Add a country", () => {
     expect(names).toHaveLength(12);
     expect(names[0]).toBe("Alberta");
     expect(names).not.toContain("Quebec");
+  });
+});
+
+describe("Add a country, with customers in the European Union", () => {
+  it("starts from the country outside it with the most customers", async () => {
+    const places = [
+      { country: "DE", region: "", customers: 9 },
+      { country: "NO", region: "", customers: 1 },
+    ];
+    await open(null, {}, { elsewhere: { customers: 10, places, no_place: 0 } }, false);
+    expect(field("Country").element.value).toBe("NO");
   });
 });
 

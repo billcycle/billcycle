@@ -75,7 +75,7 @@ function where(r: TaxRate): { main: string; sub: string } {
 const list = (names: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(names);
 
 // How tax is worked out now, a line to each state listed with its rate and its towns', to each other place with its
-// taxes, or to each named rate.
+// taxes, and to the European Union when its VAT is charged; or a line to each named rate.
 const how = computed(() => {
   const r = props.report;
   if (!byLocation.value) {
@@ -100,6 +100,13 @@ const how = computed(() => {
     }
     return { key: `${g.country}-${g.region}`, label: tax.listed(g.country, g.region), value };
   });
+  if (r.eu) {
+    const { country, rate } = r.eu;
+    const value = country
+      ? t("reports.tax.euOurs", { country: tax.country(country), rate: tax.percent(rate) })
+      : t("reports.tax.euTheirs");
+    lines.push({ key: "eu", label: t("reports.tax.eu"), value });
+  }
   return [...lines, { key: "", label: t("reports.tax.elsewhere"), value: t("reports.tax.noneElsewhere") }];
 });
 const localLines = computed(() =>

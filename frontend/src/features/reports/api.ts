@@ -129,6 +129,9 @@ export interface Tax extends Of {
     taxes: { name: string; rate: string }[];
     locals: { town: string; rate: string }[];
   }[];
+  // VAT in the European Union as it is charged now: the country whose rate every customer there pays, with its rate, or
+  // "" while each pays their own country's; null when it is not charged.
+  eu: { country: string; rate: string } | null;
   named: { name: string; rate: string; default: boolean }[];
   exempt: { slug: string; name: string; certificate: string; invoices: number; billed: number }[];
 }

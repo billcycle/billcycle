@@ -14,7 +14,7 @@ import { calendarDay } from "@/utils/dates";
 // the number it is collected under; how many customers are there; and then everywhere else. It is not drawn, and follows
 // the drawing's United States: the same columns, and the same Change and Edit beside each place. A place's taxes are a
 // row each, so that each is beside its own number.
-const props = defineProps<{ page: TaxPage; canChange: boolean }>();
+const props = defineProps<{ page: TaxPage; canChange: boolean; euCharged: boolean }>();
 const emit = defineEmits<{ add: []; change: [region: Region]; edit: [region: Region] }>();
 const { t } = useI18n();
 const words = useTaxWords();
@@ -98,7 +98,9 @@ function under(r: Region): string {
         </tbody>
       </table>
     </div>
-    <p v-else class="bc-set-pad py-3 mb-0 text-body-secondary">{{ t("taxes.noCountries") }}</p>
+    <p v-else class="bc-set-pad py-3 mb-0 text-body-secondary">
+      {{ euCharged ? t("taxes.noCountriesButEu") : t("taxes.noCountries") }}
+    </p>
     <div v-if="canChange" class="bc-set-pad py-3 border-top">
       <button
         type="button"

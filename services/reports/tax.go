@@ -75,6 +75,9 @@ type Tax struct {
 	// towns', and the named rates, the default first.
 	Regions []Region
 	Named   []Named
+	// EU is VAT in the European Union as it is charged now, nil when it is
+	// not.
+	EU *EU
 	// Exempt are the customers billed in the currency who are marked exempt,
 	// archived ones aside, by name, with what they were billed in the
 	// period.
@@ -85,7 +88,8 @@ type Tax struct {
 // Region, Town, Name, as models.InvoiceTax), its rate in thousandths of a
 // percent: how many of the invoices paid in the period were taxed at it,
 // what it was on, what it collected, and what it is still to collect. A tax
-// of a listed place comes with the registration Settings › Taxes keeps for it.
+// of a listed place comes with the registration Settings › Taxes keeps for it,
+// and VAT in the European Union with the number it is all charged under.
 type Rate struct {
 	Kind         string
 	Region       string
@@ -119,6 +123,13 @@ type Region struct {
 	Region  string
 	Taxes   []Charge
 	Locals  []Local
+}
+
+// EU is VAT in the European Union: the country whose VAT every customer there
+// pays, at its rate today, or "" while each pays their own country's.
+type EU struct {
+	Country string
+	Rate    int
 }
 
 // Charge is a tax of a place, at its rate today.
@@ -263,6 +274,21 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 		}
 		out.Regions = append(out.Regions, region)
 	}
+	charge := s.settings.Current().Taxes
+	if charge.ChargesEUVAT() {
+		out.EU = &EU{}
+		// The country the business files its own VAT in is listed too, as
+		// the places are.
+		if home := page.EU.Country(charge.EUHome()); home != nil {
+			k := taxKey{Kind: taxes.KindPlace, Region: home.Country, Name: taxes.VAT, Rate: home.Rate}
+			if home.Rate > 0 && !c.charged(k) {
+				c.rate(k)
+			}
+			if charge.EUCountryFor("") == home.Country {
+				out.EU = &EU{Country: home.Country, Rate: home.Rate}
+			}
+		}
+	}
 	for _, n := range page.Rates {
 		out.Named = append(out.Named, Named{Name: n.Name, Rate: n.Rate, Default: n.IsDefault})
 		k := taxKey{Kind: taxes.KindRate, Name: n.Name, Rate: n.Rate}
@@ -296,6 +322,9 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 			cmp.Compare(a.Town, b.Town), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Rate, b.Rate))
 	}) {
 		r.Registration = numbers[taxKey{Kind: r.Kind, Region: r.Region, Town: r.Town, Name: r.Name}]
+		if charge.ChargesEUVAT() && r.Kind == taxes.KindPlace && page.EU.Country(r.Region) != nil {
+			r.Registration = charge.EUNumber
+		}
 		out.Rates = append(out.Rates, *r)
 	}
 

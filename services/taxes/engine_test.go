@@ -220,13 +220,18 @@ func TestWhatACustomerPaysWhenTheDatabaseFails(t *testing.T) {
 		{"the state's rate", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_region_rates"}, "read the tax's rate"},
 		{"the town's", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_local_rates"}, "read the town's tax"},
 		{"the default", oneRate(), testsupport.Fault{Op: testsupport.Query, Table: "tax_rates"}, "read the default rate"},
+		{"an EU country's own rate", inTheEU(), testsupport.Fault{Op: testsupport.Query, Table: "tax_regions", After: 1}, "the country's own rates"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t, tt.rules)
 			w.addRegion(t, vermont())
 			testsupport.Fail(t, w.db, tt.fault)
-			got, err := w.svc.For(t.Context(), taxes.Place{Country: "US", Region: "VT", City: "Burlington"}, false, today)
+			place := taxes.Place{Country: "US", Region: "VT", City: "Burlington"}
+			if tt.rules.v.Taxes.EUVAT {
+				place = taxes.Place{Country: "DE"}
+			}
+			got, err := w.svc.For(t.Context(), place, false, today)
 			if err == nil || !strings.Contains(err.Error(), tt.says) || got.By != tt.rules.v.Taxes.By {
 				t.Fatalf("For = %+v, %v; want an error saying %q", got, err, tt.says)
 			}

@@ -8,7 +8,15 @@ import BaseModal from "@/components/BaseModal.vue";
 import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { useWhyNot } from "@/composables/useWhyNot";
-import { changeRate, type Region, type RegionTax, type TaxPage } from "@/features/taxes/api";
+import {
+  changeEURate,
+  changeRate,
+  type EUCountry,
+  type Region,
+  type RegionTax,
+  resetEURate,
+  type TaxPage,
+} from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { calendarDay } from "@/utils/dates";
 
@@ -20,9 +28,12 @@ import { calendarDay } from "@/utils/dates";
 // The list names the open quotes the rate taxes, each with the customer it is to, which show the rate they were sent
 // with until they are sent again; the invoices they make are taxed on their own day.
 //
+// The VAT of a country of the European Union (eu) changes in the same way, and once changed, goes back to the standard
+// rate BillCycle keeps of it when asked.
+//
 // The drawing's list also names the subscriptions the new rate reaches; they join it with what they name.
 const open = defineModel<boolean>("open", { required: true });
-const props = defineProps<{ region: Region | null; today: string }>();
+const props = defineProps<{ region: Region | null; eu?: EUCountry | null; today: string }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const whyNot = useWhyNot(open);
@@ -39,35 +50,44 @@ const fieldError = (field: string): string => (error.field === field ? error.mes
 // New Year's Day after today, the day most rates change on, is where the form starts when no change is set.
 const newYear = (): string => `${Number(props.today.slice(0, 4)) + 1}-01-01`;
 
+// The place whose tax changes: a listed one, or a country of the European Union, whose one tax is its VAT.
+const place = computed<Region | null>(() => {
+  const c = props.eu;
+  if (!c) {
+    return props.region;
+  }
+  const vat = { id: 0, name: t("taxes.vat"), registration: "", rate: c.rate, next: c.next };
+  return { id: 0, region: "", taxes: [vat], locals: [], in_towns: 0, ...c };
+});
 // The tax being changed, and the form as it starts for it.
-const tax = computed(() => props.region?.taxes.find((x) => x.id === form.tax) ?? null);
+const tax = computed(() => place.value?.taxes.find((x) => x.id === form.tax) ?? null);
 function start(x: RegionTax | undefined): void {
   Object.assign(form, { tax: x?.id ?? 0, rate: x?.next?.rate ?? "", from: x?.next?.from ?? newYear() });
   Object.assign(error, { field: "", message: "" });
 }
 watch(open, (now) => {
   if (now) {
-    start(props.region?.taxes[0]);
+    start(place.value?.taxes[0]);
   }
 });
 const chosen = computed({
   get: () => form.tax,
-  set: (id: number) => start(props.region?.taxes.find((x) => x.id === id)),
+  set: (id: number) => start(place.value?.taxes.find((x) => x.id === id)),
 });
 
-const state = computed(() => (props.region ? words.listed(props.region.country, props.region.region) : ""));
+const state = computed(() => (place.value ? words.listed(place.value.country, place.value.region) : ""));
 // The tax by where it is charged: "Vermont sales tax", "Quebec QST".
 const called = computed(() =>
-  props.region ? words.taxOf(props.region.country, props.region.region, tax.value?.name ?? "") : "",
+  place.value ? words.taxOf(place.value.country, place.value.region, tax.value?.name ?? "") : "",
 );
 // The rate the state's towns add, when they all add the same one, which the list names as staying as it is.
 const townsRate = computed(() => {
-  const rates = new Set(props.region?.locals.map((l) => Number(l.rate)));
+  const rates = new Set(place.value?.locals.map((l) => Number(l.rate)));
   return rates.size === 1 ? words.percent(String([...rates][0])) : "";
 });
 // The open quotes by number and customer, three at most, and past that two and how many more.
 const quotes = computed(() => {
-  const each = (props.region?.quotes ?? []).map((q) => t("taxes.quoteNamed", { ...q }));
+  const each = (place.value?.quotes ?? []).map((q) => t("taxes.quoteNamed", { ...q }));
   const named = each.length > 3 ? [...each.slice(0, 2), t("taxes.moreQuotes", { n: each.length - 2 })] : each;
   return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(named);
 });
@@ -91,16 +111,28 @@ function said(x: RegionTax): [string, string] {
   return [t("taxes.rateChanged", { tax: called.value, rate, date }), ""];
 }
 
-async function change(): Promise<void> {
+function change(): void {
   const x = tax.value;
   if (!x || busy.value) {
     return;
   }
-  const [message, detail] = said(x);
+  const to = { rate: typed(), from: form.from };
+  const country = props.eu?.country;
+  void send(() => (country ? changeEURate(country, to) : changeRate(x.id, to)), said(x));
+}
+
+function reset(c: EUCountry): void {
+  void send(
+    () => resetEURate(c.country),
+    [t("taxes.euReset", { tax: called.value, rate: words.percent(c.standard) }), ""],
+  );
+}
+
+async function send(ask: () => Promise<TaxPage>, [message, detail]: [string, string]): Promise<void> {
   busy.value = true;
   Object.assign(error, { field: "", message: "" });
   try {
-    handOn("saved", await changeRate(x.id, { rate: typed(), from: form.from }), message, detail);
+    handOn("saved", await ask(), message, detail);
   } catch (e) {
     Object.assign(error, { field: refusedField(e), message: whyNot(e) });
   } finally {
@@ -117,15 +149,15 @@ async function change(): Promise<void> {
     @shown="rateField?.focus()"
     @closed="closed"
   >
-    <template v-if="region && tax">
+    <template v-if="place && tax">
       <div v-if="error.message && !['rate', 'from'].includes(error.field)" class="alert alert-danger" role="alert">
         {{ error.message }}
       </div>
       <div class="row g-3">
-        <div v-if="region.taxes.length > 1" class="col-12">
+        <div v-if="place.taxes.length > 1" class="col-12">
           <label class="form-label" :for="ids.tax">{{ t("taxes.tax") }}</label>
           <select :id="ids.tax" v-model="chosen" class="form-select">
-            <option v-for="x in region.taxes" :key="x.id" :value="x.id">{{ x.name }}</option>
+            <option v-for="x in place.taxes" :key="x.id" :value="x.id">{{ x.name }}</option>
           </select>
         </div>
         <div class="col-sm-6">
@@ -146,7 +178,18 @@ async function change(): Promise<void> {
             <span class="input-group-text">%</span>
             <div v-if="fieldError('rate')" class="invalid-feedback">{{ fieldError("rate") }}</div>
           </div>
-          <div :id="ids.rateHelp" class="form-text">{{ t("taxes.nowRate", { rate: words.percent(tax.rate) }) }}</div>
+          <div :id="ids.rateHelp" class="form-text">
+            {{ t("taxes.nowRate", { rate: words.percent(tax.rate) }) }}
+            <button
+              v-if="eu?.own"
+              type="button"
+              class="btn btn-sm btn-link p-0 ms-1 align-baseline"
+              :disabled="busy"
+              @click="reset(eu)"
+            >
+              {{ t("taxes.euUseStandard", { rate: words.percent(eu.standard) }) }}
+            </button>
+          </div>
         </div>
         <div class="col-sm-6">
           <label class="form-label" :for="ids.from">{{ t("taxes.fromDay") }}</label>
@@ -167,13 +210,13 @@ async function change(): Promise<void> {
         </div>
       </div>
       <ul class="ps-3 mt-3 mb-0">
-        <li>{{ t("taxes.changeFor", { state, n: region.customers }, region.customers) }}</li>
-        <li v-if="region.locals.length > 0">
+        <li>{{ t("taxes.changeFor", { state, n: place.customers }, place.customers) }}</li>
+        <li v-if="place.locals.length > 0">
           {{ townsRate ? t("taxes.changeTownsRate", { rate: townsRate }) : t("taxes.changeTowns") }}
         </li>
         <li>{{ t("taxes.changeSent") }}</li>
-        <li v-if="region.quotes.length > 0">
-          {{ t("taxes.changeQuotes", { quotes }, region.quotes.length) }}
+        <li v-if="place.quotes.length > 0">
+          {{ t("taxes.changeQuotes", { quotes }, place.quotes.length) }}
         </li>
       </ul>
     </template>

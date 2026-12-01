@@ -25,6 +25,8 @@ func RegisterRoutes(see, billing, customers *gin.RouterGroup, h *Handler) {
 	billing.PUT("/taxes/regions/:id", h.putRegion)
 	billing.DELETE("/taxes/regions/:id", h.deleteRegion)
 	billing.POST("/taxes/regions/:id/rates", h.postRegionRate)
+	billing.POST("/taxes/eu/:country/rates", h.postEURate)
+	billing.DELETE("/taxes/eu/:country/rates", h.deleteEURates)
 	billing.POST("/taxes/rates", h.postRate)
 	billing.PUT("/taxes/rates/:id", h.putRate)
 	billing.DELETE("/taxes/rates/:id", h.deleteRate)

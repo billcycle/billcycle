@@ -25,7 +25,9 @@
 // in the United Kingdom, the GST and the QST in Quebec. The most exact place
 // listed is the one that counts, so Ontario's HST stands in place of the GST
 // the rest of Canada pays. In the United States a place is a state, with one
-// sales tax, named by the state, and the rates its towns add.
+// sales tax, named by the state, and the rates its towns add. The countries
+// of the European Union are charged VAT together, at rates BillCycle keeps,
+// under one number (eu.go).
 //
 // A rate changes from a day, never in place: a document issued before the
 // change keeps the rate it was issued with, and a change can be set ahead of
@@ -53,9 +55,12 @@ const (
 	// ActionRegionRate is a tax's rate changed from a day.
 	ActionRegionRate    = "taxes.region_rate_changed"
 	ActionRegionRemoved = "taxes.region_removed"
-	ActionRateAdded     = "taxes.rate_added"
-	ActionRateChanged   = "taxes.rate_changed"
-	ActionRateRemoved   = "taxes.rate_removed"
+	// ActionEURateReset is a country of the European Union back at its
+	// standard rate of VAT, from one set in its place.
+	ActionEURateReset = "taxes.eu_rate_reset"
+	ActionRateAdded   = "taxes.rate_added"
+	ActionRateChanged = "taxes.rate_changed"
+	ActionRateRemoved = "taxes.rate_removed"
 )
 
 // Settings is where the service reads how tax is charged, and the business's

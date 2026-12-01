@@ -149,6 +149,10 @@ type taxReportBody struct {
 		Taxable  int64  `json:"taxable"`
 		Tax      int64  `json:"tax"`
 	} `json:"quarters"`
+	EU *struct {
+		Country string `json:"country"`
+		Rate    string `json:"rate"`
+	} `json:"eu"`
 	Regions []struct {
 		Country string `json:"country"`
 		Region  string `json:"region"`

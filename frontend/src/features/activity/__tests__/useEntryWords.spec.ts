@@ -595,6 +595,12 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a rate in the European Union put back",
+      entry(1, "taxes.eu_rate_reset", { details: { country: "DE", name: "VAT", before: "7", after: "19" } }),
+      "put Germany’s VAT back at its standard rate",
+      "",
+    ],
+    [
       "a country taken off",
       entry(1, "taxes.region_removed", { details: { country: "NO", region: "" } }),
       "took Norway off the list of places taxed",
@@ -3055,6 +3061,9 @@ describe("what a change changed", () => {
   it("shows a state's rate and a named rate's details before and after", () => {
     const w = words();
     expect(
+      w.changes(entry(1, "taxes.eu_rate_reset", { details: { country: "DE", name: "VAT", before: "7", after: "19" } })),
+    ).toEqual([{ what: "Rate", before: "7%", after: "19%" }]);
+    expect(
       w.changes(entry(1, "taxes.region_rate_changed", { details: { region: "VT", before: "6", after: "6.5" } })),
     ).toEqual([{ what: "Rate", before: "6%", after: "6.5%" }]);
     expect(
@@ -3168,6 +3177,7 @@ describe("what a change changed", () => {
           setting("tax_rounding", "total", "line"),
           setting("tax_show_rates", true, false),
           setting("tax_ask_certificate", false, true),
+          setting("tax_eu_consumers", "their_rate", "our_rate"),
           setting("tax_by", "nowhere", ""),
         ],
       },
@@ -3178,6 +3188,11 @@ describe("what a change changed", () => {
       { what: "Tax rounding", before: "On the taxable total", after: "On each line" },
       { what: "Rates on documents", before: "On", after: "Off" },
       { what: "Certificate asked of exempt customers", before: "Off", after: "On" },
+      {
+        what: "VAT rate consumers in other EU countries pay",
+        before: "Their own country’s rate",
+        after: "Your own country’s rate",
+      },
       { what: "Way tax is charged", before: "Nowhere", after: "—" },
     ]);
   });

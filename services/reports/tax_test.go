@@ -23,6 +23,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/reports"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -344,6 +345,53 @@ func TestTaxOfOtherCountries(t *testing.T) {
 		"[{Country:GB Region: Taxes:[{Name:VAT Rate:20000}] Locals:[]} "+
 			"{Country:CA Region:QC Taxes:[{Name:GST Rate:5000} {Name:QST Rate:9975}] Locals:[]}]"; got != want {
 		t.Fatalf("how tax is worked out =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// VAT in the European Union is reported by the country it is of, under the one
+// number it is all charged under, whether that is the customer's country or
+// the business's own; the business's own is there though nothing was sold in
+// it. A region listed by itself keeps its own number.
+func TestTaxInTheEU(t *testing.T) {
+	w := newWorld(t)
+	w.rules.v.Taxes = settings.Taxes{By: "location", EUVAT: true, EUNumber: "DE123456789", EUConsumers: "their_rate"}
+	if _, err := w.taxes.AddRegion(t.Context(), audit.Staff(1, "Sam Ortiz"), taxes.RegionInput{
+		Country: "ES", Region: "Canary Islands", Taxes: []taxes.TaxInput{{Name: "IGIC", Rate: "7", Registration: "B12345678"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	atelier := w.customer(t, "Atelier Bleu", "EUR", func(c *models.Customer) { c.City, c.Country = "Rennes", "FR" })
+	w.taxed(t, atelier, "2026-02-01", 10000, []models.InvoiceTax{abroad("FR", "VAT", 20000, 10000, 2000)}, paidOn("2026-02-10"))
+
+	read := func(want ...string) reports.Tax {
+		t.Helper()
+		x, err := w.svc.Tax(t.Context(), "", "EUR")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := rates(x.Rates), strings.Join(want, "\n"); got != want {
+			t.Errorf("rates =\n%s\nwant\n%s", got, want)
+		}
+		return x
+	}
+	canaries := `place ES-Canary Islands IGIC 7000 "B12345678": 0 invoices, 0 taxable, 0 collected, 0 to collect`
+	france := `place FR VAT 20000 "DE123456789": 1 invoices, 10000 taxable, 2000 collected, 0 to collect`
+	x := read(canaries, `place DE VAT 19000 "DE123456789": 0 invoices, 0 taxable, 0 collected, 0 to collect`, france)
+	if x.EU == nil || *x.EU != (reports.EU{}) {
+		t.Errorf("each pays their own country's: %+v", x.EU)
+	}
+	w.rules.v.Taxes.EUConsumers = settings.EUOurRate
+	x = read(canaries, `place DE VAT 19000 "DE123456789": 0 invoices, 0 taxable, 0 collected, 0 to collect`, france)
+	if x.EU == nil || *x.EU != (reports.EU{Country: "DE", Rate: 19000}) {
+		t.Errorf("each pays Germany's: %+v", x.EU)
+	}
+	// Under a number of no country, no country is the business's own; and
+	// charged no longer, what was collected is still there.
+	w.rules.v.Taxes.EUNumber = "EU372000041"
+	read(canaries, strings.Replace(france, "DE123456789", "EU372000041", 1))
+	w.rules.v.Taxes.EUVAT = false
+	if x = read(canaries, strings.Replace(france, "DE123456789", "", 1)); x.EU != nil {
+		t.Errorf("not charged: %+v", x.EU)
 	}
 }
 

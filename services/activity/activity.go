@@ -155,6 +155,7 @@ var actions = map[string]string{
 	taxes.ActionRegionChanged: AreaSettings,
 	taxes.ActionRegionRate:    AreaSettings,
 	taxes.ActionRegionRemoved: AreaSettings,
+	taxes.ActionEURateReset:   AreaSettings,
 	taxes.ActionRateAdded:     AreaSettings,
 	taxes.ActionRateChanged:   AreaSettings,
 	taxes.ActionRateRemoved:   AreaSettings,

@@ -34,6 +34,8 @@ import { calendarDay } from "@/utils/dates";
 // said to be checked. Choosing another country starts them afresh; another province does while they are as they were
 // filled in. Towns alone have rates of their own, an address saying its town and not its county, so the drawing's Add a
 // town or county is Add a town. states is whether a place being added starts as a state of the United States.
+//
+// A country of the European Union is charged its VAT with the others (TaxEU), so only a region of one is added here.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ region: Region | null; page: TaxPage; states: boolean }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
@@ -80,6 +82,8 @@ const customersIn = (country: string, region: string): number =>
 const countries = computed(() =>
   props.page.countries.map((code) => ({ code, name: words.country(code) })).sort(byName),
 );
+const inEU = (code: string): boolean => props.page.eu.countries.some((c) => c.country === code);
+const partOnly = computed(() => inEU(form.country));
 // The states of the United States not listed yet, by name, or Canada's provinces, after the whole of Canada; none for
 // any other country, whose region is typed.
 const regions = computed(() => {
@@ -97,7 +101,7 @@ const busiest = (): string =>
 // The other country with the most customers nobody taxes, where Add a country starts, "" for none.
 const busiestAbroad = (): string =>
   props.page.elsewhere.places
-    .filter((p) => p.country !== "US")
+    .filter((p) => p.country !== "US" && !inEU(p.country))
     .map((p) => p.country)
     .reduce((best, code) => (best && customersIn(best, "") >= customersIn(code, "") ? best : code), "");
 
@@ -283,7 +287,7 @@ function remove(): void {
           <div class="col-sm-6">
             <label class="form-label" :for="ids.state">
               {{ inStates ? t("taxes.state") : form.country === "CA" ? t("taxes.province") : t("taxes.region") }}
-              <span v-if="!inStates && form.country !== 'CA'" class="text-body-secondary">{{
+              <span v-if="!inStates && form.country !== 'CA' && !partOnly" class="text-body-secondary">{{
                 t("taxes.regionOptional")
               }}</span>
             </label>
@@ -307,13 +311,16 @@ function remove(): void {
               :class="{ 'is-invalid': fieldError('region') }"
               :aria-describedby="ids.stateHelp"
               autocomplete="off"
+              :required="partOnly"
             />
             <div v-if="fieldError('region')" class="invalid-feedback">{{ fieldError("region") }}</div>
             <div :id="ids.stateHelp" class="form-text">
               {{
                 inStates || form.country === "CA"
                   ? t("taxes.thereNow", customersIn(form.country, form.region))
-                  : t("taxes.regionHelp")
+                  : partOnly
+                    ? t("taxes.euRegionHelp", { country: words.country(form.country) })
+                    : t("taxes.regionHelp")
               }}
             </div>
           </div>
@@ -441,7 +448,11 @@ function remove(): void {
           {{ t("taxes.takeOff") }}
         </button>
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ t("modal.cancel") }}</button>
-        <button type="submit" class="btn btn-primary" :disabled="busy || !form.country || (inStates && !form.region)">
+        <button
+          type="submit"
+          class="btn btn-primary"
+          :disabled="busy || !form.country || ((inStates || partOnly) && !form.region.trim())"
+        >
           {{ submitSaid }}
         </button>
       </template>

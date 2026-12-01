@@ -232,6 +232,7 @@ export const tax = (more: Partial<Tax> = {}): Tax => ({
     { country: "US", region: "ME", taxes: [{ name: "", rate: "5.5" }], locals: [] },
     { country: "US", region: "NH", taxes: [{ name: "", rate: "0" }], locals: [] },
   ],
+  eu: null,
   named: [],
   exempt: [
     {

@@ -5,7 +5,7 @@
 
 import { DOMWrapper, flushPromises } from "@vue/test-utils";
 
-import type { Region, TaxPage } from "@/features/taxes/api";
+import type { EUCountry, Region, TaxPage } from "@/features/taxes/api";
 import type { Setting, Settings } from "@/features/settings/api";
 
 export const vermont: Region = {
@@ -81,10 +81,55 @@ export const norway: Region = {
   quotes: [],
 };
 
+// The European Union's countries at their standard rates, with what more says of some; its customers are theirs added up.
+const VAT: Record<string, string> = {
+  AT: "20",
+  BE: "21",
+  BG: "20",
+  CY: "19",
+  CZ: "21",
+  DE: "19",
+  DK: "25",
+  EE: "24",
+  ES: "21",
+  FI: "25.5",
+  FR: "20",
+  GR: "24",
+  HR: "25",
+  HU: "27",
+  IE: "23",
+  IT: "22",
+  LT: "21",
+  LU: "17",
+  LV: "21",
+  MT: "18",
+  NL: "21",
+  PL: "23",
+  PT: "23",
+  RO: "21",
+  SE: "25",
+  SI: "22",
+  SK: "23",
+};
+export function europe(more: Record<string, Partial<EUCountry>> = {}): TaxPage["eu"] {
+  const countries = Object.entries(VAT).map(([country, rate]) => ({
+    country,
+    rate,
+    next: null,
+    standard: rate,
+    own: false,
+    customers: 0,
+    quotes: [],
+    ...more[country],
+  }));
+  return { customers: countries.reduce((n, c) => n + c.customers, 0), countries };
+}
+
 export const page = (more: Partial<TaxPage> = {}): TaxPage => ({
   today: "2026-12-08",
   countries: ["AU", "CA", "DE", "ES", "GB", "NO", "US"],
   regions: [vermont, maine, newHampshire],
+  eu: europe(),
   elsewhere: {
     customers: 2,
     places: [
@@ -133,6 +178,9 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     setting("tax_show_rates", true, { kind: "boolean" }),
     setting("tax_late_fees", false, { kind: "boolean" }),
     setting("tax_ask_certificate", true, { kind: "boolean" }),
+    setting("tax_eu_vat", false, { kind: "boolean" }),
+    setting("tax_eu_number", ""),
+    setting("tax_eu_consumers", "their_rate", { choices: ["their_rate", "our_rate"] }),
   ].map((s) => ({ ...s, ...change[s.name] }));
   return {
     sections: [

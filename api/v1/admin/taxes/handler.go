@@ -144,6 +144,7 @@ type pageResponse struct {
 	// Countries are the codes of the countries a place can be listed in.
 	Countries []string          `json:"countries"`
 	Regions   []regionResponse  `json:"regions"`
+	EU        euResponse        `json:"eu"`
 	Elsewhere elsewhereResponse `json:"elsewhere"`
 	Rates     []rateResponse    `json:"rates"`
 	Exempt    []exemptResponse  `json:"exempt"`
@@ -201,6 +202,14 @@ type changeResponse struct {
 	From string `json:"from"`
 }
 
+// newChangeResponse is a change to come, or nil for none.
+func newChangeResponse(c *taxsvc.Change) *changeResponse {
+	if c == nil {
+		return nil
+	}
+	return &changeResponse{Rate: taxsvc.FormatRate(c.Rate), From: c.From}
+}
+
 type localResponse struct {
 	Town string `json:"town"`
 	Rate string `json:"rate"`
@@ -210,20 +219,58 @@ func newRegionResponse(r *taxsvc.Region) regionResponse {
 	out := regionResponse{
 		ID: r.ID, Country: r.Country, Region: r.Region, Taxes: make([]regionTaxResponse, 0, len(r.Taxes)),
 		Locals: make([]localResponse, 0, len(r.Locals)), Customers: r.Customers, InTowns: r.InTowns,
-		Quotes: make([]quoteResponse, 0, len(r.Quotes)),
 	}
 	for _, x := range r.Taxes {
-		tax := regionTaxResponse{ID: x.ID, Name: x.Name, Registration: x.Registration, Rate: taxsvc.FormatRate(x.Rate)}
-		if x.Next != nil {
-			tax.Next = &changeResponse{Rate: taxsvc.FormatRate(x.Next.Rate), From: x.Next.From}
-		}
-		out.Taxes = append(out.Taxes, tax)
+		out.Taxes = append(out.Taxes, regionTaxResponse{
+			ID: x.ID, Name: x.Name, Registration: x.Registration, Rate: taxsvc.FormatRate(x.Rate),
+			Next: newChangeResponse(x.Next),
+		})
 	}
 	for _, l := range r.Locals {
 		out.Locals = append(out.Locals, localResponse{Town: l.Town, Rate: taxsvc.FormatRate(l.Rate)})
 	}
-	for _, q := range r.Quotes {
-		out.Quotes = append(out.Quotes, quoteResponse{Number: q.Number, Customer: q.Customer})
+	out.Quotes = newQuoteResponses(r.Quotes)
+	return out
+}
+
+func newQuoteResponses(in []taxsvc.OpenQuote) []quoteResponse {
+	out := make([]quoteResponse, 0, len(in))
+	for _, q := range in {
+		out = append(out, quoteResponse{Number: q.Number, Customer: q.Customer})
+	}
+	return out
+}
+
+// euResponse is VAT in the European Union: how many customers are in it,
+// whether they are charged or not (the taxes.tax_eu_vat setting), and its
+// countries, by code.
+type euResponse struct {
+	Customers int                 `json:"customers"`
+	Countries []euCountryResponse `json:"countries"`
+}
+
+// euCountryResponse is a country of the European Union: its rate of VAT today
+// and the next change to it, null for none; its standard rate today; whether
+// the rate, or the change, was set in place of that (own); how many customers
+// are there; and the open quotes its VAT is on.
+type euCountryResponse struct {
+	Country   string          `json:"country"`
+	Rate      string          `json:"rate"`
+	Next      *changeResponse `json:"next"`
+	Standard  string          `json:"standard"`
+	Own       bool            `json:"own"`
+	Customers int             `json:"customers"`
+	Quotes    []quoteResponse `json:"quotes"`
+}
+
+func newEUResponse(eu *taxsvc.EU) euResponse {
+	out := euResponse{Customers: eu.Customers, Countries: make([]euCountryResponse, 0, len(eu.Countries))}
+	for i := range eu.Countries {
+		c := &eu.Countries[i]
+		out.Countries = append(out.Countries, euCountryResponse{
+			Country: c.Country, Rate: taxsvc.FormatRate(c.Rate), Next: newChangeResponse(c.Next),
+			Standard: taxsvc.FormatRate(c.Standard), Own: c.Own, Customers: c.Customers, Quotes: newQuoteResponses(c.Quotes),
+		})
 	}
 	return out
 }
@@ -277,6 +324,7 @@ func newPageResponse(p *taxsvc.Page, y *reports.Year) pageResponse {
 		Today:     p.Today,
 		Countries: utils.Countries(),
 		Regions:   make([]regionResponse, 0, len(p.Regions)),
+		EU:        newEUResponse(&p.EU),
 		Elsewhere: elsewhereResponse{
 			Customers: p.Elsewhere.Customers, Places: make([]countResponse, 0, len(p.Elsewhere.Places)),
 			NoPlace: p.Elsewhere.NoPlace,
