@@ -181,6 +181,14 @@ invoice's balance and status are as they stand on the day of the export. Each
 amount is in its own currency, beside it, and nothing is converted or added up
 across currencies.
 
+## Tax
+
+BillCycle charges tax by where each customer is, in every place the business
+is registered in: a state of the United States with its towns' rates, a
+Canadian province with the GST and its own tax, or any other country with its
+VAT or GST. Or it charges one rate everywhere. [docs/taxes.md](docs/taxes.md)
+says how, and what it leaves to you.
+
 ## Endpoints
 
 | Path | Purpose |
