@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -94,7 +95,12 @@ func standardVAT(country, day string) int {
 func ofEU(t *models.TaxRegion) bool { return t.Region == "" && utils.InEU(t.Country) }
 
 // euVAT is what a customer in a country of the European Union pays: the VAT
-// of their country, or of the business's own, as Settings says.
+// of their country, or of the business's own, as Settings says; or none, by
+// the reverse charge, when their Tax ID is a VAT number of a country other
+// than the business's own, the one they are in.
+//
+// The number is read by its shape alone, which finds the mistyped. Whether it
+// is anybody's is for the business to ask the Commission (docs/taxes.md).
 func (s *Service) euVAT(ctx context.Context, t settings.Taxes, p Place, day string) (Result, error) {
 	country := t.EUCountryFor(p.Country)
 	_, own, err := ownRates(ctx, s.db, country)
@@ -105,9 +111,15 @@ func (s *Service) euVAT(ctx context.Context, t settings.Taxes, p Place, day stri
 	if rate == 0 {
 		return Result{None: NoneNoTax}, nil
 	}
-	return Result{Rates: []Applied{
-		{Kind: KindPlace, Region: country, Name: VAT, Rate: rate, Registration: t.EUNumber},
-	}}, nil
+	vat := []Applied{{Kind: KindPlace, Region: country, Name: VAT, Rate: rate, Registration: t.EUNumber}}
+	if !t.EUReverse || strings.TrimSpace(p.TaxID) == "" || p.Country == t.EUHome() {
+		return Result{Rates: vat}, nil
+	}
+	if utils.VATCountry(utils.VATNumber(p.TaxID)) != p.Country {
+		return Result{Rates: vat, BadNumber: true}, nil
+	}
+	vat[0].Region = p.Country
+	return Result{Rates: reversed(vat)}, nil
 }
 
 // euRateOn is the rate of VAT in a country of the European Union on a day:

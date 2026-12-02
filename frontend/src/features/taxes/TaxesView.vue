@@ -44,7 +44,7 @@ const PRICES = ["before_tax", "including_tax"];
 const ROUNDINGS = ["total", "line"];
 const CONSUMERS = ["their_rate", "our_rate"];
 // The settings with a row here; a refusal that names another is said above the bar.
-const EU_ROWS = ["tax_eu_vat", "tax_eu_number", "tax_eu_consumers"];
+const EU_ROWS = ["tax_eu_vat", "tax_eu_number", "tax_eu_consumers", "tax_eu_reverse_charge"];
 const ROWS = [
   "tax_by",
   "tax_prices",
@@ -87,6 +87,7 @@ const askCertificate = flag("tax_ask_certificate");
 const euCharge = flag("tax_eu_vat");
 const euNumber = choice("tax_eu_number");
 const euConsumers = choice("tax_eu_consumers");
+const euReverse = flag("tax_eu_reverse_charge");
 
 const byOptions = computed(() => [
   { value: "location", label: t("taxes.byLocation"), help: t("taxes.byLocationHelp") },
@@ -265,6 +266,7 @@ function saved(answer: TaxPage, message: string, detail: string): void {
               v-model:charge="euCharge"
               v-model:number="euNumber"
               v-model:consumers="euConsumers"
+              v-model:reverse="euReverse"
               :page="data"
               :can-change="canChange"
               :row="row"

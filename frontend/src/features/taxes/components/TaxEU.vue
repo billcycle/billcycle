@@ -20,6 +20,7 @@ import { calendarDay } from "@/utils/dates";
 const charge = defineModel<boolean>("charge", { required: true });
 const number = defineModel<string>("number", { required: true });
 const consumers = defineModel<string>("consumers", { required: true });
+const reverse = defineModel<boolean>("reverse", { required: true });
 const props = defineProps<{ page: TaxPage; canChange: boolean; row: (name: string) => object }>();
 const emit = defineEmits<{ reset: [name: string]; change: [country: EUCountry] }>();
 const { t } = useI18n();
@@ -183,6 +184,26 @@ const consumerOptions = computed(() => [
             : t("settings.source.default", { value: t("taxes.said.euRates") })
         }}</span>
       </template>
+    </SettingRow>
+    <SettingRow
+      v-slot="c"
+      v-bind="row('tax_eu_reverse_charge')"
+      :title="t('taxes.euReverse')"
+      :help="t('taxes.euReverseHelp')"
+      @reset="emit('reset', 'tax_eu_reverse_charge')"
+    >
+      <div class="form-check form-switch">
+        <input
+          :id="`${c.labelledby}-switch`"
+          v-model="reverse"
+          class="form-check-input"
+          type="checkbox"
+          role="switch"
+          :aria-describedby="`${c.labelledby}-more ${c.describedby}`"
+        />
+        <label class="form-check-label" :for="`${c.labelledby}-switch`">{{ t("taxes.euReverseSwitch") }}</label>
+        <div :id="`${c.labelledby}-more`" class="form-text mt-0">{{ t("taxes.euReverseMore") }}</div>
+      </div>
     </SettingRow>
   </SettingsSection>
 </template>

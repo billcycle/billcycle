@@ -55,6 +55,7 @@ function under(r: Region): string {
               <td v-if="i === 0" :rowspan="r.taxes.length">
                 <span class="fw-semibold">{{ words.listed(r.country, r.region) }}</span>
                 <div v-if="under(r)" class="small text-body-secondary">{{ under(r) }}</div>
+                <div v-if="r.reverse_charge" class="small text-body-secondary">{{ t("taxes.reverse") }}</div>
               </td>
               <td class="bc-money">
                 {{ t("taxes.applied", { name: x.name, rate: words.percent(x.rate) }) }}

@@ -31,6 +31,7 @@ import (
 func inTheEU(edits ...func(*settings.Taxes)) *rules {
 	r := byLocation()
 	r.v.Taxes.EUVAT, r.v.Taxes.EUNumber, r.v.Taxes.EUConsumers = true, "DE123456789", "their_rate"
+	r.v.Taxes.EUReverse = true
 	for _, edit := range edits {
 		edit(&r.v.Taxes)
 	}
@@ -96,10 +97,9 @@ func TestWhatACustomerPaysInTheEU(t *testing.T) {
 func TestARegionOfTheEUListedByItself(t *testing.T) {
 	w := newWorld(t, inTheEU())
 	w.addRegion(t, at("ES", "Canary Islands", "IGIC", "7"))
-	for region, want := range map[string]string{"canary islands": "IGIC 7000", "Madrid": "VAT 21000"} {
+	for region, want := range map[string]string{"canary islands": "IGIC 7", "Madrid": "VAT 21"} {
 		got, err := w.svc.For(t.Context(), taxes.Place{Country: "ES", Region: region}, false, today)
-		if err != nil || len(got.Rates) != 1 || got.Rates[0].Name+" "+taxes.FormatRate(got.Rates[0].Rate) !=
-			strings.Replace(strings.Replace(want, "7000", "7", 1), "21000", "21", 1) {
+		if err != nil || len(got.Rates) != 1 || got.Rates[0].Name+" "+taxes.FormatRate(got.Rates[0].Rate) != want {
 			t.Errorf("in %s: %+v, %v; want %s", region, got, err, want)
 		}
 	}
@@ -292,5 +292,51 @@ func TestTheEUOnTheTaxesPage(t *testing.T) {
 	w.rules.v.Taxes.EUVAT = false
 	if page, err = w.svc.Page(t.Context()); err != nil || page.EU.Customers != 3 || page.Elsewhere.Customers != 4 {
 		t.Errorf("not charged: %d in the Union, %d elsewhere, %v", page.EU.Customers, page.Elsewhere.Customers, err)
+	}
+}
+
+// A business in another country of the Union, by a VAT number of that country,
+// is charged no VAT, as it accounts for it itself; one in the business's own
+// country is charged as anybody is. So is one whose Tax ID is not a number of
+// the country they are in, which is said, as it is usually mistyped; and
+// everybody is while Settings has the reverse charge off.
+func TestWhoAccountsForTheVATInTheEU(t *testing.T) {
+	var (
+		off     = func(x *settings.Taxes) { x.EUReverse = false }
+		ours    = func(x *settings.Taxes) { x.EUConsumers = settings.EUOurRate }
+		outside = func(x *settings.Taxes) { x.EUNumber = "EU372000041" }
+	)
+	reversed := func(country string) taxes.Applied { return taxes.Applied{Kind: taxes.KindReverse, Region: country} }
+	charged := func(country string, rate int) taxes.Applied {
+		return taxes.Applied{Kind: taxes.KindPlace, Region: country, Rate: rate}
+	}
+	for _, tt := range []struct {
+		name    string
+		rules   *rules
+		country string
+		taxID   string
+		want    taxes.Applied
+		bad     bool
+	}{
+		{"in another country", inTheEU(), "FR", "FR12345678901", reversed("FR"), false},
+		{"as people type it", inTheEU(), "FR", " fr 40-303.265 045", reversed("FR"), false},
+		{"in Greece, whose numbers start with EL", inTheEU(), "GR", "EL123456789", reversed("GR"), false},
+		{"while consumers pay the business's own rate", inTheEU(ours), "FR", "FR12345678901", reversed("FR"), false},
+		{"for a business outside it", inTheEU(outside), "DE", "DE123456780", reversed("DE"), false},
+		{"at home", inTheEU(), "DE", "DE123456780", charged("DE", 19000), false},
+		{"with no Tax ID", inTheEU(), "FR", " ", charged("FR", 20000), false},
+		{"with a mistyped one", inTheEU(), "FR", "FR4030326504", charged("FR", 20000), true},
+		{"with another country's", inTheEU(), "FR", "BE0123456789", charged("FR", 20000), true},
+		{"with one of the business's own country", inTheEU(ours), "FR", "DE123456780", charged("DE", 19000), true},
+		{"with the reverse charge off", inTheEU(off), "FR", "FR12345678901", charged("FR", 20000), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, tt.rules)
+			tt.want.Name, tt.want.Registration = "VAT", tt.rules.v.Taxes.EUNumber
+			got, err := w.svc.For(t.Context(), taxes.Place{Country: tt.country, TaxID: tt.taxID}, false, today)
+			if err != nil || !reflect.DeepEqual(got.Rates, []taxes.Applied{tt.want}) || got.None != "" || got.BadNumber != tt.bad {
+				t.Fatalf("For = %+v, %v; want %+v, bad number %v", got, err, tt.want, tt.bad)
+			}
+		})
 	}
 }

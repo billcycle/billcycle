@@ -57,7 +57,7 @@ const place = computed<Region | null>(() => {
     return props.region;
   }
   const vat = { id: 0, name: t("taxes.vat"), registration: "", rate: c.rate, next: c.next };
-  return { id: 0, region: "", taxes: [vat], locals: [], in_towns: 0, ...c };
+  return { id: 0, region: "", taxes: [vat], locals: [], in_towns: 0, reverse_charge: false, ...c };
 });
 // The tax being changed, and the form as it starts for it.
 const tax = computed(() => place.value?.taxes.find((x) => x.id === form.tax) ?? null);

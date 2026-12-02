@@ -174,7 +174,7 @@ export interface InvoiceForm {
 // the Taxes page writes it ("6.5"); what it is on; what it comes to; and the number the business collects it under,
 // which the sheet prints under the business's address, "" for none.
 export interface Tax {
-  kind: "state" | "local" | "place" | "rate";
+  kind: "state" | "local" | "place" | "rate" | "reverse";
   region: string;
   town: string;
   name: string;

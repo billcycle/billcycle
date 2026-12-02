@@ -36,7 +36,7 @@ func (h *Handler) putRegion(c *gin.Context) {
 	}
 	p, _ := middlewares.Staff(c)
 	if _, err := h.taxes.EditRegion(c.Request.Context(), p.Actor(), id, taxsvc.RegionEdit{
-		Taxes: charged(req.Taxes), Locals: locals(req.Locals),
+		Taxes: charged(req.Taxes), Locals: locals(req.Locals), ReverseCharge: req.ReverseCharge,
 	}); err != nil {
 		response.Fail(c, err)
 		return

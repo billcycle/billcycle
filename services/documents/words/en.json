@@ -9,6 +9,8 @@
     "for": "For",
     "taxId": "Tax ID {id}",
     "taxNumber": "{name} number {number}",
+    "reverse": "Reverse charge",
+    "reverseNote": "The customer accounts for the {tax}, so none is charged.",
     "description": "Description",
     "qty": "Qty",
     "rate": "Rate",
@@ -38,6 +40,7 @@
       "paypal": "PayPal",
       "bank_account": "bank account"
     },
+    "and": "{first} and {last}",
     "or": "{first} or {last}",
     "feeBoth": "{percent} + {fixed}",
     "byCheck": "Checks to {name}, at the address above.",
@@ -242,6 +245,7 @@
   "taxes": {
     "state": "{state} sales tax",
     "local": "{town} local tax",
+    "reverse": "{name} reverse charge",
     "applied": "{name} {rate}"
   },
   "usStates": {
@@ -587,8 +591,7 @@
     "refundedOnline": "Refunded to {method} on {date}.",
     "refundedHand": "Refunded on {date}.",
     "void": "Void",
-    "voidedNote": "Voided on {date}, so the {amount} left of it is no longer on your account.",
-    "and": "{first} and {last}"
+    "voidedNote": "Voided on {date}, so the {amount} left of it is no longer on your account."
   },
   "quote": {
     "word": "Quote",

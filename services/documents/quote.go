@@ -144,6 +144,9 @@ func (s *quoteSheet) paginate(pp paper) []page {
 		after = append(after, s.message(n))
 	}
 	var notes []note
+	if n, ok := s.reverse(); ok {
+		notes = append(notes, n)
+	}
 	switch s.q.Standing {
 	case models.QuotePending:
 		notes = append(notes, s.approving())
@@ -410,8 +413,8 @@ func (s *quoteSheet) parties() block {
 	body := s.text(400, sizeText, inkText)
 	c := s.q.Customer
 	to := column{line(c.Name, s.text(700, sizeText, inkText))}
-	for _, l := range append(nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email),
-		s.fieldLines(s.q.CustomerFields)...) {
+	for _, l := range append(nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email,
+		s.customerNumber(c.TaxID)), s.fieldLines(s.q.CustomerFields)...) {
 		to = append(to, line(l, body))
 	}
 	boxes := []box{s.labelled(s.w.t("quote.preparedFor"), to)}

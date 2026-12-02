@@ -33,6 +33,7 @@ func (h *Handler) postRegion(c *gin.Context) {
 	p, _ := middlewares.Staff(c)
 	if _, err := h.taxes.AddRegion(c.Request.Context(), p.Actor(), taxsvc.RegionInput{
 		Country: req.Country, Region: req.Region, Taxes: charged(req.Taxes), Locals: locals(req.Locals),
+		ReverseCharge: req.ReverseCharge,
 	}); err != nil {
 		response.Fail(c, err)
 		return

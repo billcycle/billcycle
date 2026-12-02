@@ -43,16 +43,18 @@ type Page struct {
 // they were given; and how many customers pay them, and how many of those are
 // in the towns. A customer archived is not counted. Quotes are the open
 // quotes its taxes are on, which a change names: each shows the rate of the
-// day it was sent until it is sent again.
+// day it was sent until it is sent again. ReverseCharge leaves its taxes to
+// a customer there with a Tax ID.
 type Region struct {
-	ID        uint64
-	Country   string
-	Region    string
-	Taxes     []RegionTax
-	Locals    []models.TaxLocalRate
-	Customers int
-	InTowns   int
-	Quotes    []OpenQuote
+	ID            uint64
+	Country       string
+	Region        string
+	Taxes         []RegionTax
+	Locals        []models.TaxLocalRate
+	ReverseCharge bool
+	Customers     int
+	InTowns       int
+	Quotes        []OpenQuote
 }
 
 // RegionTax is a tax of a place: its rate today, and the next change set for
@@ -150,6 +152,7 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 		if at(t) < 0 {
 			out.Regions = append(out.Regions, Region{
 				ID: t.ID, Country: t.Country, Region: t.Region, Locals: []models.TaxLocalRate{}, Quotes: []OpenQuote{},
+				ReverseCharge: t.ReverseCharge,
 			})
 		}
 		r := &out.Regions[at(t)]

@@ -255,3 +255,43 @@ func TestToday(t *testing.T) {
 		t.Errorf("Today by the real clock = %q: %v", real.Today(), err)
 	}
 }
+
+// A place can leave its taxes to its customers with a Tax ID: each is named, at
+// nothing, with the number the business is registered under. A customer with no
+// Tax ID pays them, and in a place that leaves them to nobody, so does
+// everybody. A state never leaves its sales tax to anybody.
+func TestWhoAccountsForTheTaxesOfAPlace(t *testing.T) {
+	w := newWorld(t, byLocation())
+	for _, in := range []taxes.RegionInput{at("CA", "QC", "GST", "5", "QST", "9.975"), at("US", "VT", "", "6")} {
+		in.ReverseCharge = true
+		w.addRegion(t, in)
+	}
+	w.addRegion(t, at("NO", "", "VAT", "25"))
+	left := func(name string) taxes.Applied {
+		return taxes.Applied{Kind: taxes.KindReverse, Region: "CA-QC", Name: name, Registration: name + "-1"}
+	}
+	for _, tt := range []struct {
+		name  string
+		place taxes.Place
+		want  []taxes.Applied
+	}{
+		{"with a Tax ID", taxes.Place{Country: "CA", Region: "QC", TaxID: "812345678"}, []taxes.Applied{left("GST"), left("QST")}},
+		{"with none", taxes.Place{Country: "CA", Region: "QC"}, []taxes.Applied{
+			{Kind: taxes.KindPlace, Region: "CA-QC", Name: "GST", Rate: 5000, Registration: "GST-1"},
+			{Kind: taxes.KindPlace, Region: "CA-QC", Name: "QST", Rate: 9975, Registration: "QST-1"},
+		}},
+		{"in a place that leaves them to nobody", taxes.Place{Country: "NO", TaxID: "987654321MVA"}, []taxes.Applied{
+			{Kind: taxes.KindPlace, Region: "NO", Name: "VAT", Rate: 25000, Registration: "VAT-1"},
+		}},
+		{"in a state", taxes.Place{Country: "US", Region: "VT", TaxID: "12-3456789"}, []taxes.Applied{
+			{Kind: taxes.KindState, Region: "VT", Rate: 6000},
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := w.svc.For(t.Context(), tt.place, false, today)
+			if err != nil || !reflect.DeepEqual(got.Rates, tt.want) || got.BadNumber {
+				t.Fatalf("For = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
+	}
+}

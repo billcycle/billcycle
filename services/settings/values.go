@@ -298,6 +298,10 @@ type Taxes struct {
 	// EUConsumers is whose rate a customer in another of its countries pays,
 	// one of TaxEUConsumers: the rate of their country, or the business's.
 	EUConsumers string `setting:"tax_eu_consumers"`
+	// EUReverse is the reverse charge: a customer in another of its
+	// countries whose Tax ID is a VAT number of that country is charged no
+	// VAT, as they account for it themselves, and the invoice says so.
+	EUReverse bool `setting:"tax_eu_reverse_charge"`
 }
 
 // EUOurRate is EUConsumers when customers in the European Union's other
@@ -1134,7 +1138,9 @@ func lengths(list []time.Duration) []string {
 // business charges no tax until it says where it collects it. Prices are
 // before tax and tax is rounded on the total, as an American customer
 // expects, each rate's percentage is printed, and an exempt customer's
-// certificate is asked for.
+// certificate is asked for. VAT in the European Union is off; turned on, each
+// customer pays their own country's, but for a business there with a VAT
+// number, which accounts for it itself.
 //
 // In the portal customers may do everything staff may do for them, from
 // paying to cancelling a subscription, and are invited when they are added;
@@ -1186,6 +1192,7 @@ func FromConfig(cfg config.Config) Values {
 			ShowRates:      true,
 			AskCertificate: true,
 			EUConsumers:    "their_rate",
+			EUReverse:      true,
 		},
 		Payments: Payments{
 			OfferCards:        true,
@@ -2225,6 +2232,7 @@ var labels = map[string]string{ //nolint:gosec // the settings' names in words, 
 	"taxes.tax_eu_vat":                  "Whether EU customers are charged VAT",
 	"taxes.tax_eu_number":               "The VAT number",
 	"taxes.tax_eu_consumers":            "The VAT rate EU customers pay",
+	"taxes.tax_eu_reverse_charge":       "The reverse charge for a VAT number",
 	"payments.offer_cards":              "Whether cards are offered",
 	"payments.offer_bank_accounts":      "Whether bank accounts are offered",
 	"payments.card_fee":                 "Whether card payments have a fee",

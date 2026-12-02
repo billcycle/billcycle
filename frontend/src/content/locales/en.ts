@@ -3213,6 +3213,9 @@ export const en = {
     sendTo: "Invoices go to",
     // Under a customer's sales tax on their page: where it comes from.
     taxFromAddressLine: "From the address, on taxable products",
+    taxReversedLine: "They account for it themselves, by their Tax ID",
+    // Under the Tax ID of a customer in the European Union it keeps from the reverse charge.
+    taxIdNotVat: "Not a VAT number of {country}, so VAT is charged.",
     taxOneRateLine: "The business’s rate, on taxable products",
     // A fact with nothing in it.
     nothing: "—",
@@ -3494,6 +3497,7 @@ export const en = {
     taxFromAddressIs: "From the customer’s address: {words}",
     taxOneRateIs: "The business’s rate: {words}",
     taxRatesOf: "The rates of {place}, on taxable products, as {settings} sets them.",
+    taxReversed: "They account for it themselves, by their Tax ID, as {settings} says.",
     taxWorkedOut: "Worked out from the address, as {settings} sets the rates.",
     taxOnceFilled: "Worked out from the address once it is filled in, as {settings} sets the rates.",
     taxOneRateHelp: "Every customer’s taxable products take it, as {settings} sets it.",
@@ -5389,6 +5393,9 @@ export const en = {
       taxId: "Tax ID {id}",
       // The number a tax is collected under, under the business's address: "GST number 123456789 RT0001".
       taxNumber: "{name} number {number}",
+      // The note a document has that leaves a tax to its customer, whose first two words the law asks for.
+      reverse: "Reverse charge",
+      reverseNote: "The customer accounts for the {tax}, so none is charged.",
       description: "Description",
       qty: "Qty",
       rate: "Rate",
@@ -7623,9 +7630,17 @@ export const en = {
     euChanged: "Changed for {countries}",
     euUseStandard: "Use the standard {rate}",
     euReset: "{tax} is back at its standard rate, {rate}.",
+    euReverse: "Business customers",
+    euReverseHelp: "A business with a VAT number accounts for the VAT itself.",
+    euReverseSwitch: "Reverse charge for a VAT number",
+    euReverseMore: "No VAT is charged. The invoice shows both VAT numbers and says the customer accounts for the VAT.",
     euRegionHelp:
       "{country}’s VAT is charged under EU VAT. Name a region that has taxes of its own instead, such as the Canary Islands.",
     vat: "VAT",
+    // A place outside the European Union and the United States that leaves its taxes to a customer with a Tax ID.
+    reverse: "Reverse charge for a Tax ID",
+    reverseHelp:
+      "A customer there with a Tax ID is charged none. The invoice shows it and says they account for the tax themselves.",
     // The countries outside the United States the business collects tax in, each with its taxes by name.
     otherCountries: "Other countries",
     otherCountriesAbout:
@@ -7821,6 +7836,8 @@ export const en = {
       local: "{town} local tax",
       // Another country's tax where several places' are listed: "Quebec QST". Its own customer's documents name it alone.
       place: "{place} {tax}",
+      // One the customer accounts for themselves, and pays none of.
+      reverse: "{tax} reverse charge",
     },
     applied: "{name} {rate}",
     // Why a customer pays no tax, by the reason the server gives.
@@ -10117,6 +10134,7 @@ export const en = {
       taxes: "taxes",
       registration: "registration number",
       locals: "local rates",
+      reverse_charge: "reverse charge",
     },
     // What a change to a product changed: "changed Website care’s price and SKU".
     productFields: {
@@ -10244,6 +10262,7 @@ export const en = {
       tax_eu_vat: "EU VAT",
       tax_eu_number: "VAT number",
       tax_eu_consumers: "VAT rate consumers in other EU countries pay",
+      tax_eu_reverse_charge: "Reverse charge for a VAT number",
       remind_before: "reminder before the due date",
       remind_before_days: "days before the due date for reminders",
       remind_after: "days after the due date for reminders",

@@ -83,6 +83,30 @@ describe("an invoice as the customer reads it", () => {
     expect(what!.text()).toBe("ForWebsite care, December");
   });
 
+  it("says both numbers, and that the customer accounts for the VAT, when it is left to them", () => {
+    const vat = {
+      ...draft.taxes[0]!,
+      kind: "reverse" as const,
+      region: "FR",
+      name: "VAT",
+      rate: "0",
+      amount: 0,
+      registration: "DE123456789",
+    };
+    const w = sheet({
+      invoice: { ...invoice, taxes: [vat] },
+      business: { ...choices.business, tax_number: "DE 123 456 789" },
+      customer: { ...harbor, tax_id: "FR12345678901" },
+    });
+    expect(texts(w, ".bc-sheet-from p")[3]).toBe("VAT number DE123456789");
+    expect(w.get(".bc-sheet-party").text()).toContain("\nVAT number FR12345678901");
+    expect(w.get(".bc-sheet-party").text()).not.toContain("Tax ID");
+    expect(texts(w, ".bc-sheet-notes > div")[0]).toBe(
+      "Reverse chargeThe customer accounts for the VAT, so none is charged.",
+    );
+    expect(w.get(".bc-totals").text()).toContain("VAT reverse charge on $558.00$0.00");
+  });
+
   it("prints each line with its rate and the taxes on the taxable ones, a discount by its percent", () => {
     const w = sheet();
     expect(texts(w, ".bc-lines th")).toEqual(["Description", "Qty", "Rate", "Tax", "Amount"]);

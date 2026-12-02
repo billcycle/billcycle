@@ -95,6 +95,15 @@ func (w words) t(key string, args ...string) string {
 	return s
 }
 
+// and is items as one list, in the catalog's words: "INV-2026-0068 and
+// INV-2026-0071"; one item alone is itself.
+func (w words) and(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return w.t("sheet.and", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
+}
+
 // or is items as one choice among them, in the catalog's words: "card or
 // bank account", "card, PayPal or bank account"; one item alone is itself.
 func (w words) or(items []string) string {
@@ -223,8 +232,12 @@ func (s *Service) TaxName(lang string, x models.InvoiceTax) string {
 
 // tax is a tax by its name and rate, as the sheet prints it under the
 // subtotal: "Vermont sales tax 6%", "Burlington local tax 1%", or the name
-// the business gave a rate of its own.
+// the business gave a rate of its own. One the customer accounts for
+// themselves has no rate to say: "VAT reverse charge".
 func (w words) tax(x models.InvoiceTax) string {
+	if x.Kind == "reverse" {
+		return w.taxName(x)
+	}
 	return w.t("taxes.applied", "name", w.taxName(x), "rate", percent(x.Rate))
 }
 
@@ -235,6 +248,8 @@ func (w words) taxName(x models.InvoiceTax) string {
 		return w.t("taxes.state", "state", w.state(x.Region))
 	case "local":
 		return w.t("taxes.local", "town", x.Town)
+	case "reverse":
+		return w.t("taxes.reverse", "name", x.Name)
 	}
 	return x.Name
 }

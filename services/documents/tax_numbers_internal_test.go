@@ -15,6 +15,7 @@ package documents
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
@@ -81,6 +82,85 @@ func TestTaxNumbers(t *testing.T) {
 			if got := between(creditNotePages(t, n, stamped)[0]); !slices.Equal(got, tt.want) {
 				t.Errorf("the credit note says %q, want %q", got, tt.want)
 			}
+		})
+	}
+}
+
+// A document that leaves a tax to its customer says so: the tax with what it
+// would have been charged on and nothing for it, the business's number and the
+// customer's, each by the tax's name, and that the customer accounts for it.
+func TestReverseCharge(t *testing.T) {
+	left := func(name, number string) models.InvoiceTax {
+		return models.InvoiceTax{Kind: "reverse", Region: "FR", Name: name, Base: 186000, Registration: number}
+	}
+	unused := left("VAT", "DE123456789")
+	unused.Base = 0
+	const says = "so none is charged."
+	for _, tt := range []struct {
+		name  string
+		taxID string
+		taxes []models.InvoiceTax
+		want  []string
+		not   []string
+	}{
+		{
+			"one tax", "FR12345678901", []models.InvoiceTax{left("VAT", "DE123456789")},
+			[]string{
+				"VAT number DE123456789", "VAT number FR12345678901", "Reverse charge",
+				"The customer accounts for the VAT, " + says,
+			},
+			[]string{"Tax ID FR12345678901", "VAT 0%"},
+		},
+		{
+			"two", "812345678", []models.InvoiceTax{left("GST", "GST-1"), left("QST", "")},
+			[]string{"GST number GST-1", "GST number 812345678", "The customer accounts for the GST and QST, " + says},
+			[]string{"QST number"},
+		},
+		{
+			"to a customer with no Tax ID on file since", "", []models.InvoiceTax{left("VAT", "DE123456789")},
+			[]string{"VAT number DE123456789", "Reverse charge"}, []string{"Tax ID "},
+		},
+		{"of a tax on nothing", "FR12345678901", []models.InvoiceTax{unused}, nil, []string{"VAT number", "Reverse charge", says}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			check := func(document string, pages []page, more ...string) {
+				t.Helper()
+				got := strings.Join(saidOn(pages), " ")
+				for _, want := range append(more, tt.want...) {
+					if !strings.Contains(got, want) {
+						t.Errorf("the %s does not say %q: %q", document, want, got)
+					}
+				}
+				for _, not := range tt.not {
+					if strings.Contains(got, not) {
+						t.Errorf("the %s says %q: %q", document, not, got)
+					}
+				}
+			}
+			// The line under the subtotal, on what the tax would have been
+			// charged on, which a credit note leaves out.
+			line := tt.taxes[0].Name + " reverse charge"
+			on := []string{line + " on $1,860.00"}
+			if len(tt.want) == 0 {
+				on = nil
+			}
+			inv := sample(models.InvoiceDue)
+			as := inv.Invoice.SentAs
+			as.Business.TaxNumber, as.Customer.TaxID, inv.Taxes = "", tt.taxID, tt.taxes
+			q, n := quote(), creditNote()
+			q.Business, q.Customer.TaxID, q.Taxes = as.Business, tt.taxID, nil
+			n.Business, n.Customer.TaxID, n.Taxes = as.Business, tt.taxID, nil
+			for _, x := range tt.taxes {
+				q.Taxes = append(q.Taxes, models.QuoteTax{Kind: x.Kind, Name: x.Name, Base: x.Base, Registration: x.Registration})
+				n.Taxes = append(n.Taxes, models.CreditNoteTax{Kind: x.Kind, Name: x.Name, Base: x.Base, Registration: x.Registration})
+			}
+			check("quote", quotePages(t, q, stamped), on...)
+			if len(on) == 0 {
+				on = []string{"Tax ID " + tt.taxID}
+			} else {
+				check("credit note", creditNotePages(t, n, stamped), line)
+			}
+			check("invoice", laidOut(t, inv, stamped), on...)
 		})
 	}
 }

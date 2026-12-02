@@ -365,8 +365,8 @@ func limitOf(inv models.Invoice, apply bool) int64 {
 func (s *Service) ratesOf(ctx context.Context, c models.Customer, amount int64, taxable bool) (
 	[]models.CreditNoteTax, string, error,
 ) {
-	r, err := s.needs.Taxes.For(ctx, taxes.Place{Country: c.Country, Region: c.Region, City: c.City}, c.TaxExempt,
-		s.Today())
+	place := taxes.Place{Country: c.Country, Region: c.Region, City: c.City, TaxID: c.TaxID}
+	r, err := s.needs.Taxes.For(ctx, place, c.TaxExempt, s.Today())
 	if err != nil {
 		return nil, "", fmt.Errorf("find the tax rates: %w", err)
 	}

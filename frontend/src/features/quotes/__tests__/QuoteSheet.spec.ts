@@ -96,6 +96,17 @@ describe("a quote as the customer reads it", () => {
     expect(texts(w, ".bc-sheet-facts dd")).toEqual(["QUO-2026-0093", "Dec 5, 2026", "Jan 4, 2027"]);
   });
 
+  it("says the customer's number, and that they account for the VAT, when it is left to them", () => {
+    const vat = { ...quote.taxes[0]!, kind: "reverse" as const, region: "FR", name: "VAT", rate: "0", amount: 0 };
+    const w = sheet({ taxes: [vat] });
+    expect(texts(w, ".bc-sheet-party")[0]).toBe(
+      "Harbor & Pine Dental\nDana Whitfield\nPortland, ME\nbilling@harborpine.example\nVAT number 47-2918360",
+    );
+    expect(texts(w, ".bc-sheet-notes > div")[0]).toBe(
+      "Reverse chargeThe customer accounts for the VAT, so none is charged.",
+    );
+  });
+
   it("is prepared for the customer's contact, town and email, and says what it is for", () => {
     const w = sheet();
     expect(texts(w, ".bc-sheet-label")).toEqual(["Prepared for", "For"]);

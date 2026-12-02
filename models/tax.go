@@ -41,9 +41,13 @@ type TaxRegion struct {
 	Name string `gorm:"column:name;size:64;not null;default:'';uniqueIndex:idx_tax_regions_tax"`
 	// Registration is the number the business is registered under for it, as
 	// whoever gave it wrote it; empty where none is needed.
-	Registration string    `gorm:"column:registration;size:255;not null"`
-	CreatedAt    time.Time `gorm:"column:created_at;not null"`
-	UpdatedAt    time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	Registration string `gorm:"column:registration;size:255;not null"`
+	// ReverseCharge is whether a customer there with a Tax ID accounts for
+	// the tax themselves, so that they are charged none. It is the place's,
+	// and the same on each of its taxes; a state's is always false.
+	ReverseCharge bool      `gorm:"column:reverse_charge;not null;default:false"`
+	CreatedAt     time.Time `gorm:"column:created_at;not null"`
+	UpdatedAt     time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
 }
 
 // TableName is the tax_regions table.

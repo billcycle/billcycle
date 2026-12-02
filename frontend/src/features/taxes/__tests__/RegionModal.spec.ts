@@ -82,6 +82,7 @@ describe("Add a state or region", () => {
       region: "NY",
       taxes: [{ name: "", rate: "4", registration: "NY-0551" }],
       locals: [{ town: "New York City", rate: "4.5" }],
+      reverse_charge: false,
     });
     expect(w.emitted("saved")).toEqual([[answered, "Added New York.", "Its customers pay its sales tax from today."]]);
   });
@@ -217,6 +218,7 @@ describe("Add a country", () => {
         { name: "QST", rate: "9.975", registration: "" },
       ],
       locals: [],
+      reverse_charge: false,
     });
     expect(w.emitted("saved")).toEqual([[answered, "Added Quebec.", "Its customers pay its tax from today."]]);
   });
@@ -275,6 +277,7 @@ describe("Add a country", () => {
       region: "Canary Islands",
       taxes: [{ name: "IGIC", rate: "7", registration: "" }],
       locals: [],
+      reverse_charge: false,
     });
     expect(w.emitted("saved")![0]![1]).toBe("Added Canary Islands.");
   });
@@ -314,7 +317,7 @@ describe("Edit of a place in another country", () => {
         .findAll("input")
         .map((i) => i.element.disabled),
     ).toEqual([false, true, false]);
-    expect(helps()).toEqual(["A listed tax’s rate changes from a day, with Change."]);
+    expect(helps()[0]).toBe("A listed tax’s rate changes from a day, with Change.");
     expect(win().get("[role=note]").text()).toBe(
       "Invoices issued from today use the taxes as saved. Invoices already sent keep theirs.",
     );
@@ -331,10 +334,35 @@ describe("Edit of a place in another country", () => {
         { name: "TVQ", rate: "9.975", registration: "" },
       ],
       locals: [],
+      reverse_charge: false,
     });
     expect(w.emitted("saved")).toEqual([[answered, "Saved Quebec.", ""]]);
     // The taxes sent are the window's, not the page's.
     expect(quebec.taxes).toHaveLength(2);
+  });
+
+  it("leaves its taxes to a customer with a Tax ID when told to, which no state may", async () => {
+    await open({ ...norway, reverse_charge: true }, { "PUT /admin/taxes/regions/7": answered });
+    const reverse = field("Reverse charge for a Tax ID");
+    expect(reverse.element.checked).toBe(true);
+    expect(under("Reverse charge for a Tax ID")).toBe(
+      "A customer there with a Tax ID is charged none. The invoice shows it and says they account for the tax themselves.",
+    );
+    await reverse.setValue(false);
+    await submit();
+    expect(sent(fetchMock, "PUT /admin/taxes/regions/7")).toMatchObject({ reverse_charge: false });
+    wrapper!.unmount();
+
+    await open(null, { "POST /admin/taxes/regions": () => json(answered, 201) }, abroad, false);
+    await field("Country").setValue("NO");
+    expect(field("Reverse charge for a Tax ID").element.checked).toBe(false);
+    await field("Reverse charge for a Tax ID").setValue(true);
+    await submit();
+    expect(sent(fetchMock, "POST /admin/taxes/regions")).toMatchObject({ country: "NO", reverse_charge: true });
+    wrapper!.unmount();
+
+    await open(vermont);
+    expect(win().text()).not.toContain("Reverse charge");
   });
 
   it("takes a country off, or a region whose country's taxes are charged there then", async () => {
@@ -399,6 +427,7 @@ describe("Edit of a listed state", () => {
         { town: "Brattleboro", rate: "1" },
         { town: "Rutland", rate: "1" },
       ],
+      reverse_charge: false,
     });
     expect(w.emitted("saved")).toEqual([[answered, "Saved Vermont.", ""]]);
     // The towns sent are the window's, not the page's.

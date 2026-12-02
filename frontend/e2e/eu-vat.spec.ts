@@ -5,9 +5,9 @@ import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // VAT in the European Union through the real server: turned on with the business's VAT number, a country's rate changed
-// from New Year's Day, and a customer in another country billed at their own country's rate, under that number. How tax
-// is charged is one setting per install, so the test has a server to itself, with its first Admin, on a port no other
-// test running at once has.
+// from New Year's Day, a customer in another country billed at their own country's rate, under that number, and a
+// business there, which accounts for its VAT itself by its own number. How tax is charged is one setting per install, so
+// the test has a server to itself, with its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -36,13 +36,22 @@ async function open(page: Page, path: string): Promise<void> {
 
 const toast = (page: Page, text: string) => page.locator(".toast").filter({ hasText: text });
 
-// addCustomer adds a customer in a country, whose tax the form says as from while the address is typed.
-async function addCustomer(page: Page, name: string, country: string, city: string, from: string): Promise<void> {
+// addCustomer adds a customer in a country, with a Tax ID when they have one, whose tax the form says as from while the
+// address is typed.
+async function addCustomer(
+  page: Page,
+  name: string,
+  country: string,
+  city: string,
+  from: string,
+  taxId = "",
+): Promise<void> {
   await page.goto(`${server!.address}/admin/customers/new`);
   await page.getByRole("textbox", { name: "Company name" }).fill(name);
   await page.getByRole("textbox", { name: "Email", exact: true }).fill(`office@${name.split(" ")[0]}.example`);
   await page.getByLabel("Country").selectOption(country);
   await page.getByLabel("City").fill(city);
+  await page.getByRole("textbox", { name: "Tax ID" }).fill(taxId);
   await expect(page.locator("label").filter({ hasText: "From the customer’s address" })).toHaveText(
     `From the customer’s address: ${from}`,
   );
@@ -98,4 +107,13 @@ test("staff turn EU VAT on, and a customer in the European Union is billed their
   await expect(sheet).toContainText("VAT number DE123456789");
   await expect(sheet).toContainText("VAT 20% on $1,000.00");
   await expect(sheet).toContainText("$1,200.00");
+
+  // A business there pays none, and its invoice says why, with both numbers.
+  await addCustomer(page, "Imprimerie Duval", "FR", "Rennes", "VAT reverse charge", "FR12345678901");
+  const reversed = await preview(page, "Imprimerie Duval");
+  await expect(reversed).toContainText("VAT number DE123456789");
+  await expect(reversed).toContainText("VAT number FR12345678901");
+  await expect(reversed).toContainText("The customer accounts for the VAT, so none is charged.");
+  await expect(reversed).toContainText("VAT reverse charge on $1,000.00");
+  await expect(reversed.locator(".bc-totals")).toContainText("Total$1,000.00");
 });

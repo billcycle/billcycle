@@ -74,15 +74,15 @@ const facts = computed(() => [
   ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day) })),
 ]);
 
-// Who it is to, a line at a time: their contact, their address, their email, their Tax ID when they have one, and their
-// own fields.
+// Who it is to, a line at a time: their contact, their address, their email, their Tax ID when they have one, by the
+// name of the tax when they account for it themselves, and their own fields.
 const billTo = computed(() => {
   const c = props.customer;
   return [
     c.contact,
     ...customerWords.addressLines(c),
     c.email,
-    c.tax_id ? t("invoices.sheet.taxId", { id: c.tax_id }) : "",
+    words.customerNumber(c.tax_id, inv.value.taxes) || (c.tax_id ? t("invoices.sheet.taxId", { id: c.tax_id }) : ""),
     ...printed(props.customerFields).map((f) => t("customFields.line", { name: f.name, value: fieldWords(f, day) })),
   ].filter(Boolean);
 });
@@ -103,6 +103,7 @@ const rateCell = (l: SheetLine): string =>
 
 // A tax on nothing (no line was taxable) is not printed.
 const taxes = computed(() => inv.value.taxes.filter((x) => x.base !== 0));
+const reverse = computed(() => words.reverseNote(taxes.value));
 
 const voided = computed(() => inv.value.status === "void");
 const paid = computed(() => inv.value.status === "paid");
@@ -242,6 +243,9 @@ const foot = computed(() => {
     </dl>
     <p v-if="inv.note" class="bc-sheet-message">{{ inv.note }}</p>
     <div class="bc-sheet-notes">
+      <div v-if="reverse">
+        <b>{{ t("invoices.sheet.reverse") }}</b>{{ reverse }}
+      </div>
       <div v-if="voided">
         <b>{{ t("invoices.sheet.void") }}</b>{{ t("invoices.sheet.voidNote") }}
       </div>

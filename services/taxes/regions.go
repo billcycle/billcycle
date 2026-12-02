@@ -47,12 +47,14 @@ const (
 
 // RegionInput is a place as Add a state or region sends it: its country, its
 // state or region, empty for the whole country, the taxes charged there, and
-// for a US state the rates its towns add.
+// for a US state the rates its towns add. ReverseCharge leaves the taxes to a
+// customer there with a Tax ID, which a US state's sales tax never is.
 type RegionInput struct {
-	Country string
-	Region  string
-	Taxes   []TaxInput
-	Locals  []LocalInput
+	Country       string
+	Region        string
+	Taxes         []TaxInput
+	Locals        []LocalInput
+	ReverseCharge bool
 }
 
 // TaxInput is a tax of a place: what it is called there (VAT, GST), which a
@@ -68,10 +70,12 @@ type TaxInput struct {
 }
 
 // RegionEdit is a listed place as Edit saves it: all of its taxes, those left
-// out being taken off, and all of a state's towns' rates.
+// out being taken off, all of a state's towns' rates, and whether the taxes are
+// left to a customer with a Tax ID.
 type RegionEdit struct {
-	Taxes  []TaxInput
-	Locals []LocalInput
+	Taxes         []TaxInput
+	Locals        []LocalInput
+	ReverseCharge bool
 }
 
 // LocalInput is a town's rate, as the forms send it.
@@ -80,12 +84,14 @@ type LocalInput struct {
 	Rate string
 }
 
-// taxRow is a tax as it was typed, made fit to keep.
+// taxRow is a tax as it was typed, made fit to keep, with its place's reverse
+// charge.
 type taxRow struct {
 	id           uint64
 	name         string
 	registration string
 	rate         int
+	reverse      bool
 }
 
 // AddRegion lists a place, charged from today at the rates given: from now
@@ -96,7 +102,7 @@ func (s *Service) AddRegion(ctx context.Context, by audit.Actor, in RegionInput)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := taxesOf(country, in.Taxes)
+	rows, err := taxesOf(country, in.Taxes, in.ReverseCharge)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +142,9 @@ func (s *Service) AddRegion(ctx context.Context, by audit.Actor, in RegionInput)
 				charged[i] = map[string]any{"name": r.name, "rate": FormatRate(r.rate)}
 			}
 			details["country"], details["taxes"] = country, charged
+			if in.ReverseCharge {
+				details["reverse_charge"] = true
+			}
 		}
 		return audit.Record(ctx, tx, now, audit.Event{Actor: by, Action: ActionRegionAdded, Details: details})
 	})
@@ -151,7 +160,8 @@ func (s *Service) addTax(ctx context.Context, tx *gorm.DB, country, region strin
 	*models.TaxRegion, error,
 ) {
 	t := &models.TaxRegion{
-		Country: country, Region: region, Name: r.name, Registration: r.registration, CreatedAt: now, UpdatedAt: now,
+		Country: country, Region: region, Name: r.name, Registration: r.registration, ReverseCharge: r.reverse,
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(t).Error; err != nil {
 		if db.IsDuplicateKey(err) {
@@ -167,9 +177,10 @@ func (s *Service) addTax(ctx context.Context, tx *gorm.DB, country, region strin
 }
 
 // EditRegion saves the place that the tax with the ID given is charged in:
-// the names and the numbers of its taxes, those added and taken off, and a
-// state's towns' rates. The trail names what changed, and nothing is written
-// when nothing did. It returns the first of the place's taxes.
+// the names and the numbers of its taxes, those added and taken off, whether
+// they are left to a customer with a Tax ID, and a state's towns' rates. The
+// trail names what changed, and nothing is written when nothing did. It
+// returns the first of the place's taxes.
 func (s *Service) EditRegion(ctx context.Context, by audit.Actor, id uint64, in RegionEdit) (*models.TaxRegion, error) {
 	var first *models.TaxRegion
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -177,7 +188,7 @@ func (s *Service) EditRegion(ctx context.Context, by audit.Actor, id uint64, in 
 		if err != nil {
 			return err
 		}
-		rows, err := taxesOf(place.Country, in.Taxes)
+		rows, err := taxesOf(place.Country, in.Taxes, in.ReverseCharge)
 		if err != nil {
 			return err
 		}
@@ -237,8 +248,12 @@ func (s *Service) EditRegion(ctx context.Context, by audit.Actor, id uint64, in 
 			if renumbered {
 				changed("registration")
 			}
-			if renamed || renumbered {
-				kept.Name, kept.Registration, kept.UpdatedAt = r.name, r.registration, now
+			left := kept.ReverseCharge != r.reverse
+			if left {
+				changed("reverse_charge")
+			}
+			if renamed || renumbered || left {
+				kept.Name, kept.Registration, kept.ReverseCharge, kept.UpdatedAt = r.name, r.registration, r.reverse, now
 				if err := tx.WithContext(db.ExpectDuplicate(ctx)).Save(kept).Error; err != nil {
 					if db.IsDuplicateKey(err) {
 						return apierr.Conflict("Another tax there is still called %s: give that one its new name first.", r.name).
@@ -516,8 +531,9 @@ func placeOf(country, region string) (string, string, error) {
 
 // taxesOf is a place's taxes as they are kept, in the order given, or which
 // is wrong. Each has a name of its own but a state's sales tax, which is the
-// only one a state has: what its towns charge is listed under it.
-func taxesOf(country string, in []TaxInput) ([]taxRow, error) {
+// only one a state has: what its towns charge is listed under it. reverse is
+// whether they are left to a customer with a Tax ID, which a state's is not.
+func taxesOf(country string, in []TaxInput, reverse bool) ([]taxRow, error) {
 	switch {
 	case len(in) == 0:
 		return nil, invalid("taxes", "Give the tax charged there, with its rate.")
@@ -530,7 +546,7 @@ func taxesOf(country string, in []TaxInput) ([]taxRow, error) {
 	seen := map[string]bool{}
 	for i, x := range in {
 		field := fmt.Sprintf("taxes.%d.", i)
-		r := taxRow{id: x.ID, name: strings.Join(strings.Fields(x.Name), " ")}
+		r := taxRow{id: x.ID, name: strings.Join(strings.Fields(x.Name), " "), reverse: reverse && country != "US"}
 		switch {
 		case country == "US":
 			r.name = ""

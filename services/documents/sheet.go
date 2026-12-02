@@ -476,9 +476,42 @@ func (d *doc) taxNumbers() []string {
 		if plain(x.Registration) == plain(own) {
 			own = ""
 		}
-		lines = append(lines, d.w.t("sheet.taxNumber", "name", d.w.taxName(x), "number", x.Registration))
+		lines = append(lines, d.w.t("sheet.taxNumber", "name", x.Name, "number", x.Registration))
 	}
 	return append([]string{d.taxID(own)}, lines...)
+}
+
+// reversed are the names of the taxes the customer accounts for themselves, of
+// those the document has on anything: "VAT".
+func (d *doc) reversed() []string {
+	var names []string
+	for _, x := range d.taxes {
+		if x.Kind == "reverse" && x.Base != 0 {
+			names = append(names, x.Name)
+		}
+	}
+	return names
+}
+
+// customerNumber is the customer's Tax ID by the name of a tax they account for
+// themselves, which a document that leaves it to them has to say, and nothing
+// when it has none: "VAT number FR12345678901".
+func (d *doc) customerNumber(id string) string {
+	names := d.reversed()
+	if len(names) == 0 || id == "" {
+		return ""
+	}
+	return d.w.t("sheet.taxNumber", "name", names[0], "number", id)
+}
+
+// reverse is the note that the customer accounts for a tax, in the words the
+// law asks an invoice that leaves it to them to say.
+func (d *doc) reverse() (note, bool) {
+	names := d.reversed()
+	if len(names) == 0 {
+		return note{}, false
+	}
+	return note{d.w.t("sheet.reverse"), d.w.t("sheet.reverseNote", "tax", d.w.and(names))}, true
 }
 
 // taxID is a tax number as a document prints it, or nothing for none.

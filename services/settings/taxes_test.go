@@ -102,4 +102,7 @@ func TestWhoseVAT(t *testing.T) {
 	if x.By = "one_rate"; x.ChargesEUVAT() {
 		t.Error("EU VAT is charged beside one rate everywhere")
 	}
+	if !defaults().Taxes.EUReverse {
+		t.Error("the reverse charge is off unless it is turned on")
+	}
 }

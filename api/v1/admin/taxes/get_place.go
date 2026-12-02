@@ -25,10 +25,13 @@ import (
 
 // getPlace is what a customer at the place asked about would pay today:
 // country is the two-letter code, region the state as typed (VT or
-// Vermont), and city the town, as the customer form has them.
+// Vermont), city the town, and tax_id their Tax ID, as the customer form has
+// them.
 func (h *Handler) getPlace(c *gin.Context) {
 	country := strings.ToUpper(strings.TrimSpace(c.Query("country")))
-	place := taxsvc.Place{Country: country, Region: utils.Region(country, c.Query("region")), City: c.Query("city")}
+	place := taxsvc.Place{
+		Country: country, Region: utils.Region(country, c.Query("region")), City: c.Query("city"), TaxID: c.Query("tax_id"),
+	}
 	r, err := h.taxes.For(c.Request.Context(), place, false, h.taxes.Today())
 	if err != nil {
 		response.Fail(c, err)

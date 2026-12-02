@@ -152,3 +152,78 @@ func TestVATInTheEUThroughTheAPI(t *testing.T) {
 		}
 	})
 }
+
+// A customer in another country of the Union, by a VAT number of that country,
+// is charged no VAT: the customer form says so as the number is typed, and that
+// one of no country's is mistyped; their page says it, and their quote,
+// invoice and credit note leave the VAT to them. A place outside the Union
+// leaves its taxes so when it is listed to.
+func TestTheReverseChargeThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/taxes", cookie: sam,
+		body: map[string]any{"tax_eu_vat": true, "tax_eu_number": "FR12345678901"}}), http.StatusOK, "")
+
+	place := func(query, want string, bad bool) {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/taxes/place?" + query, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[taxBody](t, rec); got.says() != "location "+want || got.BadNumber != bad {
+			t.Errorf("%s pays %s, bad number %v; want %s, %v", query, got.says(), got.BadNumber, want, bad)
+		}
+	}
+	place("country=DE&tax_id=de+123+456+789", "reverse:DEVAT=0", false)
+	place("country=DE&tax_id=12-3456789", "place:DEVAT=19", true)
+	place("country=FR&tax_id=FR98765432109", "place:FRVAT=20", false)
+
+	norway := map[string]any{
+		"country": "NO", "taxes": []map[string]any{{"name": "VAT", "rate": "25", "registration": "NO 987 654 321 MVA"}}, "reverse_charge": true,
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/taxes/regions", cookie: sam, body: norway})
+	expect(t, rec, http.StatusCreated, "")
+	place("country=NO&tax_id=912345678MVA", "reverse:NOVAT=0", false)
+	listed := decode[taxPageBody](t, rec).Regions
+	last := listed[len(listed)-1]
+	if !last.ReverseCharge || listed[0].ReverseCharge {
+		t.Errorf("the places: %+v, want Norway alone to leave its VAT", listed)
+	}
+	rec = a.do(request{method: http.MethodPut, path: fmt.Sprintf("/api/v1/admin/taxes/regions/%d", last.ID), cookie: sam,
+		body: map[string]any{"taxes": []map[string]any{{"id": last.ID, "name": "VAT"}}}})
+	expect(t, rec, http.StatusOK, "")
+	place("country=NO&tax_id=912345678MVA", "place:NOVAT=25", false)
+
+	a.euCustomer(sam, "Werk Vier", "DE", "Köln", "DE123456789")
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/werk-vier", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Tax taxBody `json:"tax"`
+	}](t, rec).Tax; got.says() != "location reverse:DEVAT=0" || got.BadNumber {
+		t.Errorf("the customer pays %s, bad number %v", got.says(), got.BadNumber)
+	}
+
+	// left fails the test unless a document leaves the VAT on base to them.
+	left := func(what string, got []taxLineBody, base int64) {
+		t.Helper()
+		want := []taxLineBody{{Kind: "reverse", Region: "DE", Name: "VAT", Rate: "0", Base: base, Registration: "FR12345678901"}}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s charges %+v, want %+v", what, got, want)
+		}
+	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/quotes", cookie: sam, body: planBody("werk-vier", a.quoteToday(sam))})
+	expect(t, rec, http.StatusCreated, "")
+	left("the quote", decode[quoteBody](t, rec).Taxes, 111600)
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam, body: redesignBody("werk-vier")})
+	expect(t, rec, http.StatusCreated, "")
+	rec = a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d/send", decode[draftBody](t, rec).ID),
+		cookie: sam, body: sendBody("billing@werk.example")})
+	expect(t, rec, http.StatusOK, "")
+	sent := decode[sentBody](t, rec)
+	left("the invoice", sent.Taxes, 111600)
+	if sent.Total != 219600 {
+		t.Errorf("the invoice comes to %d, want 219600", sent.Total)
+	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/credit-notes", cookie: sam,
+		body: map[string]any{"customer": "werk-vier", "reason": "Down a day", "amount": 10000, "taxable": true}})
+	expect(t, rec, http.StatusCreated, "")
+	left("the credit note", decode[creditNoteBody](t, rec).Taxes, 10000)
+}

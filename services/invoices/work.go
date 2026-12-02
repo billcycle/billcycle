@@ -136,7 +136,8 @@ func (s *Service) work(ctx context.Context, c *models.Customer, issuedOn string,
 	if c == nil {
 		w.None = NoCustomer
 	} else {
-		r, err := s.taxes.For(ctx, taxes.Place{Country: c.Country, Region: c.Region, City: c.City}, c.TaxExempt, issuedOn)
+		place := taxes.Place{Country: c.Country, Region: c.Region, City: c.City, TaxID: c.TaxID}
+		r, err := s.taxes.For(ctx, place, c.TaxExempt, issuedOn)
 		if err != nil {
 			return Worked{}, fmt.Errorf("find the tax rates: %w", err)
 		}

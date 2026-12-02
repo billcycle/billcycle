@@ -7,8 +7,8 @@ import { businessToday, calendarDay } from "@/utils/dates";
 
 // useTaxWords says tax as the pages write it: a state, a province or a country by its name, a rate as a percentage in
 // the interface's language ("6.5%"), each rate a customer pays by its name and rate ("Vermont sales tax 6%",
-// "Burlington local tax 1%", "VAT 20%"), when they pay none, why ("None in New Hampshire"), and what is on file of an
-// exempt customer's certificate.
+// "Burlington local tax 1%", "VAT 20%"), or that they account for it themselves ("VAT reverse charge"), when they pay
+// none, why ("None in New Hampshire"), and what is on file of an exempt customer's certificate.
 export function useTaxWords() {
   const { t, te, locale } = useI18n();
 
@@ -92,6 +92,8 @@ export function useTaxWords() {
         return t("taxes.names.state", { state: state(a.region) });
       case "local":
         return t("taxes.names.local", { town: a.town });
+      case "reverse":
+        return t("taxes.names.reverse", { tax: a.name });
       default:
         return a.name;
     }
@@ -101,15 +103,21 @@ export function useTaxWords() {
   // QST" for the QST of CA-QC.
   function inPlace(a: Pick<Applied, "kind" | "region" | "name">): string {
     const [, countryCode = "", region = ""] = /^([A-Z]{2})(?:-(.*))?$/.exec(a.region) ?? [];
-    return a.kind === "place" ? taxOf(countryCode, region, a.name) : a.name;
+    return a.kind === "place" || a.kind === "reverse" ? taxOf(countryCode, region, a.name) : a.name;
   }
 
-  // applied is a rate by its name and percentage: "Vermont sales tax 6%".
-  const applied = (a: Applied): string => t("taxes.applied", { name: name(a), rate: percent(a.rate) });
+  // applied is a rate by its name and percentage, "Vermont sales tax 6%"; a tax the customer accounts for has no rate to
+  // say: "VAT reverse charge".
+  const applied = (a: Applied): string =>
+    a.kind === "reverse" ? name(a) : t("taxes.applied", { name: name(a), rate: percent(a.rate) });
+
+  // reversed are the taxes given that the customer accounts for themselves, by their names: "VAT", or "" for none.
+  const reversed = (taxes: Pick<Applied, "kind" | "name">[]): string =>
+    few(taxes.filter((x) => x.kind === "reverse").map((x) => x.name));
 
   // words are what a customer pays, each rate joined by a plus, or why they pay none. where is the customer's address,
   // which a "none" that names their place needs.
-  function words(tax: Tax, where: { country: string; region: string }): string {
+  function words(tax: Pick<Tax, "rates" | "none">, where: { country: string; region: string }): string {
     if (tax.rates.length > 0) {
       return tax.rates.map(applied).join(" + ");
     }
@@ -151,6 +159,7 @@ export function useTaxWords() {
     name,
     inPlace,
     applied,
+    reversed,
     words,
     certificate,
   };

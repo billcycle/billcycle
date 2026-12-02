@@ -587,6 +587,12 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a country's taxes left to a customer with a Tax ID",
+      entry(1, "taxes.region_changed", { details: { country: "NO", region: "", fields: ["reverse_charge"] } }),
+      "changed Norway’s reverse charge",
+      "",
+    ],
+    [
       "another country's rate changed",
       entry(1, "taxes.region_rate_changed", {
         details: { country: "CA", region: "QC", name: "QST", before: "9.975", after: "10" },

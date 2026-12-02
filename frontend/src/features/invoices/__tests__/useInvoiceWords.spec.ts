@@ -72,6 +72,21 @@ describe("an invoice's facts in words", () => {
     expect([w.taxLabel("US"), w.taxLabel("NO")]).toEqual(["Sales tax", "Tax"]);
   });
 
+  it("say the customer's number by the tax they account for themselves, and that they do", () => {
+    const w = words();
+    const vat = tax({ kind: "reverse", region: "FR", name: "VAT", rate: "0", registration: "DE123456789" });
+    expect(w.taxName(vat)).toBe("VAT reverse charge");
+    expect(w.taxNumbers("", [vat])).toEqual(["VAT number DE123456789"]);
+    expect(w.customerNumber("FR12345678901", [tax({}), vat])).toBe("VAT number FR12345678901");
+    expect(w.reverseNote([tax({}), vat])).toBe("The customer accounts for the VAT, so none is charged.");
+    // Not on a document with nothing taxable, nor one that charges its taxes, nor by a number they do not have.
+    for (const taxes of [[{ ...vat, base: 0 }], [tax({})]]) {
+      expect(w.customerNumber("FR12345678901", taxes)).toBe("");
+      expect(w.reverseNote(taxes)).toBe("");
+    }
+    expect(w.customerNumber("", [vat])).toBe("");
+  });
+
   it("say why there is no tax, naming the customer's place where the reason does", () => {
     const w = words();
     const maine = { country: "US", region: "ME" };

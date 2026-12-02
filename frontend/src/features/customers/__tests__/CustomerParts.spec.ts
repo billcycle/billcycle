@@ -11,6 +11,7 @@ import CustomerDetails from "@/features/customers/components/CustomerDetails.vue
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
+import type { Applied } from "@/features/taxes/api";
 
 import { entry, harbor, harborAccount, harborListed, juniper, juniperListed, notes } from "./customers";
 
@@ -471,13 +472,13 @@ describe("a customer's details", () => {
         props: { customer, canEdit: false },
         global: { plugins: [makeRouter()] },
       });
-      const at = wrapper.findAll("dt").findIndex((dt) => dt.text() === "Sales tax");
+      const at = wrapper.findAll("dt").findIndex((dt) => ["Sales tax", "Tax"].includes(dt.text()));
       return at < 0 ? "" : wrapper.findAll("dd")[at]!.text();
     };
     const exempt = {
       ...harbor,
       tax_exempt: true,
-      tax: { by: "location" as const, rates: [], none: "exempt" as const },
+      tax: { by: "location" as const, rates: [], none: "exempt" as const, bad_number: false },
     };
     vi.useFakeTimers({ now: new Date(2026, 11, 8, 12) });
     expect(tax({ ...exempt, exemption_certificate: "EX-4410", exemption_expires: "2027-06-30" })).toBe(
@@ -513,10 +514,20 @@ describe("a customer's details", () => {
           by: "one_rate",
           rates: [{ kind: "rate", region: "", town: "", name: "Sales tax", rate: "6" }],
           none: "",
+          bad_number: false,
         },
       }),
     ).toBe("Sales tax 6% The business’s rate, on taxable products");
     expect(tax({ ...harbor, tax: undefined })).toBe("");
+    // A business in the European Union accounts for its VAT itself, by a VAT number of the country it is in.
+    const vat = { kind: "reverse" as const, region: "FR", town: "", name: "VAT", rate: "0" };
+    const french = { ...harbor, country: "FR", region: "", tax_id: "FR12345678901" };
+    const pays = (rates: Applied[], bad_number: boolean) =>
+      tax({ ...french, tax: { by: "location", rates, none: "", bad_number } });
+    expect(pays([vat], false)).toBe("VAT reverse charge They account for it themselves, by their Tax ID");
+    expect(pays([{ ...vat, kind: "place", rate: "20" }], true)).toBe(
+      "VAT 20% Not a VAT number of France, so VAT is charged.",
+    );
   });
 
   it("say when a contact was invited to the portal and has not signed in yet", () => {
