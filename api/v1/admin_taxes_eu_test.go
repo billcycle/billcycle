@@ -156,8 +156,8 @@ func TestVATInTheEUThroughTheAPI(t *testing.T) {
 // A customer in another country of the Union, by a VAT number of that country,
 // is charged no VAT: the customer form says so as the number is typed, and that
 // one of no country's is mistyped; their page says it, and their quote,
-// invoice and credit note leave the VAT to them. A place outside the Union
-// leaves its taxes so when it is listed to.
+// invoice and credit note leave the VAT to them, which Tax collected lists by
+// itself. A place outside the Union leaves its taxes so when it is listed to.
 func TestTheReverseChargeThroughTheAPI(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -222,8 +222,23 @@ func TestTheReverseChargeThroughTheAPI(t *testing.T) {
 	if sent.Total != 219600 {
 		t.Errorf("the invoice comes to %d, want 219600", sent.Total)
 	}
+	paid := checkBody(sent.Total, sent.Number, sent.Total)
+	paid["customer"] = "werk-vier"
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: paid}), http.StatusCreated, "")
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/credit-notes", cookie: sam,
 		body: map[string]any{"customer": "werk-vier", "reason": "Down a day", "amount": 10000, "taxable": true}})
 	expect(t, rec, http.StatusCreated, "")
 	left("the credit note", decode[creditNoteBody](t, rec).Taxes, 10000)
+
+	x := report[taxReportBody](a, sam, "tax")
+	if len(x.Reversed) != 1 {
+		t.Fatalf("left to customers: %+v, want one", x.Reversed)
+	}
+	if r := x.Reversed[0]; r.Slug != "werk-vier" || r.Name != "Werk Vier" || r.TaxID != "DE123456789" || r.Region != "DE" ||
+		r.Tax != "VAT" || r.Invoices != 1 || r.Billed != 101600 {
+		t.Errorf("left to customers: %+v", r)
+	}
+	if x.Collected != 0 || x.Taxable != 0 || x.Sales != 209600 {
+		t.Errorf("collected %d on %d of %d, want none of 209600", x.Collected, x.Taxable, x.Sales)
+	}
 }

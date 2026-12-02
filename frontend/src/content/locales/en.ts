@@ -9046,6 +9046,12 @@ export const en = {
       noneElsewhere: "None",
       // VAT in the European Union: each customer their own country's, or everybody the business's own, "Germany’s, 19%".
       eu: "European Union",
+      // The customers who account for a tax themselves, whose list the European Union asks a business for.
+      reversed: "Reverse charge",
+      reversedSub: "Customers who account for the tax themselves, left out of what was taxable",
+      reversedTax: "Tax",
+      reversedTaxId: "Tax ID",
+      reversedBilled: "Billed before tax",
       euTheirs: "Each country’s VAT",
       euOurs: "{country}’s VAT, {rate}",
       defaultRate: "{rate}, the default",

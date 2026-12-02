@@ -153,6 +153,15 @@ type taxReportBody struct {
 		Country string `json:"country"`
 		Rate    string `json:"rate"`
 	} `json:"eu"`
+	Reversed []struct {
+		Slug     string `json:"slug"`
+		Name     string `json:"name"`
+		TaxID    string `json:"tax_id"`
+		Region   string `json:"region"`
+		Tax      string `json:"tax"`
+		Invoices int    `json:"invoices"`
+		Billed   int64  `json:"billed"`
+	} `json:"reversed"`
 	Regions []struct {
 		Country string `json:"country"`
 		Region  string `json:"region"`

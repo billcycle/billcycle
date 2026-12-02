@@ -234,6 +234,7 @@ export const tax = (more: Partial<Tax> = {}): Tax => ({
   ],
   eu: null,
   named: [],
+  reversed: [],
   exempt: [
     {
       slug: "mapleton-library",

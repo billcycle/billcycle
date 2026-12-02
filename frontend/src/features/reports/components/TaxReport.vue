@@ -12,8 +12,10 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // Tax collected, as drawn: the tax on the invoices paid over the period, less the credit notes' issued in it, from each
 // invoice's own tax lines; what it was on, of all the sales; what is still to collect on the invoices not yet paid; and
 // the customers marked exempt. Then each rate charged, a state's with its registration and its towns' under it, another
-// country's tax by its place and name with its registration, or the one-rate way's named rates; each quarter, by the day the invoices were paid; and how tax is worked out now, as
-// Settings › Taxes sets it, with the exempt customers and what they were billed.
+// country's tax by its place and name with its registration, or the one-rate way's named rates; the customers who
+// account for a tax themselves, when there are any, by their Tax IDs, which are not drawn; each quarter, by the day the
+// invoices were paid; and how tax is worked out now, as Settings › Taxes sets it, with the exempt customers and what
+// they were billed.
 //
 // What is taxed is said as BillCycle taxes it: the lines marked taxable, whatever they are, where the drawing named
 // products against services. A town's rate is its local tax, as Settings › Taxes calls it.
@@ -71,6 +73,9 @@ function where(r: TaxRate): { main: string; sub: string } {
       return { main: r.name, sub: "" };
   }
 }
+
+// left is the tax a customer accounts for themselves, by its place: "Germany VAT".
+const left = (r: Tax["reversed"][number]): string => tax.inPlace({ kind: "reverse", region: r.region, name: r.tax });
 
 const list = (names: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(names);
 
@@ -192,6 +197,40 @@ const certified = computed(() => props.report.exempt.every((e) => e.certificate)
                   <td class="bc-money d-none d-sm-table-cell">{{ say(report.to_collect) }}</td>
                 </tr>
               </tfoot>
+            </table>
+          </div>
+        </div>
+        <div v-if="report.reversed.length > 0" class="card" data-test="reversed">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("reports.tax.reversed") }}</h2>
+              <p class="bc-sub">{{ t("reports.tax.reversedSub") }}</p>
+            </div>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead>
+                <tr>
+                  <th scope="col">{{ t("reports.customer") }}</th>
+                  <th scope="col" class="d-none d-sm-table-cell">{{ t("reports.tax.reversedTax") }}</th>
+                  <th scope="col" class="bc-money d-none d-md-table-cell">{{ t("reports.invoicesHead") }}</th>
+                  <th scope="col" class="bc-money">{{ t("reports.tax.reversedBilled") }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in report.reversed" :key="`${r.slug}-${r.tax_id}-${r.region}-${r.tax}`">
+                  <td>
+                    <RouterLink :to="{ name: 'admin-customer', params: { slug: r.slug } }" class="fw-semibold">{{
+                      r.name
+                    }}</RouterLink>
+                    <span v-if="r.tax_id" class="bc-cell-sub">{{ r.tax_id }}</span>
+                    <span class="bc-cell-sub d-sm-none">{{ left(r) }}</span>
+                  </td>
+                  <td class="d-none d-sm-table-cell">{{ left(r) }}</td>
+                  <td class="bc-money d-none d-md-table-cell">{{ words.count(r.invoices) }}</td>
+                  <td class="bc-money">{{ say(r.billed) }}</td>
+                </tr>
+              </tbody>
             </table>
           </div>
         </div>
