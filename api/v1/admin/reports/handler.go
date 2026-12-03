@@ -237,19 +237,21 @@ func newMethodsResponse(m *reports.Methods) methodsResponse {
 	return out
 }
 
-// taxResponse is the Tax collected tab: the tax collected on the invoices
-// paid in the period, less the credit notes', what it was on, the sales, how
-// many invoices were taxed and paid, and what is still to collect; each
-// rate, each quarter; and how tax is worked out now (by is location or
-// one_rate), with the customers marked exempt.
+// taxResponse is the Tax collected tab: the tax on the invoices that count in
+// the period, by the day they were paid or issued (counts is paid or issued),
+// less the credit notes', what it was on, the sales, how many invoices were
+// taxed and how many counted, and what is still to collect; each rate, each
+// quarter; and how tax is worked out now (by is location or one_rate), with
+// the customers marked exempt.
 type taxResponse struct {
 	ofResponse
 	By        string             `json:"by"`
+	Counts    string             `json:"counts"`
 	Collected int64              `json:"collected"`
 	Taxable   int64              `json:"taxable"`
 	Sales     int64              `json:"sales"`
 	Invoices  int                `json:"invoices"`
-	Paid      int                `json:"paid"`
+	Counted   int                `json:"counted"`
 	ToCollect int64              `json:"to_collect"`
 	Rates     []rateResponse     `json:"rates"`
 	Quarters  []quarterResponse  `json:"quarters"`
@@ -345,8 +347,8 @@ type euResponse struct {
 
 func newTaxResponse(x *reports.Tax) taxResponse {
 	out := taxResponse{
-		ofResponse: newOfResponse(&x.Of), By: x.By, Collected: x.Collected, Taxable: x.Taxable, Sales: x.Sales,
-		Invoices: x.Invoices, Paid: x.Paid, ToCollect: x.ToCollect, Rates: make([]rateResponse, 0, len(x.Rates)),
+		ofResponse: newOfResponse(&x.Of), By: x.By, Counts: x.Counts, Collected: x.Collected, Taxable: x.Taxable, Sales: x.Sales,
+		Invoices: x.Invoices, Counted: x.Counted, ToCollect: x.ToCollect, Rates: make([]rateResponse, 0, len(x.Rates)),
 		Quarters: make([]quarterResponse, 0, len(x.Quarters)), Regions: make([]regionResponse, 0, len(x.Regions)),
 		Named: make([]namedResponse, 0, len(x.Named)), Reversed: make([]reversedResponse, 0, len(x.Reversed)),
 		Exempt: make([]exemptResponse, 0, len(x.Exempt)),

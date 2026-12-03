@@ -280,6 +280,10 @@ type Taxes struct {
 	// ShowRates prints each tax line's rate on documents: "Vermont sales
 	// tax 6%".
 	ShowRates bool `setting:"tax_show_rates"`
+	// Counts is when Reports › Tax collected counts an invoice's tax, one of
+	// TaxCounts: the day it is paid in full, as a business does that reports
+	// tax by the cash it takes in, or the day it is issued, paid or not.
+	Counts string `setting:"tax_counts"`
 	// AskCertificate asks for the certificate's number, and when it runs
 	// out, for a customer marked exempt.
 	AskCertificate bool `setting:"tax_ask_certificate"`
@@ -303,6 +307,9 @@ type Taxes struct {
 	// VAT, as they account for it themselves, and the invoice says so.
 	EUReverse bool `setting:"tax_eu_reverse_charge"`
 }
+
+// TaxCountsIssued is Counts when an invoice's tax counts as it is issued.
+const TaxCountsIssued = "issued"
 
 // EUOurRate is EUConsumers when customers in the European Union's other
 // countries pay the rate of the business's own.
@@ -1015,6 +1022,8 @@ var (
 	TaxPrices = []string{"before_tax", "including_tax"}
 	// TaxRoundings are once on the taxable total, and on each line.
 	TaxRoundings = []string{"total", "line"}
+	// TaxCounts are the day an invoice is paid, and the day it is issued.
+	TaxCounts = []string{"paid", TaxCountsIssued}
 	// TaxEUConsumers are the rate of the customer's country, and of the
 	// business's own.
 	TaxEUConsumers = []string{"their_rate", EUOurRate}
@@ -1062,6 +1071,7 @@ var choices = map[string][]string{
 	"taxes.tax_by":                 TaxBys,
 	"taxes.tax_prices":             TaxPrices,
 	"taxes.tax_rounding":           TaxRoundings,
+	"taxes.tax_counts":             TaxCounts,
 	"taxes.tax_eu_consumers":       TaxEUConsumers,
 	"autopay.charge_on":            ChargeOns,
 	"autopay.email_before_days":    numbers(EmailBeforeDaysOffered),
@@ -1190,6 +1200,7 @@ func FromConfig(cfg config.Config) Values {
 			Prices:         "before_tax",
 			Rounding:       "total",
 			ShowRates:      true,
+			Counts:         "paid",
 			AskCertificate: true,
 			EUConsumers:    "their_rate",
 			EUReverse:      true,
@@ -1297,7 +1308,7 @@ func tidy(v Values) Values {
 	in.PDFName = strings.TrimSpace(in.PDFName)
 
 	tx := &v.Taxes
-	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding, &tx.EUConsumers} {
+	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding, &tx.Counts, &tx.EUConsumers} {
 		*s = strings.ToLower(strings.TrimSpace(*s))
 	}
 	tx.EUNumber = utils.VATNumber(tx.EUNumber)
@@ -1797,7 +1808,8 @@ func checkPattern(name, value string, limit int, other, number string) error {
 
 func checkTaxes(t Taxes) error {
 	for _, c := range []struct{ name, value string }{
-		{"tax_by", t.By}, {"tax_prices", t.Prices}, {"tax_rounding", t.Rounding}, {"tax_eu_consumers", t.EUConsumers},
+		{"tax_by", t.By}, {"tax_prices", t.Prices}, {"tax_rounding", t.Rounding}, {"tax_counts", t.Counts},
+		{"tax_eu_consumers", t.EUConsumers},
 	} {
 		if err := oneOf(SectionTaxes, c.name, c.value); err != nil {
 			return err
@@ -2227,6 +2239,7 @@ var labels = map[string]string{ //nolint:gosec // the settings' names in words, 
 	"taxes.tax_prices":                  "The way prices are given",
 	"taxes.tax_rounding":                "The rounding",
 	"taxes.tax_show_rates":              "Whether documents show each rate",
+	"taxes.tax_counts":                  "The day tax counts",
 	"taxes.tax_ask_certificate":         "Whether exempt customers need a certificate number",
 	"taxes.tax_late_fees":               "Whether late fees are taxed",
 	"taxes.tax_eu_vat":                  "Whether EU customers are charged VAT",

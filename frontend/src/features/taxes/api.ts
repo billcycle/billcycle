@@ -70,7 +70,7 @@ export interface Elsewhere {
 }
 
 // Rate is a named rate of the one-rate way (rateResponse); the default is the one every customer pays. invoices is how
-// many of the invoices paid this year were taxed at it, by its name, as Reports › Tax collected counts them.
+// many of this year's invoices were taxed at it, by its name, as Reports › Tax collected counts them.
 export interface Rate {
   id: number;
   name: string;
@@ -98,7 +98,8 @@ export interface Collected {
 // rate can change from, and countries the codes of the countries a place can be listed in. eu is the European Union, with
 // how many customers are in it, whether they are charged its VAT or not (the taxes.tax_eu_vat setting). collected is the
 // tax collected this year in each currency there is anything to report in, the business's own first, and exempt_invoices
-// how many invoices the exempt customers were sent this year, both as Reports › Tax collected says them.
+// how many invoices the exempt customers were sent this year, both as Reports › Tax collected says them; counts is when
+// an invoice's tax counted in them (the taxes.tax_counts setting).
 export interface TaxPage {
   today: string;
   countries: string[];
@@ -107,6 +108,7 @@ export interface TaxPage {
   elsewhere: Elsewhere;
   rates: Rate[];
   exempt: Exempt[];
+  counts: "paid" | "issued";
   collected: Collected[];
   exempt_invoices: number;
 }

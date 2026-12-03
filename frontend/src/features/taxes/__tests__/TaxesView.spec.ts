@@ -558,10 +558,22 @@ describe("how tax is worked out, and exemptions", () => {
     expect(source(w, "Tax on late fees")).toBe("Default: off");
     const titles = w.findAll(".bc-set h3").map((h) => h.text());
     expect(titles.indexOf("Tax on late fees")).toBe(titles.indexOf("On documents") + 1);
+    // When tax counts is a choice of two days, the day an invoice is paid until it is changed.
+    const counts = row(w, "When tax counts");
+    expect(titles.indexOf("When tax counts")).toBe(titles.indexOf("Tax on late fees") + 1);
+    expect(counts.get("p").text()).toBe(
+      "The day an invoice’s tax goes into Reports › Tax collected. Choose the one your tax returns go by.",
+    );
+    expect(counts.findAll(".form-check").map((c) => [c.get("label").text(), c.get(".form-text").text()])).toEqual([
+      ["When the invoice is paid", "Often called cash accounting."],
+      ["When the invoice is issued", "Paid or not. A void invoice doesn’t count."],
+    ]);
+    expect(counts.get<HTMLInputElement>("input:checked").element.value).toBe("paid");
+    expect(source(w, "When tax counts")).toBe("Default: when paid");
     // The processing fee follows, as drawn: set for each payment provider under Settings › Payments, and taxed by
     // nothing, which is how BillCycle always works.
     const fee = row(w, "The processing fee");
-    expect(titles.indexOf("The processing fee")).toBe(titles.indexOf("Tax on late fees") + 1);
+    expect(titles.indexOf("The processing fee")).toBe(titles.indexOf("When tax counts") + 1);
     expect(fee.get("p").text()).toBe("Set for each payment provider under Payments: not taxed.");
     expect(fee.get("p a").attributes("href")).toBe("/settings/payments");
     const notTaxed = fee.get(":scope fieldset > span");
@@ -646,6 +658,39 @@ describe("saving", () => {
     expect(useToastsStore().items.map((i) => i.message)).toEqual(["Saved."]);
   });
 
+  it("adds the year up again once the day tax counts is saved", async () => {
+    let counts: TaxPage["counts"] = "paid";
+    const w = await open({
+      "GET /admin/taxes": () =>
+        json(page({ counts, collected: [{ currency: "USD", amount: counts === "paid" ? 37610 : 41200 }] })),
+      "PATCH /admin/settings/taxes": () => {
+        counts = "issued";
+        return json({
+          changed: ["tax_counts"],
+          cleared: [],
+          settings: settings({ tax_counts: { value: "issued" } }),
+        });
+      },
+    });
+    const says = (title: string): string | null => row(w, title).get("fieldset").element.textContent;
+    expect(says("Tax collected")).toBe("$376.10 on paid invoices this year");
+    await row(w, "When tax counts").get("input[value=issued]").setValue(true);
+    expect(source(w, "When tax counts")).toBe("Not saved yet · was when paid");
+    // No invoice's tax changes, so the bar says no more; and until it is saved, the year is as it was counted.
+    expect(bar(w)).toBe("1 unsaved change");
+    expect(says("Tax collected")).toBe("$376.10 on paid invoices this year");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/settings/taxes")).toEqual({ tax_counts: "issued" });
+    expect(says("Tax charged")).toBe("$412.00 on invoices issued this year");
+    expect(asked(fetchMock).filter((a) => a === "GET /admin/taxes")).toHaveLength(2);
+    // Nothing else read it again: what else is saved leaves the year as it is.
+    await row(w, "Tax on late fees").get("input").setValue(true);
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === "GET /admin/taxes")).toHaveLength(2);
+  });
+
   it("puts a default back, discards changes, and does nothing with nothing to save", async () => {
     const w = await open();
     await w.get("form").trigger("submit");
@@ -659,6 +704,16 @@ describe("saving", () => {
     await button(w, "Discard").trigger("click");
     expect(row(w, "Tax by").get<HTMLInputElement>("input:checked").element.value).toBe("location");
     expect(row(w, "Ask for the certificate").get<HTMLInputElement>("input").element.checked).toBe(true);
+  });
+
+  it("puts the day tax counts back to its default", async () => {
+    const changed = { at: "2026-12-08T15:00:00Z", by: "Sam Ortiz" };
+    const w = await open({
+      "GET /admin/settings": settings({ tax_counts: { value: "issued", changed } }),
+    });
+    expect(source(w, "When tax counts")).toBe("Changed by Sam Ortiz, Dec 8 · default when paid Reset");
+    await row(w, "When tax counts").get(".src button").trigger("click");
+    expect(row(w, "When tax counts").get<HTMLInputElement>("input:checked").element.value).toBe("paid");
   });
 
   it("marks the setting a refusal names, and says one it has no row for above the bar", async () => {

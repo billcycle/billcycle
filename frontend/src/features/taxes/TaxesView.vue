@@ -34,7 +34,9 @@ import { money } from "@/utils/money";
 // one rate everywhere shows the rates it would charge, and who would start paying tax.
 //
 // Beside the rates and the exempt customers it says what this year's tax came to, as Reports › Tax collected adds it
-// up, so that the two agree.
+// up, so that the two agree. It is read again once the day tax counts is changed, which it is added up by.
+//
+// When tax counts is not drawn: many businesses owe it from the day they issue an invoice, and others once it is paid.
 //
 // Under how tax is worked out, the processing fee's row says, as drawn, where the fee is set, Settings › Payments, for
 // each payment provider, and that it is not taxed. Nothing taxes a fee, as Payments has no setting to tax it, so where
@@ -42,6 +44,7 @@ import { money } from "@/utils/money";
 const BY = ["location", "one_rate"];
 const PRICES = ["before_tax", "including_tax"];
 const ROUNDINGS = ["total", "line"];
+const COUNTS = ["paid", "issued"];
 const CONSUMERS = ["their_rate", "our_rate"];
 // The settings with a row here; a refusal that names another is said above the bar.
 const EU_ROWS = ["tax_eu_vat", "tax_eu_number", "tax_eu_consumers", "tax_eu_reverse_charge"];
@@ -51,6 +54,7 @@ const ROWS = [
   "tax_rounding",
   "tax_show_rates",
   "tax_late_fees",
+  "tax_counts",
   "tax_ask_certificate",
   ...EU_ROWS,
 ];
@@ -83,6 +87,7 @@ const taxBy = choice("tax_by");
 const prices = choice("tax_prices");
 const showRates = flag("tax_show_rates");
 const lateFees = flag("tax_late_fees");
+const counts = choice("tax_counts");
 const askCertificate = flag("tax_ask_certificate");
 const euCharge = flag("tax_eu_vat");
 const euNumber = choice("tax_eu_number");
@@ -97,6 +102,10 @@ const priceOptions = computed(() => [
   { value: "before_tax", label: t("taxes.beforeTax") },
   { value: "including_tax", label: t("taxes.includingTax") },
 ]);
+const countsOptions = computed(() => [
+  { value: "paid", label: t("taxes.countsPaid"), help: t("taxes.countsPaidHelp") },
+  { value: "issued", label: t("taxes.countsIssued"), help: t("taxes.countsIssuedHelp") },
+]);
 const roundingSaid = (r: string): string => (r === "line" ? t("taxes.onEachLine") : t("taxes.onTheTotal"));
 
 // said is a value in words, as the source line says it: "Default: one rate everywhere", "· was before tax".
@@ -109,6 +118,8 @@ function said(name: string, value: Value | null | undefined): string {
       return PRICES.includes(v) ? t(`taxes.said.prices.${v}`) : v;
     case "tax_rounding":
       return ROUNDINGS.includes(v) ? t(`taxes.said.rounding.${v}`) : v;
+    case "tax_counts":
+      return COUNTS.includes(v) ? t(`taxes.said.counts.${v}`) : v;
     case "tax_eu_consumers":
       return CONSUMERS.includes(v) ? t(`taxes.said.consumers.${v}`) : v;
     case "tax_eu_number":
@@ -169,14 +180,17 @@ const rows = computed(() => (byLocation.value ? ROWS : ROWS.filter((name) => !EU
 const unplaced = computed(() => (refused.message && !rows.value.includes(refused.setting) ? refused.message : ""));
 const exemptCount = computed(() => data.value?.exempt.length ?? 0);
 
-// The tax collected this year: in the business's currency, though nothing was collected, and a line for each other
-// currency anything was in, never added to it. Whoever may read the reports is led to the one that adds it up.
+// The tax collected this year, or charged where it counts when an invoice is issued: in the business's currency, though
+// it is nothing, and a line for each other currency anything was in, never added to it. Whoever may read the reports is
+// led to the one that adds it up.
 const collected = computed(() => {
   const [first, ...others] = data.value?.collected ?? [];
+  const by = data.value?.counts ?? "paid";
   const say = (c: Collected): string => money(c.amount, c.currency, locale.value);
   return {
+    title: t(`taxes.collected.${by}`),
     first: first ? say(first) : "",
-    on: ` ${t("taxes.collectedOn")}`,
+    on: ` ${t(`taxes.collectedOn.${by}`)}`,
     others: others.filter((c) => c.amount !== 0).map((c) => t("taxes.collectedPlus", { amount: say(c) })),
   };
 });
@@ -186,8 +200,12 @@ async function submit(): Promise<void> {
   if (!canChange.value || form.busy.value || form.dirty.value.length === 0) {
     return;
   }
+  const recount = form.isDirty("tax_counts");
   if (await form.save()) {
     toasts.success(t("settings.save.saved"));
+    if (recount) {
+      void page.load();
+    }
   }
 }
 
@@ -361,6 +379,20 @@ function saved(answer: TaxPage, message: string, detail: string): void {
               <label class="form-check-label" :for="ids.lateFees">{{ t("taxes.lateFeesSwitch") }}</label>
             </div>
           </SettingRow>
+          <SettingRow
+            v-slot="c"
+            v-bind="row('tax_counts')"
+            :title="t('taxes.whenCounts')"
+            :help="t('taxes.whenCountsHelp')"
+            @reset="form.reset('tax_counts')"
+          >
+            <ChoiceRadios
+              v-model="counts"
+              :options="countsOptions"
+              :labelledby="c.labelledby"
+              :describedby="c.describedby"
+            />
+          </SettingRow>
           <SettingRow :title="t('taxes.fee')">
             <template #help>
               <I18nT keypath="taxes.feeHelp" scope="global">
@@ -415,7 +447,7 @@ function saved(answer: TaxPage, message: string, detail: string): void {
               <label class="form-check-label" :for="ids.ask">{{ t("taxes.askCertificateSwitch") }}</label>
             </div>
           </SettingRow>
-          <SettingRow v-if="collected.first" :title="t('taxes.collected')">
+          <SettingRow v-if="collected.first" :title="collected.title">
             <span class="fw-semibold">{{ collected.first }}</span>{{ collected.on
             }}<template v-if="canSeeReports"
               >{{ " · "

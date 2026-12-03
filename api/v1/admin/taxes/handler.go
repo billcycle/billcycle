@@ -157,7 +157,9 @@ type pageResponse struct {
 	// Collected is the tax collected this year in each currency there is
 	// anything to report in, the business's own first, and ExemptInvoices
 	// how many invoices the exempt customers were sent this year, both as
-	// Reports › Tax collected says them.
+	// Reports › Tax collected says them. Counts is when an invoice's tax
+	// counted in them: paid or issued.
+	Counts         string              `json:"counts"`
 	Collected      []collectedResponse `json:"collected"`
 	ExemptInvoices int                 `json:"exempt_invoices"`
 }
@@ -339,6 +341,7 @@ func newPageResponse(p *taxsvc.Page, y *reports.Year) pageResponse {
 		},
 		Rates:          make([]rateResponse, 0, len(p.Rates)),
 		Exempt:         make([]exemptResponse, 0, len(p.Exempt)),
+		Counts:         y.Counts,
 		Collected:      make([]collectedResponse, 0, len(y.Collected)),
 		ExemptInvoices: y.Exempt,
 	}

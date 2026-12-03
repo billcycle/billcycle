@@ -187,8 +187,10 @@ export function useReportCsv() {
         : x.kind === "local"
           ? t("reports.csv.local", { town: x.town, state: tax.state(x.region) })
           : tax.inPlace(x);
+    // What a figure is called by when tax counts, as the tab says it.
+    const counted = (name: string): string => t(`reports.tax.counted.${r.counts}.${name}`);
     return [
-      [t("reports.tax.collected"), n(r.collected)],
+      [counted("tax"), n(r.collected)],
       [t("reports.tax.taxable"), n(r.taxable)],
       [t("reports.tax.sales"), n(r.sales)],
       [t("reports.tax.toCollect"), n(r.to_collect)],
@@ -201,7 +203,7 @@ export function useReportCsv() {
           t("reports.tax.rate"),
           t("reports.invoicesHead"),
           t("reports.tax.taxableHead"),
-          t("reports.tax.collectedHead"),
+          counted("head"),
           t("reports.tax.toCollect"),
         ],
         r.rates.map((x) => [
@@ -238,13 +240,13 @@ export function useReportCsv() {
         t("reports.tax.byQuarter"),
         [
           t("reports.tax.quarter"),
-          t("reports.tax.invoicesPaid"),
+          counted("invoices"),
           t("reports.tax.sales"),
           t("reports.tax.taxableHead"),
           t("reports.tax.taxHead"),
         ],
         r.quarters.map((q) => [words.quarter(q.quarter), count(q.invoices), n(q.sales), n(q.taxable), n(q.tax)]),
-        [words.whole(span.name), count(r.paid), n(r.sales), n(r.taxable), n(r.collected)],
+        [words.whole(span.name), count(r.counted), n(r.sales), n(r.taxable), n(r.collected)],
       ),
       ...section(
         t("reports.tax.exempt"),

@@ -111,15 +111,17 @@ export interface TaxRate {
   to_collect: number;
 }
 
-// Tax is the tax collected on the invoices paid over the period, less the credit notes' (taxResponse), and how tax
+// Tax is the tax collected on the invoices paid over the period, or charged on those issued over it, as counts says an
+// invoice's tax counts now, less the credit notes' (taxResponse), counted being how many invoices that is; and how tax
 // is worked out now: by is location or one_rate.
 export interface Tax extends Of {
   by: "location" | "one_rate";
+  counts: "paid" | "issued";
   collected: number;
   taxable: number;
   sales: number;
   invoices: number;
-  paid: number;
+  counted: number;
   to_collect: number;
   rates: TaxRate[];
   quarters: { quarter: string; invoices: number; sales: number; taxable: number; tax: number }[];
@@ -134,7 +136,7 @@ export interface Tax extends Of {
   eu: { country: string; rate: string } | null;
   named: { name: string; rate: string; default: boolean }[];
   // The customers who account for a tax themselves (reversedResponse): the tax, of the place whose code region is, the
-  // Tax ID their invoices were under, and what those paid in the period billed that it would have been charged on.
+  // Tax ID their invoices were under, and what those that count in the period billed that it would have been charged on.
   reversed: {
     slug: string;
     name: string;

@@ -1186,6 +1186,7 @@ export function useEntryWords() {
     tax_prices: (prices) => upperFirst(known(`taxes.said.prices.${prices}`, prices)),
     tax_rounding: (rounding) => upperFirst(known(`taxes.said.rounding.${rounding}`, rounding)),
     tax_eu_consumers: (rate) => upperFirst(known(`taxes.said.consumers.${rate}`, rate)),
+    tax_counts: (day) => upperFirst(known(`taxes.said.counts.${day}`, day)),
     smtp_timeout: (value) => lasting(value, (s) => t("mail.seconds", { s }, s === 1 ? 1 : 2)),
     keep_trying: (value) =>
       lasting(value, (s) => (s > 86_400 && s % 86_400 === 0 ? t("mail.days", s / 86_400) : t("mail.hours", s / 3600))),

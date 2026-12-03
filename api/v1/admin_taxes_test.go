@@ -76,6 +76,7 @@ type taxPageBody struct {
 		Certificate string `json:"certificate"`
 		Expires     string `json:"expires"`
 	} `json:"exempt"`
+	Counts    string `json:"counts"`
 	Collected []struct {
 		Currency string `json:"currency"`
 		Amount   int64  `json:"amount"`

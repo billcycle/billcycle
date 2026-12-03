@@ -227,10 +227,10 @@ func TestTax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if x.By != "location" || x.Collected != 12180 || x.Taxable != 181500 || x.Sales != 430500 || x.Invoices != 3 ||
-		x.Paid != 6 || x.ToCollect != 1860 {
-		t.Fatalf("Tax = by %s, collected %d, taxable %d, sales %d, %d of %d invoices, %d to collect",
-			x.By, x.Collected, x.Taxable, x.Sales, x.Invoices, x.Paid, x.ToCollect)
+	if x.By != "location" || x.Counts != "paid" || x.Collected != 12180 || x.Taxable != 181500 || x.Sales != 430500 ||
+		x.Invoices != 3 || x.Counted != 6 || x.ToCollect != 1860 {
+		t.Fatalf("Tax = by %s, %s, collected %d, taxable %d, sales %d, %d of %d invoices, %d to collect",
+			x.By, x.Counts, x.Collected, x.Taxable, x.Sales, x.Invoices, x.Counted, x.ToCollect)
 	}
 	// It is of this year, in the business's currency, as every report is.
 	if x.Today != "2026-12-20" || x.Period.Name != reports.ThisYear || x.Period.From != "2026-01-01" ||
@@ -283,6 +283,56 @@ func TestTax(t *testing.T) {
 	}
 	_, err = w.svc.Tax(t.Context(), "fortnight", "")
 	refused(t, err, "period")
+}
+
+// By the day invoices are issued, the year has the tax of every invoice dated
+// in it but a void one's, paid or not, and a late fee's on the day it was
+// added, whenever its invoice was issued. What is owed is still to collect.
+func TestTaxByTheDayInvoicesAreIssued(t *testing.T) {
+	w := taxWorld(t)
+	w.rules.v.Taxes.Counts = settings.TaxCountsIssued
+	owes := w.customer(t, "Juniper Florist", "USD")
+	old := w.taxed(t, owes, "2025-11-15", 3000, []models.InvoiceTax{state("VT", 6000, 3000, 180)}, lateFee(530))
+	w.fee(t, old, 500, false, models.LateFeeTax{Kind: taxes.KindState, Region: "VT", Rate: 6000, Amount: 30})
+	w.taxed(t, owes, "2026-04-02", 9000, []models.InvoiceTax{state("VT", 6000, 9000, 540)},
+		func(i *models.Invoice) { i.Status = models.InvoiceVoid })
+	x, err := w.svc.Tax(t.Context(), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.Counts != "issued" || x.Collected != 14070 || x.Taxable != 213000 || x.Sales != 463000 || x.Invoices != 5 ||
+		x.Counted != 9 || x.ToCollect != 2070 {
+		t.Errorf("Tax = %s, collected %d, taxable %d, sales %d, %d of %d invoices, %d to collect",
+			x.Counts, x.Collected, x.Taxable, x.Sales, x.Invoices, x.Counted, x.ToCollect)
+	}
+	if got, want := rates(x.Rates), strings.Join([]string{
+		`state VT 6000 "Vermont account 4021-7781": 4 invoices, 193000 taxable, 11580 collected, 870 to collect`,
+		`local VT Burlington 1000 "": 3 invoices, 139000 taxable, 1390 collected, 100 to collect`,
+		`state ME 5500 "Maine registration 1186-0042": 1 invoices, 20000 taxable, 1100 collected, 1100 to collect`,
+	}, "\n"); got != want {
+		t.Errorf("rates =\n%s\nwant\n%s", got, want)
+	}
+	if got, want := fmt.Sprintf("%+v", x.Quarters),
+		"[{Quarter:2026-Q1 Invoices:2 Sales:248000 Taxable:89000 Tax:6230} "+
+			"{Quarter:2026-Q2 Invoices:1 Sales:104000 Taxable:54000 Tax:3240} "+
+			"{Quarter:2026-Q3 Invoices:2 Sales:60000 Taxable:0 Tax:0} "+
+			"{Quarter:2026-Q4 Invoices:4 Sales:51000 Taxable:70000 Tax:4600}]"; got != want {
+		t.Errorf("quarters =\n%s\nwant\n%s", got, want)
+	}
+
+	// Last year has the two invoices dated in it, the paid and the owed.
+	x, err = w.svc.Tax(t.Context(), "last-year", "")
+	if err != nil || x.Collected != 60+180-300 || x.Counted != 2 || x.Invoices != 2 {
+		t.Errorf("last year's = %+v, %v", x, err)
+	}
+
+	// A late fee whose day does not read as one is an error.
+	if err := w.db.Model(&models.LateFee{}).Where("invoice_id = ?", old.ID).Update("added_on", "2026-1-9").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Tax(t.Context(), "", ""); err == nil || !strings.Contains(err.Error(), "read the day an invoice counts") {
+		t.Errorf("a fee added on no day: %v", err)
+	}
 }
 
 // With one rate everywhere, the default rate is listed though nothing was
@@ -403,7 +453,7 @@ func TestTaxThatCannotBeRead(t *testing.T) {
 		want  string
 	}{
 		{"the currencies", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "find the currencies billed in"},
-		{"the invoices paid", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, "find the invoices paid"},
+		{"the invoices paid", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, "find the invoices that count"},
 		{"their tax", testsupport.Fault{Op: testsupport.Row, Table: "invoice_taxes"}, "find the tax lines"},
 		{"their late fees", testsupport.Fault{Op: testsupport.Query, Table: "late_fees"}, "find the late fees"},
 		{"the credit notes", testsupport.Fault{Op: testsupport.Row, Table: "credit_notes"}, "find the credit notes issued"},
@@ -428,7 +478,7 @@ func TestTaxThatCannotBeRead(t *testing.T) {
 
 	// A day that does not read as one is an error that says whose.
 	for _, tt := range []struct{ name, want string }{
-		{"an invoice paid", "read the day an invoice was paid"},
+		{"an invoice paid", "read the day an invoice counts"},
 		{"a credit note", "read the day a credit note is dated"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -462,8 +512,8 @@ func TestTaxYear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprintf("%+v %v %d", y.Collected, y.Rates, y.Exempt); got !=
-		"[{Currency:USD Amount:12380} {Currency:EUR Amount:600}] map[Reduced:1 Sales tax:1] 3" {
+	if got := fmt.Sprintf("%s %+v %v %d", y.Counts, y.Collected, y.Rates, y.Exempt); got !=
+		"paid [{Currency:USD Amount:12380} {Currency:EUR Amount:600}] map[Reduced:1 Sales tax:1] 3" {
 		t.Fatalf("this year = %s", got)
 	}
 	for _, c := range y.Collected {
@@ -481,7 +531,7 @@ func TestTaxYear(t *testing.T) {
 		want  string
 	}{
 		{"the currencies", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, "find the currencies billed in"},
-		{"the invoices paid", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, "find the invoices paid"},
+		{"the invoices paid", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, "find the invoices that count"},
 		{"the exempt", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, "find the exempt customers"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -528,24 +578,41 @@ func TestTaxLeftToCustomers(t *testing.T) {
 		w.taxed(t, amis, "2026-08-01", 4000, left("FR", 4000), under("FR98765432109"))
 		return w
 	}
-	x, err := world(t).svc.Tax(t.Context(), "", "EUR")
-	if err != nil {
-		t.Fatal(err)
+	w := world(t)
+	read := func(want ...string) reports.Tax {
+		t.Helper()
+		x, err := w.svc.Tax(t.Context(), "", "EUR")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range x.Reversed {
+			got = append(got, fmt.Sprintf("%s %s (%s) %s %s: %d invoices, %d", r.Region, r.Name, r.Slug, r.TaxID, r.Tax, r.Invoices, r.Billed))
+		}
+		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Errorf("left to customers:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+		return x
 	}
-	var got []string
-	for _, r := range x.Reversed {
-		got = append(got, fmt.Sprintf("%s %s (%s) %s %s: %d invoices, %d", r.Region, r.Name, r.Slug, r.TaxID, r.Tax, r.Invoices, r.Billed))
-	}
-	if want := []string{
+	x := read(
 		"DE Werk Drei (werk-drei) DE111111111 VAT: 1 invoices, 5000",
 		"DE Werk Drei (werk-drei) DE123456789 VAT: 1 invoices, 8000",
 		"FR Amis du Livre (amis-du-livre) FR98765432109 VAT: 1 invoices, 900",
 		"FR Atelier Bleu (atelier-bleu) FR12345678901 VAT: 2 invoices, 5100",
-	}; strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Errorf("left to customers:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
-	}
-	if len(x.Rates) != 0 || x.Taxable != 0 || x.Invoices != 0 || x.ToCollect != 0 || x.Sales != 24000 || x.Paid != 5 {
+	)
+	if len(x.Rates) != 0 || x.Taxable != 0 || x.Invoices != 0 || x.ToCollect != 0 || x.Sales != 24000 || x.Counted != 5 {
 		t.Errorf("tax = %+v, want none, of 24000 on 5 invoices", x)
+	}
+	// By the day they were issued, the one owed is counted too, and the late
+	// fee by itself, which is no invoice more.
+	w.rules.v.Taxes.Counts = settings.TaxCountsIssued
+	if x = read(
+		"DE Werk Drei (werk-drei) DE111111111 VAT: 1 invoices, 5000",
+		"DE Werk Drei (werk-drei) DE123456789 VAT: 1 invoices, 8000",
+		"FR Amis du Livre (amis-du-livre) FR98765432109 VAT: 2 invoices, 4900",
+		"FR Atelier Bleu (atelier-bleu) FR12345678901 VAT: 1 invoices, 5100",
+	); x.Sales != 28000 || x.Counted != 6 || x.Invoices != 0 {
+		t.Errorf("tax = %+v, want none, of 28000 on 6 invoices", x)
 	}
 
 	for _, tt := range []struct {

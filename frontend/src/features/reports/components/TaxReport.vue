@@ -17,6 +17,9 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // invoices were paid; and how tax is worked out now, as Settings › Taxes sets it, with the exempt customers and what
 // they were billed.
 //
+// Where Settings › Taxes counts tax when an invoice is issued, it is the tax charged on the invoices issued over the
+// period, paid or not, and the page says so in the same places. That is not drawn.
+//
 // What is taxed is said as BillCycle taxes it: the lines marked taxable, whatever they are, where the drawing named
 // products against services. A town's rate is its local tax, as Settings › Taxes calls it.
 const props = defineProps<{ report: Tax }>();
@@ -27,14 +30,17 @@ const tax = useTaxWords();
 const span = computed(() => props.report.period as Span);
 const say = (minor: number): string => words.amount(minor, props.report.currency);
 const byLocation = computed(() => props.report.by === "location");
+// counted is what a figure is called by when tax counts: "Tax collected", or "Tax charged".
+const counted = (name: string): string =>
+  t(`reports.tax.counted.${props.report.counts}.${name}`, { when: words.when(span.value.name) });
 
 const tiles = computed(() => {
   const r = props.report;
   return [
     {
-      label: t("reports.tax.collected"),
+      label: counted("tax"),
       value: say(r.collected),
-      sub: t("reports.tax.collectedSub", { when: words.when(span.value.name) }),
+      sub: counted("on"),
       icon: "percent",
     },
     {
@@ -148,7 +154,7 @@ const certified = computed(() => props.report.exempt.every((e) => e.certificate)
                   <th scope="col" class="bc-money">{{ t("reports.tax.rate") }}</th>
                   <th scope="col" class="bc-money d-none d-md-table-cell">{{ t("reports.invoicesHead") }}</th>
                   <th scope="col" class="bc-money d-none d-lg-table-cell">{{ t("reports.tax.taxableHead") }}</th>
-                  <th scope="col" class="bc-money">{{ t("reports.tax.collectedHead") }}</th>
+                  <th scope="col" class="bc-money">{{ counted("head") }}</th>
                   <th scope="col" class="bc-money d-none d-sm-table-cell">{{ t("reports.tax.toCollect") }}</th>
                 </tr>
               </thead>
@@ -238,7 +244,7 @@ const certified = computed(() => props.report.exempt.every((e) => e.certificate)
           <div class="card-header">
             <div class="min-w-0">
               <h2>{{ t("reports.tax.byQuarter") }}</h2>
-              <p class="bc-sub">{{ t("reports.tax.byQuarterSub") }}</p>
+              <p class="bc-sub">{{ counted("byQuarter") }}</p>
             </div>
           </div>
           <div class="table-responsive">
@@ -246,7 +252,7 @@ const certified = computed(() => props.report.exempt.every((e) => e.certificate)
               <thead>
                 <tr>
                   <th scope="col">{{ t("reports.tax.quarter") }}</th>
-                  <th scope="col" class="bc-money d-none d-sm-table-cell">{{ t("reports.tax.invoicesPaid") }}</th>
+                  <th scope="col" class="bc-money d-none d-sm-table-cell">{{ counted("invoices") }}</th>
                   <th scope="col" class="bc-money d-none d-md-table-cell">{{ t("reports.tax.sales") }}</th>
                   <th scope="col" class="bc-money">{{ t("reports.tax.taxableHead") }}</th>
                   <th scope="col" class="bc-money">{{ t("reports.tax.taxHead") }}</th>
@@ -264,7 +270,7 @@ const certified = computed(() => props.report.exempt.every((e) => e.certificate)
               <tfoot>
                 <tr class="fw-semibold">
                   <td>{{ words.whole(span.name) }}</td>
-                  <td class="bc-money d-none d-sm-table-cell">{{ words.count(report.paid) }}</td>
+                  <td class="bc-money d-none d-sm-table-cell">{{ words.count(report.counted) }}</td>
                   <td class="bc-money d-none d-md-table-cell">{{ say(report.sales) }}</td>
                   <td class="bc-money">{{ say(report.taxable) }}</td>
                   <td class="bc-money">{{ say(report.collected) }}</td>

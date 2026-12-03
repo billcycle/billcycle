@@ -7779,6 +7779,13 @@ export const en = {
     lateFees: "Tax on late fees",
     lateFeesHelp: "Whether tax is worked out on a late fee too.",
     lateFeesSwitch: "Tax late fees",
+    whenCounts: "When tax counts",
+    whenCountsHelp:
+      "The day an invoice’s tax goes into Reports › Tax collected. Choose the one your tax returns go by.",
+    countsPaid: "When the invoice is paid",
+    countsPaidHelp: "Often called cash accounting.",
+    countsIssued: "When the invoice is issued",
+    countsIssuedHelp: "Paid or not. A void invoice doesn’t count.",
     // The processing fee, which Settings › Payments sets for each payment provider, and which nothing taxes: "Set for
     // each payment provider under Payments: not taxed.", Payments opening it.
     fee: "The processing fee",
@@ -7797,9 +7804,9 @@ export const en = {
       "When a customer is marked exempt, staff type its number and when it expires, and can attach a copy.",
     askCertificateSwitch: "Ask for a certificate number",
     // The tax collected this year, as Reports › Tax collected adds it up: "$376.10 on paid invoices this year · Reports",
-    // and a line for each other currency there is any in.
-    collected: "Tax collected",
-    collectedOn: "on paid invoices this year",
+    // and a line for each other currency there is any in; or, where tax counts when an invoice is issued, the tax charged.
+    collected: { paid: "Tax collected", issued: "Tax charged" },
+    collectedOn: { paid: "on paid invoices this year", issued: "on invoices issued this year" },
     collectedPlus: "+ {amount}",
     collectedReports: "Reports",
     collectedFrom: "Added up from the invoices",
@@ -7821,6 +7828,10 @@ export const en = {
       rounding: {
         total: "on the taxable total",
         line: "on each line",
+      },
+      counts: {
+        paid: "when paid",
+        issued: "when issued",
       },
       consumers: {
         their_rate: "their own country’s rate",
@@ -8865,13 +8876,22 @@ export const en = {
       "last-year": "Year",
     },
     // Under the title, each report's own line: "Billed and collected, Jan 1 to Dec 6, 2026"; "What is owed on December
-    // 6, 2026, by how late it is". Tax collected says how tax is worked out: by where the customer is, or at one rate.
+    // 6, 2026, by how late it is". Tax collected says how tax is worked out, by where the customer is or at one rate, and
+    // which invoices count: those paid, or those issued.
     subs: {
       revenue: "Billed and collected, {span}",
       aging: "What is owed on {day}, by how late it is",
       methods: "How customers paid {when}",
-      tax: "Sales tax by where the customer is, on the invoices paid {when}",
-      taxOneRate: "Sales tax at each rate, on the invoices paid {when}",
+      tax: {
+        paid: {
+          location: "Tax by where the customer is, on the invoices paid {when}",
+          one_rate: "Tax at each rate, on the invoices paid {when}",
+        },
+        issued: {
+          location: "Tax by where the customer is, on the invoices issued {when}",
+          one_rate: "Tax at each rate, on the invoices issued {when}",
+        },
+      },
       fees: "The processing fees customers paid, against what each provider kept",
       mrr: "What subscriptions bring in each month, and what changed {when}",
       time: "Hours logged, invoiced and still to invoice",
@@ -9007,8 +9027,24 @@ export const en = {
       seeFees: "See fees collected",
     },
     tax: {
-      collected: "Tax collected",
-      collectedSub: "On invoices paid {when}",
+      // What the figures are called by when an invoice's tax counts, as Settings › Taxes says: collected on the invoices
+      // paid, or charged on those issued.
+      counted: {
+        paid: {
+          tax: "Tax collected",
+          on: "On invoices paid {when}",
+          head: "Collected",
+          byQuarter: "Counted when the invoice was paid",
+          invoices: "Invoices paid",
+        },
+        issued: {
+          tax: "Tax charged",
+          on: "On invoices issued {when}",
+          head: "Charged",
+          byQuarter: "Counted when the invoice was issued",
+          invoices: "Invoices issued",
+        },
+      },
       taxable: "Taxable sales",
       taxableSub: "of {amount} in sales",
       toCollect: "Still to collect",
@@ -9023,15 +9059,12 @@ export const en = {
       rate: "Rate",
       registration: "Registration",
       taxableHead: "Taxable",
-      collectedHead: "Collected",
       // Under a state on a phone, where the column folds away: "$102.30 still to collect".
       stillToCollect: "{amount} still to collect",
       localTax: "Local tax",
       nothing: "No tax was charged, and none is owed.",
       byQuarter: "By quarter",
-      byQuarterSub: "Counted when the invoice was paid",
       quarter: "Quarter",
-      invoicesPaid: "Invoices paid",
       sales: "Sales",
       taxHead: "Tax",
       // How tax is worked out now: each state with its rate and its towns', "6%, plus 1% in 6 towns", each other place
@@ -10264,6 +10297,7 @@ export const en = {
       tax_prices: "way prices are given",
       tax_rounding: "tax rounding",
       tax_show_rates: "rates on documents",
+      tax_counts: "day tax counts",
       tax_ask_certificate: "certificate asked of exempt customers",
       tax_late_fees: "tax on late fees",
       tax_eu_vat: "EU VAT",

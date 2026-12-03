@@ -24,6 +24,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -37,26 +38,32 @@ type Taxes interface {
 
 // Tax is the tax collected over a period, in one currency.
 //
-// Tax counts when it is paid: an invoice's tax is collected once the
-// invoice is paid in full, on the day the last of it came in, and until
-// then it is still to collect, however much of it was paid. A credit note
-// gives back the tax on what it credits, so the tax of each issued in the
-// period, void ones aside, comes off what was collected in it. The tax on a
-// late fee standing on an invoice counts with the invoice's own.
+// An invoice's tax counts when it is paid, or when it is issued, as Settings ›
+// Taxes says (Counts). Paid, it is collected once the invoice is paid in full,
+// on the day the last of it came in, and until then it is still to collect,
+// however much of it was paid; the tax on a late fee standing on it counts
+// with the invoice's own. Issued, it counts on the day the invoice is dated,
+// paid or not, and a late fee's on the day it was added, a void invoice
+// having none. Either way a credit note gives back the tax on what it
+// credits, so the tax of each issued in the period, void ones aside, comes
+// off what was collected in it.
 type Tax struct {
 	Of
 	// By is how Settings › Taxes charges tax now: "location", the rates
 	// where each customer is, or "one_rate", the same everywhere.
 	By string
-	// Collected is the tax of the invoices paid in the period, less the
-	// credit notes'; Taxable is what it was on, and Sales what those
+	// Counts is when an invoice's tax counts now, one of settings.TaxCounts.
+	Counts string
+	// Collected is the tax of the invoices that count in the period, less
+	// the credit notes'; Taxable is what it was on, and Sales what those
 	// invoices billed before tax, less what the credit notes credited.
-	// Invoices is how many of them were taxed, and Paid how many were paid.
+	// Counted is how many invoices there were, and Invoices how many of
+	// them were taxed.
 	Collected int64
 	Taxable   int64
 	Sales     int64
 	Invoices  int
-	Paid      int
+	Counted   int
 	// ToCollect is the tax on the invoices owed now, whenever they are
 	// dated.
 	ToCollect int64
@@ -69,7 +76,8 @@ type Tax struct {
 	// now, is listed likewise.
 	Rates []Rate
 	// Quarters are what each quarter of the period collected, by the day
-	// the invoices were paid and the credit notes issued, the first first.
+	// the invoices counted and the credit notes were issued, the first
+	// first.
 	Quarters []Quarter
 	// Regions and Named are how tax is worked out now, as Settings › Taxes
 	// says: the places listed, with their taxes' rates today and their
@@ -93,7 +101,7 @@ type Tax struct {
 
 // Rate is the tax at one rate, as an invoice's tax lines name it (Kind,
 // Region, Town, Name, as models.InvoiceTax), its rate in thousandths of a
-// percent: how many of the invoices paid in the period were taxed at it,
+// percent: how many of the invoices that count in the period were taxed at it,
 // what it was on, what it collected, and what it is still to collect. A tax
 // of a listed place comes with the registration Settings › Taxes keeps for it,
 // and VAT in the European Union with the number it is all charged under.
@@ -110,8 +118,8 @@ type Rate struct {
 	ToCollect    int64
 }
 
-// Quarter is what the invoices paid in one quarter, as 2006-Q1, and the
-// credit notes issued in it come to: how many invoices were paid, what they
+// Quarter is what the invoices that count in one quarter, as 2006-Q1, and the
+// credit notes issued in it come to: how many invoices there were, what they
 // billed before tax, what of it was taxable, and the tax.
 type Quarter struct {
 	Quarter  string
@@ -160,7 +168,7 @@ type Named struct {
 
 // Reversed is a customer who accounts for a tax themselves, the one that a tax
 // line of their invoices names (Region, and Tax its name), with the Tax ID
-// that the invoices said they were under: how many of those paid in the
+// that the invoices said they were under: how many of those that count in the
 // period left it to them, and what it would have been charged on, less the
 // credit notes issued in the period.
 type Reversed struct {
@@ -201,10 +209,13 @@ type taxLine struct {
 // key is the rate l is at.
 func (l taxLine) key() taxKey { return taxKey{l.Kind, l.Region, l.Town, l.Name, l.Rate} }
 
-// leftTo is a tax an invoice left to its customer, and what it would have been
-// charged on; or what a credit note took off that, which has no invoice.
+// leftTo is a tax left to a customer, and what it would have been charged on:
+// by the invoice named, or by a late fee counted apart from it, which is no
+// invoice more (invoices); or what a credit note of the customer named took
+// off that.
 type leftTo struct {
-	customer, invoice uint64
+	invoice, customer uint64
+	invoices          int
 	region, tax       string
 	base              int64
 }
@@ -271,7 +282,7 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 		return Tax{}, err
 	}
 	out := c.Tax
-	out.Of, out.By = of, s.settings.Current().Taxes.By
+	out.Of, out.By, out.Counts = of, s.settings.Current().Taxes.By, s.settings.Current().Taxes.Counts
 	out.Rates, out.Quarters, out.Regions, out.Named = []Rate{}, []Quarter{}, []Region{}, []Named{}
 	for _, q := range of.Period.Quarters {
 		at := Quarter{Quarter: q}
@@ -375,11 +386,22 @@ const atOnce = 500
 // reversed adds up, by customer, by the Tax ID they were billed under and by
 // tax, what left says was left to them.
 func (s *Service) reversed(ctx context.Context, left []leftTo) ([]Reversed, error) {
-	who, said := map[uint64]models.Customer{}, map[uint64]string{}
+	invoices, who := map[uint64]models.Invoice{}, map[uint64]models.Customer{}
 	for _, l := range left {
-		who[l.customer] = models.Customer{}
 		if l.invoice != 0 {
-			said[l.invoice] = ""
+			invoices[l.invoice] = models.Invoice{}
+			continue
+		}
+		who[l.customer] = models.Customer{}
+	}
+	for ids := range slices.Chunk(slices.Collect(maps.Keys(invoices)), atOnce) {
+		var found []models.Invoice
+		if err := s.db.WithContext(ctx).Select("id", "customer_id", "sent_as").Where("id IN ?", ids).Find(&found).
+			Error; err != nil {
+			return nil, fmt.Errorf("find the Tax IDs the invoices said: %w", err)
+		}
+		for _, i := range found {
+			invoices[i.ID], who[i.CustomerID] = i, models.Customer{}
 		}
 	}
 	for ids := range slices.Chunk(slices.Collect(maps.Keys(who)), atOnce) {
@@ -392,33 +414,26 @@ func (s *Service) reversed(ctx context.Context, left []leftTo) ([]Reversed, erro
 			who[c.ID] = c
 		}
 	}
-	for ids := range slices.Chunk(slices.Collect(maps.Keys(said)), atOnce) {
-		var found []models.Invoice
-		if err := s.db.WithContext(ctx).Select("id", "sent_as").Where("id IN ?", ids).Find(&found).Error; err != nil {
-			return nil, fmt.Errorf("find the Tax IDs the invoices said: %w", err)
-		}
-		for _, i := range found {
-			if i.SentAs != nil {
-				said[i.ID] = i.SentAs.Customer.TaxID
-			}
-		}
-	}
 	type key struct {
 		customer           uint64
 		taxID, region, tax string
 	}
 	by := map[key]*Reversed{}
 	for _, l := range left {
-		c := who[l.customer]
 		// A credit note says the customer's Tax ID as it is now.
-		taxID := cmp.Or(said[l.invoice], c.TaxID)
-		k := key{l.customer, taxID, l.region, l.tax}
+		c, taxID := who[l.customer], ""
+		if i, ok := invoices[l.invoice]; ok {
+			c = who[i.CustomerID]
+			if i.SentAs != nil {
+				taxID = i.SentAs.Customer.TaxID
+			}
+		}
+		taxID = cmp.Or(taxID, c.TaxID)
+		k := key{c.ID, taxID, l.region, l.tax}
 		if by[k] == nil {
 			by[k] = &Reversed{Slug: c.Slug, Name: c.Name, TaxID: taxID, Region: l.region, Tax: l.tax}
 		}
-		if l.invoice != 0 {
-			by[k].Invoices++
-		}
+		by[k].Invoices += l.invoices
 		by[k].Billed += l.base
 	}
 	out := make([]Reversed, 0, len(by))
@@ -431,98 +446,131 @@ func (s *Service) reversed(ctx context.Context, left []leftTo) ([]Reversed, erro
 	return out, nil
 }
 
+// count adds what was billed on day: an invoice (one invoice more), by its ID,
+// for sales before tax, with its own tax lines and the late fees that count
+// with it; or the fees that count by themselves on that day, with none.
+func (s *sums) count(day string, invoice uint64, more int, sales int64, lines []taxLine, fees []models.LateFee) error {
+	on := map[taxKey]*taxLine{}
+	add := func(k taxKey, base, amount int64) {
+		if on[k] == nil {
+			on[k] = &taxLine{}
+		}
+		on[k].Base += base
+		on[k].Amount += amount
+	}
+	for _, l := range lines {
+		add(l.key(), l.Base, l.Amount)
+	}
+	for _, f := range fees {
+		// A fee's own tax is on what it adds before its tax, which is what
+		// it adds to what the invoice billed.
+		net := f.Total - f.Tax
+		sales += net
+		for _, t := range f.Taxes {
+			add(taxKey{t.Kind, t.Region, t.Town, t.Name, t.Rate}, net, t.Amount)
+		}
+	}
+	var taxable, tax int64
+	for k, t := range on {
+		if t.Base == 0 && t.Amount == 0 {
+			continue
+		}
+		if k.Kind == taxes.KindReverse {
+			s.left = append(s.left, leftTo{invoice: invoice, invoices: more, region: k.Region, tax: k.Name, base: t.Base})
+			continue
+		}
+		r := s.rate(k)
+		r.Invoices += more
+		r.Taxable += t.Base
+		r.Collected += t.Amount
+		// A state's rate and its town's are on the same lines, so what was
+		// taxable is what the most was on, not what all were on.
+		taxable = max(taxable, t.Base)
+		tax += t.Amount
+	}
+	q, err := s.quarter(day, "an invoice counts")
+	if err != nil {
+		return err
+	}
+	q.Invoices += more
+	s.Counted += more
+	if taxable != 0 || tax != 0 {
+		s.Invoices += more
+	}
+	q.Sales, q.Taxable, q.Tax = q.Sales+sales, q.Taxable+taxable, q.Tax+tax
+	s.Sales, s.Taxable, s.Collected = s.Sales+sales, s.Taxable+taxable, s.Collected+tax
+	return nil
+}
+
 // collect adds up the tax collected over of's period, in its currency, and
 // the tax still to collect now.
 func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
 	p, cur := of.Period, of.Currency
 	c := &sums{rates: map[taxKey]*Rate{}, quarters: map[string]*Quarter{}}
+	issued := s.settings.Current().Taxes.Counts == settings.TaxCountsIssued
 	// Each use of a selection is a statement of its own, as a chained one
 	// would carry what is added to it into the others.
-	paid := func() *gorm.DB {
-		return s.db.WithContext(ctx).Model(&models.Invoice{}).
-			Where("status = ? AND currency = ? AND paid_on >= ? AND paid_on <= ?", models.InvoicePaid, cur, p.From, p.To)
+	invoices := func(statuses ...string) *gorm.DB {
+		return s.db.WithContext(ctx).Model(&models.Invoice{}).Where("status IN ? AND currency = ?", statuses, cur)
 	}
-	owed := func() *gorm.DB {
-		return s.db.WithContext(ctx).Model(&models.Invoice{}).
-			Where("status = ? AND currency = ?", models.InvoiceDue, cur)
+	billed := func() *gorm.DB { return invoices(models.InvoiceDue, models.InvoicePaid) }
+	counted := func() *gorm.DB {
+		if issued {
+			return billed().Where("issued_on >= ? AND issued_on <= ?", p.From, p.To)
+		}
+		return invoices(models.InvoicePaid).Where("paid_on >= ? AND paid_on <= ?", p.From, p.To)
 	}
+	owed := func() *gorm.DB { return invoices(models.InvoiceDue) }
 	credited := func() *gorm.DB {
 		return s.db.WithContext(ctx).Model(&models.CreditNote{}).
 			Where("status <> ? AND currency = ? AND issued_on >= ? AND issued_on <= ?", models.CreditNoteVoid, cur,
 				p.From, p.To)
 	}
+	on := func(ids *gorm.DB) *gorm.DB { return s.db.WithContext(ctx).Where("invoice_id IN (?)", ids) }
 
-	var invoices []struct {
-		ID         uint64
-		CustomerID uint64
-		PaidOn     string
-		Subtotal   int64
-		Deposit    int64
+	var found []struct {
+		ID       uint64
+		IssuedOn string
+		PaidOn   string
+		Subtotal int64
+		Deposit  int64
 	}
-	if err := paid().Select("id, customer_id, paid_on, subtotal, deposit").Order("id").Scan(&invoices).Error; err != nil {
-		return nil, fmt.Errorf("find the invoices paid: %w", err)
+	if err := counted().Select("id, issued_on, paid_on, subtotal, deposit").Order("id").Scan(&found).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices that count: %w", err)
 	}
-	lines, err := s.taxLines(ctx, &models.InvoiceTax{}, "invoice_id", paid().Select("id"))
+	lines, err := s.taxLines(ctx, &models.InvoiceTax{}, "invoice_id", counted().Select("id"))
 	if err != nil {
 		return nil, err
 	}
-	fees, err := s.lateFees(ctx, paid().Select("id"))
+	// A late fee counts with its invoice once that is paid; by the day it was
+	// issued, it is billed later than its invoice, maybe in another period.
+	standing := on(counted().Select("id"))
+	if issued {
+		standing = on(billed().Select("id")).Where("added_on >= ? AND added_on <= ?", p.From, p.To)
+	}
+	fees, err := lateFees(standing)
 	if err != nil {
 		return nil, err
 	}
-	for _, i := range invoices {
-		on := map[taxKey]*taxLine{}
-		add := func(k taxKey, base, amount int64) {
-			if on[k] == nil {
-				on[k] = &taxLine{}
-			}
-			on[k].Base += base
-			on[k].Amount += amount
-		}
-		for _, l := range lines[i.ID] {
-			add(l.key(), l.Base, l.Amount)
+	for _, i := range found {
+		day, with := i.PaidOn, fees[i.ID]
+		if issued {
+			day, with = i.IssuedOn, nil
 		}
 		// What a deposit billed before is taken off, as it was billed with
 		// no tax, and the tax on all of the work comes with the rest.
-		sales := i.Subtotal - i.Deposit
-		for _, f := range fees[i.ID] {
-			// A fee's own tax is on what it adds before its tax, which is
-			// what it adds to what the invoice billed.
-			net := f.Total - f.Tax
-			sales += net
-			for _, t := range f.Taxes {
-				add(taxKey{t.Kind, t.Region, t.Town, t.Name, t.Rate}, net, t.Amount)
-			}
-		}
-		var taxable, tax int64
-		for k, t := range on {
-			if t.Base == 0 && t.Amount == 0 {
-				continue
-			}
-			if k.Kind == taxes.KindReverse {
-				c.left = append(c.left, leftTo{i.CustomerID, i.ID, k.Region, k.Name, t.Base})
-				continue
-			}
-			r := c.rate(k)
-			r.Invoices++
-			r.Taxable += t.Base
-			r.Collected += t.Amount
-			// A state's rate and its town's are on the same lines, so what
-			// was taxable is what the most was on, not what all were on.
-			taxable = max(taxable, t.Base)
-			tax += t.Amount
-		}
-		q, err := c.quarter(i.PaidOn, "an invoice was paid")
-		if err != nil {
+		if err := c.count(day, i.ID, 1, i.Subtotal-i.Deposit, lines[i.ID], with); err != nil {
 			return nil, err
 		}
-		q.Invoices++
-		c.Paid++
-		if taxable != 0 || tax != 0 {
-			c.Invoices++
+	}
+	if issued {
+		for id, added := range fees {
+			for _, f := range added {
+				if err := c.count(f.AddedOn, id, 0, 0, nil, []models.LateFee{f}); err != nil {
+					return nil, err
+				}
+			}
 		}
-		q.Sales, q.Taxable, q.Tax = q.Sales+sales, q.Taxable+taxable, q.Tax+tax
-		c.Sales, c.Taxable, c.Collected = c.Sales+sales, c.Taxable+taxable, c.Collected+tax
 	}
 
 	var notes []struct {
@@ -542,7 +590,7 @@ func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
 		var taxable, tax int64
 		for _, l := range noteLines[n.ID] {
 			if l.Kind == taxes.KindReverse {
-				c.left = append(c.left, leftTo{n.CustomerID, 0, l.Region, l.Name, -l.Base})
+				c.left = append(c.left, leftTo{customer: n.CustomerID, region: l.Region, tax: l.Name, base: -l.Base})
 				continue
 			}
 			r := c.rate(l.key())
@@ -563,7 +611,7 @@ func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
 	if err != nil {
 		return nil, err
 	}
-	owingFees, err := s.lateFees(ctx, owed().Select("id"))
+	owingFees, err := lateFees(on(owed().Select("id")))
 	if err != nil {
 		return nil, err
 	}
@@ -604,12 +652,11 @@ func (s *Service) taxLines(ctx context.Context, model any, column string, ids *g
 	return out, nil
 }
 
-// lateFees are the late fees standing on the invoices whose IDs ids
-// selects, by invoice.
-func (s *Service) lateFees(ctx context.Context, ids *gorm.DB) (map[uint64][]models.LateFee, error) {
+// lateFees are the late fees standing, of those of selects, by invoice.
+func lateFees(of *gorm.DB) (map[uint64][]models.LateFee, error) {
 	var fees []models.LateFee
-	if err := s.db.WithContext(ctx).Where("removed_at IS NULL AND invoice_id IN (?)", ids).
-		Select("id", "invoice_id", "tax", "taxes", "total").Order("id").Find(&fees).Error; err != nil {
+	if err := of.Where("removed_at IS NULL").Select("id", "invoice_id", "added_on", "tax", "taxes", "total").
+		Order("id").Find(&fees).Error; err != nil {
 		return nil, fmt.Errorf("find the late fees: %w", err)
 	}
 	out := map[uint64][]models.LateFee{}
@@ -649,11 +696,14 @@ func (s *Service) exempt(ctx context.Context, of Of) ([]Exempt, error) {
 // every currency, for Settings › Taxes to say beside its rates and its
 // exemptions.
 type Year struct {
+	// Counts is when an invoice's tax counted for these figures, one of
+	// settings.TaxCounts.
+	Counts string
 	// Collected is what was collected in each currency there is anything
 	// to report in, the business's own first though it is nothing.
 	Collected []Collected
-	// Rates is how many of the invoices paid this year were taxed at each
-	// named rate, by its name.
+	// Rates is how many of the invoices that count this year were taxed at
+	// each named rate, by its name.
 	Rates map[string]int
 	// Exempt is how many invoices the customers marked exempt were sent
 	// this year.
@@ -675,7 +725,10 @@ func (s *Service) TaxYear(ctx context.Context) (Year, error) {
 	if err != nil {
 		return Year{}, err
 	}
-	out := Year{Collected: make([]Collected, 0, len(of.Currencies)), Rates: map[string]int{}}
+	out := Year{
+		Counts: s.settings.Current().Taxes.Counts, Collected: make([]Collected, 0, len(of.Currencies)),
+		Rates: map[string]int{},
+	}
 	for _, currency := range of.Currencies {
 		of.Currency = currency
 		c, err := s.collect(ctx, of)

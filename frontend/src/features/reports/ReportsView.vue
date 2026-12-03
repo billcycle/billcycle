@@ -101,9 +101,7 @@ const sub = computed(() => {
     case "methods":
       return t("reports.subs.methods", { when: words.when(s.answer.period!.name) });
     case "tax":
-      return s.answer.by === "location"
-        ? t("reports.subs.tax", { when: words.when(s.answer.period!.name) })
-        : t("reports.subs.taxOneRate", { when: words.when(s.answer.period!.name) });
+      return t(`reports.subs.tax.${s.answer.counts}.${s.answer.by}`, { when: words.when(s.answer.period!.name) });
     case "fees":
       return t("reports.subs.fees");
     default:
