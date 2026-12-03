@@ -14,9 +14,11 @@
 package v1_test
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,9 +33,10 @@ import (
 const stripeURL = "https://billing.example.com"
 
 // fakeStripe is Stripe for the keys below: it says whose account they are,
-// and that its webhook endpoint sends everything to this server. Any other
-// secret key is refused. It counts what it is asked, and runs the hook, once
-// one is stored, as it is asked.
+// that its webhook endpoint sends everything to this server, and that Apple
+// Pay and Google Pay are on at its address. Any other secret key is refused.
+// It counts what it is asked, and runs the hook, once one is stored, as it is
+// asked. The address itself answers nothing.
 func fakeStripe(t *testing.T) (connect.Options, *atomic.Int32, *atomic.Pointer[func()]) {
 	t.Helper()
 	var asked atomic.Int32
@@ -55,12 +58,29 @@ func fakeStripe(t *testing.T) (connect.Options, *atomic.Int32, *atomic.Pointer[f
 		case "/v1/webhook_endpoints":
 			_, _ = io.WriteString(w, `{"object":"list","has_more":false,"data":[{"id":"we_1","object":"webhook_endpoint",`+
 				`"url":"`+stripeURL+`/api/v1/webhooks/stripe","status":"enabled","enabled_events":["*"]}]}`)
+		case "/v1/payment_method_domains":
+			_, _ = io.WriteString(w, `{"object":"list","has_more":false,"data":[{"id":"pmd_1","object":"payment_method_domain",`+
+				`"domain_name":"billing.example.com","enabled":true,"apple_pay":{"status":"active"},"google_pay":{"status":"active"}}]}`)
 		default:
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return connect.Options{Stripe: stripe.Options{URL: srv.URL, HTTPClient: srv.Client()}}, &asked, &hook
+	return connect.Options{
+		Stripe: stripe.Options{URL: srv.URL, HTTPClient: srv.Client()}, Site: &http.Client{Transport: unreachable{}},
+	}, &asked, &hook
+}
+
+// unreachable is a network with nothing on it.
+type unreachable struct{}
+
+func (unreachable) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("no route to host")
+}
+
+type walletsBody struct {
+	Domain  string `json:"domain"`
+	Problem string `json:"problem"`
 }
 
 type stripeCheckBody struct {
@@ -69,7 +89,8 @@ type stripeCheckBody struct {
 		Name string `json:"name"`
 		Live bool   `json:"live"`
 	} `json:"account"`
-	Problems []string `json:"problems"`
+	Problems []string     `json:"problems"`
+	Wallets  *walletsBody `json:"wallets"`
 }
 
 // An Admin connects Stripe: the keys are checked with Stripe, then saved with
@@ -110,7 +131,7 @@ func TestConnectingStripe(t *testing.T) {
 	rec = a.do(request{method: http.MethodPost, path: checks, cookie: sam, body: keys})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[stripeCheckBody](t, rec); got.Account.ID != "acct_1P7Qx2" || got.Account.Name != "Fjord Works LLC" ||
-		got.Account.Live || got.Problems == nil || len(got.Problems) != 0 {
+		got.Account.Live || got.Problems == nil || len(got.Problems) != 0 || got.Wallets != nil {
 		t.Fatalf("checked: %s", rec.Body)
 	}
 	refusals := []struct {
@@ -191,7 +212,26 @@ func TestConnectingStripe(t *testing.T) {
 	}](t, rec); got.Changed == nil || len(got.Changed) != 0 || asked.Load() != before {
 		t.Fatalf("saved again: %s, after %d more requests", rec.Body, asked.Load()-before)
 	}
-	expect(t, a.do(request{method: http.MethodPost, path: checks, cookie: sam, body: map[string]any{}}), http.StatusOK, "")
+	wallets := func(want *walletsBody) {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: pat})
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[struct {
+			Stripe struct {
+				Wallets *walletsBody `json:"wallets"`
+			} `json:"stripe"`
+		}](t, rec).Stripe.Wallets; !reflect.DeepEqual(got, want) {
+			t.Fatalf("the page says %+v of Apple Pay and Google Pay, want %+v", got, want)
+		}
+	}
+	wallets(nil)
+	rec = a.do(request{method: http.MethodPost, path: checks, cookie: sam, body: map[string]any{}})
+	expect(t, rec, http.StatusOK, "")
+	on := &walletsBody{Domain: "billing.example.com"}
+	if got := decode[stripeCheckBody](t, rec).Wallets; !reflect.DeepEqual(got, on) {
+		t.Fatalf("Check connection says %+v of Apple Pay and Google Pay", got)
+	}
+	wallets(on)
 
 	// What cannot be right is refused before Stripe is asked.
 	formats := []struct {

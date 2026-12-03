@@ -47,7 +47,12 @@ const settings: Settings = {
   health: { mail: "ok" },
   debug_ends_at: "2026-12-26T18:00:00Z",
   in_use: { currencies: { USD: 40 }, languages: { en: 40 }, terms: { "30": 40 } },
-  stripe: { webhook_url: "https://billing.example.com/webhooks/stripe", events: [], last_event_at: null },
+  stripe: {
+    webhook_url: "https://billing.example.com/webhooks/stripe",
+    events: [],
+    last_event_at: null,
+    wallets: null,
+  },
   paypal: {
     webhook_url: "https://billing.example.com/webhooks/paypal",
     events: [],

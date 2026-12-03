@@ -785,6 +785,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { mailer.Run(workCtx) })
 	workers.Go(func() { domainCheck.Run(workCtx) })
 	workers.Go(func() { bounced.Run(workCtx) })
+	workers.Go(func() { providerKeys.Run(workCtx) })
 	workers.Go(func() { invoiceService.RunScheduled(workCtx) })
 	workers.Go(func() { invoiceService.RunReminders(workCtx) })
 	workers.Go(func() { paymentService.RunEvents(workCtx) })

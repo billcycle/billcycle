@@ -1184,8 +1184,9 @@ Before the first invoice goes out:
      refund, and a dispute, which one of Stripe's test cards makes.
      Stripe's documentation leaves some of what a restricted key needs
      open. Going by it, the key needs PaymentIntents, SetupIntents,
-     PaymentMethods, Customers and Charges, each Write (refunds come under
-     Charges), and Events, Disputes, Balance and Webhook Endpoints, each
+     PaymentMethods, Customers, Charges and Payment Method Domains, each
+     Write (refunds come under Charges, and the last is for Apple Pay and
+     Google Pay), and Events, Disputes, Balance and Webhook Endpoints, each
      Read. Stripe refuses a request the key may not make, saying which
      permission it lacks, and BillCycle's log keeps what Stripe said.
    - **PayPal:** paste the client ID and secret of a REST app from

@@ -2464,7 +2464,7 @@ export const en = {
     answered: "{name}, {mode} mode",
     answeredRestricted: "A restricted key, {mode} mode",
     secretHelp:
-      "The secret key, or a restricted key with permissions you have tried in test mode: PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read. It is sealed when saved, and never shown again.",
+      "The secret key, or a restricted key with permissions you have tried in test mode: PaymentIntents, SetupIntents, PaymentMethods, Customers, Charges and Payment Method Domains, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read. It is sealed when saved, and never shown again.",
     secretSaved: "Saved and sealed. Type another to replace it.",
     fee: "Card processing fee",
     feeHelp: "Added to each card payment. A bank account has no fee. 0 for none.",
@@ -7879,6 +7879,8 @@ export const en = {
     cardsHelp:
       "Visa, Mastercard, American Express and Discover, and Apple Pay and Google Pay where the device has them.",
     offerCards: "Offer cards",
+    // Under the switch, once Stripe offers both at the address customers pay at; what stands in the way is the server's.
+    walletsOn: "Apple Pay and Google Pay are on for {domain}.",
     banks: "US bank accounts (ACH)",
     banksHelp:
       "Cheaper than cards, and slower: a payment takes about four business days to clear, and the invoice shows it as clearing until then. No fee.",
@@ -7978,7 +7980,7 @@ export const en = {
     secret: "Secret key",
     secretPlaceholder: "sk_live_… or rk_live_…",
     secretHelp:
-      "The secret key, or a restricted key with permissions you have tried in test mode: PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
+      "The secret key, or a restricted key with permissions you have tried in test mode: PaymentIntents, SetupIntents, PaymentMethods, Customers, Charges and Payment Method Domains, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
     secretRowHelp: "Never shown again once saved. Replacing it asks you to sign in again.",
     checkWith: "Check with Stripe",
     testKeys: "Use test keys first",
@@ -8016,7 +8018,7 @@ export const en = {
     recentNote: "Changing a key needs a sign-in in the last {length}, so you may be asked for your password first.",
     newSecret: "New secret key",
     newSecretHelp:
-      "A restricted key needs PaymentIntents, SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
+      "A restricted key needs PaymentIntents, SetupIntents, PaymentMethods, Customers, Charges and Payment Method Domains, each Write, and Events, Disputes, Balance and Webhook Endpoints, each Read.",
     newSigning: "New signing secret",
     saveKey: "Save key",
     saveSecret: "Save secret",
