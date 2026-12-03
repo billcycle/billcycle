@@ -376,7 +376,7 @@ async function test(): Promise<void> {
 </script>
 
 <template>
-  <SettingsPage :title="t('settings.templates')" :health="settings ? settings.health : null">
+  <SettingsPage :title="t('settings.templates')" :health="settings ? settings.health : null" wide>
     <template #sub>
       <RouterLink :to="{ name: 'admin-settings-templates' }">{{ t("emailTemplates.allTemplates") }}</RouterLink>
       · {{ name }}<template v-if="edited"> · {{ edited }}</template>
