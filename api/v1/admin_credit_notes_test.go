@@ -47,13 +47,10 @@ type creditNoteBody struct {
 	} `json:"applied"`
 	Taxable  bool `json:"taxable"`
 	TaxTotal int64
-	Taxes    []struct {
-		Rate   string `json:"rate"`
-		Amount int64  `json:"amount"`
-	} `json:"taxes"`
-	Invoice  string  `json:"invoice"`
-	IssuedBy string  `json:"issued_by"`
-	UseOn    *string `json:"use_on"`
+	Taxes    []taxLineBody `json:"taxes"`
+	Invoice  string        `json:"invoice"`
+	IssuedBy string        `json:"issued_by"`
+	UseOn    *string       `json:"use_on"`
 	History  []struct {
 		ActorName string          `json:"actor_name"`
 		Action    string          `json:"action"`

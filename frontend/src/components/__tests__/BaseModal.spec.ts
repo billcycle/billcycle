@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import BaseModal from "@/components/BaseModal.vue";
 
@@ -121,10 +121,11 @@ describe("a window", () => {
     await w.setProps({ open: true });
     w.unmount();
     wrapper = null;
-    await settled();
-    expect(win()).toBeNull();
-    expect(document.body.querySelector(".modal-backdrop")).toBeNull();
-    expect(document.body.classList.contains("modal-open")).toBe(false);
+    await vi.waitFor(() => {
+      expect(win()).toBeNull();
+      expect(document.body.querySelector(".modal-backdrop")).toBeNull();
+      expect(document.body.classList.contains("modal-open")).toBe(false);
+    });
   });
 
   it("says through open that it has closed when its own close button closes it, and opens again through open", async () => {

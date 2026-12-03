@@ -163,8 +163,7 @@ async function business(): Promise<{ today: string; overdue: string }> {
     data: {
       country: "US",
       region: "VT",
-      rate: "6",
-      registration: "SUT-0042871",
+      taxes: [{ rate: "6", registration: "SUT-0042871" }],
       locals: [{ town: "Burlington", rate: "1" }],
     },
   });

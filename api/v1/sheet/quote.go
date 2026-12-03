@@ -19,7 +19,6 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	qsvc "github.com/billcycle/billcycle/services/quotes"
-	"github.com/billcycle/billcycle/services/taxes"
 )
 
 // QuoteLine is a quote's line as it was saved, as an invoice's is, and
@@ -51,10 +50,7 @@ func QuoteLines(lines []models.QuoteLine, products map[uint64]string) []QuoteLin
 func QuoteTaxes(ts []models.QuoteTax) []Tax {
 	out := make([]Tax, 0, len(ts))
 	for _, x := range ts {
-		out = append(out, Tax{
-			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
-			Amount: x.Amount,
-		})
+		out = append(out, newTax(x.Invoiced()))
 	}
 	return out
 }

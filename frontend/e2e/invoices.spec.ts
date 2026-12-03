@@ -54,7 +54,7 @@ async function ready(customer: string, product: string, sku: string): Promise<st
   for (const r of listed.regions.filter((r) => r.region === code)) {
     expect((await api.delete(`/api/v1/admin/taxes/regions/${r.id}`)).status()).toBe(200);
   }
-  const region = { country: "US", region: code, rate, registration: "", locals: [] };
+  const region = { country: "US", region: code, taxes: [{ rate }], locals: [] };
   expect((await api.post("/api/v1/admin/taxes/regions", { data: region })).status()).toBe(201);
   const made = await api.post("/api/v1/admin/products", {
     data: { name: product, sku, kind: "product", unit: "", price: 62_000, taxable: true, description: "" },

@@ -25,13 +25,14 @@ import (
 )
 
 type taxLineBody struct {
-	Kind   string `json:"kind"`
-	Region string `json:"region"`
-	Town   string `json:"town"`
-	Name   string `json:"name"`
-	Rate   string `json:"rate"`
-	Base   int64  `json:"base"`
-	Amount int64  `json:"amount"`
+	Kind         string `json:"kind"`
+	Region       string `json:"region"`
+	Town         string `json:"town"`
+	Name         string `json:"name"`
+	Rate         string `json:"rate"`
+	Base         int64  `json:"base"`
+	Amount       int64  `json:"amount"`
+	Registration string `json:"registration"`
 }
 
 type workedBody struct {

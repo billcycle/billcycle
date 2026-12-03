@@ -500,10 +500,18 @@ describe("the form for a new customer", () => {
 
   it("asks for a state or region and a postcode outside the United States", async () => {
     await open("/customers/new");
-    await field("Country").setValue("CA");
+    await field("Country").setValue("GB");
     expect(field("State or region").attributes("list")).toBeUndefined();
     expect(field("Postcode").exists()).toBe(true);
     expect(wrapper!.find("datalist").exists()).toBe(false);
+  });
+
+  it("asks for a province in Canada, and offers each by its code", async () => {
+    await open("/customers/new");
+    await field("Country").setValue("CA");
+    expect(field("Province").attributes("list")).toBe(wrapper!.get("datalist").attributes("id"));
+    expect(wrapper!.findAll("datalist option").map((x) => x.attributes("value"))).toEqual(["ON", "QC"]);
+    expect(field("Postcode").exists()).toBe(true);
   });
 
   it("leaves the country unset when the browser's is not one an address can be in", async () => {

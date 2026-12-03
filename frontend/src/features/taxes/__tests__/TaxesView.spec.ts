@@ -10,7 +10,7 @@ import TaxesView from "@/features/taxes/TaxesView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-import { maine, newHampshire, once, page, settings, vermont } from "./taxes";
+import { canada, maine, newHampshire, norway, once, page, quebec, settings, vermont } from "./taxes";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -165,20 +165,22 @@ describe("Settings › Taxes, by location", () => {
   it("says a change set for later, towns at several rates, a number not given, and who says nowhere", async () => {
     const killington: Region = {
       ...vermont,
-      next: { rate: "6.5", from: "2027-01-01" },
+      taxes: [{ ...vermont.taxes[0]!, next: { rate: "6.5", from: "2027-01-01" } }],
       locals: towns([
         ["Burlington", "1"],
         ["Stowe", "1"],
         ["Killington", "2"],
       ]),
     };
-    const later: Region = { ...maine, registration: "", next: { rate: "6", from: "2026-12-20" } };
+    const later: Region = {
+      ...maine,
+      taxes: [{ ...maine.taxes[0]!, registration: "", next: { rate: "6", from: "2026-12-20" } }],
+    };
     const many: Region = {
       ...newHampshire,
       id: 4,
       region: "MA",
-      rate: "6.25",
-      registration: "MA-1",
+      taxes: [{ id: 4, name: "", registration: "MA-1", rate: "6.25", next: null }],
       locals: towns([
         ["Ashby", "1"],
         ["Boston", "1"],
@@ -229,6 +231,51 @@ describe("Settings › Taxes, by location", () => {
   });
 });
 
+describe("Other countries", () => {
+  it("says that none is listed until one is, with Everywhere else under the states", async () => {
+    const w = await open();
+    expect(parts(section(w, "Other countries").element.querySelector("p.bc-set-pad")!)).toBe(
+      "None is listed, so customers outside the United States pay no tax.",
+    );
+    expect(section(w, "Other countries").find("table").exists()).toBe(false);
+    expect(foot(w, "Other countries")).toBe("Add a country");
+    wrapper!.unmount();
+    const looking = await open({}, viewer);
+    expect(section(looking, "Other countries").find("button").exists()).toBe(false);
+  });
+
+  it("lists each place with its taxes, a row each, and then everywhere else", async () => {
+    const w = await open({
+      "GET /admin/taxes": page({
+        regions: [quebec, canada, { ...norway, taxes: [{ ...norway.taxes[0]!, registration: "" }] }],
+        elsewhere: {
+          customers: 2,
+          places: [
+            { country: "US", region: "NY", customers: 1 },
+            { country: "DE", region: "", customers: 1 },
+          ],
+          no_place: 0,
+        },
+      }),
+    });
+    expect(table(w, "United States")).toEqual([["No state is listed, so customers in the United States pay no tax."]]);
+    expect(foot(w, "United States")).toBe("Add a state or region");
+    expect(
+      section(w, "Other countries")
+        .findAll("thead th")
+        .map((th) => th.text()),
+    ).toEqual(["Place", "Tax", "Registration", "Customers", "Actions"]);
+    expect(table(w, "Other countries")).toEqual([
+      ["Quebec / Canada", "GST 5%", "123456789 RT0001", "3", "Change Quebec / Edit Quebec"],
+      ["QST 9.975% / 10% from Jan 1, 2027", "Not given"],
+      ["Canada / Except Quebec", "GST 5%", "123456789 RT0001", "1", "Change Canada / Edit Canada"],
+      ["Norway", "VAT 25%", "Not given", "2", "Change Norway / Edit Norway"],
+      ["Everywhere else / Not registered, so no tax: New York and Germany", "None", "—", "2", ""],
+    ]);
+    expect(section(w, "Other countries").get("tbody td").attributes("rowspan")).toBe("2");
+  });
+});
+
 describe("choosing one rate everywhere", () => {
   const choose = async (w: VueWrapper) => {
     await row(w, "Tax by").findAll("input[type=radio]")[1]!.setValue(true);
@@ -252,7 +299,7 @@ describe("choosing one rate everywhere", () => {
       "GET /admin/taxes": page({
         regions: [
           { ...newHampshire, customers: 3, in_towns: 2 },
-          { ...maine, rate: "0", customers: 1, in_towns: 1 },
+          { ...maine, taxes: [{ ...maine.taxes[0]!, rate: "0" }], customers: 1, in_towns: 1 },
         ],
         elsewhere: { customers: 0, places: [], no_place: 0 },
       }),
@@ -537,7 +584,13 @@ describe("the windows", () => {
         vermont,
         maine,
         newHampshire,
-        { ...maine, id: 4, region: "NY", rate: "4", registration: "", customers: 1 },
+        {
+          ...maine,
+          id: 4,
+          region: "NY",
+          taxes: [{ id: 4, name: "", registration: "", rate: "4", next: null }],
+          customers: 1,
+        },
       ],
       elsewhere: { customers: 1, places: [{ country: "US", region: "RI", customers: 1 }], no_place: 0 },
     });
@@ -546,7 +599,7 @@ describe("the windows", () => {
     const shown = once(el, "shown.bs.modal");
     await button(w, "Add a state or region").trigger("click");
     await shown;
-    expect(el.querySelector<HTMLSelectElement>("select:not([disabled])")!.value).toBe("NY");
+    expect(el.querySelectorAll("select")[1]!.value).toBe("NY");
     const rate = el.querySelector<HTMLInputElement>("input[inputmode=decimal]")!;
     rate.value = "4";
     rate.dispatchEvent(new Event("input"));
@@ -556,8 +609,7 @@ describe("the windows", () => {
     expect(sent(fetchMock, "POST /admin/taxes/regions")).toEqual({
       country: "US",
       region: "NY",
-      rate: "4",
-      registration: "",
+      taxes: [{ name: "", rate: "4", registration: "" }],
       locals: [],
     });
     expect(table(w, "United States").map((r) => r[0])).toEqual([
@@ -570,6 +622,30 @@ describe("the windows", () => {
     expect(useToastsStore().items.map((i) => [i.message, i.detail])).toEqual([
       ["Added New York.", "Its customers pay its sales tax from today."],
     ]);
+  });
+
+  it("opens Add, Change and Edit from the other countries", async () => {
+    const w = await open({ "GET /admin/taxes": page({ regions: [quebec] }) });
+    const edit = modal("Add a state or region");
+    let shown = once(edit, "shown.bs.modal");
+    await button(w, "Add a country").trigger("click");
+    await shown;
+    expect(edit.querySelector(".modal-title")!.textContent).toBe("Add a country");
+    let hidden = once(edit, "hidden.bs.modal");
+    edit.querySelector<HTMLButtonElement>(".btn-close")!.click();
+    await hidden;
+    shown = once(edit, "shown.bs.modal");
+    await button(w, "Edit Quebec").trigger("click");
+    await shown;
+    expect(edit.querySelector(".modal-title")!.textContent).toBe("Edit Quebec");
+    hidden = once(edit, "hidden.bs.modal");
+    edit.querySelector<HTMLButtonElement>(".btn-close")!.click();
+    await hidden;
+    const change = document.body.querySelectorAll<HTMLElement>(".modal")[1]!;
+    shown = once(change, "shown.bs.modal");
+    await button(w, "Change Quebec").trigger("click");
+    await shown;
+    expect(change.querySelector(".modal-title")!.textContent).toBe("Change Quebec GST");
   });
 
   it("opens Change and Edit of a state, and Add and Edit of a rate", async () => {

@@ -7,7 +7,7 @@ import { json } from "@/__tests__/staff";
 import type { Region, TaxPage } from "@/features/taxes/api";
 import RegionModal from "@/features/taxes/components/RegionModal.vue";
 
-import { button, field, footer, maine, once, page, submit, under, vermont, win } from "./taxes";
+import { button, canada, field, footer, maine, norway, once, page, quebec, submit, under, vermont, win } from "./taxes";
 
 // The window is drawn over the page, as it is in the browser, and Bootstrap opens and closes it as it does there, which
 // the test waits out.
@@ -23,10 +23,15 @@ afterEach(() => {
 
 const answered: TaxPage = page({ today: "2026-12-09" });
 
-async function open(region: Region | null = null, answers: Answers = {}, more: Partial<TaxPage> = {}) {
+async function open(
+  region: Region | null = null,
+  answers: Answers = {},
+  more: Partial<TaxPage> = {},
+  states = true,
+): Promise<VueWrapper> {
   answer(fetchMock, answers);
   wrapper = mount(RegionModal, {
-    props: { open: false, region, page: page(more) },
+    props: { open: false, region, page: page(more), states },
     attachTo: document.body,
   });
   const shown = once(win().element, "shown.bs.modal");
@@ -37,13 +42,13 @@ async function open(region: Region | null = null, answers: Answers = {}, more: P
 
 const towns = () => win().findAll('[role=group][aria-label^="Local rate"]');
 const town = (i: number) => towns()[i]!.findAll("input");
+const taxRows = () => win().findAll('[role=group][aria-label^="Tax "]');
 
 describe("Add a state or region", () => {
   it("starts from the state not listed with the most customers, and adds it with its towns", async () => {
     const w = await open(null, { "POST /admin/taxes/regions": () => json(answered, 201) });
     expect(win().get(".modal-title").text()).toBe("Add a state or region");
-    expect(field("Country").element.disabled).toBe(true);
-    expect(field("Country").text()).toBe("United States");
+    expect(field("Country").element.value).toBe("US");
     const state = field("State");
     expect(state.element.value).toBe("NY");
     expect(document.activeElement).toBe(state.element);
@@ -75,8 +80,7 @@ describe("Add a state or region", () => {
     expect(sent(fetchMock, "POST /admin/taxes/regions")).toEqual({
       country: "US",
       region: "NY",
-      rate: "4",
-      registration: "NY-0551",
+      taxes: [{ name: "", rate: "4", registration: "NY-0551" }],
       locals: [{ town: "New York City", rate: "4.5" }],
     });
     expect(w.emitted("saved")).toEqual([[answered, "Added New York.", "Its customers pay its sales tax from today."]]);
@@ -142,6 +146,205 @@ describe("Add a state or region", () => {
   });
 });
 
+// Customers in Ontario, Norway and New York, none of which is listed.
+const abroad: Partial<TaxPage> = {
+  elsewhere: {
+    customers: 6,
+    places: [
+      { country: "CA", region: "ON", customers: 2 },
+      { country: "NO", region: "", customers: 1 },
+      { country: "CA", region: "BC", customers: 1 },
+      { country: "US", region: "NY", customers: 2 },
+    ],
+    no_place: 0,
+  },
+};
+const FILLED = "The standard rate as of Dec 28, 2026 is filled in. Check it before adding it.";
+const helps = () =>
+  win()
+    .findAll(".form-text")
+    .map((h) => h.text());
+const kept = () => taxRows().map((r) => r.findAll("input").map((i) => i.element.value));
+
+describe("Add a country", () => {
+  const POST = "POST /admin/taxes/regions";
+
+  it("starts from the country with the most customers, at its standard rate, and adds a province with its taxes", async () => {
+    const w = await open(null, { [POST]: () => json(answered, 201) }, abroad, false);
+    expect(win().get(".modal-title").text()).toBe("Add a country");
+    const country = field("Country");
+    expect(country.element.value).toBe("CA");
+    expect(document.activeElement).toBe(country.element);
+    expect(country.findAll("option").map((o) => o.text())).toEqual([
+      "Australia",
+      "Canada",
+      "Germany",
+      "Norway",
+      "Spain",
+      "United Kingdom",
+      "United States",
+    ]);
+    const province = field("Province");
+    expect(
+      province
+        .findAll("option")
+        .map((o) => o.text())
+        .slice(0, 3),
+    ).toEqual(["All of Canada", "Alberta", "British Columbia"]);
+    expect(under("Province")).toBe("3 customers are there");
+    expect(kept()).toEqual([["GST", "5", ""]]);
+    expect(helps()).toContain(FILLED);
+    expect(footer()).toEqual(["Cancel", "Add country"]);
+    expect(win().findAll('[role=group][aria-label^="Local rate"]')).toHaveLength(0);
+    expect(win().text()).not.toContain("Add a town");
+
+    await province.setValue("ON");
+    expect(under("Province")).toBe("2 customers are there");
+    expect(kept()).toEqual([["HST", "13", ""]]);
+    await province.setValue("QC");
+    expect(kept()).toEqual([
+      ["GST", "5", ""],
+      ["QST", "9.975", ""],
+    ]);
+    expect(footer()).toEqual(["Cancel", "Add region"]);
+    await taxRows()[0]!.findAll("input")[2]!.setValue(" 123456789 RT0001 ");
+    await submit();
+    expect(sent(fetchMock, POST)).toEqual({
+      country: "CA",
+      region: "QC",
+      taxes: [
+        { name: "GST", rate: "5", registration: "123456789 RT0001" },
+        { name: "QST", rate: "9.975", registration: "" },
+      ],
+      locals: [],
+    });
+    expect(w.emitted("saved")).toEqual([[answered, "Added Quebec.", "Its customers pay its tax from today."]]);
+  });
+
+  it("keeps what was typed when another province is chosen, and starts afresh for another country", async () => {
+    await open(null, {}, abroad, false);
+    await taxRows()[0]!.findAll("input")[1]!.setValue("5.5");
+    expect(helps()).not.toContain(FILLED);
+    await field("Province").setValue("ON");
+    expect(kept()).toEqual([["GST", "5.5", ""]]);
+
+    await field("Country").setValue("NO");
+    expect(kept()).toEqual([["VAT", "25", ""]]);
+    expect(helps()).toContain(FILLED);
+    expect(under("Region (optional)")).toBe(
+      "Only for a region with taxes of its own, such as the Canary Islands. They take the place of the country’s.",
+    );
+    // A country whose rate is not known here starts with nothing filled in.
+    await field("Country").setValue("DE");
+    expect(kept()).toEqual([["", "", ""]]);
+    expect(helps()).not.toContain(FILLED);
+    await field("Country").setValue("US");
+    expect(win().get(".modal-title").text()).toBe("Add a state or region");
+    expect(field("State").element.value).toBe("NY");
+    expect(field("Rate").element.value).toBe("");
+  });
+
+  it("adds a region by the name typed, with as many taxes as it charges", async () => {
+    const w = await open(null, { [POST]: () => json(answered, 201) }, { elsewhere: page().elsewhere }, false);
+    // With nobody abroad, there is no country to start from.
+    expect(field("Country").element.value).toBe("");
+    expect(field("Country").text()).toContain("Choose a country");
+    expect(win().findAll(".modal-footer button")[1]!.attributes("disabled")).toBe("");
+    await field("Country").setValue("ES");
+    await field("Region (optional)").setValue(" Canary Islands ");
+    expect(win().find('[aria-label^="Take"]').exists()).toBe(false);
+    for (let i = 0; i < 4; i++) {
+      await button("Add another tax").trigger("click");
+    }
+    expect(taxRows()).toHaveLength(5);
+    expect(win().text()).not.toContain("Add another tax");
+    await button("Take Tax 5 off").trigger("click");
+    await button("Take Tax 4 off").trigger("click");
+    await button("Take Tax 3 off").trigger("click");
+    await button("Take Tax 2 off").trigger("click");
+    await taxRows()[0]!.findAll("input")[0]!.setValue(" IGIC ");
+    await taxRows()[0]!.findAll("input")[1]!.setValue(" 7 ");
+    await submit();
+    expect(sent(fetchMock, POST)).toEqual({
+      country: "ES",
+      region: "Canary Islands",
+      taxes: [{ name: "IGIC", rate: "7", registration: "" }],
+      locals: [],
+    });
+    expect(w.emitted("saved")![0]![1]).toBe("Added Canary Islands.");
+  });
+
+  it("offers what is left of a country listed: its regions alone", async () => {
+    await open(null, {}, { ...abroad, regions: [canada, quebec] }, false);
+    const names = field("Province")
+      .findAll("option")
+      .map((o) => o.text());
+    expect(names).toHaveLength(12);
+    expect(names[0]).toBe("Alberta");
+    expect(names).not.toContain("Quebec");
+  });
+});
+
+describe("Edit of a place in another country", () => {
+  it("changes its taxes' names and numbers, adds one and takes one off, leaving their rates to Change", async () => {
+    const w = await open(quebec, { "PUT /admin/taxes/regions/4": answered });
+    expect(win().get(".modal-title").text()).toBe("Edit Quebec");
+    expect(kept()).toEqual([
+      ["GST", "5", "123456789 RT0001"],
+      ["QST", "9.975", ""],
+    ]);
+    expect(
+      taxRows()[0]!
+        .findAll("input")
+        .map((i) => i.element.disabled),
+    ).toEqual([false, true, false]);
+    expect(helps()).toEqual(["A listed tax’s rate changes from a day, with Change."]);
+    expect(win().get("[role=note]").text()).toBe(
+      "Invoices issued from today use the taxes as saved. Invoices already sent keep theirs.",
+    );
+    expect(footer()).toEqual(["Take off the list", "Cancel", "Save"]);
+    await button("Take QST off").trigger("click");
+    await taxRows()[0]!.findAll("input")[0]!.setValue("TPS");
+    await button("Add another tax").trigger("click");
+    await taxRows()[1]!.findAll("input")[0]!.setValue("TVQ");
+    await taxRows()[1]!.findAll("input")[1]!.setValue("9.975");
+    await submit();
+    expect(sent(fetchMock, "PUT /admin/taxes/regions/4")).toEqual({
+      taxes: [
+        { id: 4, name: "TPS", rate: "5", registration: "123456789 RT0001" },
+        { name: "TVQ", rate: "9.975", registration: "" },
+      ],
+      locals: [],
+    });
+    expect(w.emitted("saved")).toEqual([[answered, "Saved Quebec.", ""]]);
+    // The taxes sent are the window's, not the page's.
+    expect(quebec.taxes).toHaveLength(2);
+  });
+
+  it("takes a country off, or a region whose country's taxes are charged there then", async () => {
+    const w = await open(norway, { "DELETE /admin/taxes/regions/7": answered });
+    await button("Take off the list").trigger("click");
+    expect(win().get(".alert-warning").text()).toBe(
+      "Take Norway off the list? Customers there pay no tax from today, as everywhere not listed. Invoices already sent keep their tax.",
+    );
+    await submit();
+    expect(w.emitted("saved")).toEqual([
+      [answered, "Took Norway off the list.", "Its customers pay no tax from today."],
+    ]);
+    wrapper!.unmount();
+
+    const q = await open(quebec, { "DELETE /admin/taxes/regions/4": answered }, { regions: [canada, quebec] });
+    await button("Take off the list").trigger("click");
+    expect(win().get(".alert-warning").text()).toBe(
+      "Take Quebec off the list? Customers there pay the taxes of the rest of Canada from today. Invoices already sent keep their tax.",
+    );
+    await submit();
+    expect(q.emitted("saved")).toEqual([
+      [answered, "Took Quebec off the list.", "Its customers pay the taxes of the rest of Canada from today."],
+    ]);
+  });
+});
+
 describe("Edit of a listed state", () => {
   it("changes its registration and its towns, leaving its rate to Change", async () => {
     const w = await open(vermont, { "PUT /admin/taxes/regions/1": answered });
@@ -172,7 +375,7 @@ describe("Edit of a listed state", () => {
     await town(0)[1]!.setValue("1.25");
     await submit();
     expect(sent(fetchMock, "PUT /admin/taxes/regions/1")).toEqual({
-      registration: "4021-7782",
+      taxes: [{ id: 1, name: "", rate: "6", registration: "4021-7782" }],
       locals: [
         { town: "Burlington", rate: "1.25" },
         { town: "Woodstock", rate: "1" },
@@ -229,7 +432,7 @@ describe("a refusal", () => {
     });
     await submit(false);
     expect(win().get(".invalid-feedback.d-block").text()).toBe("A state can list 200 towns' rates at most.");
-    answer(fetchMock, { "PUT /admin/taxes/regions/1": refused("registration", "That is too long.") });
+    answer(fetchMock, { "PUT /admin/taxes/regions/1": refused("taxes.0.registration", "That is too long.") });
     await submit(false);
     expect(under("Registration number")).toBe("That is too long.");
     answer(fetchMock, { "PUT /admin/taxes/regions/1": refused("", "The database is not answering.") });
@@ -238,13 +441,45 @@ describe("a refusal", () => {
   });
 
   it("of a new state is said under its state or its rate", async () => {
-    await open(null, { "POST /admin/taxes/regions": refused("rate", "That is not a rate.") });
+    await open(null, { "POST /admin/taxes/regions": refused("taxes.0.rate", "That is not a rate.") });
     await submit(false);
     expect(field("Rate").classes()).toContain("is-invalid");
     expect(win().get(".input-group .invalid-feedback").text()).toBe("That is not a rate.");
     answer(fetchMock, { "POST /admin/taxes/regions": refused("region", "New York is listed already.") });
     await submit(false);
     expect(under("State")).toBe("New York is listed already.");
+    // A state's one tax has no list to say it under.
+    answer(fetchMock, { "POST /admin/taxes/regions": refused("taxes", "A state has one sales tax.") });
+    await submit(false);
+    expect(win().get(".alert-danger").text()).toBe("A state has one sales tax.");
+  });
+
+  it("of a tax by its place is said under it, until a tax is taken off", async () => {
+    await open(quebec, { "PUT /admin/taxes/regions/4": refused("taxes.1.name", "GST is listed twice.") });
+    await submit(false);
+    expect(taxRows()[1]!.get(".invalid-feedback").text()).toBe("GST is listed twice.");
+    answer(fetchMock, { "PUT /admin/taxes/regions/4": refused("taxes.1.registration", "That is too long.") });
+    await submit(false);
+    expect(taxRows()[1]!.get(".invalid-feedback").text()).toBe("That is too long.");
+    await button("Take GST off").trigger("click");
+    expect(win().find(".is-invalid").exists()).toBe(false);
+    answer(fetchMock, { "PUT /admin/taxes/regions/4": refused("taxes", "Give the tax charged there, with its rate.") });
+    await submit(false);
+    expect(win().get(".invalid-feedback.d-block").text()).toBe("Give the tax charged there, with its rate.");
+  });
+
+  it("of a new place is said under its country, its region or its tax's rate", async () => {
+    const POST = "POST /admin/taxes/regions";
+    await open(null, { [POST]: refused("country", "Norway is listed already.") }, {}, false);
+    await field("Country").setValue("NO");
+    await submit(false);
+    expect(under("Country")).toBe("Norway is listed already.");
+    answer(fetchMock, { [POST]: refused("region", "A region's name is 60 characters at most.") });
+    await submit(false);
+    expect(under("Region (optional)")).toBe("A region's name is 60 characters at most.");
+    answer(fetchMock, { [POST]: refused("taxes.0.rate", "That is not a rate.") });
+    await submit(false);
+    expect(win().get(".input-group .invalid-feedback").text()).toBe("That is not a rate.");
   });
 
   it("of taking a state off is said over the window", async () => {

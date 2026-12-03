@@ -340,6 +340,14 @@ const emailClash = computed(() => clashes.value.find((x) => x.field === "email")
 // ---- the choices, as the form offers them
 const o = computed(() => choices.data.value);
 const isUS = computed(() => form.country === "US");
+// The states or provinces the address's country keeps by their codes, offered as the field is typed in.
+const regions = computed(() => o.value?.regions[form.country] ?? []);
+const regionLabel = computed(() => {
+  if (isUS.value) {
+    return t("customers.state");
+  }
+  return form.country === "CA" ? t("customers.province") : t("customers.region");
+});
 const countries = computed(() =>
   (o.value?.countries ?? [])
     .map((code) => ({ code, name: words.country(code) }))
@@ -905,19 +913,17 @@ function turnedOff(now: StaffAutopay): void {
                 <div v-if="fieldError('city')" class="invalid-feedback">{{ fieldError("city") }}</div>
               </div>
               <div class="col-6 col-sm-3">
-                <label class="form-label" :for="ids.region">{{
-                  isUS ? t("customers.state") : t("customers.region")
-                }}</label>
+                <label class="form-label" :for="ids.region">{{ regionLabel }}</label>
                 <input
                   :id="ids.region"
                   v-model="form.region"
                   class="form-control"
                   :class="{ 'is-invalid': fieldError('region') }"
-                  :list="isUS ? ids.regions : undefined"
+                  :list="regions.length > 0 ? ids.regions : undefined"
                   autocomplete="off"
                 />
-                <datalist v-if="isUS" :id="ids.regions">
-                  <option v-for="code in o.us_regions" :key="code" :value="code"></option>
+                <datalist v-if="regions.length > 0" :id="ids.regions">
+                  <option v-for="code in regions" :key="code" :value="code"></option>
                 </datalist>
                 <div v-if="fieldError('region')" class="invalid-feedback">{{ fieldError("region") }}</div>
               </div>
@@ -1019,7 +1025,7 @@ function turnedOff(now: StaffAutopay): void {
                 <div :id="ids.languageHelp" class="form-text">{{ t("customers.languageHelp") }}</div>
               </div>
               <div class="col-12">
-                <div :id="ids.taxLabel" class="form-label">{{ t("customers.salesTax") }}</div>
+                <div :id="ids.taxLabel" class="form-label">{{ taxWords.label(form.country) }}</div>
                 <div role="radiogroup" :aria-labelledby="ids.taxLabel">
                   <div class="form-check">
                     <input

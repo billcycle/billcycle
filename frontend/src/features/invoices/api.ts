@@ -169,17 +169,19 @@ export interface InvoiceForm {
   fields?: FieldValues;
 }
 
-// Tax is one tax under the subtotal (taxResponse): a state's (region), a town's (region and town), or one of the
-// business's named rates (name); its rate as a percent, as the Taxes page writes it ("6.5"); what it is on; and what
-// it comes to.
+// Tax is one tax under the subtotal (taxResponse): a state's (region), a town's (region and town), a tax of another
+// country (region, the place's code, and name), or one of the business's named rates (name); its rate as a percent, as
+// the Taxes page writes it ("6.5"); what it is on; what it comes to; and the number the business collects it under,
+// which the sheet prints under the business's address, "" for none.
 export interface Tax {
-  kind: "state" | "local" | "rate";
+  kind: "state" | "local" | "place" | "rate";
   region: string;
   town: string;
   name: string;
   rate: string;
   base: number;
   amount: number;
+  registration: string;
 }
 
 // NoTax is why a draft has no tax: no_customer before one is chosen, or why the customer pays none (services/taxes);

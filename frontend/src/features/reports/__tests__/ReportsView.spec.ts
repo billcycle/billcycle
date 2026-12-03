@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import type { Tax } from "@/features/reports/api";
 import ReportsView from "@/features/reports/ReportsView.vue";
 import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -488,6 +489,41 @@ describe("By method", () => {
   });
 });
 
+// abroad is Quebec's two taxes and Norway's one, each at what it collected.
+function abroad(): Tax {
+  const rate = (region: string, name: string, percent: string, registration: string): Tax["rates"][number] => ({
+    kind: "place",
+    region,
+    town: "",
+    name,
+    rate: percent,
+    registration,
+    invoices: 1,
+    taxable: 10_000,
+    collected: 500,
+    to_collect: 0,
+  });
+  return tax({
+    rates: [
+      rate("CA-QC", "GST", "5", "123456789 RT0001"),
+      rate("CA-QC", "QST", "9.975", "1234567890 TQ0001"),
+      rate("NO", "VAT", "25", ""),
+    ],
+    regions: [
+      {
+        country: "CA",
+        region: "QC",
+        taxes: [
+          { name: "GST", rate: "5" },
+          { name: "QST", rate: "9.975" },
+        ],
+        locals: [],
+      },
+      { country: "NO", region: "", taxes: [{ name: "VAT", rate: "25" }], locals: [] },
+    ],
+  });
+}
+
 describe("Tax collected", () => {
   it("adds up the tax by where the customer is, each quarter, and how tax is worked out now", async () => {
     const w = await open("/reports/tax", { "GET /admin/reports/tax": tax() });
@@ -567,6 +603,32 @@ describe("Tax collected", () => {
     expect(body(w, "by-rate")).toEqual([["No tax was charged, and none is owed."]]);
     expect(w.findAll("[data-test=how] .card-body p")[1]!.text()).toBe("Exempt:");
     expect(w.get("[data-test=how] li").text()).toBe("Mapleton Library Foundation, No invoices for $0.00");
+  });
+
+  it("names another country's tax by its place, with its number, and says every tax charged there", async () => {
+    const w = await open("/reports/tax", { "GET /admin/reports/tax": abroad() });
+    expect(
+      w.findAll("[data-test=by-rate] tbody tr").map((r) =>
+        r
+          .findAll("td")
+          .slice(0, 2)
+          .map((d) => d.text()),
+      ),
+    ).toEqual([
+      ["Quebec GST123456789 RT0001", "5%"],
+      ["Quebec QST1234567890 TQ0001", "9.975%"],
+      ["Norway VAT", "25%"],
+    ]);
+    expect(
+      w.findAll("[data-test=how] .bc-row-line").map((l) => l.findAll(":scope > span").map((s) => s.text())),
+    ).toEqual([
+      ["Quebec", "GST 5% and QST 9.975%"],
+      ["Norway", "VAT 25%"],
+      ["Anywhere else", "None"],
+      ["Taxed", "Lines marked taxable"],
+      ["Not taxed", "Lines not marked taxable"],
+    ]);
+    expect(w.get("[data-test=how]").text()).not.toContain("local tax");
   });
 });
 
@@ -963,6 +1025,9 @@ describe("Download CSV", () => {
     const lines = await download("/reports/tax", { "GET /admin/reports/tax": tax() });
     expect(lines).toContain('"Vermont","SUT-0042871","6%","28","16000.00","960.00","96.00"');
     expect(lines).toContain('"Burlington, Vermont","","1%","10","5000.00","50.00","6.30"');
+    wrapper!.unmount();
+    const other = await download("/reports/tax", { "GET /admin/reports/tax": abroad() });
+    expect(other).toContain('"Quebec QST","1234567890 TQ0001","9.975%","1","100.00","5.00","0.00"');
     expect(lines).toContain('"Q4 2026","8","4900.50","4238.54","263.12"');
     expect(lines).toContain('"Mapleton Library Foundation","EX-2231","2","1590.00"');
   });

@@ -116,10 +116,14 @@ func (s *Service) quoteLayout(q Quote, opt Options) (*quoteSheet, paper) {
 	if !ok {
 		pp = papers[PaperLetter]
 	}
+	taxes := make([]models.InvoiceTax, len(q.Taxes))
+	for i, x := range q.Taxes {
+		taxes[i] = x.Invoiced()
+	}
 	return &quoteSheet{
 		doc: doc{
 			tf: s.faces, w: w, lang: lang, business: q.Business, currency: q.Quote.Currency, opt: opt, stamps: s.stamps,
-			width: pp.w - 2*marginX,
+			width: pp.w - 2*marginX, taxes: taxes,
 		},
 		q: q,
 	}, pp
@@ -569,12 +573,11 @@ func (s *quoteSheet) taxCell(l models.QuoteLine) string {
 func (s *quoteSheet) totals() block {
 	q := s.q.Quote
 	rows := []totalRow{s.mutedRow(s.w.t("sheet.subtotal"), s.amount(q.Subtotal))}
-	for _, x := range s.q.Taxes {
+	for _, x := range s.taxes {
 		if x.Base == 0 {
 			continue
 		}
-		tax := s.w.tax(models.InvoiceTax{Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: x.Rate})
-		rows = append(rows, s.mutedRow(s.w.t("sheet.taxOn", "tax", tax, "base", s.amount(x.Base)), s.amount(x.Amount)))
+		rows = append(rows, s.mutedRow(s.w.t("sheet.taxOn", "tax", s.w.tax(x), "base", s.amount(x.Base)), s.amount(x.Amount)))
 	}
 	rows = append(rows, totalRow{
 		label: s.w.t("quote.total"), value: s.amount(q.Total),

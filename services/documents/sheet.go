@@ -277,6 +277,9 @@ type doc struct {
 	opt      Options
 	stamps   map[string]art
 	width    float64
+	// taxes are what the document charges, whose numbers its head prints
+	// under the business's address (taxNumbers).
+	taxes []models.InvoiceTax
 }
 
 // text is Inter at a weight and size, in an ink.
@@ -381,7 +384,7 @@ func (d *doc) top(word string, facts [][2]string) block {
 		from = append(from, seller)
 	}
 	body := d.text(400, sizeText, inkText)
-	for _, l := range []string{legalName(b), b.Address, d.taxID(b.TaxNumber), b.Email} {
+	for _, l := range slices.Concat([]string{legalName(b), b.Address}, d.taxNumbers(), []string{b.Email}) {
 		if l != "" {
 			pa := line(l, body)
 			pa.white = preLine
@@ -456,6 +459,26 @@ func legalName(b models.SentBusiness) string {
 		return ""
 	}
 	return b.LegalName
+}
+
+// taxNumbers are the business's tax numbers, a line each: its Tax ID, then the
+// number it collects each tax the document charges under, by the tax's name,
+// as an invoice that charges VAT or GST has to say. A number that is both is
+// said once, by the tax's name.
+func (d *doc) taxNumbers() []string {
+	plain := func(s string) string { return strings.ToUpper(strings.Join(strings.Fields(s), "")) }
+	own := d.business.TaxNumber
+	var lines []string
+	for _, x := range d.taxes {
+		if x.Registration == "" || x.Base == 0 {
+			continue
+		}
+		if plain(x.Registration) == plain(own) {
+			own = ""
+		}
+		lines = append(lines, d.w.t("sheet.taxNumber", "name", d.w.taxName(x), "number", x.Registration))
+	}
+	return append([]string{d.taxID(own)}, lines...)
 }
 
 // taxID is a tax number as a document prints it, or nothing for none.

@@ -63,6 +63,10 @@ describe("an invoice as the customer reads it", () => {
       "Tax ID 83-1234567",
       "billing@fjordworks.example",
     ]);
+    // Beside it, the number it collects a tax the invoice charges under.
+    const gst = { ...draft.taxes[0]!, kind: "place" as const, name: "GST", registration: "123456789 RT0001" };
+    const taxed = sheet({ invoice: { ...invoice, taxes: [gst] } });
+    expect(texts(taxed, ".bc-sheet-from p").slice(3, 5)).toEqual(["Tax ID 83-1234567", "GST number 123456789 RT0001"]);
     expect(w.get(".bc-sheet-word").text()).toBe("Invoice");
     expect(texts(w, ".bc-sheet-facts dt")).toEqual(["Invoice", "Date", "Due", "Terms"]);
     expect(texts(w, ".bc-sheet-facts dd")).toEqual(["INV-2026-0002", "Dec 7, 2026", "Dec 22, 2026", "Net 15"]);

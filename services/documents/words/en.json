@@ -8,6 +8,7 @@
     "billTo": "Bill to",
     "for": "For",
     "taxId": "Tax ID {id}",
+    "taxNumber": "{name} number {number}",
     "description": "Description",
     "qty": "Qty",
     "rate": "Rate",

@@ -67,6 +67,7 @@ const maine = (base: number, amount: number): Tax => ({
   rate: "5.5",
   base,
   amount,
+  registration: "",
 });
 
 // What the editor offers: today, 30 days to a quote, and the number the next one saved takes.

@@ -108,7 +108,7 @@ const taxFrom = computed(() => {
         <dt>{{ t("customers.terms") }}</dt>
         <dd>{{ words.terms(customer.terms_days) }}</dd>
         <template v-if="taxSaid">
-          <dt>{{ t("customers.salesTax") }}</dt>
+          <dt>{{ tax.label(customer.country) }}</dt>
           <dd>
             {{ taxSaid }}
             <span class="d-block small text-body-secondary">

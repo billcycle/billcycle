@@ -226,6 +226,7 @@ export const vermont: Tax = {
   rate: "6",
   base: 10_000,
   amount: 0,
+  registration: "",
 };
 export const woodstock: Tax = {
   kind: "local",
@@ -235,6 +236,7 @@ export const woodstock: Tax = {
   rate: "1",
   base: 10_000,
   amount: 0,
+  registration: "",
 };
 
 // Old Mill Brewing's two open invoices: INV-2026-0322, owing all of its $780.00, which had no tax, and INV-2026-0433.

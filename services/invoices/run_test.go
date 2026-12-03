@@ -178,7 +178,7 @@ func TestARunsDraftThatFails(t *testing.T) {
 		says  string
 		want  error
 	}{
-		{"its tax", new(q("tax_regions")), "", "read the state's tax", testsupport.ErrInjected},
+		{"its tax", new(q("tax_regions")), "", "read the taxes there", testsupport.ErrInjected},
 		{"the draft", new(create("invoices")), "", "make the run's invoice", testsupport.ErrInjected},
 		{"its lines", new(create("invoice_lines")), "", "write the draft's lines", testsupport.ErrInjected},
 		{"its taxes", new(create("invoice_taxes")), "", "write the draft's taxes", testsupport.ErrInjected},
@@ -293,7 +293,7 @@ func TestAComingRunsEmail(t *testing.T) {
 		fault testsupport.Fault
 		says  string
 	}{
-		{"its tax", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the state's tax"},
+		{"its tax", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the taxes there"},
 		{"the number", testsupport.Fault{Op: testsupport.Query, Table: "counters"}, "read the counts"},
 		{"the account credit", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, "find Kestrel Law's account credit"},
 		{"who it goes to", testsupport.Fault{Op: testsupport.Query, Table: "customer_people"}, "read the customers' people"},

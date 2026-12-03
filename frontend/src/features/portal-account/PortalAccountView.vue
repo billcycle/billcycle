@@ -127,8 +127,15 @@ const said = (key: string, args: Record<string, unknown> = {}): string =>
     ? t(`portalAccount.${key}`, { ...args, business: businessName.value })
     : t(`portalAccount.${key}NoName`, args);
 
-// The state and ZIP code are a region and a postcode outside the US, as the customer form has them.
+// The state and ZIP code are a region and a postcode outside the US, and Canada's region a province, as the customer
+// form has them.
 const inUS = computed(() => account.value?.country === "US");
+const regionLabel = computed(() => {
+  if (inUS.value) {
+    return t("portalAccount.state");
+  }
+  return account.value?.country === "CA" ? t("portalAccount.province") : t("portalAccount.region");
+});
 
 // The box beside the form: who an invoice is to, as the sheet prints it, from what is typed.
 const billTo = computed(() => {
@@ -420,9 +427,7 @@ const currencyHelp = computed(() => {
                 <div v-if="refusal('city')" class="invalid-feedback d-block">{{ refusal("city") }}</div>
               </div>
               <div class="col-6 col-sm-3">
-                <label class="form-label" for="pa-state">{{
-                  inUS ? t("portalAccount.state") : t("portalAccount.region")
-                }}</label>
+                <label class="form-label" for="pa-state">{{ regionLabel }}</label>
                 <input
                   id="pa-state"
                   v-model="form.region"

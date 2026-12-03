@@ -26,17 +26,22 @@ import (
 
 // taxPageBody is Settings › Taxes as the API answers it.
 type taxPageBody struct {
-	Today   string `json:"today"`
-	Regions []struct {
-		ID           uint64 `json:"id"`
-		Country      string `json:"country"`
-		Region       string `json:"region"`
-		Registration string `json:"registration"`
-		Rate         string `json:"rate"`
-		Next         *struct {
-			Rate string `json:"rate"`
-			From string `json:"from"`
-		} `json:"next"`
+	Today     string   `json:"today"`
+	Countries []string `json:"countries"`
+	Regions   []struct {
+		ID      uint64 `json:"id"`
+		Country string `json:"country"`
+		Region  string `json:"region"`
+		Taxes   []struct {
+			ID           uint64 `json:"id"`
+			Name         string `json:"name"`
+			Registration string `json:"registration"`
+			Rate         string `json:"rate"`
+			Next         *struct {
+				Rate string `json:"rate"`
+				From string `json:"from"`
+			} `json:"next"`
+		} `json:"taxes"`
 		Locals []struct {
 			Town string `json:"town"`
 			Rate string `json:"rate"`
@@ -106,9 +111,15 @@ func (b taxBody) says() string {
 // vermontBody is Vermont as Add a state or region sends it.
 func vermontBody() map[string]any {
 	return map[string]any{
-		"country": "US", "region": "Vermont", "rate": "6", "registration": "SUT-0042871",
+		"country": "US", "region": "Vermont",
+		"taxes":  []map[string]string{{"rate": "6", "registration": "SUT-0042871"}},
 		"locals": []map[string]string{{"town": "Burlington", "rate": "1"}},
 	}
+}
+
+// newHampshireBody is New Hampshire, which charges no sales tax.
+func newHampshireBody() map[string]any {
+	return map[string]any{"country": "US", "region": "NH", "taxes": []map[string]string{{"rate": "0"}}}
 }
 
 // taxPage is Settings › Taxes, as the person signed in with cookie reads it.
@@ -129,7 +140,7 @@ func TestTaxesThroughTheAPI(t *testing.T) {
 	sam := a.signIn("sortiz", samPassword, computerUA)
 
 	page := a.taxPage(sam)
-	if page.Today != time.Now().UTC().Format(time.DateOnly) || page.Regions == nil || len(page.Regions) != 0 ||
+	if page.Today != time.Now().UTC().Format(time.DateOnly) || !slices.Contains(page.Countries, "NZ") || page.Regions == nil || len(page.Regions) != 0 ||
 		page.Rates == nil || page.Exempt == nil || page.Elsewhere.Places == nil || len(page.Collected) != 1 ||
 		page.Collected[0].Currency != "USD" || page.Collected[0].Amount != 0 || page.ExemptInvoices != 0 {
 		t.Fatalf("before anything: %+v", page)
@@ -141,8 +152,9 @@ func TestTaxesThroughTheAPI(t *testing.T) {
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/taxes/regions", cookie: sam, body: vermontBody()})
 	expect(t, rec, http.StatusCreated, "")
 	page = decode[taxPageBody](t, rec)
-	if len(page.Regions) != 1 || page.Regions[0].Region != "VT" || page.Regions[0].Rate != "6" || page.Regions[0].Next != nil ||
-		len(page.Regions[0].Locals) != 1 || page.Regions[0].Locals[0].Town != "Burlington" || page.Regions[0].Locals[0].Rate != "1" ||
+	if len(page.Regions) != 1 || page.Regions[0].Region != "VT" || len(page.Regions[0].Taxes) != 1 ||
+		page.Regions[0].Taxes[0].ID != page.Regions[0].ID || page.Regions[0].Taxes[0].Name != "" ||
+		page.Regions[0].Taxes[0].Rate != "6" || page.Regions[0].Taxes[0].Next != nil || len(page.Regions[0].Locals) != 1 || page.Regions[0].Locals[0].Town != "Burlington" || page.Regions[0].Locals[0].Rate != "1" ||
 		page.Regions[0].Quotes == nil || len(page.Regions[0].Quotes) != 0 {
 		t.Fatalf("listed: %s", rec.Body)
 	}
@@ -150,14 +162,15 @@ func TestTaxesThroughTheAPI(t *testing.T) {
 
 	rec = a.do(request{method: http.MethodPost, path: vt + "/rates", cookie: sam, body: map[string]string{"rate": "6.5", "from": "2099-01-01"}})
 	expect(t, rec, http.StatusCreated, "")
-	if next := decode[taxPageBody](t, rec).Regions[0].Next; next == nil || next.Rate != "6.5" || next.From != "2099-01-01" {
+	if next := decode[taxPageBody](t, rec).Regions[0].Taxes[0].Next; next == nil || next.Rate != "6.5" || next.From != "2099-01-01" {
 		t.Fatalf("changed from a day: %s", rec.Body)
 	}
 	rec = a.do(request{method: http.MethodPut, path: vt, cookie: sam, body: map[string]any{
-		"registration": "SUT-0042872", "locals": []map[string]string{{"town": "Burlington", "rate": "1"}, {"town": "Winooski", "rate": "1"}},
+		"taxes":  []map[string]any{{"id": page.Regions[0].ID, "registration": "SUT-0042872"}},
+		"locals": []map[string]string{{"town": "Burlington", "rate": "1"}, {"town": "Winooski", "rate": "1"}},
 	}})
 	expect(t, rec, http.StatusOK, "")
-	if r := decode[taxPageBody](t, rec).Regions[0]; r.Registration != "SUT-0042872" || len(r.Locals) != 2 {
+	if r := decode[taxPageBody](t, rec).Regions[0]; len(r.Taxes) != 1 || r.Taxes[0].Registration != "SUT-0042872" || len(r.Locals) != 2 {
 		t.Fatalf("edited: %s", rec.Body)
 	}
 
@@ -334,7 +347,8 @@ func TestWhoReachesTheTaxes(t *testing.T) {
 	sam := a.signIn("sortiz", samPassword, computerUA)
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/taxes/regions", cookie: sam, body: vermontBody()})
 	expect(t, rec, http.StatusCreated, "")
-	vt := fmt.Sprintf("/api/v1/admin/taxes/regions/%d", decode[taxPageBody](t, rec).Regions[0].ID)
+	listed := decode[taxPageBody](t, rec).Regions[0].ID
+	vt := fmt.Sprintf("/api/v1/admin/taxes/regions/%d", listed)
 	pat := a.signIn("pnguyen", patPassword, computerUA)
 	lee := a.signIn("lchen", leePassword, computerUA)
 	kim := a.signIn("kpark", kimPassword, computerUA)
@@ -348,7 +362,7 @@ func TestWhoReachesTheTaxes(t *testing.T) {
 		{"a Viewer reads the page", kim, request{method: http.MethodGet, path: "/api/v1/admin/taxes"}, http.StatusOK},
 		{"a Viewer asks what a place pays", kim, request{method: http.MethodGet, path: "/api/v1/admin/taxes/place"}, http.StatusForbidden},
 		{"a Viewer lists a state", kim, request{method: http.MethodPost, path: "/api/v1/admin/taxes/regions",
-			body: map[string]string{"country": "US", "region": "NH", "rate": "0"}}, http.StatusForbidden},
+			body: newHampshireBody()}, http.StatusForbidden},
 		{"a Viewer changes how tax is charged", kim, request{method: http.MethodPatch, path: "/api/v1/admin/settings/taxes",
 			body: map[string]any{"tax_by": "location"}}, http.StatusForbidden},
 		{"Staff read the page", lee, request{method: http.MethodGet, path: "/api/v1/admin/taxes"}, http.StatusForbidden},
@@ -359,7 +373,8 @@ func TestWhoReachesTheTaxes(t *testing.T) {
 			body: map[string]string{"name": "Sales tax", "rate": "6"}}, http.StatusForbidden},
 		{"Billing add a rate", pat, request{method: http.MethodPost, path: "/api/v1/admin/taxes/rates",
 			body: map[string]string{"name": "Sales tax", "rate": "6"}}, http.StatusCreated},
-		{"Billing edit a state", pat, request{method: http.MethodPut, path: vt, body: map[string]any{"registration": "SUT-1"}}, http.StatusOK},
+		{"Billing edit a state", pat, request{method: http.MethodPut, path: vt,
+			body: map[string]any{"taxes": []map[string]any{{"id": listed, "registration": "SUT-1"}}}}, http.StatusOK},
 		{"Billing change how tax is charged", pat, request{method: http.MethodPatch, path: "/api/v1/admin/settings/taxes",
 			body: map[string]any{"tax_by": "location"}}, http.StatusOK},
 		{"Billing ask what a place pays", pat, request{method: http.MethodGet, path: "/api/v1/admin/taxes/place"}, http.StatusOK},
@@ -397,7 +412,13 @@ func TestTheTaxesRefuseWhatTheyCannotRead(t *testing.T) {
 		{"a state that is not an object", request{method: http.MethodPost, path: regions, body: "Vermont"},
 			http.StatusUnprocessableEntity, "validation_failed", ""},
 		{"a state that is not one", request{method: http.MethodPost, path: regions,
-			body: map[string]string{"country": "US", "region": "ZZ", "rate": "6"}}, http.StatusUnprocessableEntity, "validation_failed", "region"},
+			body: map[string]any{"country": "US", "region": "ZZ", "taxes": []map[string]string{{"rate": "6"}}}},
+			http.StatusUnprocessableEntity, "validation_failed", "region"},
+		{"a place with no tax", request{method: http.MethodPost, path: regions, body: map[string]string{"country": "GB"}},
+			http.StatusUnprocessableEntity, "validation_failed", "taxes"},
+		{"a tax with no name", request{method: http.MethodPost, path: regions,
+			body: map[string]any{"country": "GB", "taxes": []map[string]string{{"rate": "20"}}}},
+			http.StatusUnprocessableEntity, "validation_failed", "taxes.0.name"},
 		{"a state listed already", request{method: http.MethodPost, path: regions, body: vermontBody()},
 			http.StatusConflict, "conflict", "region"},
 		{"an edit that is not an object", request{method: http.MethodPut, path: regions + "/1", body: []string{"SUT-1"}},
@@ -464,7 +485,8 @@ func TestTaxesWhenTheDatabaseFails(t *testing.T) {
 		body: map[string]any{"tax_by": "location"}}), http.StatusOK, "")
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/taxes/regions", cookie: sam, body: vermontBody()})
 	expect(t, rec, http.StatusCreated, "")
-	vt := fmt.Sprintf("/api/v1/admin/taxes/regions/%d", decode[taxPageBody](t, rec).Regions[0].ID)
+	listed := decode[taxPageBody](t, rec).Regions[0].ID
+	vt := fmt.Sprintf("/api/v1/admin/taxes/regions/%d", listed)
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/taxes/rates", cookie: sam, body: map[string]string{"name": "Sales tax", "rate": "6"}})
 	expect(t, rec, http.StatusCreated, "")
 	rate := fmt.Sprintf("/api/v1/admin/taxes/rates/%d", decode[taxPageBody](t, rec).Rates[0].ID)
@@ -485,8 +507,9 @@ func TestTaxesWhenTheDatabaseFails(t *testing.T) {
 		{"asking what a place pays", request{method: http.MethodGet, path: "/api/v1/admin/taxes/place?country=US&region=VT"}, regions},
 		{"reading what a customer pays", request{method: http.MethodGet, path: "/api/v1/admin/customers/harbor-pine-dental"}, regions},
 		{"listing a state", request{method: http.MethodPost, path: "/api/v1/admin/taxes/regions",
-			body: map[string]string{"country": "US", "region": "NH", "rate": "0"}}, trail},
-		{"editing a state", request{method: http.MethodPut, path: vt, body: map[string]any{"registration": "SUT-1"}}, trail},
+			body: newHampshireBody()}, trail},
+		{"editing a state", request{method: http.MethodPut, path: vt,
+			body: map[string]any{"taxes": []map[string]any{{"id": listed, "registration": "SUT-1"}}}}, trail},
 		{"changing a state's rate", request{method: http.MethodPost, path: vt + "/rates", body: map[string]string{"rate": "7", "from": "2099-01-01"}}, trail},
 		{"taking off a state", request{method: http.MethodDelete, path: vt}, trail},
 		{"adding a rate", request{method: http.MethodPost, path: "/api/v1/admin/taxes/rates", body: map[string]string{"name": "Reduced", "rate": "2"}}, trail},

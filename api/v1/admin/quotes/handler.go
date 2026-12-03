@@ -38,7 +38,6 @@ import (
 	qsvc "github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/staff"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
-	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -527,13 +526,7 @@ func newQuoteResponse(ctx context.Context, o *qsvc.One, today string, logos shee
 			DiscountAmount: l.DiscountAmount, Amount: l.Amount,
 		}, Monthly: l.Monthly})
 	}
-	ts := make([]sheet.Tax, 0, len(o.Taxes))
-	for _, x := range o.Taxes {
-		ts = append(ts, sheet.Tax{
-			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
-			Amount: x.Amount,
-		})
-	}
+	ts := sheet.QuoteTaxes(o.Taxes)
 	return quoteResponse{
 		Number: q.Number, Status: q.Standing(today), Today: today,
 		Customer: customerResponse{Slug: o.Customer.Slug, Name: o.Customer.Name},

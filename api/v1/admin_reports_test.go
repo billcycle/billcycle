@@ -150,8 +150,12 @@ type taxReportBody struct {
 		Tax      int64  `json:"tax"`
 	} `json:"quarters"`
 	Regions []struct {
-		Region string `json:"region"`
-		Rate   string `json:"rate"`
+		Country string `json:"country"`
+		Region  string `json:"region"`
+		Taxes   []struct {
+			Name string `json:"name"`
+			Rate string `json:"rate"`
+		} `json:"taxes"`
 		Locals []struct {
 			Town string `json:"town"`
 			Rate string `json:"rate"`
@@ -369,7 +373,9 @@ func TestReportsAgreeWithHome(t *testing.T) {
 	quarter := fmt.Sprintf("%s-Q%d", year, (int(today.Month())+2)/3)
 	if x.By != "location" || x.Collected != tax || x.Taxable != taxable || x.Sales != paid.Total-tax || x.Invoices != 1 ||
 		x.Paid != 1 || x.ToCollect != toCollect || !slices.Equal(x.Rates, rates) || len(x.Quarters) != 4 ||
-		len(x.Regions) != 1 || x.Regions[0].Rate != "6" || len(x.Regions[0].Locals) != 1 ||
+		len(x.Regions) != 1 || x.Regions[0].Country != "US" || x.Regions[0].Region != "VT" ||
+		len(x.Regions[0].Taxes) != 1 || x.Regions[0].Taxes[0].Name != "" || x.Regions[0].Taxes[0].Rate != "6" ||
+		len(x.Regions[0].Locals) != 1 ||
 		x.Regions[0].Locals[0].Town != "Burlington" || x.Regions[0].Locals[0].Rate != "1" || x.Named == nil ||
 		x.Exempt == nil || len(x.Exempt) != 0 {
 		t.Fatalf("tax collected: %+v, want rates %+v", x, rates)

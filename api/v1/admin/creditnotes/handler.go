@@ -29,7 +29,6 @@ import (
 	"github.com/billcycle/billcycle/models"
 	cnsvc "github.com/billcycle/billcycle/services/creditnotes"
 	"github.com/billcycle/billcycle/services/payments"
-	"github.com/billcycle/billcycle/services/taxes"
 )
 
 // Handler serves the credit notes.
@@ -321,18 +320,6 @@ func newHoldingsResponse(hs []cnsvc.Holding) holdingsResponse {
 	return out
 }
 
-// taxesOf are a credit note's taxes as the sheet writes a tax line.
-func taxesOf(ts []models.CreditNoteTax) []sheet.Tax {
-	out := make([]sheet.Tax, 0, len(ts))
-	for _, x := range ts {
-		out = append(out, sheet.Tax{
-			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
-			Amount: x.Amount,
-		})
-	}
-	return out
-}
-
 // historyResponse is one thing that happened to a credit note, as its
 // History card says it: who did what, and when. Details are what the
 // action's words need, by the names the action gave them.
@@ -371,7 +358,7 @@ func newCreditNoteResponse(o *cnsvc.One) creditNoteResponse {
 	n := o.Note
 	out := creditNoteResponse{
 		listedResponse: newListedResponse(n, o.Customer, o.Applied, o.Refunds), Taxable: n.Taxable,
-		TaxTotal: n.TaxTotal, Taxes: taxesOf(o.Taxes), Invoice: o.Invoice, IssuedBy: n.IssuedBy, IssuedAt: n.IssuedAt,
+		TaxTotal: n.TaxTotal, Taxes: sheet.CreditNoteTaxes(o.Taxes), Invoice: o.Invoice, IssuedBy: n.IssuedBy, IssuedAt: n.IssuedAt,
 		VoidedBy: n.VoidedBy, VoidedAt: n.VoidedAt, Next: newNextResponse(o.Next), UseOn: numberOf(o.UseOn), Back: newBackResponse(o.Back),
 		History: make([]historyResponse, 0, len(o.History)),
 	}
@@ -444,7 +431,7 @@ type workedResponse struct {
 
 func newWorkedResponse(w *cnsvc.Worked) workedResponse {
 	out := workedResponse{
-		Number: w.Number, Invoices: make([]invoiceChoiceResponse, 0, len(w.Invoices)), Rates: taxesOf(w.Rates),
+		Number: w.Number, Invoices: make([]invoiceChoiceResponse, 0, len(w.Invoices)), Rates: sheet.CreditNoteTaxes(w.Rates),
 		None: w.None, Amount: w.Amount, TaxTotal: w.TaxTotal, Total: w.Total, Limit: w.Limit, Owes: w.Owes,
 		After: w.After, Back: newBackResponse(w.Back),
 	}

@@ -1147,8 +1147,8 @@ Before the first invoice goes out:
    before BillCycle, unless an import brings them. Then the payment terms
    (30 days unless set) and how long a quote is good for.
 3. **Settings › Taxes.** Tax by each customer's location, with the states
-   you collect in, or one rate everywhere; whether prices include tax;
-   and how it is rounded.
+   and countries you collect in, or one rate everywhere; whether prices
+   include tax; and how it is rounded. [taxes.md](taxes.md) is the guide.
 4. **Settings › Sending mail.** The SMTP server (port 587 and STARTTLS
    unless set), its username and password, and who mail is from. The
    domain of the from address must allow the server to send for it (SPF,

@@ -212,7 +212,9 @@ export const draft: Draft = {
       minutes: 0,
     },
   ],
-  taxes: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5", base: 55800, amount: 3069 }],
+  taxes: [
+    { kind: "state", region: "ME", town: "", name: "", rate: "5.5", base: 55800, amount: 3069, registration: "" },
+  ],
   subtotal: 100800,
   tax_total: 3069,
   total: 103869,

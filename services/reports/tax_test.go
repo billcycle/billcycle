@@ -37,6 +37,12 @@ func town(region, name string, rate int, base, amount int64) models.InvoiceTax {
 	return models.InvoiceTax{Kind: taxes.KindLocal, Region: region, Town: name, Rate: rate, Base: base, Amount: amount}
 }
 
+// abroad is a tax charged by its own name in a place outside the United
+// States, by the place's code.
+func abroad(place, name string, rate int, base, amount int64) models.InvoiceTax {
+	return models.InvoiceTax{Kind: taxes.KindPlace, Region: place, Name: name, Rate: rate, Base: base, Amount: amount}
+}
+
 func oneRate(name string, rate int, base, amount int64) models.InvoiceTax {
 	return models.InvoiceTax{Kind: taxes.KindRate, Name: name, Rate: rate, Base: base, Amount: amount}
 }
@@ -133,14 +139,14 @@ func taxWorld(t *testing.T) *world {
 	w := newWorld(t)
 	sam := audit.Staff(1, "Sam Ortiz")
 	if _, err := w.taxes.AddRegion(t.Context(), sam, taxes.RegionInput{
-		Country: "US", Region: "VT", Rate: "6", Registration: "Vermont account 4021-7781",
+		Country: "US", Region: "VT", Taxes: []taxes.TaxInput{{Rate: "6", Registration: "Vermont account 4021-7781"}},
 		Locals: []taxes.LocalInput{{Town: "Burlington", Rate: "1"}, {Town: "Stowe", Rate: "1"}, {Town: "Rutland", Rate: "1"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range []taxes.RegionInput{
-		{Country: "US", Region: "ME", Rate: "5.5", Registration: "Maine registration 1186-0042"},
-		{Country: "US", Region: "NH", Rate: "0"},
+		{Country: "US", Region: "ME", Taxes: []taxes.TaxInput{{Rate: "5.5", Registration: "Maine registration 1186-0042"}}},
+		{Country: "US", Region: "NH", Taxes: []taxes.TaxInput{{Rate: "0"}}},
 	} {
 		if _, err := w.taxes.AddRegion(t.Context(), sam, r); err != nil {
 			t.Fatal(err)
@@ -245,8 +251,10 @@ func TestTax(t *testing.T) {
 		t.Fatalf("quarters =\n%s\nwant\n%s", got, want)
 	}
 	if got, want := fmt.Sprintf("%+v %+v", x.Regions, x.Named),
-		"[{Region:VT Rate:6000 Locals:[{Town:Burlington Rate:1000} {Town:Stowe Rate:1000} {Town:Rutland Rate:1000}]} "+
-			"{Region:ME Rate:5500 Locals:[]} {Region:NH Rate:0 Locals:[]}] "+
+		"[{Country:US Region:VT Taxes:[{Name: Rate:6000}] "+
+			"Locals:[{Town:Burlington Rate:1000} {Town:Stowe Rate:1000} {Town:Rutland Rate:1000}]} "+
+			"{Country:US Region:ME Taxes:[{Name: Rate:5500}] Locals:[]} "+
+			"{Country:US Region:NH Taxes:[{Name: Rate:0}] Locals:[]}] "+
 			"[{Name:Sales tax Rate:6000 Default:true} {Name:Reduced Rate:2000 Default:false}]"; got != want {
 		t.Fatalf("how tax is worked out =\n%s\nwant\n%s", got, want)
 	}
@@ -296,6 +304,49 @@ func TestTaxOfOneRate(t *testing.T) {
 	}
 }
 
+// A place outside the United States is reported tax by tax, each by its name
+// and number, the places in the order they are listed: one that is listed is
+// there though nothing was collected in it, and one taken off since comes
+// after them, its number no longer known.
+func TestTaxOfOtherCountries(t *testing.T) {
+	w := newWorld(t)
+	sam := audit.Staff(1, "Sam Ortiz")
+	for _, r := range []taxes.RegionInput{
+		{Country: "GB", Taxes: []taxes.TaxInput{{Name: "VAT", Rate: "20", Registration: "GB123456789"}}},
+		{Country: "CA", Region: "QC", Taxes: []taxes.TaxInput{
+			{Name: "GST", Rate: "5", Registration: "123456789 RT0001"},
+			{Name: "QST", Rate: "9.975", Registration: "1234567890 TQ0001"},
+		}},
+	} {
+		if _, err := w.taxes.AddRegion(t.Context(), sam, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	atelier := w.customer(t, "Atelier Nord", "CAD", func(c *models.Customer) { c.City, c.Region, c.Country = "Montréal", "QC", "CA" })
+	w.taxed(t, atelier, "2026-02-01", 10000,
+		[]models.InvoiceTax{abroad("CA-QC", "GST", 5000, 10000, 500), abroad("CA-QC", "QST", 9975, 10000, 998)},
+		paidOn("2026-02-10"))
+	w.taxed(t, atelier, "2026-03-01", 2000, []models.InvoiceTax{abroad("NO", "VAT", 25000, 2000, 500)}, paidOn("2026-03-10"))
+
+	x, err := w.svc.Tax(t.Context(), "", "CAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rates(x.Rates), strings.Join([]string{
+		`place GB VAT 20000 "GB123456789": 0 invoices, 0 taxable, 0 collected, 0 to collect`,
+		`place CA-QC GST 5000 "123456789 RT0001": 1 invoices, 10000 taxable, 500 collected, 0 to collect`,
+		`place CA-QC QST 9975 "1234567890 TQ0001": 1 invoices, 10000 taxable, 998 collected, 0 to collect`,
+		`place NO VAT 25000 "": 1 invoices, 2000 taxable, 500 collected, 0 to collect`,
+	}, "\n"); got != want || x.Collected != 1998 {
+		t.Fatalf("collected %d; rates =\n%s\nwant\n%s", x.Collected, got, want)
+	}
+	if got, want := fmt.Sprintf("%+v", x.Regions),
+		"[{Country:GB Region: Taxes:[{Name:VAT Rate:20000}] Locals:[]} "+
+			"{Country:CA Region:QC Taxes:[{Name:GST Rate:5000} {Name:QST Rate:9975}] Locals:[]}]"; got != want {
+		t.Fatalf("how tax is worked out =\n%s\nwant\n%s", got, want)
+	}
+}
+
 // What cannot be read is an error that says what.
 func TestTaxThatCannotBeRead(t *testing.T) {
 	for _, tt := range []struct {
@@ -312,7 +363,7 @@ func TestTaxThatCannotBeRead(t *testing.T) {
 		{"the tax owed", testsupport.Fault{Op: testsupport.Row, Table: "invoice_taxes", After: 1}, "find the tax lines"},
 		{"the late fees owed", testsupport.Fault{Op: testsupport.Query, Table: "late_fees", After: 1},
 			"find the late fees"},
-		{"the states", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the states"},
+		{"the states", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the places"},
 		{"the exempt", testsupport.Fault{Op: testsupport.Row, Table: "customers", After: 2}, "find the exempt customers"},
 		{"what they were billed", testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 1},
 			"find the invoices billed"},

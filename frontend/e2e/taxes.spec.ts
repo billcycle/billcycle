@@ -5,14 +5,26 @@ import { ADDRESS, ADMIN } from "./server";
 
 // Settings › Taxes through the real server: a state listed with a town's rate, its rate changed from New Year's Day and
 // its registration number changed; a customer in the town, who pays both rates, then is marked exempt with their
-// certificate; one rate everywhere, chosen and discarded; and the state taken off again. One server serves every test
+// certificate; one rate everywhere, chosen and discarded; and the state taken off again. Then a province of Canada, with
+// both taxes charged there, which start at their standard rates and are printed with their numbers. One server serves every test
 // in both browsers (e2e/global-setup.ts), and how tax is charged is one setting per install, so each browser lists a
 // state of its own, and the only setting saved is the one both save alike, before the test: tax by location.
 
-// Each browser's own: the state it lists, and a town there.
+// Each browser's own: the state it lists, and a town there; and the province it lists, with the tax charged there beside
+// the GST, and a town there.
 const OWN = {
-  chromium: { code: "VT", state: "Vermont", town: "Burlington" },
-  firefox: { code: "CO", state: "Colorado", town: "Denver" },
+  chromium: {
+    code: "VT",
+    state: "Vermont",
+    town: "Burlington",
+    abroad: { code: "QC", province: "Quebec", tax: "QST", rate: "9.975", town: "Montréal" },
+  },
+  firefox: {
+    code: "CO",
+    state: "Colorado",
+    town: "Denver",
+    abroad: { code: "SK", province: "Saskatchewan", tax: "PST", rate: "6", town: "Regina" },
+  },
 } as const;
 
 function own(): (typeof OWN)[keyof typeof OWN] {
@@ -82,7 +94,7 @@ test("staff list a state with a town's rate, change it from New Year's Day, and 
   // Listed, with its rate, its registration number and a town's rate.
   await page.getByRole("button", { name: "Add a state or region" }).click();
   const add = page.getByRole("dialog", { name: "Add a state or region" });
-  await expect(add.getByLabel("Country")).toBeDisabled();
+  await expect(add.getByLabel("Country")).toHaveValue("US");
   await add.getByLabel("State", { exact: true }).selectOption(code);
   await add.getByLabel("Rate", { exact: true }).fill("6");
   await add.getByLabel("Registration number").fill("4021-7781");
@@ -163,4 +175,65 @@ test("staff list a state with a town's rate, change it from New Year's Day, and 
   await page.goto("/admin/settings/taxes");
   await takeOff(page, state);
   await expect(row).toHaveCount(0);
+});
+
+test("staff list a province with both of its taxes, and a customer there is billed them by name and number", async ({
+  page,
+}) => {
+  const { code, province, tax, rate, town } = own().abroad;
+  const name = mine("Atelier Nord");
+  const section = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Other countries" }) });
+  const rows = section.locator("tbody tr");
+  await ready(code);
+
+  await page.goto("/admin/settings/taxes");
+  await signIn(page);
+  await section.getByRole("button", { name: "Add a country" }).click();
+  const add = page.getByRole("dialog", { name: "Add a country" });
+  await add.getByLabel("Country").selectOption("CA");
+  await add.getByLabel("Province").selectOption(code);
+  const [gst, second] = [add.getByRole("group", { name: "Tax 1" }), add.getByRole("group", { name: "Tax 2" })];
+  await expect(gst.getByLabel("Tax", { exact: true })).toHaveValue("GST");
+  await expect(gst.getByLabel("Rate")).toHaveValue("5");
+  await expect(second.getByLabel("Tax", { exact: true })).toHaveValue(tax);
+  await expect(second.getByLabel("Rate")).toHaveValue(rate);
+  await expect(add).toContainText("is filled in. Check it before adding it.");
+  await gst.getByLabel("Registration number").fill("123456789 RT0001");
+  await second.getByLabel("Registration number").fill(`${tax}-0042871`);
+  await add.getByRole("button", { name: "Add region" }).click();
+  await expect(toast(page, `Added ${province}.`)).toContainText("Its customers pay its tax from today.");
+  await expect(rows.filter({ hasText: province })).toContainText("GST 5%");
+  await expect(rows.filter({ hasText: `${tax}-0042871` })).toContainText(`${tax} ${rate}%`);
+
+  // A customer there pays both, as the form says while the address is typed.
+  await page.goto("/admin/customers/new");
+  await page.getByRole("textbox", { name: "Company name" }).fill(name);
+  await page
+    .getByRole("textbox", { name: "Email", exact: true })
+    .fill(`${mine("nord").replaceAll(" ", "-")}@atelier.example`);
+  await page.getByLabel("Country").selectOption("CA");
+  await page.getByLabel("City").fill(town);
+  await page.getByLabel("Province").fill(province);
+  await expect(page.locator("label").filter({ hasText: "From the customer’s address" })).toHaveText(
+    `From the customer’s address: GST 5% + ${tax} ${rate}%`,
+  );
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+
+  // An invoice to them charges both, and says the number each is collected under.
+  await page.goto("/admin/invoices/new");
+  await page.getByRole("combobox", { name: "Customer", exact: true }).selectOption({ label: name });
+  await page.getByRole("textbox", { name: "Item" }).fill("Showroom display");
+  await page.getByRole("textbox", { name: "Rate" }).fill("1000");
+  await page.getByRole("combobox", { name: "Tax", exact: true }).selectOption({ label: "Taxable" });
+  await expect(page.locator(".bc-admin-totals")).toContainText(`${tax} ${rate}%`);
+  await page.getByRole("navigation", { name: "Edit or preview" }).getByRole("link", { name: "Preview" }).click();
+  const sheet = page.getByRole("article", { name: /^Invoice/ });
+  await expect(sheet).toContainText("GST number 123456789 RT0001");
+  await expect(sheet).toContainText(`${tax} number ${tax}-0042871`);
+  await expect(sheet).toContainText(`${tax} ${rate}% on $1,000.00`);
+
+  await page.goto("/admin/settings/taxes");
+  await takeOff(page, province);
+  await expect(rows.filter({ hasText: province })).toHaveCount(0);
 });

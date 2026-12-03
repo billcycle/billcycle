@@ -109,6 +109,17 @@ type CreditNoteTax struct {
 	Rate         int    `gorm:"column:rate;not null"`
 	Base         int64  `gorm:"column:base;not null"`
 	Amount       int64  `gorm:"column:amount;not null"`
+	// Registration is the number it is collected under, as InvoiceTax's.
+	Registration string `gorm:"column:registration;size:255;not null;default:''"`
+}
+
+// Invoiced is t as an invoice's tax, for what writes the taxes of every kind
+// of document alike. It is on no invoice, so it names none.
+func (t CreditNoteTax) Invoiced() InvoiceTax {
+	return InvoiceTax{
+		Kind: t.Kind, Region: t.Region, Town: t.Town, Name: t.Name, Rate: t.Rate, Base: t.Base, Amount: t.Amount,
+		Registration: t.Registration,
+	}
 }
 
 // TableName is the credit_note_taxes table.

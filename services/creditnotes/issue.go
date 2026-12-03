@@ -379,6 +379,7 @@ func (s *Service) ratesOf(ctx context.Context, c models.Customer, amount int64, 
 	for i, a := range r.Rates {
 		out[i] = models.CreditNoteTax{
 			Kind: a.Kind, Region: a.Region, Town: a.Town, Name: a.Name, Rate: a.Rate, Base: amount,
+			Registration: a.Registration,
 		}
 		if taxable {
 			out[i].Amount = worked.Taxes[i]

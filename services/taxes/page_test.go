@@ -38,10 +38,10 @@ func TestTheTaxesPageEmpty(t *testing.T) {
 	}
 }
 
-// The page lists each state, in the order the states were added, with its
-// rate today and the next change set for it, its towns in the order they
-// were typed, and how many customers are there and in those towns;
-// the customers in no listed state, and where they are; the named rates,
+// The page lists each place, in the order they were added, with its taxes,
+// each at its rate today with the next change set for it, a state's towns in
+// the order they were typed, and how many customers are there and in those
+// towns; the customers in no listed place, and where they are; the named rates,
 // the default first; and the customers who are exempt. A customer archived
 // is in none of it.
 func TestTheTaxesPage(t *testing.T) {
@@ -49,13 +49,15 @@ func TestTheTaxesPage(t *testing.T) {
 	in := vermont()
 	in.Locals = []taxes.LocalInput{{Town: "St. Johnsbury", Rate: "1"}, {Town: "Burlington", Rate: "1"}}
 	vt := w.addRegion(t, in)
-	w.addRegion(t, taxes.RegionInput{Country: "US", Region: "NH", Rate: "0", Registration: ""})
+	w.addRegion(t, at("US", "NH", "", "0"))
 	if err := w.svc.ScheduleRate(t.Context(), sam, vt.ID, "6.5", "2027-01-01"); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.svc.ScheduleRate(t.Context(), sam, vt.ID, "7", "2027-07-01"); err != nil {
 		t.Fatal(err)
 	}
+	w.addRegion(t, at("CA", "QC", "GST", "5", "QST", "9.975"))
+	w.addRegion(t, at("GB", "", "VAT", "20"))
 	w.addRate(t, "Sales tax", "6", false)
 	w.addRate(t, "Reduced", "2", false)
 	w.addRate(t, "Alpine", "1", false)
@@ -76,6 +78,10 @@ func TestTheTaxesPage(t *testing.T) {
 	w.customer(t, "Lakeview Dental", us("NY", "Buffalo"))
 	w.customer(t, "Maple Leaf Signs", taxes.Place{Country: "CA", Region: "ON", City: "Toronto"})
 	w.customer(t, "Golden State Prints", us("CA", "Fresno"))
+	w.customer(t, "Nordet Design", taxes.Place{Country: "CA", Region: "QC", City: "Montréal"})
+	w.customer(t, "Laurier Books", taxes.Place{Country: "CA", Region: "Québec", City: "Québec"})
+	w.customer(t, "Kentish Hops", taxes.Place{Country: "GB", Region: "Kent", City: "Dover"})
+	w.customer(t, "Atelier Bleu", taxes.Place{Country: "FR", Region: "Bretagne", City: "Rennes"})
 	w.customer(t, "Nowhere Co", taxes.Place{})
 	w.customer(t, "Somewhere Co", us("", "Springfield"))
 
@@ -92,6 +98,8 @@ func TestTheTaxesPage(t *testing.T) {
 	w.quote(t, maple, "QUO-2026-0017", models.QuotePending, "2027-01-05", taxes.KindState, "NH")
 	w.quote(t, maple, "QUO-2026-0018", models.QuotePending, "2027-01-05", taxes.KindState, "NY")
 	w.quote(t, maple, "QUO-2026-0019", models.QuotePending, "2027-01-05")
+	w.quote(t, maple, "QUO-2026-0020", models.QuotePending, "2027-01-05", taxes.KindPlace, "CA-QC", taxes.KindPlace, "CA-QC")
+	w.quote(t, maple, "QUO-2026-0021", models.QuotePending, "2027-01-05", taxes.KindPlace, "GB")
 
 	p, err := w.svc.Page(t.Context())
 	if err != nil {
@@ -99,9 +107,12 @@ func TestTheTaxesPage(t *testing.T) {
 	}
 	var regions []string
 	for _, r := range p.Regions {
-		s := r.Region + " " + taxes.FormatRate(r.Rate) + " reg=" + r.Registration
-		if r.Next != nil {
-			s += " next=" + taxes.FormatRate(r.Next.Rate) + "@" + r.Next.From
+		s := strings.TrimSpace(r.Country + " " + r.Region)
+		for _, x := range r.Taxes {
+			s += strings.TrimRight(" "+x.Name, " ") + " " + taxes.FormatRate(x.Rate) + " reg=" + x.Registration
+			if x.Next != nil {
+				s += " next=" + taxes.FormatRate(x.Next.Rate) + "@" + x.Next.From
+			}
 		}
 		for _, l := range r.Locals {
 			s += " " + l.Town + "+" + taxes.FormatRate(l.Rate)
@@ -115,19 +126,22 @@ func TestTheTaxesPage(t *testing.T) {
 		regions = append(regions, s)
 	}
 	want := []string{
-		"VT 6 reg=SUT-0042871 next=6.5@2027-01-01 St. Johnsbury+1 Burlington+1 customers=4 in-towns=2 " +
+		"US VT 6 reg=SUT-0042871 next=6.5@2027-01-01 St. Johnsbury+1 Burlington+1 customers=4 in-towns=2 " +
 			"quotes=QUO-2026-0011 (Maple Row),QUO-2026-0012 (Maple Row Two)",
-		"NH 0 reg= customers=1 in-towns=0 quotes=QUO-2026-0017 (Maple Row Two)",
+		"US NH 0 reg= customers=1 in-towns=0 quotes=QUO-2026-0017 (Maple Row Two)",
+		"CA QC GST 5 reg=GST-1 QST 9.975 reg=QST-1 customers=2 in-towns=0 quotes=QUO-2026-0020 (Maple Row Two)",
+		"GB VAT 20 reg=VAT-1 customers=1 in-towns=0 quotes=QUO-2026-0021 (Maple Row Two)",
 	}
 	if !reflect.DeepEqual(regions, want) {
 		t.Errorf("regions =\n%s\nwant\n%s", strings.Join(regions, "\n"), strings.Join(want, "\n"))
 	}
-	// California and Canada share a code, and are two places.
+	// California and Canada share a code, and are two places. Tax is charged
+	// by province in Canada, so Ontario is named; France is one place.
 	wantPlaces := []taxes.Count{
 		{Country: "US", Region: "CA", Customers: 1}, {Country: "US", Region: "NY", Customers: 2},
-		{Country: "CA", Customers: 1},
+		{Country: "CA", Region: "ON", Customers: 1}, {Country: "FR", Customers: 1},
 	}
-	if e := p.Elsewhere; e.Customers != 6 || !reflect.DeepEqual(e.Places, wantPlaces) || e.NoPlace != 2 {
+	if e := p.Elsewhere; e.Customers != 7 || !reflect.DeepEqual(e.Places, wantPlaces) || e.NoPlace != 2 {
 		t.Errorf("elsewhere = %+v", e)
 	}
 	var rates []string
@@ -153,8 +167,8 @@ func TestTheTaxesPageWhenTheDatabaseFails(t *testing.T) {
 		fault testsupport.Fault
 		says  string
 	}{
-		{testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the states"},
-		{testsupport.Fault{Op: testsupport.Query, Table: "tax_region_rates"}, "read the states' rates"},
+		{testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the places"},
+		{testsupport.Fault{Op: testsupport.Query, Table: "tax_region_rates"}, "read the taxes' rates"},
 		{testsupport.Fault{Op: testsupport.Query, Table: "tax_local_rates"}, "read the towns' rates"},
 		{testsupport.Fault{Op: testsupport.Row, Table: "quote_taxes"}, "read the open quotes"},
 		{testsupport.Fault{Op: testsupport.Row, Table: "customers"}, "count the customers by place"},

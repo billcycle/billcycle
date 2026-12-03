@@ -199,7 +199,7 @@ func (s *Service) layout(inv Invoice, opt Options) (*sheet, paper, error) {
 	return &sheet{
 		doc: doc{
 			tf: s.faces, w: w, lang: lang, business: as.Business, online: as.Paying, currency: inv.Invoice.Currency, opt: opt,
-			stamps: s.stamps, width: pp.w - 2*marginX,
+			stamps: s.stamps, width: pp.w - 2*marginX, taxes: inv.Taxes,
 		},
 		inv: inv, as: as, num: *inv.Invoice.Number,
 	}, pp, nil

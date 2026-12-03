@@ -244,7 +244,8 @@ export interface Filter {
 
 // Choices are what the customer form offers (choicesResponse), as the settings stand: the currencies a customer may be
 // billed in (the business's one, or those offered when customers choose), the languages, the terms in days, and the
-// places an address may be. currency, language and terms_days are what a new customer starts with. ask_certificate is
+// places an address may be: the countries, and for the United States and Canada the codes a state or province is kept
+// by. currency, language and terms_days are what a new customer starts with. ask_certificate is
 // whether an exempt customer needs their certificate's number (Settings › Taxes). reminders are when reminders go, as
 // Settings › Late fees sets them: before the due date or not, and the days after it, in order; late_fee is the late
 // fee's rule it sets, null while late fees are off. card_fee and paypal_fee are the processing fees Settings › Payments
@@ -260,7 +261,7 @@ export interface Choices {
   terms: number[];
   terms_days: number;
   countries: string[];
-  us_regions: string[];
+  regions: Record<string, string[]>;
   ask_certificate: boolean;
   reminders: { before: boolean; after: number[] };
   late_fee: LateFeeRule | null;

@@ -19,7 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// getTaxes is Settings › Taxes as it stands: the states listed, the
+// getTaxes is Settings › Taxes as it stands: the places listed, the
 // customers in each and elsewhere, the named rates, who is exempt, and this
 // year's tax.
 func (h *Handler) getTaxes(c *gin.Context) {

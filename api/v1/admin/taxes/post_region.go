@@ -23,8 +23,8 @@ import (
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
-// postRegion lists a state, charged from today, and answers with the page.
-// A state listed already is refused with 409.
+// postRegion lists a place with its taxes, charged from today, and answers
+// with the page. One listed already is refused with 409.
 func (h *Handler) postRegion(c *gin.Context) {
 	var req regionRequest
 	if !response.Bind(c, &req) {
@@ -32,7 +32,7 @@ func (h *Handler) postRegion(c *gin.Context) {
 	}
 	p, _ := middlewares.Staff(c)
 	if _, err := h.taxes.AddRegion(c.Request.Context(), p.Actor(), taxsvc.RegionInput{
-		Country: req.Country, Region: req.Region, Rate: req.Rate, Registration: req.Registration, Locals: locals(req.Locals),
+		Country: req.Country, Region: req.Region, Taxes: charged(req.Taxes), Locals: locals(req.Locals),
 	}); err != nil {
 		response.Fail(c, err)
 		return

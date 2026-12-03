@@ -16,6 +16,7 @@ import { type Collected, getTaxes, type Rate, type Region, type TaxPage } from "
 import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import RateChangeModal from "@/features/taxes/components/RateChangeModal.vue";
 import RegionModal from "@/features/taxes/components/RegionModal.vue";
+import TaxCountries from "@/features/taxes/components/TaxCountries.vue";
 import TaxRateModal from "@/features/taxes/components/TaxRateModal.vue";
 import TaxRates from "@/features/taxes/components/TaxRates.vue";
 import TaxRegions from "@/features/taxes/components/TaxRegions.vue";
@@ -23,11 +24,11 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { money } from "@/utils/money";
 
-// Settings › Taxes: how tax is charged, by where each customer is or one rate everywhere; the states the business
-// collects sales tax in, or the named rates; how tax is worked out; and the customers who pay none. Admins and Billing
+// Settings › Taxes: how tax is charged, by where each customer is or one rate everywhere; the states and the other
+// countries the business collects tax in, or the named rates; how tax is worked out; and the customers who pay none. Admins and Billing
 // change it (settings.billing); the other roles that may see settings see it.
 //
-// The settings are saved together, at the foot of the page. The states and the rates are saved as each window is, and
+// The settings are saved together, at the foot of the page. The places and the rates are saved as each window is, and
 // the page shows what each answered. What the page shows follows Tax by as the form holds it, saved or not: choosing
 // one rate everywhere shows the rates it would charge, and who would start paying tax.
 //
@@ -113,8 +114,8 @@ function row(name: string) {
 }
 
 // What choosing one rate everywhere would do, said before it is saved: the rate everyone's taxable lines would take,
-// and how many customers pay no tax now. Those are the customers in no listed state, and those in a listed state with
-// no tax of its own but in no town with a rate. An exempt customer pays none either way.
+// and how many customers pay no tax now. Those are the customers in no listed place, and those in a listed one with no
+// tax of its own but in no town with a rate. An exempt customer pays none either way.
 const oneRateNote = computed(() => {
   const d = data.value;
   if (!d || !form.isDirty("tax_by") || values.tax_by !== "one_rate") {
@@ -124,9 +125,9 @@ const oneRateNote = computed(() => {
   if (!rate) {
     return t("taxes.oneRateNone");
   }
-  // Who pays no tax now: whoever is in a listed state with no sales tax, but not in one of its towns with a rate of its
+  // Who pays no tax now: whoever is in a listed place that charges none, but not in one of its towns with a rate of its
   // own, and everyone everywhere else.
-  const free = d.regions.filter((r) => Number(r.rate) === 0 && r.customers > r.in_towns);
+  const free = d.regions.filter((r) => words.untaxed(r) && r.customers > r.in_towns);
   const n = d.elsewhere.customers + free.reduce((sum, r) => sum + r.customers - r.in_towns, 0);
   const percent = words.percent(rate.rate);
   if (n === 0) {
@@ -137,7 +138,7 @@ const oneRateNote = computed(() => {
     return t("taxes.oneRateStart", { rate: percent, n }, n);
   }
   const places = [
-    ...free.map((r) => words.state(r.region)),
+    ...free.map((r) => words.listed(r.country, r.region)),
     ...d.elsewhere.places.map((p) => words.place(p.country, p.region)),
   ];
   return t("taxes.oneRateStartIn", { rate: percent, n, places: words.few(places) }, n);
@@ -169,17 +170,19 @@ async function submit(): Promise<void> {
   }
 }
 
-// ---- The windows: a state added or edited, a state's rate changed, a rate added or edited. Each answers with the
-// page as the change left it.
+// ---- The windows: a place added or edited, a place's rate changed, a rate added or edited. Each answers with the
+// page as the change left it. Added from the United States' section, a place starts as a state.
 const regionOpen = ref(false);
 const region = ref<Region | null>(null);
+const inStates = ref(true);
 const changeOpen = ref(false);
 const changing = ref<Region | null>(null);
 const rateOpen = ref(false);
 const rate = ref<Rate | null>(null);
 
-function openRegion(r: Region | null): void {
+function openRegion(r: Region | null, states = true): void {
   region.value = r;
+  inStates.value = states;
   regionOpen.value = true;
 }
 function openChange(r: Region): void {
@@ -228,14 +231,22 @@ function saved(answer: TaxPage, message: string, detail: string): void {
         </SettingsSection>
 
         <template v-if="data">
-          <TaxRegions
-            v-if="byLocation"
-            :page="data"
-            :can-change="canChange"
-            @add="openRegion(null)"
-            @change="openChange"
-            @edit="openRegion"
-          />
+          <template v-if="byLocation">
+            <TaxRegions
+              :page="data"
+              :can-change="canChange"
+              @add="openRegion(null)"
+              @change="openChange"
+              @edit="(r) => openRegion(r)"
+            />
+            <TaxCountries
+              :page="data"
+              :can-change="canChange"
+              @add="openRegion(null, false)"
+              @change="openChange"
+              @edit="(r) => openRegion(r)"
+            />
+          </template>
           <TaxRates
             v-else
             :rates="data.rates"
@@ -398,7 +409,7 @@ function saved(answer: TaxPage, message: string, detail: string): void {
       </fieldset>
     </form>
     <template v-if="data">
-      <RegionModal v-model:open="regionOpen" :region="region" :page="data" @saved="saved" />
+      <RegionModal v-model:open="regionOpen" :region="region" :page="data" :states="inStates" @saved="saved" />
       <RateChangeModal v-model:open="changeOpen" :region="changing" :today="data.today" @saved="saved" />
       <TaxRateModal v-model:open="rateOpen" :rate="rate" :rates="data.rates" @saved="saved" />
     </template>

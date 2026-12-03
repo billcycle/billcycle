@@ -11,12 +11,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package taxes is admin's Settings › Taxes, past its settings: the states
-// the business collects sales tax in, with their rates over time and their
-// towns' rates, the named rates of the one-rate way, and what a place pays,
-// for the customer form to say as an address is typed. Beside the rates and
-// the exemptions it says what this year's tax came to, as Reports › Tax
-// collected adds it up.
+// Package taxes is admin's Settings › Taxes, past its settings: the places
+// the business collects tax in, with their taxes, each at its rate over time,
+// and their towns' rates, the named rates of the one-rate way, and what a
+// place pays, for the customer form to say as an address is typed. Beside the
+// rates and the exemptions it says what this year's tax came to, as Reports ›
+// Tax collected adds it up.
 //
 // Every rate goes both ways as the percentage written out ("6.5"), never as
 // a number with a fraction a float could get wrong.
@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/reports"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the taxes.
@@ -65,23 +66,42 @@ func (h *Handler) answer(c *gin.Context, status int) {
 	response.OK(c, newPageResponse(&page, &year))
 }
 
-// regionRequest is Add a state or region: the country (US), the state by its
-// code or name, its rate from today, its registration number, and its
-// towns' rates. The field names are those a refusal names in its details;
-// a town's are locals.N.town and locals.N.rate.
+// regionRequest is Add a state or region: the country by its code, its state
+// or region by its code or name, empty for the whole country, the taxes
+// charged there, and for a US state its towns' rates. The field names are
+// those a refusal names in its details; a tax's are taxes.N.name, .rate and
+// .registration, and a town's locals.N.town and .rate.
 type regionRequest struct {
-	Country      string         `json:"country"`
-	Region       string         `json:"region"`
-	Rate         string         `json:"rate"`
-	Registration string         `json:"registration"`
-	Locals       []localRequest `json:"locals"`
+	Country string         `json:"country"`
+	Region  string         `json:"region"`
+	Taxes   []taxRequest   `json:"taxes"`
+	Locals  []localRequest `json:"locals"`
 }
 
-// regionEditRequest is Edit of a listed state: its registration number and
-// its towns' rates, all of them each time.
+// regionEditRequest is Edit of a listed place: its taxes and its towns'
+// rates, all of them each time, a tax left out being taken off.
 type regionEditRequest struct {
-	Registration string         `json:"registration"`
-	Locals       []localRequest `json:"locals"`
+	Taxes  []taxRequest   `json:"taxes"`
+	Locals []localRequest `json:"locals"`
+}
+
+// taxRequest is a tax of a place: its name, which a US state's has none of;
+// its rate from today, as a percentage written out; and its registration
+// number. ID is a listed tax's own when Edit sends it, whose rate is not
+// changed here, and 0 or left out for a new one.
+type taxRequest struct {
+	ID           uint64 `json:"id"`
+	Name         string `json:"name"`
+	Rate         string `json:"rate"`
+	Registration string `json:"registration"`
+}
+
+func charged(in []taxRequest) []taxsvc.TaxInput {
+	out := make([]taxsvc.TaxInput, 0, len(in))
+	for _, x := range in {
+		out = append(out, taxsvc.TaxInput{ID: x.ID, Name: x.Name, Rate: x.Rate, Registration: x.Registration})
+	}
+	return out
 }
 
 type localRequest struct {
@@ -97,8 +117,8 @@ func locals(in []localRequest) []taxsvc.LocalInput {
 	return out
 }
 
-// scheduleRequest changes a state's rate from a day, as 2006-01-02, today
-// or later.
+// scheduleRequest changes a tax's rate from a day, as 2006-01-02, today or
+// later.
 type scheduleRequest struct {
 	Rate string `json:"rate"`
 	From string `json:"from"`
@@ -120,7 +140,9 @@ func (r rateRequest) input() taxsvc.RateInput {
 type pageResponse struct {
 	// Today is the day where the business is, the earliest a rate can
 	// change from, as 2006-01-02.
-	Today     string            `json:"today"`
+	Today string `json:"today"`
+	// Countries are the codes of the countries a place can be listed in.
+	Countries []string          `json:"countries"`
 	Regions   []regionResponse  `json:"regions"`
 	Elsewhere elsewhereResponse `json:"elsewhere"`
 	Rates     []rateResponse    `json:"rates"`
@@ -140,23 +162,34 @@ type collectedResponse struct {
 	Amount   int64  `json:"amount"`
 }
 
-// regionResponse is a listed state: its rate today, the next change set for
-// it (null for none), its towns' rates, how many customers are there and in
-// those towns, and the open quotes its rate taxes.
+// regionResponse is a listed place: a US state, a region of another country,
+// or a whole country (region ""), by the ID of the first of its taxes, by
+// which it is edited and taken off; its taxes; a state's towns' rates; how
+// many customers pay them, and how many of those are in the towns; and the
+// open quotes they are on.
 type regionResponse struct {
+	ID        uint64              `json:"id"`
+	Country   string              `json:"country"`
+	Region    string              `json:"region"`
+	Taxes     []regionTaxResponse `json:"taxes"`
+	Locals    []localResponse     `json:"locals"`
+	Customers int                 `json:"customers"`
+	InTowns   int                 `json:"in_towns"`
+	Quotes    []quoteResponse     `json:"quotes"`
+}
+
+// regionTaxResponse is a tax of a place: its name, "" for a US state's sales
+// tax; its registration number; its rate today; and the next change set for
+// it, null for none.
+type regionTaxResponse struct {
 	ID           uint64          `json:"id"`
-	Country      string          `json:"country"`
-	Region       string          `json:"region"`
+	Name         string          `json:"name"`
 	Registration string          `json:"registration"`
 	Rate         string          `json:"rate"`
 	Next         *changeResponse `json:"next"`
-	Locals       []localResponse `json:"locals"`
-	Customers    int             `json:"customers"`
-	InTowns      int             `json:"in_towns"`
-	Quotes       []quoteResponse `json:"quotes"`
 }
 
-// quoteResponse is an open quote a state's rate taxes: its number and the
+// quoteResponse is an open quote a place's taxes are on: its number and the
 // name of the customer it is to.
 type quoteResponse struct {
 	Number   string `json:"number"`
@@ -175,12 +208,16 @@ type localResponse struct {
 
 func newRegionResponse(r *taxsvc.Region) regionResponse {
 	out := regionResponse{
-		ID: r.ID, Country: r.Country, Region: r.Region, Registration: r.Registration, Rate: taxsvc.FormatRate(r.Rate),
+		ID: r.ID, Country: r.Country, Region: r.Region, Taxes: make([]regionTaxResponse, 0, len(r.Taxes)),
 		Locals: make([]localResponse, 0, len(r.Locals)), Customers: r.Customers, InTowns: r.InTowns,
 		Quotes: make([]quoteResponse, 0, len(r.Quotes)),
 	}
-	if r.Next != nil {
-		out.Next = &changeResponse{Rate: taxsvc.FormatRate(r.Next.Rate), From: r.Next.From}
+	for _, x := range r.Taxes {
+		tax := regionTaxResponse{ID: x.ID, Name: x.Name, Registration: x.Registration, Rate: taxsvc.FormatRate(x.Rate)}
+		if x.Next != nil {
+			tax.Next = &changeResponse{Rate: taxsvc.FormatRate(x.Next.Rate), From: x.Next.From}
+		}
+		out.Taxes = append(out.Taxes, tax)
 	}
 	for _, l := range r.Locals {
 		out.Locals = append(out.Locals, localResponse{Town: l.Town, Rate: taxsvc.FormatRate(l.Rate)})
@@ -191,7 +228,7 @@ func newRegionResponse(r *taxsvc.Region) regionResponse {
 	return out
 }
 
-// elsewhereResponse are the customers in no listed state: how many, the
+// elsewhereResponse are the customers in no listed place: how many, the
 // places they are in with how many are in each, the states first, and how
 // many have an address that says neither a country nor, in the United
 // States, a state.
@@ -201,8 +238,9 @@ type elsewhereResponse struct {
 	NoPlace   int             `json:"no_place"`
 }
 
-// countResponse is how many customers are in a place: a US state (country
-// US, with the state's code) or another country (its code, and region "").
+// countResponse is how many customers are in a place: a US state or a
+// Canadian province (its country, with its own code) or another country (its
+// code, and region "").
 type countResponse struct {
 	Country   string `json:"country"`
 	Region    string `json:"region"`
@@ -236,8 +274,9 @@ type exemptResponse struct {
 
 func newPageResponse(p *taxsvc.Page, y *reports.Year) pageResponse {
 	out := pageResponse{
-		Today:   p.Today,
-		Regions: make([]regionResponse, 0, len(p.Regions)),
+		Today:     p.Today,
+		Countries: utils.Countries(),
+		Regions:   make([]regionResponse, 0, len(p.Regions)),
 		Elsewhere: elsewhereResponse{
 			Customers: p.Elsewhere.Customers, Places: make([]countResponse, 0, len(p.Elsewhere.Places)),
 			NoPlace: p.Elsewhere.NoPlace,
@@ -278,8 +317,9 @@ type taxResponse struct {
 }
 
 // appliedResponse is one rate a place pays: a state's (kind state, with the
-// state's code), a town's (kind local, with the town), or the one-rate
-// way's (kind rate, with its name).
+// state's code), a town's (kind local, with the town), a tax of any other
+// country (kind place, with the place's code and the tax's name), or the
+// one-rate way's (kind rate, with its name).
 type appliedResponse struct {
 	Kind   string `json:"kind"`
 	Region string `json:"region"`

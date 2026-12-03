@@ -33,7 +33,13 @@ func TestRegion(t *testing.T) {
 		{"a US state of two words, spaced oddly", "US", "New   Hampshire", "NH"},
 		{"a territory", "US", "Puerto Rico", "PR"},
 		{"a US state nobody knows, kept as typed", "US", "Cascadia", "Cascadia"},
-		{"a province, kept as typed", "CA", " Quebec ", "Quebec"},
+		{"a province by name", "CA", " Quebec ", "QC"},
+		{"a province by its name in French", "CA", "Québec", "QC"},
+		{"a province by its name in French, its accent apart", "CA", "Que\u0301bec", "QC"},
+		{"a province by its code in lower case", "CA", "on", "ON"},
+		{"a province by the code it had before", "CA", "PQ", "QC"},
+		{"a province nobody knows, kept as typed", "CA", "Acadia", "Acadia"},
+		{"a region of anywhere else, kept as typed", "DE", " Bayern ", "Bayern"},
 		{"nothing", "US", "", ""},
 	}
 	for _, tt := range tests {
@@ -64,28 +70,49 @@ func TestCountries(t *testing.T) {
 	}
 }
 
-func TestUSRegions(t *testing.T) {
-	codes := utils.USRegions()
-	if len(codes) != 56 || !slices.IsSorted(codes) || !slices.Contains(codes, "VT") || !slices.Contains(codes, "DC") {
-		t.Errorf("US regions = %q, want the 50 states, the district and 5 territories, in order", codes)
+func TestCountryName(t *testing.T) {
+	for code, want := range map[string]string{"AE": "United Arab Emirates", "AD": "Andorra", "XX": "XX"} {
+		if got := utils.CountryName(code); got != want {
+			t.Errorf("CountryName(%q) = %q, want %q", code, got, want)
+		}
 	}
 }
 
-// The interface lists the same states as the server keeps, which is what
-// Settings › Taxes offers to add and names each by (content/places.ts): a
-// state missing there could never be listed, and one the server does not
-// keep would be refused when it was.
-func TestTheInterfaceKnowsEveryUSRegion(t *testing.T) {
+func TestRegions(t *testing.T) {
+	codes := utils.Regions("US")
+	if len(codes) != 56 || !slices.IsSorted(codes) || !slices.Contains(codes, "VT") || !slices.Contains(codes, "DC") {
+		t.Errorf("US regions = %q, want the 50 states, the district and 5 territories, in order", codes)
+	}
+	want := []string{"AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"}
+	if got := utils.Regions("CA"); !slices.Equal(got, want) {
+		t.Errorf("Canada's regions = %q, want %q", got, want)
+	}
+	if got := utils.Regions("DE"); len(got) != 0 {
+		t.Errorf("Germany's regions = %q, want none: they are kept as typed", got)
+	}
+}
+
+// The interface lists the same states and provinces as the server keeps,
+// which is what Settings › Taxes offers to add and names each by
+// (content/places.ts): one missing there could never be listed, and one the
+// server does not keep would be refused when it was.
+func TestTheInterfaceKnowsEveryRegion(t *testing.T) {
 	src, err := os.ReadFile(filepath.Join("..", "frontend", "src", "content", "places.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var listed []string
-	for _, m := range regexp.MustCompile(`"([A-Z]{2})"`).FindAllSubmatch(src, -1) {
-		listed = append(listed, string(m[1]))
-	}
-	if want := utils.USRegions(); !slices.Equal(listed, want) {
-		t.Errorf("places.ts lists %q, want %q in that order", listed, want)
+	for country, list := range map[string]string{"US": "usStates", "CA": "caProvinces"} {
+		body := regexp.MustCompile(`(?s)export const ` + list + ` = \[(.*?)\]`).FindSubmatch(src)
+		if body == nil {
+			t.Fatalf("places.ts has no list %s", list)
+		}
+		var listed []string
+		for _, m := range regexp.MustCompile(`"([A-Z]{2})"`).FindAllSubmatch(body[1], -1) {
+			listed = append(listed, string(m[1]))
+		}
+		if want := utils.Regions(country); !slices.Equal(listed, want) {
+			t.Errorf("places.ts lists %s as %q, want %q in that order", list, listed, want)
+		}
 	}
 }
 

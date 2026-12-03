@@ -23,8 +23,8 @@ import (
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
-// putRegion saves a listed state's registration and its towns' rates, and
-// answers with the page.
+// putRegion saves a listed place's taxes and its towns' rates, and answers
+// with the page.
 func (h *Handler) putRegion(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
@@ -36,7 +36,7 @@ func (h *Handler) putRegion(c *gin.Context) {
 	}
 	p, _ := middlewares.Staff(c)
 	if _, err := h.taxes.EditRegion(c.Request.Context(), p.Actor(), id, taxsvc.RegionEdit{
-		Registration: req.Registration, Locals: locals(req.Locals),
+		Taxes: charged(req.Taxes), Locals: locals(req.Locals),
 	}); err != nil {
 		response.Fail(c, err)
 		return

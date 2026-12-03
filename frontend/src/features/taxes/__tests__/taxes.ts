@@ -12,9 +12,7 @@ export const vermont: Region = {
   id: 1,
   country: "US",
   region: "VT",
-  registration: "4021-7781",
-  rate: "6",
-  next: null,
+  taxes: [{ id: 1, name: "", registration: "4021-7781", rate: "6", next: null }],
   locals: ["Burlington", "Stowe", "Woodstock", "Middlebury", "Brattleboro", "Rutland"].map((town) => ({
     town,
     rate: "1",
@@ -28,9 +26,7 @@ export const maine: Region = {
   id: 2,
   country: "US",
   region: "ME",
-  registration: "1186-0042",
-  rate: "5.5",
-  next: null,
+  taxes: [{ id: 2, name: "", registration: "1186-0042", rate: "5.5", next: null }],
   locals: [],
   customers: 2,
   in_towns: 0,
@@ -41,9 +37,44 @@ export const newHampshire: Region = {
   id: 3,
   country: "US",
   region: "NH",
-  registration: "",
-  rate: "0",
-  next: null,
+  taxes: [{ id: 3, name: "", registration: "", rate: "0", next: null }],
+  locals: [],
+  customers: 2,
+  in_towns: 0,
+  quotes: [],
+};
+
+// Quebec charges two taxes by name, each with its own number, and the QST has a change set.
+export const quebec: Region = {
+  id: 4,
+  country: "CA",
+  region: "QC",
+  taxes: [
+    { id: 4, name: "GST", registration: "123456789 RT0001", rate: "5", next: null },
+    { id: 5, name: "QST", registration: "", rate: "9.975", next: { rate: "10", from: "2027-01-01" } },
+  ],
+  locals: [],
+  customers: 3,
+  in_towns: 0,
+  quotes: [],
+};
+
+export const canada: Region = {
+  id: 6,
+  country: "CA",
+  region: "",
+  taxes: [{ id: 6, name: "GST", registration: "123456789 RT0001", rate: "5", next: null }],
+  locals: [],
+  customers: 1,
+  in_towns: 0,
+  quotes: [],
+};
+
+export const norway: Region = {
+  id: 7,
+  country: "NO",
+  region: "",
+  taxes: [{ id: 7, name: "VAT", registration: "NO 987 654 321 MVA", rate: "25", next: null }],
   locals: [],
   customers: 2,
   in_towns: 0,
@@ -52,6 +83,7 @@ export const newHampshire: Region = {
 
 export const page = (more: Partial<TaxPage> = {}): TaxPage => ({
   today: "2026-12-08",
+  countries: ["AU", "CA", "DE", "ES", "GB", "NO", "US"],
   regions: [vermont, maine, newHampshire],
   elsewhere: {
     customers: 2,

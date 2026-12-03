@@ -540,7 +540,7 @@ const taxRows = computed(() => {
   if (w.taxes.length === 0) {
     const where = { country: chosen.value?.country ?? "", region: chosen.value?.region ?? "" };
     const why = words.noTax(w.none, where);
-    return why ? [{ label: t("invoices.salesTax"), value: "", quiet: why }] : [];
+    return why ? [{ label: words.taxLabel(where.country), value: "", quiet: why }] : [];
   }
   return w.taxes.map((x) => ({
     label: words.taxName(x),

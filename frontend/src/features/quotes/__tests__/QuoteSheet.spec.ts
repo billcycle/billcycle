@@ -54,8 +54,8 @@ const quote: SheetQuote = {
   currency: "USD",
   lines: [network, care, workstations, tenOff],
   taxes: [
-    { kind: "state", region: "ME", town: "", name: "", rate: "5.5", base: 111_600, amount: 6138 },
-    { kind: "local", region: "ME", town: "Portland", name: "", rate: "0", base: 0, amount: 0 },
+    { kind: "state", region: "ME", town: "", name: "", rate: "5.5", base: 111_600, amount: 6138, registration: "" },
+    { kind: "local", region: "ME", town: "Portland", name: "", rate: "0", base: 0, amount: 0, registration: "" },
   ],
   subtotal: 327_600,
   total: 333_738,
@@ -84,6 +84,12 @@ describe("a quote as the customer reads it", () => {
       "12 Church Street\nBurlington, VT 05401",
       "Tax ID 83-1234567",
       "billing@fjordworks.example",
+    ]);
+    // Beside it, the number it collects a tax the quote charges under.
+    const gst = { ...quote.taxes[0]!, kind: "place" as const, name: "GST", registration: "123456789 RT0001" };
+    expect(texts(sheet({ taxes: [gst] }), ".bc-sheet-from p").slice(3, 5)).toEqual([
+      "Tax ID 83-1234567",
+      "GST number 123456789 RT0001",
     ]);
     expect(w.get(".bc-sheet-word").text()).toBe("Quote");
     expect(texts(w, ".bc-sheet-facts dt")).toEqual(["Quote", "Date", "Valid until"]);

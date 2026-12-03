@@ -66,7 +66,9 @@ export const hosting: PortalSubscription = {
     due_on: "2027-01-30",
     lines: [line("Hosting, January to March", 32000), { ...line("Loyalty discount", -2000), kind: "discount" }],
     subtotal: 30000,
-    taxes: [{ kind: "state", region: "VT", town: "", name: "", rate: "6", base: 30000, amount: 1800 }],
+    taxes: [
+      { kind: "state", region: "VT", town: "", name: "", rate: "6", base: 30000, amount: 1800, registration: "" },
+    ],
     total: 31800,
   },
   paid: { count: 0, total: 0, autopay: 0 },

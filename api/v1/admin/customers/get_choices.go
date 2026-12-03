@@ -32,7 +32,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 	response.OK(c, choicesResponse{
 		Currencies: ch.Currencies, Choose: ch.Choose, Currency: ch.Currency,
 		Languages: ch.Languages, Language: ch.Language, Terms: ch.Terms, TermsDays: ch.TermsDays,
-		Countries: ch.Countries, USRegions: ch.USRegions, AskCertificate: ch.AskCertificate,
+		Countries: ch.Countries, Regions: ch.Regions, AskCertificate: ch.AskCertificate,
 		Reminders: remindersResponse{Before: ch.RemindBefore, After: ch.RemindAfter},
 		LateFee:   sheet.NewLateFeeRule(ch.LateFee),
 		CardFee:   newFeeResponse(ch.CardFee), PayPalFee: newFeeResponse(ch.PayPalFee),

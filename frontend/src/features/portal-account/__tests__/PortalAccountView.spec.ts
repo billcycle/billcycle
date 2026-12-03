@@ -424,9 +424,14 @@ describe("Company details", () => {
 
   it("says the state and ZIP code are a region and a postcode outside the US", async () => {
     const w = await open({ ...harbor, country: "CA", region: "ON", postcode: "K1P 1J1", city: "Ottawa" });
-    expect(w.get("label[for=pa-state]").text()).toBe("Region");
+    expect(w.get("label[for=pa-state]").text()).toBe("Province");
     expect(w.get("label[for=pa-zip]").text()).toBe("Postcode");
     expect(box(w)).toContain("Canada");
+  });
+
+  it("says the state is a region anywhere else", async () => {
+    const w = await open({ ...harbor, country: "GB", region: "", postcode: "EC1A 1BB", city: "London" });
+    expect(w.get("label[for=pa-state]").text()).toBe("Region");
   });
 
   it("says why the account could not be read, and reads it again", async () => {

@@ -27,14 +27,14 @@ import (
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
-// Taxes are Settings › Taxes as it stands (taxes.Service): the states tax
-// is charged in, with their rates today and their towns', and the named
+// Taxes are Settings › Taxes as it stands (taxes.Service): the places tax is
+// charged in, with their taxes' rates today and their towns', and the named
 // rates.
 type Taxes interface {
 	Page(ctx context.Context) (taxes.Page, error)
 }
 
-// Tax is the sales tax collected over a period, in one currency.
+// Tax is the tax collected over a period, in one currency.
 //
 // Tax counts when it is paid: an invoice's tax is collected once the
 // invoice is paid in full, on the day the last of it came in, and until
@@ -60,19 +60,19 @@ type Tax struct {
 	// dated.
 	ToCollect int64
 	// Rates are what was collected, and what is still to collect, at each
-	// rate the invoices' own tax lines name. By location, each state
-	// charging tax now is listed, in the order Settings › Taxes lists them,
-	// though nothing was collected there, each followed by its towns that
-	// collected any, by name; then any other state's, then the named rates'.
-	// With one rate everywhere, the default rate, the one charged now, is
-	// listed likewise.
+	// rate the invoices' own tax lines name. By location, each tax charged
+	// now is listed, the places in the order Settings › Taxes lists them,
+	// though nothing was collected there, a state's followed by its towns
+	// that collected any, by name; then any other place's, then the named
+	// rates'. With one rate everywhere, the default rate, the one charged
+	// now, is listed likewise.
 	Rates []Rate
 	// Quarters are what each quarter of the period collected, by the day
 	// the invoices were paid and the credit notes issued, the first first.
 	Quarters []Quarter
 	// Regions and Named are how tax is worked out now, as Settings › Taxes
-	// says: the states listed, with their rates today and their towns', and
-	// the named rates, the default first.
+	// says: the places listed, with their taxes' rates today and their
+	// towns', and the named rates, the default first.
 	Regions []Region
 	Named   []Named
 	// Exempt are the customers billed in the currency who are marked exempt,
@@ -84,8 +84,8 @@ type Tax struct {
 // Rate is the tax at one rate, as an invoice's tax lines name it (Kind,
 // Region, Town, Name, as models.InvoiceTax), its rate in thousandths of a
 // percent: how many of the invoices paid in the period were taxed at it,
-// what it was on, what it collected, and what it is still to collect. A
-// state's comes with the registration Settings › Taxes keeps for it.
+// what it was on, what it collected, and what it is still to collect. A tax
+// of a listed place comes with the registration Settings › Taxes keeps for it.
 type Rate struct {
 	Kind         string
 	Region       string
@@ -110,13 +110,21 @@ type Quarter struct {
 	Tax      int64
 }
 
-// Region is a state tax is charged in, by its code: its rate today, and its
-// towns' rates, in the order they were given, all in thousandths of a
-// percent.
+// Region is a place tax is charged in: a US state, a region of another
+// country, or a whole country (Region empty); each of its taxes by its name,
+// which a state's has none of, at its rate today; and a state's towns' rates,
+// in the order they were given, all in thousandths of a percent.
 type Region struct {
-	Region string
-	Rate   int
-	Locals []Local
+	Country string
+	Region  string
+	Taxes   []Charge
+	Locals  []Local
+}
+
+// Charge is a tax of a place, at its rate today.
+type Charge struct {
+	Name string
+	Rate int
 }
 
 // Local is a town's rate.
@@ -194,8 +202,8 @@ func (s *sums) quarter(day, what string) (*Quarter, error) {
 	return q, nil
 }
 
-// charged reports whether the state, or the named rate, k is the rate of
-// charged anything, at that rate or another.
+// charged reports whether the state, the tax of a place or the named rate
+// that k is a rate of charged anything, at that rate or another.
 func (s *sums) charged(k taxKey) bool {
 	for r := range s.rates {
 		if r.Kind == k.Kind && r.Region == k.Region && r.Name == k.Name {
@@ -205,7 +213,7 @@ func (s *sums) charged(k taxKey) bool {
 	return false
 }
 
-// Tax adds up the sales tax over the period named, in currency, as the Tax
+// Tax adds up the tax over the period named, in currency, as the Tax
 // collected tab shows it.
 func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 	of, err := s.of(ctx, name, currency)
@@ -232,18 +240,28 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 	}
 
 	// The way tax is charged now lists each rate it charges, though nothing
-	// was collected at it, so that a state the business is registered in
-	// is not missing from what it reports there.
+	// was collected at it, so that a place the business is registered in is
+	// not missing from what it reports there.
 	byLocation := out.By == "location"
+	numbers := map[taxKey]string{}
 	for _, r := range page.Regions {
-		region := Region{Region: r.Region, Rate: r.Rate, Locals: []Local{}}
+		region := Region{Country: r.Country, Region: r.Region, Taxes: []Charge{}, Locals: []Local{}}
+		for _, x := range r.Taxes {
+			region.Taxes = append(region.Taxes, Charge{Name: x.Name, Rate: x.Rate})
+			k := taxKey{Kind: taxes.KindState, Region: r.Region}
+			if r.Country != "US" {
+				k = taxKey{Kind: taxes.KindPlace, Region: taxes.PlaceCode(r.Country, r.Region), Name: x.Name}
+			}
+			numbers[k] = x.Registration
+			k.Rate = x.Rate
+			if byLocation && x.Rate > 0 && !c.charged(k) {
+				c.rate(k)
+			}
+		}
 		for _, l := range r.Locals {
 			region.Locals = append(region.Locals, Local{Town: l.Town, Rate: l.Rate})
 		}
 		out.Regions = append(out.Regions, region)
-		if k := (taxKey{Kind: taxes.KindState, Region: r.Region, Rate: r.Rate}); byLocation && r.Rate > 0 && !c.charged(k) {
-			c.rate(k)
-		}
 	}
 	for _, n := range page.Rates {
 		out.Named = append(out.Named, Named{Name: n.Name, Rate: n.Rate, Default: n.IsDefault})
@@ -253,10 +271,14 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 		}
 	}
 
-	// The states as Settings › Taxes lists them, each followed by its
-	// towns, then any other state's, then the named rates.
-	listed := func(region string) int {
-		if i := slices.IndexFunc(page.Regions, func(r taxes.Region) bool { return r.Region == region }); i >= 0 {
+	// The places as Settings › Taxes lists them, a state followed by its
+	// towns, then any other place's, then the named rates.
+	listed := func(r *Rate) int {
+		kind := r.Kind
+		if kind == taxes.KindLocal {
+			kind = taxes.KindState
+		}
+		if i := slices.IndexFunc(page.Regions, func(p taxes.Region) bool { return p.TaxedAs(kind, r.Region) }); i >= 0 {
 			return i
 		}
 		return len(page.Regions)
@@ -267,15 +289,13 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 		}
 		return 0
 	}
-	kinds := []string{taxes.KindState, taxes.KindLocal}
+	kinds := []string{taxes.KindState, taxes.KindLocal, taxes.KindPlace}
 	for _, r := range slices.SortedFunc(maps.Values(c.rates), func(a, b *Rate) int {
-		return cmp.Or(cmp.Compare(named(a), named(b)), cmp.Compare(listed(a.Region), listed(b.Region)),
+		return cmp.Or(cmp.Compare(named(a), named(b)), cmp.Compare(listed(a), listed(b)),
 			cmp.Compare(a.Region, b.Region), cmp.Compare(slices.Index(kinds, a.Kind), slices.Index(kinds, b.Kind)),
 			cmp.Compare(a.Town, b.Town), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Rate, b.Rate))
 	}) {
-		if i := listed(r.Region); r.Kind == taxes.KindState && i < len(page.Regions) {
-			r.Registration = page.Regions[i].Registration
-		}
+		r.Registration = numbers[taxKey{Kind: r.Kind, Region: r.Region, Town: r.Town, Name: r.Name}]
 		out.Rates = append(out.Rates, *r)
 	}
 

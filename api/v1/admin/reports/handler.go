@@ -258,8 +258,9 @@ type taxResponse struct {
 	Exempt    []exemptResponse  `json:"exempt"`
 }
 
-// rateResponse is the tax at one rate: kind is state, local (a town's) or
-// rate (a named rate's), named by its region, town or name.
+// rateResponse is the tax at one rate: kind is state, local (a town's), place
+// (a tax of another country) or rate (a named rate's), named by its region,
+// town or name.
 type rateResponse struct {
 	Kind         string `json:"kind"`
 	Region       string `json:"region"`
@@ -281,12 +282,20 @@ type quarterResponse struct {
 	Tax      int64  `json:"tax"`
 }
 
-// regionResponse is a state tax is charged in, its rate today, and its
-// towns' rates.
+// regionResponse is a place tax is charged in: a US state, a region of
+// another country, or a whole country (region ""); its taxes, each by its
+// name, which a state's has none of, at its rate today; and a state's towns'
+// rates.
 type regionResponse struct {
-	Region string          `json:"region"`
-	Rate   string          `json:"rate"`
-	Locals []localResponse `json:"locals"`
+	Country string           `json:"country"`
+	Region  string           `json:"region"`
+	Taxes   []chargeResponse `json:"taxes"`
+	Locals  []localResponse  `json:"locals"`
+}
+
+type chargeResponse struct {
+	Name string `json:"name"`
+	Rate string `json:"rate"`
 }
 
 type localResponse struct {
@@ -331,7 +340,11 @@ func newTaxResponse(x *reports.Tax) taxResponse {
 	}
 	for _, r := range x.Regions {
 		region := regionResponse{
-			Region: r.Region, Rate: taxsvc.FormatRate(r.Rate), Locals: make([]localResponse, 0, len(r.Locals)),
+			Country: r.Country, Region: r.Region, Taxes: make([]chargeResponse, 0, len(r.Taxes)),
+			Locals: make([]localResponse, 0, len(r.Locals)),
+		}
+		for _, x := range r.Taxes {
+			region.Taxes = append(region.Taxes, chargeResponse{Name: x.Name, Rate: taxsvc.FormatRate(x.Rate)})
 		}
 		for _, l := range r.Locals {
 			region.Locals = append(region.Locals, localResponse{Town: l.Town, Rate: taxsvc.FormatRate(l.Rate)})
