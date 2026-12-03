@@ -185,9 +185,11 @@ across currencies.
 
 BillCycle charges tax by where each customer is, in every place the business
 is registered in: a state of the United States with its towns' rates, a
-Canadian province with the GST and its own tax, or any other country with its
-VAT or GST. Or it charges one rate everywhere. [docs/taxes.md](docs/taxes.md)
-says how, and what it leaves to you.
+Canadian province with the GST and its own tax, the 27 countries of the
+European Union with the VAT of each, or any other country with its VAT or GST.
+A business with a VAT number can be left to account for the tax itself. Or
+BillCycle charges one rate everywhere. [docs/taxes.md](docs/taxes.md) says
+how, and what it leaves to you.
 
 ## Endpoints
 

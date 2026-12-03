@@ -301,3 +301,52 @@ func TestAddingAStateListedAtTheSameMoment(t *testing.T) {
 		t.Fatalf("AddRegion = %v, want listed already", err)
 	}
 }
+
+// Whether a place leaves its taxes to customers with a Tax ID is kept on each
+// of them, those added to it later too, and changed for all of them at once.
+// The trail says so, and the page.
+func TestThePlaceThatLeavesItsTaxes(t *testing.T) {
+	w := newWorld(t, byLocation())
+	in := at("CA", "QC", "GST", "5")
+	in.ReverseCharge = true
+	gst := w.addRegion(t, in)
+	if e, want := w.last(t), `{"country":"CA","region":"QC","reverse_charge":true,"taxes":[{"name":"GST","rate":"5"}]}`; said(t, e.Details) != want {
+		t.Errorf("entry = %+v, want %s", e, want)
+	}
+	kept := func(want string) {
+		t.Helper()
+		var listed []models.TaxRegion
+		if err := w.db.Order("id").Find(&listed).Error; err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, x := range listed {
+			got = append(got, fmt.Sprintf("%s %v", x.Name, x.ReverseCharge))
+		}
+		if strings.Join(got, ", ") != want {
+			t.Errorf("kept %q, want %q", got, want)
+		}
+	}
+	edit := taxes.RegionEdit{Taxes: []taxes.TaxInput{
+		{ID: gst.ID, Name: "GST", Registration: "GST-1"}, {Name: "QST", Rate: "9.975"},
+	}, ReverseCharge: true}
+	save := func(fields string) {
+		t.Helper()
+		if _, err := w.svc.EditRegion(t.Context(), sam, gst.ID, edit); err != nil {
+			t.Fatal(err)
+		}
+		if e, want := w.last(t), `{"country":"CA","fields":[`+fields+`],"region":"QC"}`; said(t, e.Details) != want {
+			t.Errorf("entry = %+v, want %s", e, want)
+		}
+	}
+	save(`"taxes"`)
+	kept("GST true, QST true")
+	page, err := w.svc.Page(t.Context())
+	if err != nil || len(page.Regions) != 1 || !page.Regions[0].ReverseCharge {
+		t.Errorf("the page = %+v, %v; want one place that leaves its taxes", page.Regions, err)
+	}
+	edit.Taxes[1] = taxes.TaxInput{ID: w.taxID(t, "CA", "QC", "QST"), Name: "QST"}
+	edit.ReverseCharge = false
+	save(`"reverse_charge"`)
+	kept("GST false, QST false")
+}

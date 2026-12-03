@@ -3213,6 +3213,9 @@ export const en = {
     sendTo: "Invoices go to",
     // Under a customer's sales tax on their page: where it comes from.
     taxFromAddressLine: "From the address, on taxable products",
+    taxReversedLine: "They account for it themselves, by their Tax ID",
+    // Under the Tax ID of a customer in the European Union it keeps from the reverse charge.
+    taxIdNotVat: "Not a VAT number of {country}, so VAT is charged.",
     taxOneRateLine: "The business’s rate, on taxable products",
     // A fact with nothing in it.
     nothing: "—",
@@ -3467,6 +3470,7 @@ export const en = {
     phonePlaceholder: "(802) 555-0100",
     taxIdPlaceholder: "Printed on invoices when given",
     addressHelp: "Its state and town set the sales tax.",
+    addressHelpAbroad: "Its country and region set the tax.",
     line2: "Address line 2",
     city: "City",
     // A US address's state and code, a Canadian one's province, and anywhere else's.
@@ -3494,6 +3498,7 @@ export const en = {
     taxFromAddressIs: "From the customer’s address: {words}",
     taxOneRateIs: "The business’s rate: {words}",
     taxRatesOf: "The rates of {place}, on taxable products, as {settings} sets them.",
+    taxReversed: "They account for it themselves, by their Tax ID, as {settings} says.",
     taxWorkedOut: "Worked out from the address, as {settings} sets the rates.",
     taxOnceFilled: "Worked out from the address once it is filled in, as {settings} sets the rates.",
     taxOneRateHelp: "Every customer’s taxable products take it, as {settings} sets it.",
@@ -5389,6 +5394,9 @@ export const en = {
       taxId: "Tax ID {id}",
       // The number a tax is collected under, under the business's address: "GST number 123456789 RT0001".
       taxNumber: "{name} number {number}",
+      // The note a document has that leaves a tax to its customer, whose first two words the law asks for.
+      reverse: "Reverse charge",
+      reverseNote: "The customer accounts for the {tax}, so none is charged.",
       description: "Description",
       qty: "Qty",
       rate: "Rate",
@@ -6963,7 +6971,7 @@ export const en = {
       // today off too: "Vermont sales tax 6% + Woodstock local tax 1%".
       taxHelpInvoice: "As the invoice's lines were. Taxable takes off {rates} too.",
       taxHelp: "Taxable takes off {rates} too.",
-      taxNone: "{customer} pays no sales tax, so it takes none off.",
+      taxNone: "{customer} pays no tax, so it takes none off.",
       whatHappens: "What happens to it",
       applyNow: "Apply it to {number} now",
       applyNowHelp: "The balance goes from {from} to {to}.",
@@ -7259,7 +7267,7 @@ export const en = {
     addressHelp: "Printed on documents. Checks are mailed here.",
     addressWhy: "documents already sent keep the old address",
     taxNumber: "Tax number",
-    taxNumberHelp: "Your sales tax account number or EIN, printed under the address when it is set.",
+    taxNumberHelp: "Your sales tax account number, EIN or VAT number, printed under the address when it is set.",
     reach: "How customers reach you",
     reachAbout: "On documents, at the foot of every email, and in the portal.",
     billingEmail: "Billing email",
@@ -7593,11 +7601,53 @@ export const en = {
     inTowns:
       "No customers are in a town with a local tax. | {n} customer is in a town with a local tax. | {n} customers are in a town with a local tax.",
     addRegion: "Add a state or region",
+    // The European Union's VAT, charged in all of its countries under one number.
+    eu: "EU VAT",
+    euAbout: "For customers in the European Union.",
+    euOff:
+      "Off: no customer is in the EU. | Off: the one customer in the EU pays no tax. | Off: the {n} customers in the EU pay no tax.",
+    euOn: "No customer is in the EU yet. | {n} customer is in the EU. | {n} customers are in the EU.",
+    euCharge: "Charge VAT",
+    euChargeHelp: "To customers whose billing address is in an EU country.",
+    euChargeSwitch: "Charge EU VAT",
+    euNumber: "Your VAT number",
+    euNumberHelp: "Printed on every invoice to an EU customer.",
+    euNone: "None",
+    euConsumers: "Consumers in other EU countries",
+    euConsumersHelp: "Which country’s rate they pay.",
+    euTheirs: "The rate of their own country",
+    euOurs: "The rate of your own country, {country}",
+    euOursUnknown: "The rate of your own country",
+    euOursHelp:
+      "While what you sell to consumers in other EU countries comes to less than 10,000 euros a year, or when it is taxed where you are.",
+    euRates: "Rates by country",
+    euRatesHelp: "A consumer pays the rate of their own country.",
+    euRatesOurs: "Every consumer pays the rate of your own country.",
+    euCustomers: "{n} customer | {n} customers",
+    euStandard: "Standard rate {rate}",
+    euShowAll: "Show the other {n}",
+    euShowFew: "Show fewer",
+    euInAll: "{n} countries in all",
+    euChanged: "Changed for {countries}",
+    euUseStandard: "Use the standard {rate}",
+    euReset: "{tax} is back at its standard rate, {rate}.",
+    euReverse: "Business customers",
+    euReverseHelp: "A business with a VAT number accounts for the VAT itself.",
+    euReverseSwitch: "Reverse charge for a VAT number",
+    euReverseMore: "No VAT is charged. The invoice shows both VAT numbers and says the customer accounts for the VAT.",
+    euRegionHelp:
+      "{country}’s VAT is charged under EU VAT. Name a region that has taxes of its own instead, such as the Canary Islands.",
+    vat: "VAT",
+    // A place outside the European Union and the United States that leaves its taxes to a customer with a Tax ID.
+    reverse: "Reverse charge for a Tax ID",
+    reverseHelp:
+      "A customer there with a Tax ID is charged none. The invoice shows it and says they account for the tax themselves.",
     // The countries outside the United States the business collects tax in, each with its taxes by name.
     otherCountries: "Other countries",
     otherCountriesAbout:
       "Each country, or region of one, where the business is registered to collect a tax such as VAT or GST.",
     noCountries: "None is listed, so customers outside the United States pay no tax.",
+    noCountriesButEu: "None is listed, so customers outside the United States and the European Union pay no tax.",
     place: "Place",
     tax: "Tax",
     salesTax: "Sales tax",
@@ -7772,6 +7822,12 @@ export const en = {
         total: "on the taxable total",
         line: "on each line",
       },
+      consumers: {
+        their_rate: "their own country’s rate",
+        our_rate: "your own country’s rate",
+      },
+      euRates: "each country’s standard rate",
+      none: "none",
       on: "on",
       off: "off",
     },
@@ -7781,6 +7837,8 @@ export const en = {
       local: "{town} local tax",
       // Another country's tax where several places' are listed: "Quebec QST". Its own customer's documents name it alone.
       place: "{place} {tax}",
+      // One the customer accounts for themselves, and pays none of.
+      reverse: "{tax} reverse charge",
     },
     applied: "{name} {rate}",
     // Why a customer pays no tax, by the reason the server gives.
@@ -8987,6 +9045,16 @@ export const en = {
       noSalesTax: "No sales tax",
       elsewhere: "Anywhere else",
       noneElsewhere: "None",
+      // VAT in the European Union: each customer their own country's, or everybody the business's own, "Germany’s, 19%".
+      eu: "European Union",
+      // The customers who account for a tax themselves, whose list the European Union asks a business for.
+      reversed: "Reverse charge",
+      reversedSub: "Customers who account for the tax themselves, left out of what was taxable",
+      reversedTax: "Tax",
+      reversedTaxId: "Tax ID",
+      reversedBilled: "Billed before tax",
+      euTheirs: "Each country’s VAT",
+      euOurs: "{country}’s VAT, {rate}",
       defaultRate: "{rate}, the default",
       taxed: "Taxed",
       taxedLines: "Lines marked taxable",
@@ -9921,6 +9989,7 @@ export const en = {
         region_rate_changedPlace: "changed {state}’s {name} from {before} to {after}",
         region_removed: "took {state} off the sales tax list",
         region_removedPlace: "took {state} off the list of places taxed",
+        eu_rate_reset: "put {state}’s {name} back at its standard rate",
         rate_added: "added the tax rate “{name}”, at {rate}",
         rate_changed: "changed the tax rate “{name}”",
         rate_removed: "took the tax rate “{name}” off the list",
@@ -10072,6 +10141,7 @@ export const en = {
       taxes: "taxes",
       registration: "registration number",
       locals: "local rates",
+      reverse_charge: "reverse charge",
     },
     // What a change to a product changed: "changed Website care’s price and SKU".
     productFields: {
@@ -10196,6 +10266,10 @@ export const en = {
       tax_show_rates: "rates on documents",
       tax_ask_certificate: "certificate asked of exempt customers",
       tax_late_fees: "tax on late fees",
+      tax_eu_vat: "EU VAT",
+      tax_eu_number: "VAT number",
+      tax_eu_consumers: "VAT rate consumers in other EU countries pay",
+      tax_eu_reverse_charge: "Reverse charge for a VAT number",
       remind_before: "reminder before the due date",
       remind_before_days: "days before the due date for reminders",
       remind_after: "days after the due date for reminders",

@@ -10,7 +10,7 @@ import TaxesView from "@/features/taxes/TaxesView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-import { canada, maine, newHampshire, norway, once, page, quebec, settings, vermont } from "./taxes";
+import { canada, europe, maine, newHampshire, norway, once, page, quebec, settings, vermont } from "./taxes";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -247,7 +247,11 @@ describe("Other countries", () => {
   it("lists each place with its taxes, a row each, and then everywhere else", async () => {
     const w = await open({
       "GET /admin/taxes": page({
-        regions: [quebec, canada, { ...norway, taxes: [{ ...norway.taxes[0]!, registration: "" }] }],
+        regions: [
+          quebec,
+          canada,
+          { ...norway, taxes: [{ ...norway.taxes[0]!, registration: "" }], reverse_charge: true },
+        ],
         elsewhere: {
           customers: 2,
           places: [
@@ -269,10 +273,160 @@ describe("Other countries", () => {
       ["Quebec / Canada", "GST 5%", "123456789 RT0001", "3", "Change Quebec / Edit Quebec"],
       ["QST 9.975% / 10% from Jan 1, 2027", "Not given"],
       ["Canada / Except Quebec", "GST 5%", "123456789 RT0001", "1", "Change Canada / Edit Canada"],
-      ["Norway", "VAT 25%", "Not given", "2", "Change Norway / Edit Norway"],
+      ["Norway / Reverse charge for a Tax ID", "VAT 25%", "Not given", "2", "Change Norway / Edit Norway"],
       ["Everywhere else / Not registered, so no tax: New York and Germany", "None", "—", "2", ""],
     ]);
     expect(section(w, "Other countries").get("tbody td").attributes("rowspan")).toBe("2");
+  });
+});
+
+describe("EU VAT", () => {
+  // rates is the table of the countries' rates, a row each: the country, its rate, and its Change.
+  const rates = (w: VueWrapper) =>
+    w
+      .get("[data-test=eu-rates]")
+      .findAll("tbody tr")
+      .map((r) => r.findAll("td").map((td) => parts(td.element)));
+  const about = (w: VueWrapper): string => section(w, "EU VAT").get(".bc-sec-head p").text();
+  const charged = { tax_eu_vat: { value: true, changed: null }, tax_eu_number: { value: "DE123456789" } };
+
+  it("is off until somebody is in the EU, with the likeliest countries' rates", async () => {
+    const w = await open();
+    expect(about(w)).toBe("For customers in the European Union. Off: no customer is in the EU.");
+    expect(source(w, "Charge VAT")).toBe("Default: off");
+    expect(row(w, "Your VAT number").get("input").attributes("placeholder")).toBe("None");
+    expect(source(w, "Your VAT number")).toBe("Default: none");
+    expect(w.text()).not.toContain("Consumers in other EU countries");
+    expect(rates(w)).toEqual([
+      ["France", "20%", "Change France"],
+      ["Germany", "19%", "Change Germany"],
+      ["Ireland", "23%", "Change Ireland"],
+      ["Italy", "22%", "Change Italy"],
+      ["Netherlands", "21%", "Change Netherlands"],
+      ["Spain", "21%", "Change Spain"],
+    ]);
+    expect(source(w, "Rates by country")).toBe("Default: each country’s standard rate");
+    expect(row(w, "Rates by country").text()).toContain("27 countries in all");
+    await button(w, "Show the other 21").trigger("click");
+    expect(rates(w)).toHaveLength(27);
+    expect(rates(w)[0]).toEqual(["Austria", "20%", "Change Austria"]);
+    await button(w, "Show fewer").trigger("click");
+    expect(rates(w)).toHaveLength(6);
+  });
+
+  it("shows first the countries with something to see, and what will change in them", async () => {
+    const eu = europe({
+      FI: { customers: 2 },
+      FR: { rate: "5.5", own: true, customers: 1 },
+      DE: { next: { rate: "21", from: "2027-01-01" }, own: true },
+    });
+    const w = await open({ "GET /admin/settings": settings(charged), "GET /admin/taxes": page({ eu }) });
+    expect(about(w)).toBe("For customers in the European Union. 3 customers are in the EU.");
+    expect(rates(w).slice(0, 3)).toEqual([
+      ["Finland / 2 customers", "25.5%", "Change Finland"],
+      ["France / 1 customer", "5.5% / Standard rate 20%", "Change France"],
+      ["Germany", "19% / 21% from Jan 1, 2027", "Change Germany"],
+    ]);
+    expect(rates(w)).toHaveLength(6);
+    expect(source(w, "Rates by country")).toBe("Changed for France and Germany");
+    expect(parts(section(w, "Other countries").element.querySelector("p.bc-set-pad")!)).toBe(
+      "None is listed, so customers outside the United States and the European Union pay no tax.",
+    );
+  });
+
+  it("charges everybody the business's own country's rate when asked to, and says what it leaves alone", async () => {
+    const saved = settings(charged);
+    const w = await open({ "GET /admin/settings": saved, "PATCH /admin/settings/taxes": saved });
+    const whose = row(w, "Consumers in other EU countries");
+    expect(whose.findAll("label").map((l) => l.text())).toEqual([
+      "The rate of their own country",
+      "The rate of your own country, Germany",
+    ]);
+    await whose.findAll("input")[1]!.setValue(true);
+    expect(source(w, "Consumers in other EU countries")).toBe("Not saved yet · was their own country’s rate");
+    expect(rates(w)).toEqual([["Germany", "19%", "Change Germany"]]);
+    expect(row(w, "Rates by country").text()).toContain("Every consumer pays the rate of your own country.");
+    expect(w.text()).not.toContain("countries in all");
+    expect(w.text()).toContain("invoices already sent keep their tax");
+
+    // Greece's numbers start with EL; one of no country leaves nobody's own to charge.
+    const number = row(w, "Your VAT number").get("input");
+    await number.setValue("el 123 456 789");
+    expect(rates(w)).toEqual([["Greece", "24%", "Change Greece"]]);
+    await number.setValue("EU372000041");
+    expect(row(w, "Consumers in other EU countries").findAll("label")[1]!.text()).toBe("The rate of your own country");
+    expect(rates(w)).toHaveLength(6);
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/settings/taxes")).toEqual({
+      tax_eu_number: "EU372000041",
+      tax_eu_consumers: "our_rate",
+    });
+  });
+
+  it("leaves the VAT to a business with a VAT number, unless told not to", async () => {
+    const saved = settings(charged);
+    const w = await open({ "GET /admin/settings": saved, "PATCH /admin/settings/taxes": saved });
+    const business = row(w, "Business customers");
+    expect(business.text()).toContain("A business with a VAT number accounts for the VAT itself.");
+    expect(business.get("label").text()).toBe("Reverse charge for a VAT number");
+    expect(business.text()).toContain(
+      "No VAT is charged. The invoice shows both VAT numbers and says the customer accounts for the VAT.",
+    );
+    expect(source(w, "Business customers")).toBe("Default: on");
+    expect(business.get<HTMLInputElement>("input").element.checked).toBe(true);
+    await business.get("input").setValue(false);
+    expect(source(w, "Business customers")).toBe("Not saved yet · was on");
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/settings/taxes")).toEqual({ tax_eu_reverse_charge: false });
+  });
+
+  it("is turned on with a number, which a refusal marks, and each setting goes back to what it was", async () => {
+    const eu = europe({ FR: { customers: 1 } });
+    const refusal = () =>
+      json(
+        { error: "The VAT number is needed.", code: "validation_failed", details: { setting: "tax_eu_number" } },
+        422,
+      );
+    const w = await open({ "GET /admin/taxes": page({ eu }), "PATCH /admin/settings/taxes": refusal });
+    expect(about(w)).toBe("For customers in the European Union. Off: the one customer in the EU pays no tax.");
+    await row(w, "Charge VAT").get("input").setValue(true);
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(row(w, "Your VAT number").get(".invalid-feedback").text()).toBe("The VAT number is needed.");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    // With one rate everywhere there is no row to mark, so it is said over the bar.
+    await row(w, "Tax by").findAll("input")[1]!.setValue(true);
+    expect(w.text()).not.toContain("EU VAT");
+    expect(w.get(".alert-danger").text()).toBe("The VAT number is needed.");
+  });
+
+  it("puts each setting back to its default", async () => {
+    const changed = { at: "2026-12-08T14:00:00Z", by: "Sam Ortiz" };
+    const w = await open({
+      "GET /admin/settings": settings({
+        tax_eu_vat: { value: true, default: false, changed },
+        tax_eu_number: { value: "DE123456789", default: "", changed },
+        tax_eu_consumers: { value: "our_rate", default: "their_rate", changed },
+        tax_eu_reverse_charge: { value: false, default: true, changed },
+      }),
+    });
+    expect(source(w, "Charge VAT")).toBe("Changed by Sam Ortiz, Dec 8 · default off Reset");
+    expect(source(w, "Your VAT number")).toBe("Set by Sam Ortiz, Dec 8");
+    await row(w, "Charge VAT").get(".src button").trigger("click");
+    await row(w, "Consumers in other EU countries").get(".src button").trigger("click");
+    await row(w, "Business customers").get(".src button").trigger("click");
+    expect(source(w, "Business customers")).toBe("Not saved yet · was off");
+    expect(source(w, "Charge VAT")).toBe("Not saved yet · was on");
+    expect(source(w, "Consumers in other EU countries")).toBe("Not saved yet · was your own country’s rate");
+    await row(w, "Your VAT number").get("input").setValue("");
+    expect(source(w, "Your VAT number")).toBe("Not saved yet · was DE123456789");
+  });
+
+  it("offers no change to whoever may only look", async () => {
+    const w = await open({}, viewer);
+    expect(rates(w)[0]).toEqual(["France", "20%"]);
   });
 });
 
@@ -611,6 +765,7 @@ describe("the windows", () => {
       region: "NY",
       taxes: [{ name: "", rate: "4", registration: "" }],
       locals: [],
+      reverse_charge: false,
     });
     expect(table(w, "United States").map((r) => r[0])).toEqual([
       expect.stringMatching(/^Vermont/),
@@ -646,6 +801,13 @@ describe("the windows", () => {
     await button(w, "Change Quebec").trigger("click");
     await shown;
     expect(change.querySelector(".modal-title")!.textContent).toBe("Change Quebec GST");
+    hidden = once(change, "hidden.bs.modal");
+    change.querySelector<HTMLButtonElement>(".btn-close")!.click();
+    await hidden;
+    shown = once(change, "shown.bs.modal");
+    await button(w, "Change Germany").trigger("click");
+    await shown;
+    expect(change.querySelector(".modal-title")!.textContent).toBe("Change Germany VAT");
   });
 
   it("opens Change and Edit of a state, and Add and Edit of a rate", async () => {

@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
-import type { Region, TaxPage } from "@/features/taxes/api";
+import type { EUCountry, Region, TaxPage } from "@/features/taxes/api";
 import RateChangeModal from "@/features/taxes/components/RateChangeModal.vue";
 
-import { button, field, footer, maine, once, page, quebec, submit, under, vermont, win } from "./taxes";
+import { button, europe, field, footer, maine, once, page, quebec, submit, under, vermont, win } from "./taxes";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -200,6 +200,47 @@ describe("Change of a state's sales tax", () => {
     await submit(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(w.emitted("saved")).toBeUndefined();
+  });
+});
+
+describe("Change of the VAT of a country in the European Union", () => {
+  const RATES = "/admin/taxes/eu/DE/rates";
+  const germany = (more: Partial<EUCountry> = {}): EUCountry =>
+    europe({ DE: { customers: 2, ...more } }).countries.find((c) => c.country === "DE")!;
+  async function change(eu: EUCountry, answers: Answers) {
+    const w = await open(null, answers);
+    await w.setProps({ open: false });
+    await once(win().element, "hidden.bs.modal");
+    const shown = once(win().element, "shown.bs.modal");
+    await w.setProps({ open: true, eu });
+    await shown;
+    return w;
+  }
+
+  it("sets a rate in place of the standard one from the day chosen", async () => {
+    const w = await change(germany(), { [`POST ${RATES}`]: () => json(answered, 201) });
+    expect(win().get(".modal-title").text()).toBe("Change Germany VAT");
+    expect(under("New rate")).toBe("Now 19%");
+    expect(win().text()).not.toContain("Use the standard");
+    expect(list()[0]).toBe(
+      "Drafts, and invoices from subscriptions, issued from then on use the new rate, for the 2 customers in Germany.",
+    );
+    await field("New rate").setValue("21");
+    await submit();
+    expect(sent(fetchMock, `POST ${RATES}`)).toEqual({ rate: "21", from: "2027-01-01" });
+    expect(w.emitted("saved")).toEqual([[answered, "Germany VAT changes to 21% on Jan 1, 2027.", ""]]);
+  });
+
+  it("goes back to the standard rate", async () => {
+    const quotes = [{ number: "QUO-2026-0090", customer: "Werk Drei" }];
+    const w = await change(germany({ rate: "7", own: true, quotes }), { [`DELETE ${RATES}`]: answered });
+    expect(list()).toContain(
+      "Open quote QUO-2026-0090 (Werk Drei) shows the rate it was sent with until it is sent again.",
+    );
+    const hidden = once(win().element, "hidden.bs.modal");
+    await button("Use the standard 19%").trigger("click");
+    await hidden;
+    expect(w.emitted("saved")).toEqual([[answered, "Germany VAT is back at its standard rate, 19%.", ""]]);
   });
 });
 

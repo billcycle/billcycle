@@ -25,6 +25,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Taxes are Settings › Taxes as it stands (taxes.Service): the places tax is
@@ -75,6 +76,15 @@ type Tax struct {
 	// towns', and the named rates, the default first.
 	Regions []Region
 	Named   []Named
+	// EU is VAT in the European Union as it is charged now, nil when it is
+	// not.
+	EU *EU
+	// Reversed are the customers who account for a tax themselves, by the
+	// reverse charge, by place and by name. The rates count nothing of what
+	// they were billed, as no tax was due on it; it is reported by itself,
+	// with their numbers, which the European Union asks for in a list of its
+	// own.
+	Reversed []Reversed
 	// Exempt are the customers billed in the currency who are marked exempt,
 	// archived ones aside, by name, with what they were billed in the
 	// period.
@@ -85,7 +95,8 @@ type Tax struct {
 // Region, Town, Name, as models.InvoiceTax), its rate in thousandths of a
 // percent: how many of the invoices paid in the period were taxed at it,
 // what it was on, what it collected, and what it is still to collect. A tax
-// of a listed place comes with the registration Settings › Taxes keeps for it.
+// of a listed place comes with the registration Settings › Taxes keeps for it,
+// and VAT in the European Union with the number it is all charged under.
 type Rate struct {
 	Kind         string
 	Region       string
@@ -121,6 +132,13 @@ type Region struct {
 	Locals  []Local
 }
 
+// EU is VAT in the European Union: the country whose VAT every customer there
+// pays, at its rate today, or "" while each pays their own country's.
+type EU struct {
+	Country string
+	Rate    int
+}
+
 // Charge is a tax of a place, at its rate today.
 type Charge struct {
 	Name string
@@ -138,6 +156,21 @@ type Named struct {
 	Name    string
 	Rate    int
 	Default bool
+}
+
+// Reversed is a customer who accounts for a tax themselves, the one that a tax
+// line of their invoices names (Region, and Tax its name), with the Tax ID
+// that the invoices said they were under: how many of those paid in the
+// period left it to them, and what it would have been charged on, less the
+// credit notes issued in the period.
+type Reversed struct {
+	Slug     string
+	Name     string
+	TaxID    string
+	Region   string
+	Tax      string
+	Invoices int
+	Billed   int64
 }
 
 // Exempt is a customer marked exempt, with the number of their certificate
@@ -168,12 +201,21 @@ type taxLine struct {
 // key is the rate l is at.
 func (l taxLine) key() taxKey { return taxKey{l.Kind, l.Region, l.Town, l.Name, l.Rate} }
 
+// leftTo is a tax an invoice left to its customer, and what it would have been
+// charged on; or what a credit note took off that, which has no invoice.
+type leftTo struct {
+	customer, invoice uint64
+	region, tax       string
+	base              int64
+}
+
 // sums is the tax added up for a period in a currency, before it is put in
 // order for the page.
 type sums struct {
 	Tax
 	rates    map[taxKey]*Rate
 	quarters map[string]*Quarter
+	left     []leftTo
 }
 
 // rate is what was collected at k, made when there is none.
@@ -263,6 +305,21 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 		}
 		out.Regions = append(out.Regions, region)
 	}
+	charge := s.settings.Current().Taxes
+	if charge.ChargesEUVAT() {
+		out.EU = &EU{}
+		// The country the business files its own VAT in is listed too, as
+		// the places are.
+		if home := page.EU.Country(charge.EUHome()); home != nil {
+			k := taxKey{Kind: taxes.KindPlace, Region: home.Country, Name: taxes.VAT, Rate: home.Rate}
+			if home.Rate > 0 && !c.charged(k) {
+				c.rate(k)
+			}
+			if charge.EUCountryFor("") == home.Country {
+				out.EU = &EU{Country: home.Country, Rate: home.Rate}
+			}
+		}
+	}
 	for _, n := range page.Rates {
 		out.Named = append(out.Named, Named{Name: n.Name, Rate: n.Rate, Default: n.IsDefault})
 		k := taxKey{Kind: taxes.KindRate, Name: n.Name, Rate: n.Rate}
@@ -296,11 +353,80 @@ func (s *Service) Tax(ctx context.Context, name, currency string) (Tax, error) {
 			cmp.Compare(a.Town, b.Town), cmp.Compare(a.Name, b.Name), cmp.Compare(a.Rate, b.Rate))
 	}) {
 		r.Registration = numbers[taxKey{Kind: r.Kind, Region: r.Region, Town: r.Town, Name: r.Name}]
+		if charge.ChargesEUVAT() && r.Kind == taxes.KindPlace && page.EU.Country(r.Region) != nil {
+			r.Registration = charge.EUNumber
+		}
 		out.Rates = append(out.Rates, *r)
 	}
 
+	if out.Reversed, err = s.reversed(ctx, c.left); err != nil {
+		return Tax{}, err
+	}
 	if out.Exempt, err = s.exempt(ctx, of); err != nil {
 		return Tax{}, err
+	}
+	return out, nil
+}
+
+// atOnce is how many rows are asked for by their IDs in one statement, which
+// every engine takes.
+const atOnce = 500
+
+// reversed adds up, by customer, by the Tax ID they were billed under and by
+// tax, what left says was left to them.
+func (s *Service) reversed(ctx context.Context, left []leftTo) ([]Reversed, error) {
+	who, said := map[uint64]models.Customer{}, map[uint64]string{}
+	for _, l := range left {
+		who[l.customer] = models.Customer{}
+		if l.invoice != 0 {
+			said[l.invoice] = ""
+		}
+	}
+	for ids := range slices.Chunk(slices.Collect(maps.Keys(who)), atOnce) {
+		var found []models.Customer
+		if err := s.db.WithContext(ctx).Select("id", "slug", "name", "tax_id").Where("id IN ?", ids).Find(&found).
+			Error; err != nil {
+			return nil, fmt.Errorf("find the customers who account for their tax: %w", err)
+		}
+		for _, c := range found {
+			who[c.ID] = c
+		}
+	}
+	for ids := range slices.Chunk(slices.Collect(maps.Keys(said)), atOnce) {
+		var found []models.Invoice
+		if err := s.db.WithContext(ctx).Select("id", "sent_as").Where("id IN ?", ids).Find(&found).Error; err != nil {
+			return nil, fmt.Errorf("find the Tax IDs the invoices said: %w", err)
+		}
+		for _, i := range found {
+			if i.SentAs != nil {
+				said[i.ID] = i.SentAs.Customer.TaxID
+			}
+		}
+	}
+	type key struct {
+		customer           uint64
+		taxID, region, tax string
+	}
+	by := map[key]*Reversed{}
+	for _, l := range left {
+		c := who[l.customer]
+		// A credit note says the customer's Tax ID as it is now.
+		taxID := cmp.Or(said[l.invoice], c.TaxID)
+		k := key{l.customer, taxID, l.region, l.tax}
+		if by[k] == nil {
+			by[k] = &Reversed{Slug: c.Slug, Name: c.Name, TaxID: taxID, Region: l.region, Tax: l.tax}
+		}
+		if l.invoice != 0 {
+			by[k].Invoices++
+		}
+		by[k].Billed += l.base
+	}
+	out := make([]Reversed, 0, len(by))
+	for _, r := range slices.SortedFunc(maps.Values(by), func(a, b *Reversed) int {
+		return cmp.Or(cmp.Compare(a.Region, b.Region), cmp.Compare(utils.FoldName(a.Name), utils.FoldName(b.Name)),
+			cmp.Compare(a.Slug, b.Slug), cmp.Compare(a.TaxID, b.TaxID), cmp.Compare(a.Tax, b.Tax))
+	}) {
+		out = append(out, *r)
 	}
 	return out, nil
 }
@@ -327,12 +453,13 @@ func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
 	}
 
 	var invoices []struct {
-		ID       uint64
-		PaidOn   string
-		Subtotal int64
-		Deposit  int64
+		ID         uint64
+		CustomerID uint64
+		PaidOn     string
+		Subtotal   int64
+		Deposit    int64
 	}
-	if err := paid().Select("id, paid_on, subtotal, deposit").Order("id").Scan(&invoices).Error; err != nil {
+	if err := paid().Select("id, customer_id, paid_on, subtotal, deposit").Order("id").Scan(&invoices).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices paid: %w", err)
 	}
 	lines, err := s.taxLines(ctx, &models.InvoiceTax{}, "invoice_id", paid().Select("id"))
@@ -372,6 +499,10 @@ func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
 			if t.Base == 0 && t.Amount == 0 {
 				continue
 			}
+			if k.Kind == taxes.KindReverse {
+				c.left = append(c.left, leftTo{i.CustomerID, i.ID, k.Region, k.Name, t.Base})
+				continue
+			}
 			r := c.rate(k)
 			r.Invoices++
 			r.Taxable += t.Base
@@ -395,11 +526,12 @@ func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
 	}
 
 	var notes []struct {
-		ID       uint64
-		IssuedOn string
-		Amount   int64
+		ID         uint64
+		CustomerID uint64
+		IssuedOn   string
+		Amount     int64
 	}
-	if err := credited().Select("id, issued_on, amount").Order("id").Scan(&notes).Error; err != nil {
+	if err := credited().Select("id, customer_id, issued_on, amount").Order("id").Scan(&notes).Error; err != nil {
 		return nil, fmt.Errorf("find the credit notes issued: %w", err)
 	}
 	noteLines, err := s.taxLines(ctx, &models.CreditNoteTax{}, "credit_note_id", credited().Select("id"))
@@ -409,6 +541,10 @@ func (s *Service) collect(ctx context.Context, of Of) (*sums, error) {
 	for _, n := range notes {
 		var taxable, tax int64
 		for _, l := range noteLines[n.ID] {
+			if l.Kind == taxes.KindReverse {
+				c.left = append(c.left, leftTo{n.CustomerID, 0, l.Region, l.Name, -l.Base})
+				continue
+			}
 			r := c.rate(l.key())
 			r.Taxable -= l.Base
 			r.Collected -= l.Amount

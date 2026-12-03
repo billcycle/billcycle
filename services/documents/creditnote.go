@@ -137,14 +137,15 @@ func (s *creditNoteSheet) facts() [][2]string {
 }
 
 // parties are who the credit is to, as the drawing names them (their name,
-// their contact, their town, their email), and why it was given, with the
-// stamp of where the credit note stands at the right when Settings stamps
-// documents.
+// their contact, their town, their email), with their tax ID when they account
+// for the tax themselves, and why it was given, with the stamp of where the
+// credit note stands at the right when Settings stamps documents.
 func (s *creditNoteSheet) parties() block {
 	body := s.text(400, sizeText, inkText)
 	c := s.n.Customer
 	to := column{line(c.Name, s.text(700, sizeText, inkText))}
-	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
+	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email,
+		s.customerNumber(c.TaxID)) {
 		to = append(to, line(l, body))
 	}
 	why := line(s.n.Note.Reason, body)
@@ -225,7 +226,7 @@ func (s *creditNoteSheet) numbers() string {
 			out = append(out, a.Number)
 		}
 	}
-	return s.and(out)
+	return s.w.and(out)
 }
 
 // totals are the credit note's sums: the tax the customer's rates add, on a
@@ -282,7 +283,8 @@ func (s *creditNoteSheet) short(day string) string {
 	return d.Format("Jan 2")
 }
 
-// notes are the credit note's notes: what becomes of the credit, kept for
+// notes are the credit note's notes: that the customer accounts for the tax,
+// when it is left to them; what becomes of the credit, kept for
 // the customer's next invoice, with its day when one is coming, or applied to
 // the invoices that took it, each with its day; where what went back to the
 // customer went, and when; that it was voided, and what that took back; and
@@ -304,9 +306,12 @@ func (s *creditNoteSheet) notes() block {
 		for i, a := range s.n.Applied {
 			parts[i] = s.w.t("creditNote.appliedPart", "number", a.Number, "date", longDay(a.On))
 		}
-		using = s.w.t("creditNote.applied", "parts", s.and(parts))
+		using = s.w.t("creditNote.applied", "parts", s.w.and(parts))
 	}
 	var notes []note
+	if r, ok := s.reverse(); ok {
+		notes = append(notes, r)
+	}
 	if using != "" {
 		notes = append(notes, note{s.w.t("creditNote.using"), using})
 	}
@@ -340,13 +345,4 @@ func (s *creditNoteSheet) refundNote() string {
 		}
 	}
 	return strings.Join(parts, " ")
-}
-
-// and is items as one list, in the catalog's words: "INV-2026-0068 and
-// INV-2026-0071"; one item alone is itself.
-func (s *creditNoteSheet) and(items []string) string {
-	if len(items) < 2 {
-		return strings.Join(items, "")
-	}
-	return s.w.t("creditNote.and", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
 }

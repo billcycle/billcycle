@@ -86,12 +86,14 @@ const facts = computed(() => [
   ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day) })),
 ]);
 
-// Who it is prepared for, a line at a time: their contact, their town and state, their email, and their own fields.
+// Who it is prepared for, a line at a time: their contact, their town and state, their email, their Tax ID when they
+// account for the tax themselves, and their own fields.
 const preparedFor = computed(() =>
   [
     props.customer.contact,
     customerWords.place(props.customer),
     props.customer.email,
+    words.customerNumber(props.customer.tax_id, q.value.taxes),
     ...printed(props.customerFields).map((f) => t("customFields.line", { name: f.name, value: fieldWords(f, day) })),
   ].filter(Boolean),
 );
@@ -128,6 +130,7 @@ const rateCell = (l: SheetQuoteLine): string =>
 
 // A tax on nothing (no line billed once was taxable) is not printed.
 const taxes = computed(() => q.value.taxes.filter((x) => x.base !== 0));
+const reverse = computed(() => words.reverseNote(taxes.value));
 const columns = computed(() => (props.showRates ? 5 : 4));
 
 // The stamp, for a quote sent unless the page says it already.
@@ -270,7 +273,10 @@ const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.vali
       </template>
     </dl>
     <p v-if="q.note" class="bc-sheet-message">{{ q.note }}</p>
-    <div v-if="questions || approving || ranOut || declined || approved" class="bc-sheet-notes">
+    <div v-if="questions || reverse || approving || ranOut || declined || approved" class="bc-sheet-notes">
+      <div v-if="reverse">
+        <b>{{ t("invoices.sheet.reverse") }}</b>{{ reverse }}
+      </div>
       <div v-if="approving">
         <b>{{ t("quotes.sheet.approving") }}</b>{{ approving }}
       </div>

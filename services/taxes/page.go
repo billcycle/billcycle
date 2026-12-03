@@ -28,8 +28,10 @@ import (
 type Page struct {
 	// Today is the day where the business is, the earliest a rate can
 	// change from.
-	Today     string
-	Regions   []Region
+	Today   string
+	Regions []Region
+	// EU is VAT in the European Union, whose countries are no Regions.
+	EU        EU
 	Elsewhere Elsewhere
 	Rates     []models.TaxRate
 	Exempt    []Exempt
@@ -41,16 +43,18 @@ type Page struct {
 // they were given; and how many customers pay them, and how many of those are
 // in the towns. A customer archived is not counted. Quotes are the open
 // quotes its taxes are on, which a change names: each shows the rate of the
-// day it was sent until it is sent again.
+// day it was sent until it is sent again. ReverseCharge leaves its taxes to
+// a customer there with a Tax ID.
 type Region struct {
-	ID        uint64
-	Country   string
-	Region    string
-	Taxes     []RegionTax
-	Locals    []models.TaxLocalRate
-	Customers int
-	InTowns   int
-	Quotes    []OpenQuote
+	ID            uint64
+	Country       string
+	Region        string
+	Taxes         []RegionTax
+	Locals        []models.TaxLocalRate
+	ReverseCharge bool
+	Customers     int
+	InTowns       int
+	Quotes        []OpenQuote
 }
 
 // RegionTax is a tax of a place: its rate today, and the next change set for
@@ -129,8 +133,12 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 	at := func(t *models.TaxRegion) int {
 		return slices.IndexFunc(out.Regions, func(r Region) bool { return r.Country == t.Country && r.Region == t.Region })
 	}
+	out.EU = euOf(listed, rates, out.Today)
 	for i := range listed {
 		t := &listed[i]
+		if ofEU(t) {
+			continue
+		}
 		tax := RegionTax{TaxRegion: *t}
 		for _, rate := range rates {
 			switch {
@@ -144,6 +152,7 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 		if at(t) < 0 {
 			out.Regions = append(out.Regions, Region{
 				ID: t.ID, Country: t.Country, Region: t.Region, Locals: []models.TaxLocalRate{}, Quotes: []OpenQuote{},
+				ReverseCharge: t.ReverseCharge,
 			})
 		}
 		r := &out.Regions[at(t)]
@@ -173,6 +182,9 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 		if i := slices.IndexFunc(out.Regions, func(r Region) bool { return r.TaxedAs(o.Kind, o.Region) }); i >= 0 {
 			out.Regions[i].Quotes = append(out.Regions[i].Quotes, OpenQuote{Number: o.Number, Customer: o.Name})
 		}
+		if c := out.EU.Country(o.Region); c != nil && o.Kind == KindPlace {
+			c.Quotes = append(c.Quotes, OpenQuote{Number: o.Number, Customer: o.Name})
+		}
 	}
 
 	var places []struct {
@@ -191,6 +203,13 @@ func (s *Service) Page(ctx context.Context) (Page, error) {
 				r.InTowns += p.N
 			}
 			continue
+		}
+		if c := out.EU.Country(p.Country); c != nil {
+			out.EU.Customers += p.N
+			c.Customers += p.N
+			if s.settings.Current().Taxes.EUVAT {
+				continue
+			}
 		}
 		e := &out.Elsewhere
 		e.Customers += p.N

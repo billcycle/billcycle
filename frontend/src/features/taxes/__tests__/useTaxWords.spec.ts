@@ -29,7 +29,7 @@ function words(): ReturnType<typeof useTaxWords> {
 
 const state = (region: string, rate: string): Applied => ({ kind: "state", region, town: "", name: "", rate });
 const local = (town: string, rate: string): Applied => ({ kind: "local", region: "VT", town, name: "", rate });
-const tax = (more: Partial<Tax>): Tax => ({ by: "location", rates: [], none: "", ...more });
+const tax = (more: Partial<Tax>): Tax => ({ by: "location", rates: [], none: "", bad_number: false, ...more });
 
 describe("sales tax in words", () => {
   it("names a state, a country and a place, and says a code it has no name for as it is", () => {
@@ -110,6 +110,17 @@ describe("sales tax in words", () => {
     expect(w.words(tax({ rates: [state("VT", "6"), local("Burlington", "1")] }), where)).toBe(
       "Vermont sales tax 6% + Burlington local tax 1%",
     );
+  });
+
+  it("says a tax the customer accounts for themselves without a rate, and which of a document's they do", () => {
+    const w = words();
+    const vat: Applied = { kind: "reverse", region: "FR", town: "", name: "VAT", rate: "0" };
+    expect(w.applied(vat)).toBe("VAT reverse charge");
+    expect(w.words(tax({ rates: [vat] }), { country: "FR", region: "" })).toBe("VAT reverse charge");
+    expect(w.inPlace(vat)).toBe("France VAT");
+    expect(w.reversed([vat])).toBe("VAT");
+    expect(w.reversed([{ ...vat, name: "GST" }, state("VT", "6"), { ...vat, name: "PST" }])).toBe("GST and PST");
+    expect(w.reversed([state("VT", "6")])).toBe("");
   });
 
   it("says why a customer pays none, naming their place where the reason needs it", () => {

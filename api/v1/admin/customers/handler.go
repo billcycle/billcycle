@@ -296,6 +296,9 @@ type taxResponse struct {
 	By    string            `json:"by"`
 	Rates []appliedResponse `json:"rates"`
 	None  string            `json:"none"`
+	// BadNumber is a customer in the European Union charged its VAT because
+	// their Tax ID is not one of their country's.
+	BadNumber bool `json:"bad_number"`
 }
 
 // appliedResponse is one rate a customer pays: a state's (kind state, with
@@ -311,12 +314,12 @@ type appliedResponse struct {
 
 // taxOf is what the customer pays today.
 func (h *Handler) taxOf(ctx context.Context, c *models.Customer) (*taxResponse, error) {
-	place := taxsvc.Place{Country: c.Country, Region: c.Region, City: c.City}
+	place := taxsvc.Place{Country: c.Country, Region: c.Region, City: c.City, TaxID: c.TaxID}
 	r, err := h.taxes.For(ctx, place, c.TaxExempt, h.taxes.Today())
 	if err != nil {
 		return nil, err
 	}
-	out := &taxResponse{By: r.By, Rates: make([]appliedResponse, 0, len(r.Rates)), None: r.None}
+	out := &taxResponse{By: r.By, Rates: make([]appliedResponse, 0, len(r.Rates)), None: r.None, BadNumber: r.BadNumber}
 	for _, a := range r.Rates {
 		out.Rates = append(out.Rates, appliedResponse{
 			Kind: a.Kind, Region: a.Region, Town: a.Town, Name: a.Name, Rate: taxsvc.FormatRate(a.Rate),

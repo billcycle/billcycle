@@ -48,6 +48,8 @@ func TestTheSettings(t *testing.T) {
 		"invoicing.attach_pdf boolean", "invoicing.pdf_name text", "invoicing.stamps boolean",
 		"taxes.tax_by text", "taxes.tax_prices text", "taxes.tax_rounding text", "taxes.tax_show_rates boolean",
 		"taxes.tax_ask_certificate boolean", "taxes.tax_late_fees boolean",
+		"taxes.tax_eu_vat boolean", "taxes.tax_eu_number text", "taxes.tax_eu_consumers text",
+		"taxes.tax_eu_reverse_charge boolean",
 		"payments.offer_cards boolean", "payments.offer_bank_accounts boolean", "payments.card_fee boolean",
 		"payments.card_fee_percent number", "payments.card_fee_fixed integer", "payments.card_fee_wording text",
 		"payments.offer_paypal boolean", "payments.paypal_saving boolean", "payments.paypal_fee boolean",

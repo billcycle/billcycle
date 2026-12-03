@@ -29,21 +29,29 @@ import (
 
 // Place is where a customer is, as their billing address has it: the
 // two-letter country, the state or region as the address keeps it (VT), and
-// the town.
+// the town; and their Tax ID there, by which a business may account for a tax
+// itself (KindReverse).
 type Place struct {
 	Country string
 	Region  string
 	City    string
+	TaxID   string
 }
 
 // The kinds of rate a customer can pay, each a line of its own on a
 // document: a US state's, a town's on top of it, a tax charged by its own
 // name in any other country (VAT, GST), or the one-rate way's.
+//
+// KindReverse is the reverse charge: a tax of another country that the
+// customer, a business with a number of its own there, accounts for itself. It
+// is a line at 0% like the others, since the document has to say that the tax
+// is left to the customer, and on what.
 const (
-	KindState = "state"
-	KindLocal = "local"
-	KindPlace = "place"
-	KindRate  = "rate"
+	KindState   = "state"
+	KindLocal   = "local"
+	KindPlace   = "place"
+	KindRate    = "rate"
+	KindReverse = "reverse"
 )
 
 // Applied is a rate a customer's taxable lines take, with what it is named
@@ -88,11 +96,15 @@ const (
 
 // Result is what a customer pays: the rates their taxable lines take, the
 // state's before its town's, or why there are none; and how they were
-// found, the taxes.tax_by setting, which a page says under them.
+// found, the taxes.tax_by setting, which a page says under them. BadNumber is
+// a customer in the European Union who is charged its VAT though they have a
+// Tax ID, as it is not a VAT number of their country: a page says that too,
+// as it is usually mistyped.
 type Result struct {
-	Rates []Applied
-	None  string
-	By    string
+	Rates     []Applied
+	None      string
+	By        string
+	BadNumber bool
 }
 
 // For is what a customer at the place given pays on the day given, as
@@ -126,8 +138,14 @@ func (s *Service) find(ctx context.Context, t settings.Taxes, p Place, exempt bo
 		case started && len(rates) == 0:
 			return Result{None: NoneNoTax}, nil
 		case started:
+			if there[0].ReverseCharge && strings.TrimSpace(p.TaxID) != "" {
+				rates = reversed(rates)
+			}
 			return Result{Rates: rates}, nil
 		}
+	}
+	if t.ChargesEUVAT() && utils.InEU(p.Country) {
+		return s.euVAT(ctx, t, p, day)
 	}
 	return Result{None: NoneNotRegistered}, nil
 }
@@ -173,12 +191,13 @@ func (s *Service) ratesOf(ctx context.Context, there []models.TaxRegion, city, d
 // of its country's, never on top of them, so that Ontario's HST is not
 // charged with the GST the rest of Canada pays, and Quebec lists both of the
 // taxes charged there. The country's count only on a day before the region
-// was listed.
+// was listed. A whole country of the European Union is never one of them:
+// what is listed of it is the rate of its VAT, which euVAT charges.
 func levels(listed []models.TaxRegion, country, region string) [][]models.TaxRegion {
 	var there, whole []models.TaxRegion
 	for _, t := range listed {
 		switch {
-		case t.Country != country:
+		case t.Country != country || ofEU(&t):
 		case t.Region == "":
 			whole = append(whole, t)
 		case sameRegion(country, t.Region, region):
@@ -197,6 +216,16 @@ func applied(t *models.TaxRegion, rate int) Applied {
 	return Applied{
 		Kind: KindPlace, Region: PlaceCode(t.Country, t.Region), Name: t.Name, Rate: rate, Registration: t.Registration,
 	}
+}
+
+// reversed are the rates given as a customer who accounts for the taxes
+// themselves takes them: at nothing, by the same names, each with the number
+// the business is registered under, which the document prints with theirs.
+func reversed(rates []Applied) []Applied {
+	for i := range rates {
+		rates[i].Kind, rates[i].Rate = KindReverse, 0
+	}
+	return rates
 }
 
 // oneRate is what every customer pays the one-rate way: the default rate.

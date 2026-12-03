@@ -287,10 +287,47 @@ type Taxes struct {
 	// added, as Settings says then. Off, a fee is not taxed, which is what
 	// most states ask of a charge for paying late.
 	LateFees bool `setting:"tax_late_fees"`
+	// EUVAT charges VAT to customers in the European Union, at the standard
+	// rates BillCycle keeps of its countries or those set in their place
+	// (services/taxes), when tax is by location.
+	EUVAT bool `setting:"tax_eu_vat"`
+	// EUNumber is the VAT number it is charged under, as utils.VATNumber has
+	// it, printed on every invoice that charges it. Its letters are the
+	// business's own country, where it has one in the Union.
+	EUNumber string `setting:"tax_eu_number"`
+	// EUConsumers is whose rate a customer in another of its countries pays,
+	// one of TaxEUConsumers: the rate of their country, or the business's.
+	EUConsumers string `setting:"tax_eu_consumers"`
+	// EUReverse is the reverse charge: a customer in another of its
+	// countries whose Tax ID is a VAT number of that country is charged no
+	// VAT, as they account for it themselves, and the invoice says so.
+	EUReverse bool `setting:"tax_eu_reverse_charge"`
 }
+
+// EUOurRate is EUConsumers when customers in the European Union's other
+// countries pay the rate of the business's own.
+const EUOurRate = "our_rate"
 
 // ByLocation reports whether each customer pays the rates where they are.
 func (t Taxes) ByLocation() bool { return t.By == "location" }
+
+// ChargesEUVAT reports whether customers in the European Union are charged
+// VAT.
+func (t Taxes) ChargesEUVAT() bool { return t.ByLocation() && t.EUVAT }
+
+// EUHome is the country of the European Union the business charges VAT in as
+// its own, by its VAT number, or "" for a business outside it.
+func (t Taxes) EUHome() string { return utils.VATCountry(t.EUNumber) }
+
+// EUCountryFor is the country whose VAT a customer in the country given, one
+// of the European Union's, pays: their own, or the business's own while
+// EUConsumers says so.
+func (t Taxes) EUCountryFor(country string) string {
+	if home := t.EUHome(); home != "" && t.EUConsumers == EUOurRate {
+		return home
+	}
+	return country
+}
 
 // Payments is how customers pay, whoever takes the money: what they may pay
 // with online and what a card or a PayPal account costs them more, whether
@@ -978,6 +1015,9 @@ var (
 	TaxPrices = []string{"before_tax", "including_tax"}
 	// TaxRoundings are once on the taxable total, and on each line.
 	TaxRoundings = []string{"total", "line"}
+	// TaxEUConsumers are the rate of the customer's country, and of the
+	// business's own.
+	TaxEUConsumers = []string{"their_rate", EUOurRate}
 	// PaymentTermsDays are the payment terms offered, in days: due on
 	// receipt, then net 7 to net 60. A customer brought in with other terms
 	// keeps them.
@@ -1022,6 +1062,7 @@ var choices = map[string][]string{
 	"taxes.tax_by":                 TaxBys,
 	"taxes.tax_prices":             TaxPrices,
 	"taxes.tax_rounding":           TaxRoundings,
+	"taxes.tax_eu_consumers":       TaxEUConsumers,
 	"autopay.charge_on":            ChargeOns,
 	"autopay.email_before_days":    numbers(EmailBeforeDaysOffered),
 	"autopay.after_last":           AfterLasts,
@@ -1097,7 +1138,9 @@ func lengths(list []time.Duration) []string {
 // business charges no tax until it says where it collects it. Prices are
 // before tax and tax is rounded on the total, as an American customer
 // expects, each rate's percentage is printed, and an exempt customer's
-// certificate is asked for.
+// certificate is asked for. VAT in the European Union is off; turned on, each
+// customer pays their own country's, but for a business there with a VAT
+// number, which accounts for it itself.
 //
 // In the portal customers may do everything staff may do for them, from
 // paying to cancelling a subscription, and are invited when they are added;
@@ -1148,6 +1191,8 @@ func FromConfig(cfg config.Config) Values {
 			Rounding:       "total",
 			ShowRates:      true,
 			AskCertificate: true,
+			EUConsumers:    "their_rate",
+			EUReverse:      true,
 		},
 		Payments: Payments{
 			OfferCards:        true,
@@ -1252,9 +1297,10 @@ func tidy(v Values) Values {
 	in.PDFName = strings.TrimSpace(in.PDFName)
 
 	tx := &v.Taxes
-	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding} {
+	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding, &tx.EUConsumers} {
 		*s = strings.ToLower(strings.TrimSpace(*s))
 	}
+	tx.EUNumber = utils.VATNumber(tx.EUNumber)
 
 	pay := &v.Payments
 	pay.CardFeeWording = tidyText(pay.CardFeeWording)
@@ -1751,11 +1797,19 @@ func checkPattern(name, value string, limit int, other, number string) error {
 
 func checkTaxes(t Taxes) error {
 	for _, c := range []struct{ name, value string }{
-		{"tax_by", t.By}, {"tax_prices", t.Prices}, {"tax_rounding", t.Rounding},
+		{"tax_by", t.By}, {"tax_prices", t.Prices}, {"tax_rounding", t.Rounding}, {"tax_eu_consumers", t.EUConsumers},
 	} {
 		if err := oneOf(SectionTaxes, c.name, c.value); err != nil {
 			return err
 		}
+	}
+	switch {
+	case t.EUNumber == "" && t.EUVAT:
+		return invalid(SectionTaxes, "tax_eu_number",
+			"%s is needed to charge VAT in the European Union: every invoice that does has to say it.")
+	case t.EUNumber != "" && !utils.IsEUVATNumber(t.EUNumber):
+		return invalid(SectionTaxes, "tax_eu_number",
+			"%s has to be one of the European Union's, with its country's letters in front, such as DE123456789.")
 	}
 	return nil
 }
@@ -2175,6 +2229,10 @@ var labels = map[string]string{ //nolint:gosec // the settings' names in words, 
 	"taxes.tax_show_rates":              "Whether documents show each rate",
 	"taxes.tax_ask_certificate":         "Whether exempt customers need a certificate number",
 	"taxes.tax_late_fees":               "Whether late fees are taxed",
+	"taxes.tax_eu_vat":                  "Whether EU customers are charged VAT",
+	"taxes.tax_eu_number":               "The VAT number",
+	"taxes.tax_eu_consumers":            "The VAT rate EU customers pay",
+	"taxes.tax_eu_reverse_charge":       "The reverse charge for a VAT number",
 	"payments.offer_cards":              "Whether cards are offered",
 	"payments.offer_bank_accounts":      "Whether bank accounts are offered",
 	"payments.card_fee":                 "Whether card payments have a fee",

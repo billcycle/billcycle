@@ -51,7 +51,7 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/business": business,
   [`GET ${HARBOR}`]: harbor,
   "POST /admin/customers/checks": { clashes: [] },
-  "GET /admin/taxes/place": { by: "location", rates: [], none: "no_place" },
+  "GET /admin/taxes/place": { by: "location", rates: [], none: "no_place", bad_number: false },
   [AUTOPAY]: autopayOff(),
   "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
   [ACCOUNT]: harborAccount,
@@ -1071,7 +1071,7 @@ describe("what is typed while the form is being saved", () => {
   it("asks what a new address pays, and leaves the one just saved as it was read", async () => {
     const PLACE = "GET /admin/taxes/place";
     const placed = () => asked(fetchMock).filter((a) => a.startsWith(PLACE)).length;
-    const tax: Tax = { by: "location", rates: [], none: "no_rate" };
+    const tax: Tax = { by: "location", rates: [], none: "no_rate", bad_number: false };
     for (const [label, more] of [
       ["Phone", 0],
       ["City", 1],
@@ -1106,15 +1106,16 @@ describe("the form's sales tax", () => {
       { kind: "local", region: "VT", town: "Burlington", name: "", rate: "1" },
     ],
     none: "",
+    bad_number: false,
   };
   const exempt: Customer = {
     ...harbor,
     tax_exempt: true,
     exemption_certificate: "E-2291-0417",
     exemption_expires: "2027-06-30",
-    tax: { by: "location", rates: [], none: "exempt" },
+    tax: { by: "location", rates: [], none: "exempt", bad_number: false },
   };
-  const PORTLAND = "GET /admin/taxes/place?country=US&region=ME&city=Portland";
+  const PORTLAND = "GET /admin/taxes/place?country=US&region=ME&city=Portland&tax_id=";
   const COPIES = "POST /admin/customers/exemption-copies";
   // A scan of their certificate, as the server answers once it is uploaded.
   const scannedCopy = { id: 41, name: "ST-5 Harbor.pdf", content_type: "application/pdf", bytes: 4 };
@@ -1128,7 +1129,9 @@ describe("the form's sales tax", () => {
 
   it("says what a new customer's address pays as it is typed, a moment after", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    await open("/customers/new", admin, { "GET /admin/taxes/place?country=US&region=vt&city=Burlington": vermont });
+    await open("/customers/new", admin, {
+      "GET /admin/taxes/place?country=US&region=vt&city=Burlington&tax_id=": vermont,
+    });
     expect(group().attributes("aria-labelledby")).toBe(
       wrapper!
         .findAll(".form-label")
@@ -1146,12 +1149,12 @@ describe("the form's sales tax", () => {
     expect(under("Address")).toBe("Its state and town set the sales tax.");
     await field("State").setValue("vt");
     await field("City").setValue("Burlington");
-    expect(places()).toEqual(["GET /admin/taxes/place?country=US&region=&city="]);
+    expect(places()).toEqual(["GET /admin/taxes/place?country=US&region=&city=&tax_id="]);
     vi.advanceTimersByTime(300);
     await flushPromises();
     expect(places()).toEqual([
-      "GET /admin/taxes/place?country=US&region=&city=",
-      "GET /admin/taxes/place?country=US&region=vt&city=Burlington",
+      "GET /admin/taxes/place?country=US&region=&city=&tax_id=",
+      "GET /admin/taxes/place?country=US&region=vt&city=Burlington&tax_id=",
     ]);
     expect(said()[0]).toEqual([
       "From the customer’s address: Vermont sales tax 6% + Burlington local tax 1%",
@@ -1169,8 +1172,16 @@ describe("the form's sales tax", () => {
   it("names the state alone with no town typed, and says why an address pays none", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await open("/customers/new", admin, {
-      "GET /admin/taxes/place?country=US&region=Vermont&city=": { ...vermont, rates: vermont.rates.slice(0, 1) },
-      "GET /admin/taxes/place?country=US&region=NY&city=Albany": { by: "location", rates: [], none: "not_registered" },
+      "GET /admin/taxes/place?country=US&region=Vermont&city=&tax_id=": {
+        ...vermont,
+        rates: vermont.rates.slice(0, 1),
+      },
+      "GET /admin/taxes/place?country=US&region=NY&city=Albany&tax_id=": {
+        by: "location",
+        rates: [],
+        none: "not_registered",
+        bad_number: false,
+      },
     });
     await field("State").setValue("Vermont");
     vi.advanceTimersByTime(300);
@@ -1195,6 +1206,7 @@ describe("the form's sales tax", () => {
         by: "one_rate",
         rates: [{ kind: "rate", region: "", town: "", name: "Sales tax", rate: "6" }],
         none: "",
+        bad_number: false,
       },
     });
     expect(said()[0]).toEqual([
@@ -1224,8 +1236,9 @@ describe("the form's sales tax", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let late: (r: Response) => void = () => undefined;
     await open("/customers/new", admin, {
-      "GET /admin/taxes/place?country=US&region=VT&city=Stowe": () => new Promise<Response>((r) => (late = r)) as never,
-      "GET /admin/taxes/place?country=US&region=VT&city=Burlington": vermont,
+      "GET /admin/taxes/place?country=US&region=VT&city=Stowe&tax_id=": () =>
+        new Promise<Response>((r) => (late = r)) as never,
+      "GET /admin/taxes/place?country=US&region=VT&city=Burlington&tax_id=": vermont,
     });
     await field("State").setValue("VT");
     await field("City").setValue("Stowe");
@@ -1234,9 +1247,54 @@ describe("the form's sales tax", () => {
     await field("City").setValue("Burlington");
     vi.advanceTimersByTime(300);
     await flushPromises();
-    late(json({ by: "location", rates: [], none: "no_tax" }));
+    late(json({ by: "location", rates: [], none: "no_tax", bad_number: false }));
     await flushPromises();
     expect(said()[0]![0]).toBe("From the customer’s address: Vermont sales tax 6% + Burlington local tax 1%");
+  });
+
+  it("asks again as a Tax ID is typed outside the United States, by which a business may pay none", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const at = (id: string) => `GET /admin/taxes/place?country=FR&region=&city=&tax_id=${id}`;
+    const vat = { kind: "place" as const, region: "FR", town: "", name: "VAT", rate: "20" };
+    await open("/customers/new", admin, {
+      "GET /admin/customers/choices": { ...choices, countries: ["FR", "US"] },
+      [at("")]: { by: "location", rates: [vat], none: "", bad_number: false },
+      [at("12345678901")]: { by: "location", rates: [vat], none: "", bad_number: true },
+      [at("FR12345678901")]: {
+        by: "location",
+        rates: [{ ...vat, kind: "reverse", rate: "0" }],
+        none: "",
+        bad_number: false,
+      },
+    });
+    const wait = async () => {
+      vi.advanceTimersByTime(300);
+      await flushPromises();
+    };
+    // A state's sales tax does not turn on it, so nothing is asked again.
+    await field("Tax ID").setValue("47-2918360");
+    await wait();
+    expect(places()).toHaveLength(1);
+    await field("Tax ID").setValue("");
+    await field("Country").setValue("FR");
+    expect(under("Address")).toBe("Its country and region set the tax.");
+    await wait();
+    expect(said()[0]![0]).toBe("From the customer’s address: VAT 20%");
+    expect(field("Tax ID").attributes("aria-describedby")).toBeUndefined();
+
+    await field("Tax ID").setValue(" 12345678901 ");
+    await wait();
+    expect(under("Tax ID")).toBe("Not a VAT number of France, so VAT is charged.");
+    expect(wrapper!.get(`[id="${field("Tax ID").attributes("aria-describedby")}"]`).text()).toBe(under("Tax ID"));
+    expect(said()[0]![0]).toBe("From the customer’s address: VAT 20%");
+
+    await field("Tax ID").setValue("FR12345678901");
+    await wait();
+    expect(under("Tax ID")).toBe("");
+    expect(said()[0]).toEqual([
+      "From the customer’s address: VAT reverse charge",
+      "They account for it themselves, by their Tax ID, as Settings › Taxes says.",
+    ]);
   });
 
   it("says what an exempt customer's address pays, and asks for their certificate", async () => {

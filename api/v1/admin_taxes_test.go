@@ -46,9 +46,10 @@ type taxPageBody struct {
 			Town string `json:"town"`
 			Rate string `json:"rate"`
 		} `json:"locals"`
-		Customers int `json:"customers"`
-		InTowns   int `json:"in_towns"`
-		Quotes    []struct {
+		ReverseCharge bool `json:"reverse_charge"`
+		Customers     int  `json:"customers"`
+		InTowns       int  `json:"in_towns"`
+		Quotes        []struct {
 			Number   string `json:"number"`
 			Customer string `json:"customer"`
 		} `json:"quotes"`
@@ -92,7 +93,8 @@ type taxBody struct {
 		Name   string `json:"name"`
 		Rate   string `json:"rate"`
 	} `json:"rates"`
-	None string `json:"none"`
+	None      string `json:"none"`
+	BadNumber bool   `json:"bad_number"`
 }
 
 // says is a tax as a test compares it: each rate as kind:where=rate, or why

@@ -40,7 +40,12 @@ export const harbor: Customer = {
     people: 1,
     signers: 1,
   },
-  tax: { by: "location", rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }], none: "" },
+  tax: {
+    by: "location",
+    rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }],
+    none: "",
+    bad_number: false,
+  },
 };
 
 // juniper is a customer with only the name and the email they were added with.
@@ -67,7 +72,7 @@ export const juniper: Customer = {
     people: 1,
     signers: 1,
   },
-  tax: { by: "location", rates: [], none: "no_place" },
+  tax: { by: "location", rates: [], none: "no_place", bad_number: false },
 };
 
 // harborListed and juniperListed are those customers as the list shows them: Harbor owes, some of it late, and Juniper

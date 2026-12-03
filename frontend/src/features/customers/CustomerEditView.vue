@@ -418,11 +418,18 @@ const currencyPlural = computed(() => {
 
 // ---- sales tax
 // What the address typed pays today, as the server works it out from Settings › Taxes: the customer's own, read with
-// them, and asked again a moment after the address changes. A new customer's is asked at once, which is how a business
-// that charges one rate everywhere sees it before any address is typed. An answer to an address since changed is not
-// kept, and one that does not come leaves the form saying how tax is worked out, without the rates.
+// them, and asked again a moment after the address changes, or outside the United States their Tax ID, by which a
+// business may account for the tax itself. A new customer's is asked at once, which is how a business that charges one
+// rate everywhere sees it before any address is typed. An answer to an address since changed is not kept, and one that
+// does not come leaves the form saying how tax is worked out, without the rates.
 const place = ref<Tax | null>(null);
-const placeKey = (): string => JSON.stringify([form.country, form.region.trim(), form.city.trim()]);
+const typedPlace = () => ({
+  country: form.country,
+  region: form.region.trim(),
+  city: form.city.trim(),
+  tax_id: form.country === "US" ? "" : form.taxId.trim(),
+});
+const placeKey = (): string => JSON.stringify(typedPlace());
 let asked = "";
 let soon: number | undefined;
 let asking: AbortController | null = null;
@@ -436,7 +443,7 @@ function askPlace(): void {
   asking?.abort();
   const mine = new AbortController();
   asking = mine;
-  getPlace({ country: form.country, region: form.region.trim(), city: form.city.trim() }, mine.signal).then(
+  getPlace(typedPlace(), mine.signal).then(
     (got) => {
       if (asking === mine) {
         place.value = got;
@@ -476,8 +483,15 @@ const taxHelp = computed(() => {
   if (!p || p.none === "no_place") {
     return "customers.taxOnceFilled";
   }
+  if (taxWords.reversed(p.rates)) {
+    return "customers.taxReversed";
+  }
   return p.rates.length > 0 ? "customers.taxRatesOf" : "customers.taxWorkedOut";
 });
+// Said under the Tax ID when it is why they are charged VAT: it is not a VAT number of the country they are in.
+const notVAT = computed(() =>
+  place.value?.bad_number ? t("customers.taxIdNotVat", { country: taxWords.country(form.country) }) : "",
+);
 // When reminders go, as Settings › Late fees sets them, for the help under the switch: the words, the days after the
 // due date as a list ("3, 7 and 14", as drawn), and the number that picks the plural, which is the day itself for one
 // alone.
@@ -868,8 +882,10 @@ function turnedOff(now: StaffAutopay): void {
                   :class="{ 'is-invalid': fieldError('tax_id') }"
                   :placeholder="t('customers.taxIdPlaceholder')"
                   autocomplete="off"
+                  :aria-describedby="notVAT ? `${ids.taxId}-help` : undefined"
                 />
                 <div v-if="fieldError('tax_id')" class="invalid-feedback">{{ fieldError("tax_id") }}</div>
+                <div v-if="notVAT" :id="`${ids.taxId}-help`" class="form-text" role="status">{{ notVAT }}</div>
               </div>
               <div class="col-12">
                 <label class="form-label" :for="ids.line1">
@@ -885,7 +901,13 @@ function turnedOff(now: StaffAutopay): void {
                   :aria-describedby="ids.addressHelp"
                 />
                 <div v-if="fieldError('address_line1')" class="invalid-feedback">{{ fieldError("address_line1") }}</div>
-                <div :id="ids.addressHelp" class="form-text">{{ t("customers.addressHelp") }}</div>
+                <div :id="ids.addressHelp" class="form-text">
+                  {{
+                    form.country && form.country !== "US"
+                      ? t("customers.addressHelpAbroad")
+                      : t("customers.addressHelp")
+                  }}
+                </div>
               </div>
               <div class="col-12">
                 <label class="form-label" :for="ids.line2">

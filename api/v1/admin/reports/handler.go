@@ -244,18 +244,20 @@ func newMethodsResponse(m *reports.Methods) methodsResponse {
 // one_rate), with the customers marked exempt.
 type taxResponse struct {
 	ofResponse
-	By        string            `json:"by"`
-	Collected int64             `json:"collected"`
-	Taxable   int64             `json:"taxable"`
-	Sales     int64             `json:"sales"`
-	Invoices  int               `json:"invoices"`
-	Paid      int               `json:"paid"`
-	ToCollect int64             `json:"to_collect"`
-	Rates     []rateResponse    `json:"rates"`
-	Quarters  []quarterResponse `json:"quarters"`
-	Regions   []regionResponse  `json:"regions"`
-	Named     []namedResponse   `json:"named"`
-	Exempt    []exemptResponse  `json:"exempt"`
+	By        string             `json:"by"`
+	Collected int64              `json:"collected"`
+	Taxable   int64              `json:"taxable"`
+	Sales     int64              `json:"sales"`
+	Invoices  int                `json:"invoices"`
+	Paid      int                `json:"paid"`
+	ToCollect int64              `json:"to_collect"`
+	Rates     []rateResponse     `json:"rates"`
+	Quarters  []quarterResponse  `json:"quarters"`
+	Regions   []regionResponse   `json:"regions"`
+	EU        *euResponse        `json:"eu"`
+	Named     []namedResponse    `json:"named"`
+	Reversed  []reversedResponse `json:"reversed"`
+	Exempt    []exemptResponse   `json:"exempt"`
 }
 
 // rateResponse is the tax at one rate: kind is state, local (a town's), place
@@ -309,6 +311,20 @@ type namedResponse struct {
 	Default bool   `json:"default"`
 }
 
+// reversedResponse is a customer who accounts for a tax themselves (tax, of the
+// place whose code region is), the Tax ID their invoices said, and what those
+// paid in the period billed them that it would have been charged on, less the
+// credit notes issued in it.
+type reversedResponse struct {
+	Slug     string `json:"slug"`
+	Name     string `json:"name"`
+	TaxID    string `json:"tax_id"`
+	Region   string `json:"region"`
+	Tax      string `json:"tax"`
+	Invoices int    `json:"invoices"`
+	Billed   int64  `json:"billed"`
+}
+
 // exemptResponse is a customer marked exempt, their certificate's number
 // ("" when not given), and what they were sent in the period.
 type exemptResponse struct {
@@ -319,12 +335,21 @@ type exemptResponse struct {
 	Billed      int64  `json:"billed"`
 }
 
+// euResponse is VAT in the European Union as it is charged now: the country
+// whose rate every customer there pays, with its rate, both "" while each pays
+// their own country's. It is null when it is not charged.
+type euResponse struct {
+	Country string `json:"country"`
+	Rate    string `json:"rate"`
+}
+
 func newTaxResponse(x *reports.Tax) taxResponse {
 	out := taxResponse{
 		ofResponse: newOfResponse(&x.Of), By: x.By, Collected: x.Collected, Taxable: x.Taxable, Sales: x.Sales,
 		Invoices: x.Invoices, Paid: x.Paid, ToCollect: x.ToCollect, Rates: make([]rateResponse, 0, len(x.Rates)),
 		Quarters: make([]quarterResponse, 0, len(x.Quarters)), Regions: make([]regionResponse, 0, len(x.Regions)),
-		Named: make([]namedResponse, 0, len(x.Named)), Exempt: make([]exemptResponse, 0, len(x.Exempt)),
+		Named: make([]namedResponse, 0, len(x.Named)), Reversed: make([]reversedResponse, 0, len(x.Reversed)),
+		Exempt: make([]exemptResponse, 0, len(x.Exempt)),
 	}
 	for _, r := range x.Rates {
 		out.Rates = append(out.Rates, rateResponse{
@@ -351,8 +376,19 @@ func newTaxResponse(x *reports.Tax) taxResponse {
 		}
 		out.Regions = append(out.Regions, region)
 	}
+	if x.EU != nil {
+		out.EU = &euResponse{Country: x.EU.Country}
+		if x.EU.Country != "" {
+			out.EU.Rate = taxsvc.FormatRate(x.EU.Rate)
+		}
+	}
 	for _, n := range x.Named {
 		out.Named = append(out.Named, namedResponse{Name: n.Name, Rate: taxsvc.FormatRate(n.Rate), Default: n.Default})
+	}
+	for _, r := range x.Reversed {
+		out.Reversed = append(out.Reversed, reversedResponse{
+			Slug: r.Slug, Name: r.Name, TaxID: r.TaxID, Region: r.Region, Tax: r.Tax, Invoices: r.Invoices, Billed: r.Billed,
+		})
 	}
 	for _, e := range x.Exempt {
 		out.Exempt = append(out.Exempt, exemptResponse{

@@ -41,10 +41,26 @@ export function useInvoiceWords() {
   function taxNumbers(own: string, taxes: Tax[]): string[] {
     const plain = (s: string): string => s.replace(/\s+/g, "").toUpperCase();
     const numbered = taxes.filter((x) => x.registration && x.base !== 0);
-    const said = numbered.map((x) => t("invoices.sheet.taxNumber", { name: tax.name(x), number: x.registration }));
+    const said = numbered.map((x) => t("invoices.sheet.taxNumber", { name: x.name, number: x.registration }));
     return own && !numbered.some((x) => plain(x.registration) === plain(own))
       ? [t("invoices.sheet.taxId", { id: own }), ...said]
       : said;
+  }
+
+  // The taxes a document leaves to its customer, of those it has on anything.
+  const left = (taxes: Tax[]): Tax[] => taxes.filter((x) => x.kind === "reverse" && x.base !== 0);
+
+  // customerNumber is the customer's Tax ID by the name of a tax they account for themselves, which a document that
+  // leaves it to them has to say, as the PDF does: "VAT number FR12345678901"; "" when it leaves them none.
+  function customerNumber(id: string, taxes: Tax[]): string {
+    const [first] = left(taxes);
+    return id && first ? t("invoices.sheet.taxNumber", { name: first.name, number: id }) : "";
+  }
+
+  // reverseNote is the note that they account for it, or "" when nothing is left to them.
+  function reverseNote(taxes: Tax[]): string {
+    const names = tax.reversed(left(taxes));
+    return names && t("invoices.sheet.reverseNote", { tax: names });
   }
 
   // taxLabel is what the row saying there is no tax is called: "Sales tax", or "Tax" outside the United States.
@@ -56,7 +72,7 @@ export function useInvoiceWords() {
     if (none === "no_customer") {
       return t("invoices.fromAddress");
     }
-    return none ? tax.words({ by: "location", rates: [], none }, where) : "";
+    return none ? tax.words({ rates: [], none }, where) : "";
   };
 
   // rate is the rates a taxable line pays, together, as the sheet prints them beside it: "7%".
@@ -75,5 +91,19 @@ export function useInvoiceWords() {
   // quantity is a quantity in thousandths as a document prints it: "9.25".
   const quantity = (n: number): string => thousandthsShown(n, locale.value);
 
-  return { status, terms, termsWords, taxName, taxNumbers, taxLabel, noTax, rate, day, amount, quantity };
+  return {
+    status,
+    terms,
+    termsWords,
+    taxName,
+    taxNumbers,
+    customerNumber,
+    reverseNote,
+    taxLabel,
+    noTax,
+    rate,
+    day,
+    amount,
+    quantity,
+  };
 }

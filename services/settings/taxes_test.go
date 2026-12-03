@@ -35,6 +35,14 @@ func TestHowTaxIsCharged(t *testing.T) {
 		{"by the customer's say", func(x *Taxes) { x.By = "customer" }, "tax_by"},
 		{"prices with tax in some", func(x *Taxes) { x.Prices = "mixed" }, "tax_prices"},
 		{"rounded on each page", func(x *Taxes) { x.Rounding = "page" }, "tax_rounding"},
+		{"EU VAT", func(x *Taxes) { x.EUVAT, x.EUNumber = true, " de 123.456.789 " }, ""},
+		{"EU VAT from outside it", func(x *Taxes) { x.EUVAT, x.EUNumber = true, "EU372000041" }, ""},
+		{"a VAT number alone", func(x *Taxes) { x.EUNumber = "EL123456789" }, ""},
+		{"EU VAT with no number", func(x *Taxes) { x.EUVAT = true }, "tax_eu_number"},
+		{"a number of a country outside it", func(x *Taxes) { x.EUNumber = "GB123456789" }, "tax_eu_number"},
+		{"a number with no letters", func(x *Taxes) { x.EUNumber = "123456789" }, "tax_eu_number"},
+		{"EU customers' rate, theirs or ours", func(x *Taxes) { x.EUConsumers = "Our_Rate" }, ""},
+		{"EU customers' rate, anybody's", func(x *Taxes) { x.EUConsumers = "any" }, "tax_eu_consumers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,5 +80,29 @@ func TestTheTaxesAsFirstStartLeavesThem(t *testing.T) {
 	if got := saved.Values.Taxes; !got.ByLocation() || got.By != "location" || got.Rounding != "line" ||
 		strings.Join(saved.Changed, ",") != "tax_by,tax_rounding" {
 		t.Errorf("saved = %+v, changed %v", got, saved.Changed)
+	}
+}
+
+// Whose VAT a customer in the European Union pays: their own country's, or
+// the business's when Settings says so, which its VAT number tells; and none
+// by location is charged with one rate everywhere.
+func TestWhoseVAT(t *testing.T) {
+	x := Taxes{By: "location", EUVAT: true, EUNumber: "DE123456789", EUConsumers: "their_rate"}
+	if x.EUHome() != "DE" || x.EUCountryFor("FR") != "FR" || !x.ChargesEUVAT() {
+		t.Errorf("at their rate: home %q, %q for France", x.EUHome(), x.EUCountryFor("FR"))
+	}
+	x.EUConsumers = EUOurRate
+	if x.EUCountryFor("FR") != "DE" {
+		t.Errorf("at our rate, %q for France", x.EUCountryFor("FR"))
+	}
+	x.EUNumber = "EU372000041"
+	if x.EUHome() != "" || x.EUCountryFor("FR") != "FR" {
+		t.Errorf("from outside: home %q, %q for France", x.EUHome(), x.EUCountryFor("FR"))
+	}
+	if x.By = "one_rate"; x.ChargesEUVAT() {
+		t.Error("EU VAT is charged beside one rate everywhere")
+	}
+	if !defaults().Taxes.EUReverse {
+		t.Error("the reverse charge is off unless it is turned on")
 	}
 }

@@ -215,6 +215,25 @@ export function useReportCsv() {
         ]),
         [t("reports.total"), "", "", count(r.invoices), n(r.taxable), n(r.collected), n(r.to_collect)],
       ),
+      ...(r.reversed.length > 0
+        ? section(
+            t("reports.tax.reversed"),
+            [
+              t("reports.customer"),
+              t("reports.tax.reversedTaxId"),
+              t("reports.tax.reversedTax"),
+              t("reports.invoicesHead"),
+              t("reports.tax.reversedBilled"),
+            ],
+            r.reversed.map((x) => [
+              x.name,
+              x.tax_id,
+              tax.inPlace({ kind: "reverse", region: x.region, name: x.tax }),
+              count(x.invoices),
+              n(x.billed),
+            ]),
+          )
+        : []),
       ...section(
         t("reports.tax.byQuarter"),
         [

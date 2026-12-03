@@ -53,7 +53,8 @@ func (w *world) snapshot(t *testing.T) string {
 // the trail as they were: a change is all written or none of it.
 func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	// Each change is made to a world with Vermont listed, 6.5% set for it
-	// from New Year, and two named rates, Sales tax the default.
+	// from New Year, France's VAT set at 5.5%, and two named rates, Sales tax
+	// the default.
 	type ids struct{ vt, sales, reduced uint64 }
 	var (
 		addRegion = func(w *world, _ ids) error {
@@ -82,7 +83,11 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		scheduleNew  = func(w *world, id ids) error { return w.svc.ScheduleRate(t.Context(), sam, id.vt, "7", "2027-07-01") }
 		scheduleSame = func(w *world, id ids) error { return w.svc.ScheduleRate(t.Context(), sam, id.vt, "6.75", "2027-01-01") }
 		scheduleBack = func(w *world, id ids) error { return w.svc.ScheduleRate(t.Context(), sam, id.vt, "6", "2027-01-01") }
-		addRate      = func(w *world, _ ids) error {
+		// scheduleEU sets a country of the Union's first rate of its own;
+		// resetEU takes one back.
+		scheduleEU = func(w *world, _ ids) error { return w.svc.ScheduleEURate(t.Context(), sam, "DE", "21", today) }
+		resetEU    = func(w *world, _ ids) error { return w.svc.ResetEURate(t.Context(), sam, "FR") }
+		addRate    = func(w *world, _ ids) error {
 			_, err := w.svc.AddRate(t.Context(), sam, taxes.RateInput{Name: "Alpine", Rate: "1", Default: true})
 			return err
 		}
@@ -143,6 +148,15 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"change a rate: tidying", op(testsupport.Delete, "tax_region_rates", 0), scheduleBack, "take off a rate that changes nothing"},
 		{"change a rate: the trail", op(testsupport.Create, "activity", 0), scheduleNew, "record taxes.region_rate_changed"},
 
+		{"an EU country's rate: looking for it", q("tax_regions", 0), scheduleEU, "look for the country's own rates"},
+		{"an EU country's rate: keeping it", op(testsupport.Create, "tax_regions", 0), scheduleEU, "keep the country's own rate"},
+		{"an EU country's rate: setting it", op(testsupport.Create, "tax_region_rates", 0), scheduleEU, "set the tax's rate"},
+		{"an EU country's rate: the trail", op(testsupport.Create, "activity", 0), scheduleEU, "record taxes.region_rate_changed"},
+		{"an EU country's rate back: looking for it", q("tax_regions", 0), resetEU, "look for the country's own rates"},
+		{"an EU country's rate back: its rates", q("tax_region_rates", 0), resetEU, "read the country's own rates"},
+		{"an EU country's rate back: taking it off", op(testsupport.Delete, "tax_regions", 0), resetEU, "take off the tax"},
+		{"an EU country's rate back: the trail", op(testsupport.Create, "activity", 0), resetEU, "record taxes.eu_rate_reset"},
+
 		{"add a rate: reading the rates", q("tax_rates", 0), addRate, "read the rates"},
 		{"add a rate: the default", op(testsupport.Update, "tax_rates", 0), addRate, "make the other rates not the default"},
 		{"add a rate: adding it", op(testsupport.Create, "tax_rates", 0), addRate, "add the rate"},
@@ -164,6 +178,9 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			w := newWorld(t, byLocation())
 			vt := w.addRegion(t, vermont())
 			if err := w.svc.ScheduleRate(t.Context(), sam, vt.ID, "6.5", "2027-01-01"); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.svc.ScheduleEURate(t.Context(), sam, "FR", "5.5", today); err != nil {
 				t.Fatal(err)
 			}
 			sales := w.addRate(t, "Sales tax", "6", false)

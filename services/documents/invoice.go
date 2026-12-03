@@ -14,6 +14,7 @@
 package documents
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
@@ -99,8 +100,9 @@ func (s *sheet) parties() block {
 
 // billTo is who the invoice is to, a line at a time, under their name: their
 // contact, their address (the street, its second line, the town with its
-// state and postcode, the country), their email, and their tax ID; then what
-// they held in their fields that show on the PDF when it was sent.
+// state and postcode, the country), their email, and their tax ID, by the name
+// of the tax when they account for it themselves; then what they held in their
+// fields that show on the PDF when it was sent.
 func (s *sheet) billTo(c models.SentCustomer) []string {
 	place := strings.Join(nonEmpty(c.City, c.Region), ", ")
 	return append(nonEmpty(
@@ -110,7 +112,7 @@ func (s *sheet) billTo(c models.SentCustomer) []string {
 		strings.Join(nonEmpty(place, c.Postcode), " "),
 		s.country(c.Country),
 		c.Email,
-		s.taxID(c.TaxID),
+		cmp.Or(s.customerNumber(c.TaxID), s.taxID(c.TaxID)),
 	), s.fieldLines(s.as.CustomerFields)...)
 }
 
@@ -217,11 +219,15 @@ func (s *sheet) totals() block {
 	return s.sums(append(rows, due))
 }
 
-// notes are the invoice's notes: how to pay by check, or on a void invoice
-// that nothing is owed, and on a paid one when and how it was paid; whom to
-// ask; and the invoice's terms.
+// notes are the invoice's notes: that the customer accounts for the tax, when
+// it is left to them; how to pay by check, or on a void invoice that nothing
+// is owed, and on a paid one when and how it was paid; whom to ask; and the
+// invoice's terms.
 func (s *sheet) notes() block {
 	var notes []note
+	if n, ok := s.reverse(); ok {
+		notes = append(notes, n)
+	}
 	switch {
 	case s.voided():
 		notes = append(notes, note{s.w.t("sheet.void"), s.w.t("sheet.voidNote")})

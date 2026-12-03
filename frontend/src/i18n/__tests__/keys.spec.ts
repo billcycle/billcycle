@@ -290,6 +290,7 @@ describe("the words", () => {
     ...["location", "one_rate"].map((by) => `taxes.said.by.${by}`),
     ...["before_tax", "including_tax"].map((prices) => `taxes.said.prices.${prices}`),
     ...["total", "line"].map((rounding) => `taxes.said.rounding.${rounding}`),
+    ...["their_rate", "our_rate"].map((rate) => `taxes.said.consumers.${rate}`),
   ])("%s, which tax's words put together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });

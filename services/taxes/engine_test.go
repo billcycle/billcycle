@@ -220,13 +220,18 @@ func TestWhatACustomerPaysWhenTheDatabaseFails(t *testing.T) {
 		{"the state's rate", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_region_rates"}, "read the tax's rate"},
 		{"the town's", byLocation(), testsupport.Fault{Op: testsupport.Query, Table: "tax_local_rates"}, "read the town's tax"},
 		{"the default", oneRate(), testsupport.Fault{Op: testsupport.Query, Table: "tax_rates"}, "read the default rate"},
+		{"an EU country's own rate", inTheEU(), testsupport.Fault{Op: testsupport.Query, Table: "tax_regions", After: 1}, "the country's own rates"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t, tt.rules)
 			w.addRegion(t, vermont())
 			testsupport.Fail(t, w.db, tt.fault)
-			got, err := w.svc.For(t.Context(), taxes.Place{Country: "US", Region: "VT", City: "Burlington"}, false, today)
+			place := taxes.Place{Country: "US", Region: "VT", City: "Burlington"}
+			if tt.rules.v.Taxes.EUVAT {
+				place = taxes.Place{Country: "DE"}
+			}
+			got, err := w.svc.For(t.Context(), place, false, today)
 			if err == nil || !strings.Contains(err.Error(), tt.says) || got.By != tt.rules.v.Taxes.By {
 				t.Fatalf("For = %+v, %v; want an error saying %q", got, err, tt.says)
 			}
@@ -248,5 +253,45 @@ func TestToday(t *testing.T) {
 	real := taxes.New(w.db, byLocation(), taxes.Options{}, testsupport.Logger())
 	if _, err := time.Parse(time.DateOnly, real.Today()); err != nil {
 		t.Errorf("Today by the real clock = %q: %v", real.Today(), err)
+	}
+}
+
+// A place can leave its taxes to its customers with a Tax ID: each is named, at
+// nothing, with the number the business is registered under. A customer with no
+// Tax ID pays them, and in a place that leaves them to nobody, so does
+// everybody. A state never leaves its sales tax to anybody.
+func TestWhoAccountsForTheTaxesOfAPlace(t *testing.T) {
+	w := newWorld(t, byLocation())
+	for _, in := range []taxes.RegionInput{at("CA", "QC", "GST", "5", "QST", "9.975"), at("US", "VT", "", "6")} {
+		in.ReverseCharge = true
+		w.addRegion(t, in)
+	}
+	w.addRegion(t, at("NO", "", "VAT", "25"))
+	left := func(name string) taxes.Applied {
+		return taxes.Applied{Kind: taxes.KindReverse, Region: "CA-QC", Name: name, Registration: name + "-1"}
+	}
+	for _, tt := range []struct {
+		name  string
+		place taxes.Place
+		want  []taxes.Applied
+	}{
+		{"with a Tax ID", taxes.Place{Country: "CA", Region: "QC", TaxID: "812345678"}, []taxes.Applied{left("GST"), left("QST")}},
+		{"with none", taxes.Place{Country: "CA", Region: "QC"}, []taxes.Applied{
+			{Kind: taxes.KindPlace, Region: "CA-QC", Name: "GST", Rate: 5000, Registration: "GST-1"},
+			{Kind: taxes.KindPlace, Region: "CA-QC", Name: "QST", Rate: 9975, Registration: "QST-1"},
+		}},
+		{"in a place that leaves them to nobody", taxes.Place{Country: "NO", TaxID: "987654321MVA"}, []taxes.Applied{
+			{Kind: taxes.KindPlace, Region: "NO", Name: "VAT", Rate: 25000, Registration: "VAT-1"},
+		}},
+		{"in a state", taxes.Place{Country: "US", Region: "VT", TaxID: "12-3456789"}, []taxes.Applied{
+			{Kind: taxes.KindState, Region: "VT", Rate: 6000},
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := w.svc.For(t.Context(), tt.place, false, today)
+			if err != nil || !reflect.DeepEqual(got.Rates, tt.want) || got.BadNumber {
+				t.Fatalf("For = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
 	}
 }

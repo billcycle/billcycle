@@ -12,7 +12,9 @@ nothing anywhere else.
 - [By location, or one rate everywhere](#by-location-or-one-rate-everywhere)
 - [What a customer pays](#what-a-customer-pays)
 - [The United States](#the-united-states)
+- [The European Union](#the-european-union)
 - [Any other country](#any-other-country)
+- [Customers who account for the tax themselves](#customers-who-account-for-the-tax-themselves)
 - [When a rate changes](#when-a-rate-changes)
 - [What is taxed](#what-is-taxed)
 - [What documents say](#what-documents-say)
@@ -63,6 +65,30 @@ Burlington 7%, on two lines. Towns are matched by the name in the address.
 BillCycle does not look rates up by postal code, so a state whose districts
 do not follow its towns has to be listed as close as its towns come.
 
+## The European Union
+
+**EU VAT** charges the customers in all 27 countries without listing any.
+Turn it on and give your VAT number, which is printed on every document that
+charges it. It is the number of the country your business is in, or the one
+starting with EU that a business outside the Union is given for the One Stop
+Shop.
+
+Each customer then pays the standard rate of their own country. The rates
+come with BillCycle, so a rate that changes is charged from its day once the
+version that has it is installed. **Change** sets a country's rate yourself,
+from a day you choose, and can put it back to the standard one. A reduced
+rate set there is charged on everything sold in that country.
+
+**The rate of your own country** charges everybody yours instead. It is for a
+business that sells less than 10,000 euros a year to consumers in other EU
+countries, and for services that are taxed where the business is. What
+counts towards the 10,000 euros is on
+[Your Europe](https://europa.eu/youreurope/business/taxation/vat/cross-border-vat/index_en.htm).
+BillCycle does not add it up.
+
+A region with taxes of its own, such as the Canary Islands, is listed under
+Other countries, and its taxes take the place of its country's VAT.
+
 ## Any other country
 
 **Add a country** lists a whole country, or one region of it, with each tax
@@ -84,6 +110,38 @@ A region outside the United States and Canada is typed, and has to be
 written as it is in your customers' addresses. Capitals and accents make no
 difference. List one only where it has taxes of its own, as the Canary
 Islands do.
+
+## Customers who account for the tax themselves
+
+A business in the European Union accounts for the VAT itself on what it buys
+from another EU country, and whoever sells to it charges none. This is the
+**reverse charge**. With EU VAT on, BillCycle leaves the VAT to a customer
+who is in an EU country other than yours, and whose Tax ID is a VAT number of
+the country they are in, such as FR12345678901. Spaces and capitals make no
+difference. **Business customers** turns it off.
+
+Their documents name the tax without a rate, print both VAT numbers, and say
+that the customer accounts for the VAT. Where prices include tax, they pay
+the same price, and none of it is VAT.
+
+A customer whose Tax ID is not a VAT number of their country is charged VAT
+as a consumer is. The customer's form says so under the number, and their
+page beside the tax.
+
+BillCycle checks what a number looks like, and not whether it is in force.
+Look each one up in the Commission's
+[VIES](https://ec.europa.eu/taxation_customs/vies/) before you leave the VAT
+to its owner, and keep the answer. Customers can change their Tax ID in the
+portal, and Activity says when one does.
+
+Goods sent to a business in another EU country are exempt under a rule of
+their own, Article 138 of the VAT Directive, which an invoice may have to
+name. Write it in the invoice's note.
+
+Other countries have the same rule for some sales. **Reverse charge for a Tax
+ID**, in a listed place's window, leaves its taxes to each customer there who
+has a Tax ID, whatever the number looks like. It is off unless you turn it
+on.
 
 ## When a rate changes
 
@@ -126,7 +184,8 @@ printed once. A tax on nothing is not printed, and nor is its number. A US
 state's registration number is for your own records, and is on no document.
 
 The customer's own tax number, from their page, is printed under their
-address.
+address. A tax they account for themselves has no rate, "VAT reverse charge on
+$1,000.00", and a note says that none is charged.
 
 ## Customers who pay none
 
@@ -140,6 +199,11 @@ they are. Settings › Taxes lists them all.
 less what credit notes took off, by place and by quarter, with the number
 each tax is collected under. It can be downloaded as a CSV. It counts an
 invoice when it is paid, and never adds two currencies together.
+
+**Reverse charge**, on the same report, lists the customers who account for a
+tax themselves, with the Tax ID on their invoices and what each was billed.
+An EU business gives its tax office a list like it. What they were billed is
+in the sales, and not in what was taxable.
 
 ## What BillCycle does not do
 

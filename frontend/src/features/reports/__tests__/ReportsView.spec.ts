@@ -632,6 +632,64 @@ describe("Tax collected", () => {
   });
 });
 
+// left is what a dentist in Paris and a museum in Zurich were billed without the VAT they account for themselves.
+const left = (): Tax =>
+  tax({
+    reversed: [
+      {
+        slug: "dentaire-du-port",
+        name: "Dentaire du Port",
+        tax_id: "FR12345678901",
+        region: "FR",
+        tax: "VAT",
+        invoices: 2,
+        billed: 120_000,
+      },
+      {
+        slug: "museum-am-see",
+        name: "Museum am See",
+        tax_id: "",
+        region: "CH",
+        tax: "VAT",
+        invoices: 1,
+        billed: 50_000,
+      },
+    ],
+  });
+
+describe("Tax collected, of customers who account for it themselves", () => {
+  it("lists them with their numbers, and says nothing when there are none", async () => {
+    const w = await open("/reports/tax", { "GET /admin/reports/tax": left() });
+    expect(sub(w, "reversed")).toBe("Customers who account for the tax themselves, left out of what was taxable");
+    expect(w.findAll("[data-test=reversed] thead th").map((th) => th.text())).toEqual([
+      "Customer",
+      "Tax",
+      "Invoices",
+      "Billed before tax",
+    ]);
+    const rows = w.findAll("[data-test=reversed] tbody tr");
+    expect(rows.map((r) => r.findAll("td").map((d) => d.findAll(":scope > *").map((e) => e.text())))).toEqual([
+      [["Dentaire du Port", "FR12345678901", "France VAT"], [], [], []],
+      [["Museum am See", "Switzerland VAT"], [], [], []],
+    ]);
+    expect(
+      rows.map((r) =>
+        r
+          .findAll("td")
+          .slice(1)
+          .map((d) => d.text()),
+      ),
+    ).toEqual([
+      ["France VAT", "2", "$1,200.00"],
+      ["Switzerland VAT", "1", "$500.00"],
+    ]);
+    expect(rows[0]!.get("a").attributes("href")).toBe("/customers/dentaire-du-port");
+    wrapper!.unmount();
+    const none = await open("/reports/tax", { "GET /admin/reports/tax": tax() });
+    expect(none.find("[data-test=reversed]").exists()).toBe(false);
+  });
+});
+
 describe("Fees collected", () => {
   it("adds up the fees customers paid against what each provider kept, by month and by provider", async () => {
     const w = await open("/reports/fees", { "GET /admin/reports/fees": fees() });
@@ -1028,6 +1086,16 @@ describe("Download CSV", () => {
     wrapper!.unmount();
     const other = await download("/reports/tax", { "GET /admin/reports/tax": abroad() });
     expect(other).toContain('"Quebec QST","1234567890 TQ0001","9.975%","1","100.00","5.00","0.00"');
+    expect(other).not.toContain('"Reverse charge"');
+    wrapper!.unmount();
+    const theirs = await download("/reports/tax", { "GET /admin/reports/tax": left() });
+    const at = theirs.indexOf('"Reverse charge"');
+    expect(theirs.slice(at, at + 4)).toEqual([
+      '"Reverse charge"',
+      '"Customer","Tax ID","Tax","Invoices","Billed before tax"',
+      '"Dentaire du Port","FR12345678901","France VAT","2","1200.00"',
+      '"Museum am See","","Switzerland VAT","1","500.00"',
+    ]);
     expect(lines).toContain('"Q4 2026","8","4900.50","4238.54","263.12"');
     expect(lines).toContain('"Mapleton Library Foundation","EX-2231","2","1590.00"');
   });

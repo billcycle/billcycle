@@ -17,8 +17,9 @@ import type { FieldShape } from "@/utils/customFields";
 // and who their invoices go to, with Edit for whoever may change them (canEdit). Under the contact's name, their role,
 // as the contact is always the account's owner, and once they have signed in, that they sign in to the portal, as
 // drawn: not before, when it would not yet be so. The phone and the tax ID show when
-// there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
-// who is exempt, their certificate, which downloads the copy kept of it while there is one. A customer whose processing
+// there are any. Under the sales tax, where it comes from: the address, the business's one rate, the Tax ID of a
+// customer who accounts for it themselves, or that theirs is not one that can, or, for a customer who is exempt, their
+// certificate, which downloads the copy kept of it while there is one. A customer whose processing
 // fees are waived has it said after their language,
 // where the form's switch sits among how they are billed, while Settings › Payments adds a fee: the drawing has no row
 // for it, and a customer paying the fees as everybody does needs none. Then whether they are in reminders, and, as
@@ -60,6 +61,12 @@ const taxFrom = computed(() => {
     return !c.exemption_certificate && c.exemption_copy
       ? t("customers.copyOnFile")
       : tax.certificate(c.exemption_certificate, c.exemption_expires);
+  }
+  if (c.tax?.bad_number) {
+    return t("customers.taxIdNotVat", { country: tax.country(c.country) });
+  }
+  if (tax.reversed(c.tax?.rates ?? [])) {
+    return t("customers.taxReversedLine");
   }
   return c.tax?.by === "one_rate" ? t("customers.taxOneRateLine") : t("customers.taxFromAddressLine");
 });

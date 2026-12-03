@@ -129,7 +129,21 @@ export interface Tax extends Of {
     taxes: { name: string; rate: string }[];
     locals: { town: string; rate: string }[];
   }[];
+  // VAT in the European Union as it is charged now: the country whose rate every customer there pays, with its rate, or
+  // "" while each pays their own country's; null when it is not charged.
+  eu: { country: string; rate: string } | null;
   named: { name: string; rate: string; default: boolean }[];
+  // The customers who account for a tax themselves (reversedResponse): the tax, of the place whose code region is, the
+  // Tax ID their invoices were under, and what those paid in the period billed that it would have been charged on.
+  reversed: {
+    slug: string;
+    name: string;
+    tax_id: string;
+    region: string;
+    tax: string;
+    invoices: number;
+    billed: number;
+  }[];
   exempt: { slug: string; name: string; certificate: string; invoices: number; billed: number }[];
 }
 

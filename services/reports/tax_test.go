@@ -23,6 +23,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/reports"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -347,6 +348,53 @@ func TestTaxOfOtherCountries(t *testing.T) {
 	}
 }
 
+// VAT in the European Union is reported by the country it is of, under the one
+// number it is all charged under, whether that is the customer's country or
+// the business's own; the business's own is there though nothing was sold in
+// it. A region listed by itself keeps its own number.
+func TestTaxInTheEU(t *testing.T) {
+	w := newWorld(t)
+	w.rules.v.Taxes = settings.Taxes{By: "location", EUVAT: true, EUNumber: "DE123456789", EUConsumers: "their_rate"}
+	if _, err := w.taxes.AddRegion(t.Context(), audit.Staff(1, "Sam Ortiz"), taxes.RegionInput{
+		Country: "ES", Region: "Canary Islands", Taxes: []taxes.TaxInput{{Name: "IGIC", Rate: "7", Registration: "B12345678"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	atelier := w.customer(t, "Atelier Bleu", "EUR", func(c *models.Customer) { c.City, c.Country = "Rennes", "FR" })
+	w.taxed(t, atelier, "2026-02-01", 10000, []models.InvoiceTax{abroad("FR", "VAT", 20000, 10000, 2000)}, paidOn("2026-02-10"))
+
+	read := func(want ...string) reports.Tax {
+		t.Helper()
+		x, err := w.svc.Tax(t.Context(), "", "EUR")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := rates(x.Rates), strings.Join(want, "\n"); got != want {
+			t.Errorf("rates =\n%s\nwant\n%s", got, want)
+		}
+		return x
+	}
+	canaries := `place ES-Canary Islands IGIC 7000 "B12345678": 0 invoices, 0 taxable, 0 collected, 0 to collect`
+	france := `place FR VAT 20000 "DE123456789": 1 invoices, 10000 taxable, 2000 collected, 0 to collect`
+	x := read(canaries, `place DE VAT 19000 "DE123456789": 0 invoices, 0 taxable, 0 collected, 0 to collect`, france)
+	if x.EU == nil || *x.EU != (reports.EU{}) {
+		t.Errorf("each pays their own country's: %+v", x.EU)
+	}
+	w.rules.v.Taxes.EUConsumers = settings.EUOurRate
+	x = read(canaries, `place DE VAT 19000 "DE123456789": 0 invoices, 0 taxable, 0 collected, 0 to collect`, france)
+	if x.EU == nil || *x.EU != (reports.EU{Country: "DE", Rate: 19000}) {
+		t.Errorf("each pays Germany's: %+v", x.EU)
+	}
+	// Under a number of no country, no country is the business's own; and
+	// charged no longer, what was collected is still there.
+	w.rules.v.Taxes.EUNumber = "EU372000041"
+	read(canaries, strings.Replace(france, "DE123456789", "EU372000041", 1))
+	w.rules.v.Taxes.EUVAT = false
+	if x = read(canaries, strings.Replace(france, "DE123456789", "", 1)); x.EU != nil {
+		t.Errorf("not charged: %+v", x.EU)
+	}
+}
+
 // What cannot be read is an error that says what.
 func TestTaxThatCannotBeRead(t *testing.T) {
 	for _, tt := range []struct {
@@ -439,6 +487,79 @@ func TestTaxYear(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			testsupport.Fail(t, w.db, tt.fault)
 			if _, err := w.svc.TaxYear(t.Context()); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// What a customer was billed that a tax was left to them on is reported by
+// itself, by the Tax ID each invoice was under, less what credit notes took
+// off it: the rates have none of it, nor does what was taxable, though it is
+// all in what was billed.
+func TestTaxLeftToCustomers(t *testing.T) {
+	left := func(place string, base int64) []models.InvoiceTax {
+		return []models.InvoiceTax{{Kind: taxes.KindReverse, Region: place, Name: "VAT", Base: base}}
+	}
+	under := func(taxID string) func(*models.Invoice) {
+		return func(i *models.Invoice) { i.SentAs = &models.SentAs{Customer: models.SentCustomer{TaxID: taxID}} }
+	}
+	world := func(t *testing.T) *world {
+		w := newWorld(t)
+		in := func(country, taxID string) func(*models.Customer) {
+			return func(c *models.Customer) { c.Country, c.TaxID = country, taxID }
+		}
+		werk := w.customer(t, "Werk Drei", "EUR", in("DE", "DE111111111"))
+		atelier := w.customer(t, "Atelier Bleu", "EUR", in("FR", "FR12345678901"))
+		amis := w.customer(t, "Amis du Livre", "EUR", in("FR", "FR98765432109"))
+		w.taxed(t, werk, "2026-02-01", 10000, left("DE", 8000), paidOn("2026-02-10"), under("DE123456789"))
+		w.taxed(t, werk, "2026-03-01", 5000, left("DE", 5000), paidOn("2026-03-10"), under("DE111111111"))
+		w.taxed(t, atelier, "2026-04-01", 7000, left("FR", 7000), paidOn("2026-04-10"), under("FR12345678901"))
+		// An invoice of services alone, whose late fee is left to them.
+		fee := w.taxed(t, atelier, "2026-05-01", 3000, left("FR", 0), paidOn("2026-05-10"), under("FR12345678901"))
+		w.fee(t, fee, 100, false, models.LateFeeTax{Kind: taxes.KindReverse, Region: "FR", Name: "VAT"})
+		w.credit(t, atelier, "2026-06-01", models.CreditNoteOpen, 2000, models.CreditNoteTax{
+			Kind: taxes.KindReverse, Region: "FR", Name: "VAT", Base: 2000,
+		})
+		// One made before invoices kept what they said is under what the
+		// customer has now, and one owed is not counted until it is paid.
+		w.taxed(t, amis, "2026-07-01", 900, left("FR", 900), paidOn("2026-07-10"))
+		w.taxed(t, amis, "2026-08-01", 4000, left("FR", 4000), under("FR98765432109"))
+		return w
+	}
+	x, err := world(t).svc.Tax(t.Context(), "", "EUR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range x.Reversed {
+		got = append(got, fmt.Sprintf("%s %s (%s) %s %s: %d invoices, %d", r.Region, r.Name, r.Slug, r.TaxID, r.Tax, r.Invoices, r.Billed))
+	}
+	if want := []string{
+		"DE Werk Drei (werk-drei) DE111111111 VAT: 1 invoices, 5000",
+		"DE Werk Drei (werk-drei) DE123456789 VAT: 1 invoices, 8000",
+		"FR Amis du Livre (amis-du-livre) FR98765432109 VAT: 1 invoices, 900",
+		"FR Atelier Bleu (atelier-bleu) FR12345678901 VAT: 2 invoices, 5100",
+	}; strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("left to customers:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(x.Rates) != 0 || x.Taxable != 0 || x.Invoices != 0 || x.ToCollect != 0 || x.Sales != 24000 || x.Paid != 5 {
+		t.Errorf("tax = %+v, want none, of 24000 on 5 invoices", x)
+	}
+
+	for _, tt := range []struct {
+		name  string
+		fault testsupport.Fault
+		want  string
+	}{
+		{"the customers", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, "find the customers who account"},
+		{"the invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1}, "find the Tax IDs"},
+	} {
+		t.Run("cannot read "+tt.name, func(t *testing.T) {
+			w := world(t)
+			testsupport.Fail(t, w.db, tt.fault)
+			if _, err := w.svc.Tax(t.Context(), "", "EUR"); !errors.Is(err, testsupport.ErrInjected) ||
 				!strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
 			}

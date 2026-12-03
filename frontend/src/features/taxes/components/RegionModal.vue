@@ -34,6 +34,10 @@ import { calendarDay } from "@/utils/dates";
 // said to be checked. Choosing another country starts them afresh; another province does while they are as they were
 // filled in. Towns alone have rates of their own, an address saying its town and not its county, so the drawing's Add a
 // town or county is Add a town. states is whether a place being added starts as a state of the United States.
+//
+// A country of the European Union is charged its VAT with the others (TaxEU), so only a region of one is added here. Any
+// place outside the United States may leave its taxes to a customer with a Tax ID (the reverse charge), as the European
+// Union's section does by itself.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ region: Region | null; page: TaxPage; states: boolean }>();
 const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] }>();
@@ -48,13 +52,14 @@ const ids = {
   rate: useId(),
   registration: useId(),
   localsHelp: useId(),
+  reverse: useId(),
 };
 const countryField = useTemplateRef<HTMLSelectElement>("countryField");
 const stateField = useTemplateRef<HTMLSelectElement>("stateField");
 const registrationField = useTemplateRef<HTMLInputElement>("registrationField");
 
 const blank = (): TaxForm => ({ name: "", rate: "", registration: "" });
-const empty = () => ({ country: "US", region: "", taxes: [blank()], locals: [] as Local[] });
+const empty = () => ({ country: "US", region: "", taxes: [blank()], locals: [] as Local[], reverse: false });
 const form = reactive(empty());
 const inStates = computed(() => form.country === "US");
 // A state's one tax, whose rate and number the form asks for by themselves.
@@ -80,6 +85,8 @@ const customersIn = (country: string, region: string): number =>
 const countries = computed(() =>
   props.page.countries.map((code) => ({ code, name: words.country(code) })).sort(byName),
 );
+const inEU = (code: string): boolean => props.page.eu.countries.some((c) => c.country === code);
+const partOnly = computed(() => inEU(form.country));
 // The states of the United States not listed yet, by name, or Canada's provinces, after the whole of Canada; none for
 // any other country, whose region is typed.
 const regions = computed(() => {
@@ -97,7 +104,7 @@ const busiest = (): string =>
 // The other country with the most customers nobody taxes, where Add a country starts, "" for none.
 const busiestAbroad = (): string =>
   props.page.elsewhere.places
-    .filter((p) => p.country !== "US")
+    .filter((p) => p.country !== "US" && !inEU(p.country))
     .map((p) => p.country)
     .reduce((best, code) => (best && customersIn(best, "") >= customersIn(code, "") ? best : code), "");
 
@@ -144,6 +151,7 @@ watch(open, (now) => {
       region: r.region,
       taxes: r.taxes.map((x) => ({ id: x.id, name: x.name, rate: x.rate, registration: x.registration })),
       locals: r.locals.map((l) => ({ ...l })),
+      reverse: r.reverse_charge,
     });
     filled.value = "";
   } else {
@@ -218,12 +226,13 @@ function save(): void {
   }));
   const state = place.value;
   const r = props.region;
+  const reverse_charge = form.reverse;
   if (r) {
-    void send(() => editRegion(r.id, { taxes, locals }), t("taxes.regionSaved", { state }), "");
+    void send(() => editRegion(r.id, { taxes, locals, reverse_charge }), t("taxes.regionSaved", { state }), "");
     return;
   }
   void send(
-    () => addRegion({ country: form.country, region: form.region.trim(), taxes, locals }),
+    () => addRegion({ country: form.country, region: form.region.trim(), taxes, locals, reverse_charge }),
     t("taxes.regionAdded", { state }),
     inStates.value ? t("taxes.regionAddedMore") : t("taxes.placeAddedMore"),
   );
@@ -283,7 +292,7 @@ function remove(): void {
           <div class="col-sm-6">
             <label class="form-label" :for="ids.state">
               {{ inStates ? t("taxes.state") : form.country === "CA" ? t("taxes.province") : t("taxes.region") }}
-              <span v-if="!inStates && form.country !== 'CA'" class="text-body-secondary">{{
+              <span v-if="!inStates && form.country !== 'CA' && !partOnly" class="text-body-secondary">{{
                 t("taxes.regionOptional")
               }}</span>
             </label>
@@ -307,13 +316,16 @@ function remove(): void {
               :class="{ 'is-invalid': fieldError('region') }"
               :aria-describedby="ids.stateHelp"
               autocomplete="off"
+              :required="partOnly"
             />
             <div v-if="fieldError('region')" class="invalid-feedback">{{ fieldError("region") }}</div>
             <div :id="ids.stateHelp" class="form-text">
               {{
                 inStates || form.country === "CA"
                   ? t("taxes.thereNow", customersIn(form.country, form.region))
-                  : t("taxes.regionHelp")
+                  : partOnly
+                    ? t("taxes.euRegionHelp", { country: words.country(form.country) })
+                    : t("taxes.regionHelp")
               }}
             </div>
           </div>
@@ -417,6 +429,20 @@ function remove(): void {
           <div v-if="fieldError('locals')" class="invalid-feedback d-block">{{ fieldError("locals") }}</div>
           <div :id="ids.localsHelp" class="form-text">{{ t("taxes.localRatesHelp") }}</div>
         </div>
+        <div v-else class="col-12">
+          <div class="form-check form-switch mb-0">
+            <input
+              :id="ids.reverse"
+              v-model="form.reverse"
+              class="form-check-input"
+              type="checkbox"
+              role="switch"
+              :aria-describedby="`${ids.reverse}-help`"
+            />
+            <label class="form-check-label" :for="ids.reverse">{{ t("taxes.reverse") }}</label>
+          </div>
+          <div :id="`${ids.reverse}-help`" class="form-text">{{ t("taxes.reverseHelp") }}</div>
+        </div>
       </div>
       <div class="alert alert-info d-flex gap-2 align-items-start mt-3 mb-0" role="note">
         <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
@@ -441,7 +467,11 @@ function remove(): void {
           {{ t("taxes.takeOff") }}
         </button>
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ t("modal.cancel") }}</button>
-        <button type="submit" class="btn btn-primary" :disabled="busy || !form.country || (inStates && !form.region)">
+        <button
+          type="submit"
+          class="btn btn-primary"
+          :disabled="busy || !form.country || ((inStates || partOnly) && !form.region.trim())"
+        >
           {{ submitSaid }}
         </button>
       </template>
