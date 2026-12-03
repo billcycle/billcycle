@@ -164,3 +164,36 @@ func TestReverseCharge(t *testing.T) {
 		})
 	}
 }
+
+// An invoice that charges tax is headed "Tax invoice" when it was sent so,
+// though the tax is left to its customer, and one with tax on nothing is an
+// invoice as any other.
+func TestTheHeadingOfAnInvoiceThatChargesTax(t *testing.T) {
+	vat := models.InvoiceTax{Kind: "place", Region: "SG", Name: "GST", Rate: 9000, Base: 186000, Amount: 16740}
+	left, unused := vat, vat
+	left.Kind, left.Rate, left.Amount, unused.Base, unused.Amount = "reverse", 0, 0, 0, 0
+	for _, tt := range []struct {
+		name  string
+		sent  bool
+		taxes []models.InvoiceTax
+		want  string
+	}{
+		{"with tax", true, []models.InvoiceTax{unused, vat}, "Tax invoice"},
+		{"with tax left to the customer", true, []models.InvoiceTax{left}, "Tax invoice"},
+		{"with tax on nothing", true, []models.InvoiceTax{unused}, "Invoice"},
+		{"with no tax", true, nil, "Invoice"},
+		{"sent as an invoice", false, []models.InvoiceTax{vat}, "Invoice"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			inv := sample(models.InvoiceDue)
+			inv.Invoice.SentAs.TaxHeading, inv.Taxes = tt.sent, tt.taxes
+			sh, _ := sheetOf(t, service(t), inv, stamped)
+			if got := sh.word(); got != tt.want {
+				t.Errorf("headed %q, want %q", got, tt.want)
+			}
+			if said := said(laidOut(t, inv, stamped)[0]); !slices.Contains(said, tt.want) {
+				t.Errorf("the page does not say %q: %q", tt.want, said)
+			}
+		})
+	}
+}

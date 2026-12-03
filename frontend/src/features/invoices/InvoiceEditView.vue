@@ -1582,6 +1582,7 @@ void start();
             :business="choices.data.value.business"
             :customer="chosen"
             :show-rates="choices.data.value.show_rates"
+            :tax-heading="choices.data.value.tax_heading"
             :foot-note="choices.data.value.note"
             :paying="paying"
             :fields="sheetFields.own"

@@ -47,7 +47,7 @@ func TestTheSettings(t *testing.T) {
 		"invoicing.invoice_note text", "invoicing.paper_size text",
 		"invoicing.attach_pdf boolean", "invoicing.pdf_name text", "invoicing.stamps boolean",
 		"taxes.tax_by text", "taxes.tax_prices text", "taxes.tax_rounding text", "taxes.tax_show_rates boolean",
-		"taxes.tax_counts text",
+		"taxes.tax_invoice_heading boolean", "taxes.tax_counts text",
 		"taxes.tax_ask_certificate boolean", "taxes.tax_late_fees boolean",
 		"taxes.tax_eu_vat boolean", "taxes.tax_eu_number text", "taxes.tax_eu_consumers text",
 		"taxes.tax_eu_reverse_charge boolean",

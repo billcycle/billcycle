@@ -36,7 +36,8 @@ import { money } from "@/utils/money";
 // Beside the rates and the exempt customers it says what this year's tax came to, as Reports › Tax collected adds it
 // up, so that the two agree. It is read again once the day tax counts is changed, which it is added up by.
 //
-// When tax counts is not drawn: many businesses owe it from the day they issue an invoice, and others once it is paid.
+// Two rows are not drawn: the words Tax invoice, which some countries want on an invoice that charges tax, and when tax
+// counts, since many businesses owe it from the day they issue an invoice, and others once it is paid.
 //
 // Under how tax is worked out, the processing fee's row says, as drawn, where the fee is set, Settings › Payments, for
 // each payment provider, and that it is not taxed. Nothing taxes a fee, as Payments has no setting to tax it, so where
@@ -53,6 +54,7 @@ const ROWS = [
   "tax_prices",
   "tax_rounding",
   "tax_show_rates",
+  "tax_invoice_heading",
   "tax_late_fees",
   "tax_counts",
   "tax_ask_certificate",
@@ -68,7 +70,7 @@ const words = useTaxWords();
 const form = useSettingsForm("taxes");
 const { values, settings, refused } = form;
 const page = useLoad(() => getTaxes());
-const ids = { showRates: useId(), lateFees: useId(), ask: useId() };
+const ids = { showRates: useId(), taxInvoice: useId(), lateFees: useId(), ask: useId() };
 onMounted(() => {
   void form.load();
   void page.load();
@@ -86,6 +88,7 @@ const flag = (name: string) =>
 const taxBy = choice("tax_by");
 const prices = choice("tax_prices");
 const showRates = flag("tax_show_rates");
+const taxInvoice = flag("tax_invoice_heading");
 const lateFees = flag("tax_late_fees");
 const counts = choice("tax_counts");
 const askCertificate = flag("tax_ask_certificate");
@@ -358,6 +361,25 @@ function saved(answer: TaxPage, message: string, detail: string): void {
                 :aria-describedby="c.describedby"
               />
               <label class="form-check-label" :for="ids.showRates">{{ t("taxes.showRates") }}</label>
+            </div>
+          </SettingRow>
+          <SettingRow
+            v-slot="c"
+            v-bind="row('tax_invoice_heading')"
+            :title="t('taxes.taxInvoice')"
+            :help="t('taxes.taxInvoiceHelp')"
+            @reset="form.reset('tax_invoice_heading')"
+          >
+            <div class="form-check form-switch">
+              <input
+                :id="ids.taxInvoice"
+                v-model="taxInvoice"
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+                :aria-describedby="c.describedby"
+              />
+              <label class="form-check-label" :for="ids.taxInvoice">{{ t("taxes.taxInvoiceSwitch") }}</label>
             </div>
           </SettingRow>
           <SettingRow

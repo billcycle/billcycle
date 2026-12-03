@@ -400,6 +400,9 @@ type SentAs struct {
 	// the note Settings put at the foot of every invoice.
 	ShowRates bool   `json:"show_rates"`
 	FootNote  string `json:"foot_note"`
+	// TaxHeading is whether Settings › Taxes headed an invoice that charges
+	// tax "Tax invoice" when it was sent. A quote never is.
+	TaxHeading bool `json:"tax_heading,omitempty"`
 	// Language is the customer's, which the invoice and its emails are
 	// written in.
 	Language string `json:"language"`

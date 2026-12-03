@@ -107,6 +107,20 @@ describe("an invoice as the customer reads it", () => {
     expect(w.get(".bc-totals").text()).toContain("VAT reverse charge on $558.00$0.00");
   });
 
+  it("is headed Tax invoice when it has a tax and Settings › Taxes asks for that, its number called what it was", () => {
+    const taxed = (more: Partial<(typeof draft.taxes)[number]>) =>
+      sheet({ taxHeading: true, invoice: { ...invoice, taxes: [{ ...draft.taxes[0]!, ...more }] } });
+    const w = taxed({});
+    expect(w.get(".bc-sheet-word").text()).toBe("Tax invoice");
+    expect(w.get("article").attributes("aria-label")).toBe("Tax invoice INV-2026-0002");
+    expect(texts(w, ".bc-sheet-facts dt")[0]).toBe("Invoice");
+    // One whose tax the customer accounts for is one all the same; one with no taxable line is not.
+    expect(
+      taxed({ kind: "reverse", region: "FR", name: "VAT", rate: "0", amount: 0 }).get(".bc-sheet-word").text(),
+    ).toBe("Tax invoice");
+    expect(taxed({ base: 0, amount: 0 }).get(".bc-sheet-word").text()).toBe("Invoice");
+  });
+
   it("prints each line with its rate and the taxes on the taxable ones, a discount by its percent", () => {
     const w = sheet();
     expect(texts(w, ".bc-lines th")).toEqual(["Description", "Qty", "Rate", "Tax", "Amount"]);

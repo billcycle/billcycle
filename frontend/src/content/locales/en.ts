@@ -5385,6 +5385,8 @@ export const en = {
     // The sheet: an invoice as the customer reads it, in their language.
     sheet: {
       word: "Invoice",
+      // What heads one that charges tax, where Settings › Taxes asks for it.
+      taxWord: "Tax invoice",
       number: "Invoice",
       date: "Date",
       due: "Due",
@@ -7776,6 +7778,11 @@ export const en = {
     onDocuments: "On documents",
     onDocumentsHelp: "Each tax is its own line under the subtotal, such as the state’s, then the town’s.",
     showRates: "Show the rate on each line",
+    // Some countries ask for the words on the invoice itself.
+    taxInvoice: "Tax invoice",
+    taxInvoiceHelp:
+      "Some countries, such as Australia and Singapore, want an invoice that charges tax to be called a tax invoice.",
+    taxInvoiceSwitch: "Use “Tax invoice” as the heading",
     lateFees: "Tax on late fees",
     lateFeesHelp: "Whether tax is worked out on a late fee too.",
     lateFeesSwitch: "Tax late fees",
@@ -10297,6 +10304,7 @@ export const en = {
       tax_prices: "way prices are given",
       tax_rounding: "tax rounding",
       tax_show_rates: "rates on documents",
+      tax_invoice_heading: "heading of invoices that charge tax",
       tax_counts: "day tax counts",
       tax_ask_certificate: "certificate asked of exempt customers",
       tax_late_fees: "tax on late fees",

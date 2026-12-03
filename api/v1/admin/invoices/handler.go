@@ -404,6 +404,7 @@ type choicesResponse struct {
 	TermsDays  int            `json:"terms_days"`
 	TaxBy      string         `json:"tax_by"`
 	ShowRates  bool           `json:"show_rates"`
+	TaxHeading bool           `json:"tax_heading"`
 	Note       string         `json:"note"`
 	Business   sheet.Business `json:"business"`
 	Paying     *sheet.Paying  `json:"paying"`

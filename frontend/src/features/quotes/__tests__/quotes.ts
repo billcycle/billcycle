@@ -174,6 +174,7 @@ export function sentQuote(more: Partial<Quote> = {}): Quote {
       business: choices.business,
       customer: billed,
       show_rates: false,
+      tax_heading: false,
       foot_note: "",
       language: "en",
       paying: null,

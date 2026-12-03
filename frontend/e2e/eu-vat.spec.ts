@@ -6,8 +6,9 @@ import { startWithAdmin, type Started } from "./start";
 
 // VAT in the European Union through the real server: turned on with the business's VAT number, a country's rate changed
 // from New Year's Day, a customer in another country billed at their own country's rate, under that number, and a
-// business there, which accounts for its VAT itself by its own number. How tax is charged is one setting per install, so
-// the test has a server to itself, with its first Admin, on a port no other test running at once has.
+// business there, which accounts for its VAT itself by its own number. Both invoices are headed Tax invoice, and count
+// in Reports › Tax collected once they are sent, as Settings › Taxes is set to. How tax is charged is one setting per
+// install, so the test has a server to itself, with its first Admin, on a port no other test running at once has.
 
 let server: Started | undefined;
 
@@ -68,7 +69,18 @@ async function preview(page: Page, name: string) {
   await page.getByRole("combobox", { name: "Tax", exact: true }).selectOption({ label: "Taxable" });
   await expect(page.locator(".bc-admin-totals")).toContainText("VAT");
   await page.getByRole("navigation", { name: "Edit or preview" }).getByRole("link", { name: "Preview" }).click();
-  return page.getByRole("article", { name: /^Invoice/ });
+  return page.getByRole("article", { name: /^Tax invoice/ });
+}
+
+// send sends the invoice previewed.
+async function send(page: Page, name: string): Promise<void> {
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: `Send the invoice to ${name}` })
+    .getByRole("button", { name: "Send invoice" })
+    .click();
+  await expect(page.locator(".bc-sheet-stamp")).toHaveText("Due");
+  await expect(page.locator(".bc-sheet-word")).toHaveText("Tax invoice");
 }
 
 test("staff turn EU VAT on, and a customer in the European Union is billed their own country's rate", async ({
@@ -85,8 +97,12 @@ test("staff turn EU VAT on, and a customer in the European Union is billed their
   const number = section.getByRole("textbox", { name: "Your VAT number" });
   await number.fill("de 123 456 789");
   await expect(section.getByRole("radio", { name: "The rate of your own country, Germany" })).not.toBeChecked();
+  await page.getByRole("switch", { name: "Use “Tax invoice” as the heading" }).check();
+  await page.getByRole("radio", { name: "When the invoice is issued" }).check();
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(number).toHaveValue("DE123456789");
+  const year = page.locator(".bc-set").filter({ has: page.getByRole("heading", { name: "Tax charged" }) });
+  await expect(year).toContainText("$0.00 on invoices issued this year");
 
   // A country's rate changes from New Year's Day, and goes back to the standard one.
   const germany = section.locator("tbody tr").filter({ hasText: "Germany" });
@@ -107,6 +123,7 @@ test("staff turn EU VAT on, and a customer in the European Union is billed their
   await expect(sheet).toContainText("VAT number DE123456789");
   await expect(sheet).toContainText("VAT 20% on $1,000.00");
   await expect(sheet).toContainText("$1,200.00");
+  await send(page, "Atelier Bleu");
 
   // A business there pays none, and its invoice says why, with both numbers.
   await addCustomer(page, "Imprimerie Duval", "FR", "Rennes", "VAT reverse charge", "FR12345678901");
@@ -116,4 +133,12 @@ test("staff turn EU VAT on, and a customer in the European Union is billed their
   await expect(reversed).toContainText("The customer accounts for the VAT, so none is charged.");
   await expect(reversed).toContainText("VAT reverse charge on $1,000.00");
   await expect(reversed.locator(".bc-totals")).toContainText("Total$1,000.00");
+  await send(page, "Imprimerie Duval");
+
+  // Nothing is paid, and both count: the VAT charged on the first, and what the second leaves to its customer.
+  await page.goto(`${server!.address}/admin/reports/tax`);
+  await expect(page.locator(".bc-kpis")).toContainText("Tax charged$200.00On invoices issued this year");
+  await expect(page.locator("[data-test=by-rate] tbody tr").filter({ hasText: "France VAT" })).toContainText("$200.00");
+  await expect(page.locator("[data-test=reversed] tbody tr")).toContainText("$1,000.00");
+  await expect(page.locator("[data-test=by-quarter] tfoot")).toContainText("$2,000.00");
 });

@@ -134,6 +134,7 @@ export const choices: Choices = {
   terms_days: 30,
   tax_by: "location",
   show_rates: false,
+  tax_heading: false,
   note: "Thank you for your business.",
   business: {
     name: "Fjord Works",
@@ -328,6 +329,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
       business: choices.business,
       customer: billed,
       show_rates: false,
+      tax_heading: false,
       foot_note: "Thank you for your business.",
       language: "en",
       paying: null,

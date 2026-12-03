@@ -178,7 +178,8 @@ describe("an invoice opened from its email", () => {
       paypal_fee_fixed: 0,
       online_only: false,
     };
-    await open({ [`GET ${LINK}`]: linked({ sent_as: { ...sent.sent_as, paying } }) });
+    await open({ [`GET ${LINK}`]: linked({ sent_as: { ...sent.sent_as, paying, tax_heading: true } }) });
+    expect(wrapper!.get(".bc-sheet-word").text()).toBe("Tax invoice");
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
       "PayingPay online at billing.fjordworks.example: card, PayPal or bank account. " +
         "Checks to Fjord Works LLC, at the address above.",

@@ -183,6 +183,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     setting("tax_prices", "before_tax", { choices: ["before_tax", "including_tax"] }),
     setting("tax_rounding", "total", { choices: ["total", "line"] }),
     setting("tax_show_rates", true, { kind: "boolean" }),
+    setting("tax_invoice_heading", false, { kind: "boolean" }),
     setting("tax_late_fees", false, { kind: "boolean" }),
     setting("tax_counts", "paid", { choices: ["paid", "issued"] }),
     setting("tax_ask_certificate", true, { kind: "boolean" }),

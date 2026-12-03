@@ -162,16 +162,18 @@ type Billed struct {
 }
 
 // SentAs is what a sent invoice said beside its lines: who it was from, who
-// it was to, whether each line showed its rate, the note at its foot, the
-// language it was written in, and how it said it could be paid online, null
-// when it could not be when it was sent. Fields are what it held in the
-// business's own fields on its kind of document, and CustomerFields what its
-// customer held in theirs that a customer is shown, each in the list's
-// order, as they were when it was sent.
+// it was to, whether each line showed its rate, whether it was headed "Tax
+// invoice" if it charges tax, the note at its foot, the language it was
+// written in, and how it said it could be paid online, null when it could not
+// be when it was sent. Fields are what it held in the business's own fields on
+// its kind of document, and CustomerFields what its customer held in theirs
+// that a customer is shown, each in the list's order, as they were when it was
+// sent.
 type SentAs struct {
 	Business       Business `json:"business"`
 	Customer       Billed   `json:"customer"`
 	ShowRates      bool     `json:"show_rates"`
+	TaxHeading     bool     `json:"tax_heading"`
 	FootNote       string   `json:"foot_note"`
 	Language       string   `json:"language"`
 	Paying         *Paying  `json:"paying"`
@@ -259,7 +261,8 @@ func NewSentAs(ctx context.Context, a *models.SentAs, logos Logos) SentAs {
 			Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID, AddressLine1: c.AddressLine1,
 			AddressLine2: c.AddressLine2, City: c.City, Region: c.Region, Postcode: c.Postcode, Country: c.Country,
 		},
-		ShowRates: a.ShowRates, FootNote: a.FootNote, Language: a.Language, Paying: NewPaying(a.Paying),
+		ShowRates: a.ShowRates, TaxHeading: a.TaxHeading, FootNote: a.FootNote, Language: a.Language,
+		Paying: NewPaying(a.Paying),
 		Fields: Fields(a.Fields), CustomerFields: Fields(a.CustomerFields),
 	}
 }

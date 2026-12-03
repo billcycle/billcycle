@@ -1055,8 +1055,9 @@ describe("a draft", () => {
     };
     await open("/invoices/drafts/4?view=preview", {
       [WORK]: draftWorked,
-      "GET /admin/invoices/choices": { ...choices, paying },
+      "GET /admin/invoices/choices": { ...choices, paying, tax_heading: true },
     });
+    expect(wrapper!.get(".bc-sheet-word").text()).toBe("Tax invoice");
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
       "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added). " +
         "Checks to Fjord Works LLC, at the address above.",

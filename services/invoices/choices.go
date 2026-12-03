@@ -35,10 +35,13 @@ type Choices struct {
 	// customers' (Settings › Invoices & quotes).
 	Terms     []int
 	TermsDays int
-	// TaxBy is how a customer's rates are found, and ShowRates whether the
-	// sheet prints the rate beside each taxable line (Settings › Taxes).
-	TaxBy     string
-	ShowRates bool
+	// TaxBy is how a customer's rates are found, ShowRates whether the
+	// sheet prints the rate beside each taxable line, and TaxHeading whether
+	// an invoice that charges tax is headed "Tax invoice" (Settings ›
+	// Taxes).
+	TaxBy      string
+	ShowRates  bool
+	TaxHeading bool
 	// Note is printed at the foot of every invoice (Settings › Invoices &
 	// quotes).
 	Note string
@@ -68,7 +71,8 @@ func (s *Service) Choices() Choices {
 	return Choices{
 		Today: s.Today(), Currency: v.General.Currency, Terms: slices.Clone(settings.PaymentTermsDays),
 		TermsDays: v.Invoicing.PaymentTerms, TaxBy: v.Taxes.By, ShowRates: v.Taxes.ShowRates,
-		Note: v.Invoicing.InvoiceNote, Business: v.General, Paying: s.payingNow(models.BankCurrency),
+		TaxHeading: v.Taxes.Heading,
+		Note:       v.Invoicing.InvoiceNote, Business: v.General, Paying: s.payingNow(models.BankCurrency),
 		BankCurrency: models.BankCurrency, PayPalRefuses: slices.Clone(models.PayPalRefuses), Least: v.Payments.Least(),
 		LateFee: v.LateFees.Rule(),
 	}

@@ -296,6 +296,7 @@ const renewing = useAction(async () => {
             :business="opened.sent_as.business"
             :customer="opened.sent_as.customer"
             :show-rates="opened.sent_as.show_rates"
+            :tax-heading="opened.sent_as.tax_heading"
             :foot-note="opened.sent_as.foot_note"
             :paying="opened.sent_as.paying"
             :fields="opened.sent_as.fields"

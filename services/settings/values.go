@@ -280,6 +280,10 @@ type Taxes struct {
 	// ShowRates prints each tax line's rate on documents: "Vermont sales
 	// tax 6%".
 	ShowRates bool `setting:"tax_show_rates"`
+	// Heading heads an invoice that charges tax "Tax invoice" in place of
+	// "Invoice", which some countries ask for. An invoice keeps the heading
+	// it was sent with.
+	Heading bool `setting:"tax_invoice_heading"`
 	// Counts is when Reports › Tax collected counts an invoice's tax, one of
 	// TaxCounts: the day it is paid in full, as a business does that reports
 	// tax by the cash it takes in, or the day it is issued, paid or not.
@@ -2239,6 +2243,7 @@ var labels = map[string]string{ //nolint:gosec // the settings' names in words, 
 	"taxes.tax_prices":                  "The way prices are given",
 	"taxes.tax_rounding":                "The rounding",
 	"taxes.tax_show_rates":              "Whether documents show each rate",
+	"taxes.tax_invoice_heading":         "The heading of invoices that charge tax",
 	"taxes.tax_counts":                  "The day tax counts",
 	"taxes.tax_ask_certificate":         "Whether exempt customers need a certificate number",
 	"taxes.tax_late_fees":               "Whether late fees are taxed",

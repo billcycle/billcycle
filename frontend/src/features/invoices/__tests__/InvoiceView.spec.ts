@@ -352,8 +352,9 @@ describe("an invoice sent", () => {
       online_only: false,
     };
     await open("/invoices/INV-2026-0004", {
-      [`GET ${INVOICE}`]: sentInvoice({ sent_as: { ...due.sent_as, paying } }),
+      [`GET ${INVOICE}`]: sentInvoice({ sent_as: { ...due.sent_as, paying, tax_heading: true } }),
     });
+    expect(wrapper!.get(".bc-sheet-word").text()).toBe("Tax invoice");
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
       "PayingPay online at billing.fjordworks.example: card (a 2.9% + $0.30 processing fee is added). " +
         "Checks to Fjord Works LLC, at the address above.",

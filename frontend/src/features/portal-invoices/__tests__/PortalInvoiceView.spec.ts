@@ -204,7 +204,8 @@ describe("an invoice in the portal", () => {
       online_only: false,
     };
     const sent = website();
-    await open({ [`GET ${INVOICE}`]: website({ sent_as: { ...sent.sent_as, paying } }) });
+    await open({ [`GET ${INVOICE}`]: website({ sent_as: { ...sent.sent_as, paying, tax_heading: true } }) });
+    expect(wrapper!.get(".bc-sheet-word").text()).toBe("Tax invoice");
     expect(wrapper!.getComponent(InvoiceSheet).props("paying")).toEqual(paying);
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
       "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added). " +

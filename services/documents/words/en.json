@@ -1,6 +1,7 @@
 {
   "sheet": {
     "word": "Invoice",
+    "taxWord": "Tax invoice",
     "number": "Invoice",
     "date": "Date",
     "due": "Due",
