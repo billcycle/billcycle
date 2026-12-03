@@ -293,7 +293,7 @@ describe("New credit note", () => {
     await settle();
     expect(select("Tax").element.disabled).toBe(true);
     expect(select("Tax").element.value).toBe("false");
-    expect(help(select("Tax"))).toBe("Summit Peak HOA pays no sales tax, so it takes none off.");
+    expect(help(select("Tax"))).toBe("Summit Peak HOA pays no tax, so it takes none off.");
     const email = wrapper!.get<HTMLInputElement>("[role=switch]");
     expect([email.element.disabled, email.element.checked]).toEqual([true, false]);
     expect(wrapper!.get(".form-switch .form-text").text()).toBe(

@@ -3470,6 +3470,7 @@ export const en = {
     phonePlaceholder: "(802) 555-0100",
     taxIdPlaceholder: "Printed on invoices when given",
     addressHelp: "Its state and town set the sales tax.",
+    addressHelpAbroad: "Its country and region set the tax.",
     line2: "Address line 2",
     city: "City",
     // A US address's state and code, a Canadian one's province, and anywhere else's.
@@ -6970,7 +6971,7 @@ export const en = {
       // today off too: "Vermont sales tax 6% + Woodstock local tax 1%".
       taxHelpInvoice: "As the invoice's lines were. Taxable takes off {rates} too.",
       taxHelp: "Taxable takes off {rates} too.",
-      taxNone: "{customer} pays no sales tax, so it takes none off.",
+      taxNone: "{customer} pays no tax, so it takes none off.",
       whatHappens: "What happens to it",
       applyNow: "Apply it to {number} now",
       applyNowHelp: "The balance goes from {from} to {to}.",
@@ -7266,7 +7267,7 @@ export const en = {
     addressHelp: "Printed on documents. Checks are mailed here.",
     addressWhy: "documents already sent keep the old address",
     taxNumber: "Tax number",
-    taxNumberHelp: "Your sales tax account number or EIN, printed under the address when it is set.",
+    taxNumberHelp: "Your sales tax account number, EIN or VAT number, printed under the address when it is set.",
     reach: "How customers reach you",
     reachAbout: "On documents, at the foot of every email, and in the portal.",
     billingEmail: "Billing email",

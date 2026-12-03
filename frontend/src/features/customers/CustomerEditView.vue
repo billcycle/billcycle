@@ -901,7 +901,13 @@ function turnedOff(now: StaffAutopay): void {
                   :aria-describedby="ids.addressHelp"
                 />
                 <div v-if="fieldError('address_line1')" class="invalid-feedback">{{ fieldError("address_line1") }}</div>
-                <div :id="ids.addressHelp" class="form-text">{{ t("customers.addressHelp") }}</div>
+                <div :id="ids.addressHelp" class="form-text">
+                  {{
+                    form.country && form.country !== "US"
+                      ? t("customers.addressHelpAbroad")
+                      : t("customers.addressHelp")
+                  }}
+                </div>
               </div>
               <div class="col-12">
                 <label class="form-label" :for="ids.line2">

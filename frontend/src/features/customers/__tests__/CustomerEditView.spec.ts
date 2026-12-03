@@ -1277,6 +1277,7 @@ describe("the form's sales tax", () => {
     expect(places()).toHaveLength(1);
     await field("Tax ID").setValue("");
     await field("Country").setValue("FR");
+    expect(under("Address")).toBe("Its country and region set the tax.");
     await wait();
     expect(said()[0]![0]).toBe("From the customer’s address: VAT 20%");
     expect(field("Tax ID").attributes("aria-describedby")).toBeUndefined();
