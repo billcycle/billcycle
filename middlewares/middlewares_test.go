@@ -326,6 +326,42 @@ func TestSecurityHeadersFixed(t *testing.T) {
 	}
 }
 
+// Where a payment may open a bank's sign-in, the site's pages keep hold of the
+// windows they open and give their site's address, and no more of it, to
+// Stripe's frames. Admin's pages take no payment, and stay cut off.
+func TestSecurityHeadersLetTheSitesPagesOpenWindows(t *testing.T) {
+	const (
+		apart  = "same-origin, no-referrer"
+		paying = "same-origin-allow-popups, strict-origin"
+	)
+	windows := middlewares.Pages{Admin: "/admin", SiteOpensWindows: true}
+	for _, tc := range []struct {
+		name  string
+		pages middlewares.Pages
+		path  string
+		want  string
+	}{
+		{"the portal's Pay page", windows, "/pay", paying},
+		{"an invoice's link", windows, "/i/abc", paying},
+		{"admin's address", windows, "/admin", apart},
+		{"an admin page", windows, "/admin/payments/PAY-1", apart},
+		{"the site at an address of its own", middlewares.Pages{SiteOpensWindows: true}, "/pay", paying},
+		{"a payment that opens none", middlewares.Pages{Admin: "/admin"}, "/pay", apart},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := gin.New()
+			r.Use(middlewares.SecurityHeaders(false, tc.pages))
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
+
+			got := w.Header().Get("Cross-Origin-Opener-Policy") + ", " + w.Header().Get("Referrer-Policy")
+			if got != tc.want {
+				t.Errorf("%s: %s, want %s", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSecurityHeadersCSP(t *testing.T) {
 	r := gin.New()
 	r.Use(middlewares.SecurityHeaders(false, middlewares.Pages{}))

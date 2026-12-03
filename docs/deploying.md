@@ -738,6 +738,19 @@ too, or anybody gets past it by writing a letter as `%` and its code.
 nginx and Caddy match the path decoded; HAProxy's rules below decode it
 themselves.
 
+**BillCycle's own headers reach the browser as it sent them.** It gives
+each page the security headers that page needs, `Content-Security-Policy`,
+`Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`
+among them. A proxy that writes the same ones for every site it serves can
+stop a customer from paying: a `Referrer-Policy` of `no-referrer`, or a
+`Cross-Origin-Opener-Policy` of `same-origin`, can stop them from signing in
+to the bank they pay from. Leave them out for BillCycle, or have the proxy
+write one only where the answer has none, as HAProxy does with:
+
+```haproxy
+    http-response set-header Referrer-Policy no-referrer unless { res.hdr(Referrer-Policy) -m found }
+```
+
 **`/metrics`** is refused at the proxy: whatever reads it reaches
 BillCycle directly, on the machine, or through the proxy from an address
 the rule lets in, as each section below shows for a Prometheus at

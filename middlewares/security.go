@@ -42,6 +42,10 @@ type Pages struct {
 	Admin string
 	// Site is what the site's pages, at every other address, may use.
 	Site Sources
+	// SiteOpensWindows says that a payment on the site's pages may open a
+	// window of somebody else's, which has to answer the page: the sign-in of
+	// the bank a customer pays from, opened by Stripe.
+	SiteOpensWindows bool
 	// AdminMay is what admin's pages may use: nothing beside the site, and
 	// at an address of their own the site's pictures, as the emails admin
 	// shows have the business's logo from there.
@@ -72,20 +76,32 @@ func SecurityHeaders(hstsEnabled bool, pages Pages, scriptHashes ...string) gin.
 	site := policy(pages.Site, scriptHashes)
 
 	return func(c *gin.Context) {
-		csp := site
-		if pages.admins(c.Request.URL.Path) {
+		// A page tells no other site its address, which may hold what opens an
+		// invoice, and is cut off from any window of another site's: from the
+		// one it was opened by, and from those it opens.
+		csp, referrer, opener := site, "no-referrer", "same-origin"
+		switch {
+		case pages.admins(c.Request.URL.Path):
 			csp = admin
+		case pages.SiteOpensWindows:
+			// Both would stop a customer who pays from a bank account from
+			// signing in to it. The bank's window could not answer the page,
+			// so the page may keep hold of the windows it opens; it is still
+			// cut off from the one it was opened by. And Stripe's frames could
+			// not tell which site they are on, so they are told the site's
+			// address, and never the rest of the page's.
+			referrer, opener = "strict-origin", "same-origin-allow-popups"
 		}
 		h := c.Writer.Header()
 		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Referrer-Policy", referrer)
 		// Only features browsers know are named: Chrome warns in the console
 		// of every page about one it does not, as it did about interest-cohort
 		// once it dropped the trial that feature belonged to.
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Opener-Policy", opener)
 
 		// HSTS is opt-in because it is sticky and unrecoverable from the server
 		// side: a browser that has seen it refuses plain HTTP to this host for

@@ -888,7 +888,8 @@ func newEngine(cfg config.Config, part api.Part, log *slog.Logger, reg *metrics.
 
 // pages says what the pages of a listener that serves part may use beyond its
 // origin: the site's, Stripe's script, frames and API while Stripe takes the
-// payments, for the card field the portal and an invoice's link draw; nothing
+// payments, for the card field the portal and an invoice's link draw, and the
+// windows a payment opens, for a customer to sign in to their bank; nothing
 // under the development stand-in, whose card field is the page's own. Admin's
 // take no card, and at an address of their own may only show the site's
 // pictures, as the emails admin shows have the business's logo from there.
@@ -911,6 +912,7 @@ func pages(cfg config.Config, part api.Part) middlewares.Pages {
 			Frame:   stripe.FrameSources,
 			Connect: stripe.ConnectSources,
 		}
+		p.SiteOpensWindows = true
 	}
 	return p
 }
