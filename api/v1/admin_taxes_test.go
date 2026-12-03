@@ -76,6 +76,7 @@ type taxPageBody struct {
 		Certificate string `json:"certificate"`
 		Expires     string `json:"expires"`
 	} `json:"exempt"`
+	Counts    string `json:"counts"`
 	Collected []struct {
 		Currency string `json:"currency"`
 		Amount   int64  `json:"amount"`
@@ -543,5 +544,34 @@ func TestTaxesWhenTheDatabaseFails(t *testing.T) {
 	})
 	if n := a.rows(&models.TaxRate{}); n != 2 {
 		t.Fatalf("%d rates, want the one added kept", n)
+	}
+}
+
+// An invoice that charges tax is headed "Tax invoice" while Settings › Taxes
+// says so: the editor is told for its preview, and an invoice sent keeps the
+// heading it had, whatever the setting is after.
+func TestTheTaxInvoiceHeadingThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	heading := func(on bool) {
+		t.Helper()
+		expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/taxes", cookie: sam,
+			body: map[string]any{"tax_invoice_heading": on}}), http.StatusOK, "")
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/choices", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[invoiceChoicesBody](t, rec).TaxHeading; got != on {
+			t.Errorf("the editor's heading is %v, want %v", got, on)
+		}
+	}
+	heading(true)
+	sent := sentDraft(t, a, sam)
+	heading(false)
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + sent.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if !decode[sentBody](t, rec).SentAs.TaxHeading {
+		t.Error("the invoice lost the heading it was sent with")
+	}
+	if sentDraft(t, a, sam).SentAs.TaxHeading {
+		t.Error("an invoice sent since is headed so too")
 	}
 }

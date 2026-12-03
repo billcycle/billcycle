@@ -46,13 +46,13 @@ func TestNewSentAs(t *testing.T) {
 		Business: models.SentBusiness{Name: "Fjord Works", LegalName: "Fjord Works LLC", DateFormat: "iso",
 			Logo: 7},
 		Customer:  models.SentCustomer{Name: "Kestrel Law", Contact: "Dr. Nora Fields", City: "Burlington", Country: "US"},
-		ShowRates: true, FootNote: "Thank you.", Language: "en",
+		ShowRates: true, TaxHeading: true, FootNote: "Thank you.", Language: "en",
 	}
 	want := sheet.SentAs{
 		Business: sheet.Business{Name: "Fjord Works", LegalName: "Fjord Works LLC", DateFormat: "iso",
 			Logo: "/brand/logo-7.png"},
 		Customer:  sheet.Billed{Name: "Kestrel Law", Contact: "Dr. Nora Fields", City: "Burlington", Country: "US"},
-		ShowRates: true, FootNote: "Thank you.", Language: "en", Fields: []sheet.Field{},
+		ShowRates: true, TaxHeading: true, FootNote: "Thank you.", Language: "en", Fields: []sheet.Field{},
 		CustomerFields: []sheet.Field{},
 	}
 	tests := []struct {

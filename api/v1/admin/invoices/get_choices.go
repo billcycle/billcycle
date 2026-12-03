@@ -40,7 +40,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 	b := ch.Business
 	response.OK(c, choicesResponse{
 		Today: ch.Today, TimeZone: b.TimeZone, NextNumber: next, Currency: ch.Currency, Terms: ch.Terms, TermsDays: ch.TermsDays, TaxBy: ch.TaxBy,
-		ShowRates: ch.ShowRates, Note: ch.Note,
+		ShowRates: ch.ShowRates, TaxHeading: ch.TaxHeading, Note: ch.Note,
 		Business: sheet.Business{
 			Name: b.BusinessName, LegalName: b.LegalName, Address: b.Address, TaxNumber: b.TaxNumber,
 			Email: b.BillingEmail, Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat,

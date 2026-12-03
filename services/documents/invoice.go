@@ -15,6 +15,7 @@ package documents
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
@@ -46,12 +47,21 @@ func (s *sheet) paginate(pp paper) []page {
 	return s.onto(pp, before, lines, after, s.w.t("sheet.word")+" "+s.num)
 }
 
+// word is what the sheet is headed: "Invoice", or "Tax invoice" for one that
+// has tax on anything, if Settings › Taxes headed those so when it was sent.
+func (s *sheet) word() string {
+	if s.as.TaxHeading && slices.ContainsFunc(s.taxes, func(x models.InvoiceTax) bool { return x.Base != 0 }) {
+		return s.w.t("sheet.taxWord")
+	}
+	return s.w.t("sheet.word")
+}
+
 // blocks are the sheet from the top: who it is from, with its facts; who it
 // is to; then the lines; then the totals, the invoice's note, the notes on
 // paying and asking, and the note at the foot of every invoice. The foot that
 // ends each page is laid out apart, knowing its page (foot).
 func (s *sheet) blocks() (before []block, lines lineTable, after []block) {
-	before = []block{s.top(s.w.t("sheet.word"), s.facts()), s.parties()}
+	before = []block{s.top(s.word(), s.facts()), s.parties()}
 	after = []block{s.totals()}
 	if n := s.inv.Invoice.Note; strings.TrimSpace(n) != "" {
 		after = append(after, s.message(n))

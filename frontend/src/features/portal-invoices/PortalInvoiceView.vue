@@ -439,6 +439,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
         :business="inv.sent_as.business"
         :customer="inv.sent_as.customer"
         :show-rates="inv.sent_as.show_rates"
+        :tax-heading="inv.sent_as.tax_heading"
         :foot-note="inv.sent_as.foot_note"
         :paying="inv.sent_as.paying"
         :fields="inv.sent_as.fields"

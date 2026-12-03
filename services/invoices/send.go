@@ -593,7 +593,7 @@ func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, lin
 // keeps the fee it was sent with.
 func (s *Service) sentAs(v settings.Values, c models.Customer, inv models.Invoice) *models.SentAs {
 	return &models.SentAs{
-		Business: v.Sent(), Customer: c.Sent(), ShowRates: v.Taxes.ShowRates,
+		Business: v.Sent(), Customer: c.Sent(), ShowRates: v.Taxes.ShowRates, TaxHeading: v.Taxes.Heading,
 		FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingOn(inv, c),
 	}
 }

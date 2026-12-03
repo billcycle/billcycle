@@ -187,6 +187,11 @@ The customer's own tax number, from their page, is printed under their
 address. A tax they account for themselves has no rate, "VAT reverse charge on
 $1,000.00", and a note says that none is charged.
 
+Some countries, such as Australia and Singapore, want an invoice that charges
+tax to be called a tax invoice. **Tax invoice** heads it so on the page, in
+the portal and on its PDF, from the next one you send. An invoice with no tax
+on it is still headed "Invoice".
+
 ## Customers who pay none
 
 Mark a customer **Exempt** on their page, with their certificate's number,
@@ -195,10 +200,27 @@ they are. Settings › Taxes lists them all.
 
 ## What was collected
 
-**Reports › Tax collected** adds up the tax on the invoices paid in a period,
-less what credit notes took off, by place and by quarter, with the number
-each tax is collected under. It can be downloaded as a CSV. It counts an
-invoice when it is paid, and never adds two currencies together.
+**Reports › Tax collected** adds up the tax of a period by place and by
+quarter, less what the credit notes issued in it took off, with the number
+each tax is collected under. It can be downloaded as a CSV, and never adds two
+currencies together.
+
+**When tax counts** sets the day an invoice's tax goes into the report. Choose
+the one your tax returns go by:
+
+- **When the invoice is paid**: the day the last of it came in. Until then its
+  tax is still to collect, however much of it was paid. This is how BillCycle
+  starts out, and is often called cash accounting.
+- **When the invoice is issued**: the date on it, paid or not. The tax on a
+  late fee counts on the day the fee was added.
+
+The report follows the choice for every period, past ones included, so make
+it before you file from it.
+
+A void invoice counts for nothing. Counted when it is issued, one that is
+voided after you file its quarter leaves that quarter's figures too, and they
+no longer match your return. Give a credit note for it instead: that comes off
+in the quarter the credit note is issued.
 
 **Reverse charge**, on the same report, lists the customers who account for a
 tax themselves, with the Tax ID on their invoices and what each was billed.

@@ -12,7 +12,7 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // rate is how BillCycle always works, a customer marked exempt paying none, so it is a fixed row with nothing to edit.
 // Whoever may only look sees no Edit and no Add a rate.
 //
-// This year is what Reports › Tax collected counts of this year: the invoices paid at each rate, by its name, and the
+// This year is what Reports › Tax collected counts of this year: the invoices taxed at each rate, by its name, and the
 // invoices the exempt customers were sent.
 defineProps<{ rates: Rate[]; canChange: boolean; exemptInvoices: number }>();
 const emit = defineEmits<{ add: []; edit: [rate: Rate] }>();

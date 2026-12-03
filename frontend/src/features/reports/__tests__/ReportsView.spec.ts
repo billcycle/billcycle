@@ -528,7 +528,7 @@ describe("Tax collected", () => {
   it("adds up the tax by where the customer is, each quarter, and how tax is worked out now", async () => {
     const w = await open("/reports/tax", { "GET /admin/reports/tax": tax() });
     expect(asked(fetchMock)).toEqual(["GET /admin/reports/tax?period=this-year"]);
-    expect(w.get(".bc-head .bc-sub").text()).toBe("Sales tax by where the customer is, on the invoices paid this year");
+    expect(w.get(".bc-head .bc-sub").text()).toBe("Tax by where the customer is, on the invoices paid this year");
     expect(tiles(w)).toEqual([
       ["Tax collected", "$1,023.12", "On invoices paid this year"],
       ["Taxable sales", "$16,238.54", "of $18,700.50 in sales"],
@@ -571,7 +571,7 @@ describe("Tax collected", () => {
 
   it("adds up the tax at each rate where one rate is charged everywhere", async () => {
     const w = await open("/reports/tax", { "GET /admin/reports/tax": oneRate() });
-    expect(w.get(".bc-head .bc-sub").text()).toBe("Sales tax at each rate, on the invoices paid this year");
+    expect(w.get(".bc-head .bc-sub").text()).toBe("Tax at each rate, on the invoices paid this year");
     expect(tiles(w)[3]).toEqual(["Exempt customers", "0", "None"]);
     expect(w.get("[data-test=by-rate] h2").text()).toBe("By rate");
     expect(sub(w, "by-rate")).toBe("From each invoice's own tax lines");
@@ -589,6 +589,24 @@ describe("Tax collected", () => {
       "No customer is marked exempt.",
       "Settings › Taxes sets the rates and where each applies.",
     ]);
+  });
+
+  it("says it is the tax charged on the invoices issued, where that is when tax counts", async () => {
+    const w = await open("/reports/tax", { "GET /admin/reports/tax": tax({ counts: "issued", counted: 34 }) });
+    expect(w.get(".bc-head .bc-sub").text()).toBe("Tax by where the customer is, on the invoices issued this year");
+    expect(tiles(w).slice(0, 3)).toEqual([
+      ["Tax charged", "$1,023.12", "On invoices issued this year"],
+      ["Taxable sales", "$16,238.54", "of $18,700.50 in sales"],
+      ["Still to collect", "$102.30", "On invoices not yet paid"],
+    ]);
+    const heads = (card: string): string[] => w.findAll(`[data-test=${card}] thead th`).map((th) => th.text());
+    expect(heads("by-rate")).toEqual(["Where", "Rate", "Invoices", "Taxable", "Charged", "Still to collect"]);
+    expect(sub(w, "by-quarter")).toBe("Counted when the invoice was issued");
+    expect(heads("by-quarter")).toEqual(["Quarter", "Invoices issued", "Sales", "Taxable", "Tax"]);
+    expect(foot(w, "by-quarter")).toEqual(["Year", "34", "$18,700.50", "$16,238.54", "$1,023.12"]);
+    wrapper!.unmount();
+    const one = await open("/reports/tax", { "GET /admin/reports/tax": oneRate({ counts: "issued" }) });
+    expect(one.get(".bc-head .bc-sub").text()).toBe("Tax at each rate, on the invoices issued this year");
   });
 
   it("says when no tax was charged, and lists the exempt without a certificate as exempt", async () => {
@@ -1098,6 +1116,27 @@ describe("Download CSV", () => {
     ]);
     expect(lines).toContain('"Q4 2026","8","4900.50","4238.54","263.12"');
     expect(lines).toContain('"Mapleton Library Foundation","EX-2231","2","1590.00"');
+    // Where tax counts when an invoice is issued, it says so in the same places.
+    const heads = (day: string[]): string[] =>
+      day.filter((l) => /^"(Tax|Where|Quarter|Year)/.test(l.replace("\uFEFF", "")) && !l.startsWith('"Taxable'));
+    wrapper!.unmount();
+    const issued = await download("/reports/tax", {
+      "GET /admin/reports/tax": tax({ counts: "issued", counted: 34 }),
+    });
+    expect([lines, issued].map((l) => heads(l).slice(1))).toEqual([
+      [
+        '"Tax collected","1023.12"',
+        '"Where","Registration","Rate","Invoices","Taxable","Collected","Still to collect"',
+        '"Quarter","Invoices paid","Sales","Taxable","Tax"',
+        '"Year","30","18700.50","16238.54","1023.12"',
+      ],
+      [
+        '"Tax charged","1023.12"',
+        '"Where","Registration","Rate","Invoices","Taxable","Charged","Still to collect"',
+        '"Quarter","Invoices issued","Sales","Taxable","Tax"',
+        '"Year","34","18700.50","16238.54","1023.12"',
+      ],
+    ]);
   });
 
   it("gives Monthly recurring's changes and months, with what was lost below zero", async () => {

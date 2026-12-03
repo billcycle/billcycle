@@ -290,7 +290,7 @@ test("each report adds up what was made, Home and Settings › Taxes lead to the
   expect(file.suggestedFilename()).toBe(`tax-${today}-usd.csv`);
   const lines = (await readFile((await file.path())!, "utf8")).split("\r\n");
   expect(lines.slice(0, 7)).toEqual([
-    '\uFEFF"Tax collected","Sales tax by where the customer is, on the invoices paid this year","USD"',
+    '\uFEFF"Tax collected","Tax by where the customer is, on the invoices paid this year","USD"',
     "",
     '"Tax collected","70.00"',
     '"Taxable sales","1000.00"',

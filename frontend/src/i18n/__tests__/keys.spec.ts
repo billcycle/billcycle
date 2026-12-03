@@ -291,6 +291,11 @@ describe("the words", () => {
     ...["before_tax", "including_tax"].map((prices) => `taxes.said.prices.${prices}`),
     ...["total", "line"].map((rounding) => `taxes.said.rounding.${rounding}`),
     ...["their_rate", "our_rate"].map((rate) => `taxes.said.consumers.${rate}`),
+    ...["paid", "issued"].flatMap((day) => [
+      `taxes.said.counts.${day}`,
+      `taxes.collected.${day}`,
+      `taxes.collectedOn.${day}`,
+    ]),
   ])("%s, which tax's words put together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
@@ -356,6 +361,10 @@ describe("the words", () => {
     ...reportPeriods.flatMap((p) => [`reports.periods.${p}`, `reports.when.${p}`, `reports.wholes.${p}`]),
     ...AGES.flatMap((age) => [`reports.ages.${age}`, `reports.agesShort.${age}`]),
     ...["card", "bank_account"].map((method) => `reports.methods.keptOn.${method}`),
+    ...["paid", "issued"].flatMap((day) => [
+      ...taxBys.map((by) => `reports.subs.tax.${day}.${by}`),
+      ...["tax", "on", "head", "byQuarter", "invoices"].map((name) => `reports.tax.counted.${day}.${name}`),
+    ]),
   ])("%s, which Reports puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });

@@ -125,6 +125,7 @@ type invoiceChoicesBody struct {
 	TermsDays  int    `json:"terms_days"`
 	TaxBy      string `json:"tax_by"`
 	ShowRates  bool   `json:"show_rates"`
+	TaxHeading bool   `json:"tax_heading"`
 	Note       string `json:"note"`
 	Business   struct {
 		Name       string `json:"name"`

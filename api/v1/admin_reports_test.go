@@ -139,7 +139,8 @@ type taxReportBody struct {
 	Taxable   int64            `json:"taxable"`
 	Sales     int64            `json:"sales"`
 	Invoices  int              `json:"invoices"`
-	Paid      int              `json:"paid"`
+	Counted   int              `json:"counted"`
+	Counts    string           `json:"counts"`
 	ToCollect int64            `json:"to_collect"`
 	Rates     []reportRateBody `json:"rates"`
 	Quarters  []struct {
@@ -385,7 +386,7 @@ func TestReportsAgreeWithHome(t *testing.T) {
 	rates[0].Registration = "SUT-0042871"
 	quarter := fmt.Sprintf("%s-Q%d", year, (int(today.Month())+2)/3)
 	if x.By != "location" || x.Collected != tax || x.Taxable != taxable || x.Sales != paid.Total-tax || x.Invoices != 1 ||
-		x.Paid != 1 || x.ToCollect != toCollect || !slices.Equal(x.Rates, rates) || len(x.Quarters) != 4 ||
+		x.Counts != "paid" || x.Counted != 1 || x.ToCollect != toCollect || !slices.Equal(x.Rates, rates) || len(x.Quarters) != 4 ||
 		len(x.Regions) != 1 || x.Regions[0].Country != "US" || x.Regions[0].Region != "VT" ||
 		len(x.Regions[0].Taxes) != 1 || x.Regions[0].Taxes[0].Name != "" || x.Regions[0].Taxes[0].Rate != "6" ||
 		len(x.Regions[0].Locals) != 1 ||
@@ -398,6 +399,15 @@ func TestReportsAgreeWithHome(t *testing.T) {
 		if (q.Invoices == 1) != want || (q.Tax == tax) != want || (q.Sales == paid.Total-tax) != want {
 			t.Errorf("quarter %+v", q)
 		}
+	}
+
+	// Counted when an invoice is issued, the overdue one's is in it too.
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/taxes", cookie: sam,
+		body: map[string]any{"tax_counts": "issued"}}), http.StatusOK, "")
+	x = report[taxReportBody](a, sam, "tax")
+	if x.Counts != "issued" || x.Collected != tax+toCollect || x.Counted != 2 || x.Invoices != 2 || x.ToCollect != toCollect ||
+		x.Sales != paid.Total-tax+late.Total-toCollect {
+		t.Fatalf("tax by the day of issue: %+v", x)
 	}
 
 	// Fees collected: none, as nothing was paid online, and the fees

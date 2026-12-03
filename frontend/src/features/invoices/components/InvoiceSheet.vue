@@ -26,7 +26,7 @@ import { longDay, monthDay } from "@/utils/dates";
 // over its address and its tax number under it; and the customer's contact, address, email and Tax ID. How to pay says
 // where it can be paid online, as the invoice said when it was sent (paying), and to send a check to the address
 // above, while the business has one. The rate column shows when Settings › Taxes puts each line's rate on documents
-// (showRates).
+// (showRates), and one that charges tax is headed Tax invoice when it asks for that (taxHeading), as the PDF is.
 //
 // A sent invoice is stamped beside the parties with where it stands: due, overdue and paid in the brand kit's stamps,
 // one due that payments have paid some of as Part paid in due's, and void in the plain frame. Under the total is what
@@ -45,6 +45,7 @@ const props = withDefaults(
     business: Business;
     customer: Billed;
     showRates: boolean;
+    taxHeading?: boolean;
     // The note Settings › Invoices & quotes puts at the foot of every invoice.
     footNote: string;
     // How the invoice says it can be paid online: as a sent one said it, or as a draft would say it if it were sent
@@ -55,7 +56,7 @@ const props = withDefaults(
     fields?: SentField[];
     customerFields?: SentField[];
   }>(),
-  { fields: () => [], customerFields: () => [] },
+  { taxHeading: false, fields: () => [], customerFields: () => [] },
 );
 const { t, locale } = useI18n();
 const words = useInvoiceWords();
@@ -104,6 +105,10 @@ const rateCell = (l: SheetLine): string =>
 // A tax on nothing (no line was taxable) is not printed.
 const taxes = computed(() => inv.value.taxes.filter((x) => x.base !== 0));
 const reverse = computed(() => words.reverseNote(taxes.value));
+// What heads it. A tax the customer accounts for themselves is one it has all the same.
+const word = computed(() =>
+  props.taxHeading && taxes.value.length > 0 ? t("invoices.sheet.taxWord") : t("invoices.sheet.word"),
+);
 
 const voided = computed(() => inv.value.status === "void");
 const paid = computed(() => inv.value.status === "paid");
@@ -144,7 +149,7 @@ const foot = computed(() => {
 </script>
 
 <template>
-  <article class="bc-sheet" :aria-label="`${t('invoices.sheet.word')} ${inv.number}`.trim()">
+  <article class="bc-sheet" :aria-label="`${word} ${inv.number}`.trim()">
     <div class="bc-sheet-top">
       <div class="bc-sheet-from">
         <SheetLogo :logo="business.logo" :name="seller" />
@@ -155,7 +160,7 @@ const foot = computed(() => {
         <p v-if="business.email">{{ business.email }}</p>
       </div>
       <div class="bc-sheet-heading">
-        <div class="bc-sheet-word">{{ t("invoices.sheet.word") }}</div>
+        <div class="bc-sheet-word">{{ word }}</div>
         <dl class="bc-sheet-facts">
           <template v-for="(fact, i) in facts" :key="i">
             <dt>{{ fact.label }}</dt>

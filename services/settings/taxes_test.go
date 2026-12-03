@@ -31,6 +31,8 @@ func TestHowTaxIsCharged(t *testing.T) {
 		{"as first start leaves it", func(*Taxes) {}, ""},
 		{"by location", func(x *Taxes) { x.By = " Location " }, ""},
 		{"including tax, rounded on each line", func(x *Taxes) { x.Prices, x.Rounding = "INCLUDING_TAX", "line" }, ""},
+		{"counted when it is issued", func(x *Taxes) { x.Counts = " Issued" }, ""},
+		{"counted when it is sent", func(x *Taxes) { x.Counts = "sent" }, "tax_counts"},
 		{"by nothing", func(x *Taxes) { x.By = "" }, "tax_by"},
 		{"by the customer's say", func(x *Taxes) { x.By = "customer" }, "tax_by"},
 		{"prices with tax in some", func(x *Taxes) { x.Prices = "mixed" }, "tax_prices"},
@@ -65,11 +67,13 @@ func TestHowTaxIsCharged(t *testing.T) {
 }
 
 // A first start charges one rate everywhere, with prices before tax and the
-// tax rounded once, each rate shown and a certificate number asked for; a
-// coded value is kept in lower case, as it is offered.
+// tax rounded once, each rate shown and a certificate number asked for, an
+// invoice headed as any other and its tax counted once it is paid; a coded
+// value is kept in lower case, as it is offered.
 func TestTheTaxesAsFirstStartLeavesThem(t *testing.T) {
 	x := defaults().Taxes
-	if x.By != "one_rate" || x.ByLocation() || x.Prices != "before_tax" || x.Rounding != "total" || !x.ShowRates || !x.AskCertificate {
+	if x.By != "one_rate" || x.ByLocation() || x.Prices != "before_tax" || x.Rounding != "total" || !x.ShowRates || !x.AskCertificate ||
+		x.Heading || x.Counts != "paid" {
 		t.Errorf("first start = %+v", x)
 	}
 	s := newService(t, openDB(t), Options{})

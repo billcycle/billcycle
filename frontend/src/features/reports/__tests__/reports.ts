@@ -169,11 +169,12 @@ export const methods = (more: Partial<Methods> = {}): Methods => ({
 export const tax = (more: Partial<Tax> = {}): Tax => ({
   ...of(),
   by: "location",
+  counts: "paid",
   collected: 102_312,
   taxable: 1_623_854,
   sales: 1_870_050,
   invoices: 30,
-  paid: 30,
+  counted: 30,
   to_collect: 10_230,
   rates: [
     {

@@ -3182,6 +3182,8 @@ describe("what a change changed", () => {
           setting("tax_prices", "before_tax", "including_tax"),
           setting("tax_rounding", "total", "line"),
           setting("tax_show_rates", true, false),
+          setting("tax_invoice_heading", false, true),
+          setting("tax_counts", "paid", "issued"),
           setting("tax_ask_certificate", false, true),
           setting("tax_eu_consumers", "their_rate", "our_rate"),
           setting("tax_by", "nowhere", ""),
@@ -3193,6 +3195,8 @@ describe("what a change changed", () => {
       { what: "Way prices are given", before: "Before tax", after: "Including tax" },
       { what: "Tax rounding", before: "On the taxable total", after: "On each line" },
       { what: "Rates on documents", before: "On", after: "Off" },
+      { what: "Heading of invoices that charge tax", before: "Off", after: "On" },
+      { what: "Day tax counts", before: "When paid", after: "When issued" },
       { what: "Certificate asked of exempt customers", before: "Off", after: "On" },
       {
         what: "VAT rate consumers in other EU countries pay",

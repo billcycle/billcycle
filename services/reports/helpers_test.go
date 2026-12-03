@@ -51,7 +51,7 @@ func business() *rules {
 		General: settings.General{
 			BusinessName: "Fjord Works", Currency: "USD", Language: "en", TimeZone: "America/New_York",
 		},
-		Taxes: settings.Taxes{By: "location"},
+		Taxes: settings.Taxes{By: "location", Counts: "paid"},
 	}}
 }
 

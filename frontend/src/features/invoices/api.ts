@@ -267,11 +267,11 @@ export interface Business {
 // Choices are what the editor offers and the sheet prints, as the settings stand (choicesResponse): today, the day a
 // new invoice is dated, and the time zone it is the day in, which a send scheduled for later is chosen in; the number
 // the next invoice sent takes; the currency a draft is in until it has a customer;
-// the terms offered, and those a draft starts with before it has a customer; how tax is charged, and whether the
-// sheet shows each line's rate; the note on every invoice; who invoices are from; how an invoice sent now could be paid
-// online, null while it could not be, in the currency every way pays in, the one currency a bank account pays in, which
-// the editor leaves a bank account out for any other, and those PayPal is not offered for, which it leaves PayPal out
-// for; and the customers a draft can be to, those on the lists.
+// the terms offered, and those a draft starts with before it has a customer; how tax is charged, whether the sheet
+// shows each line's rate, and whether one that charges tax is headed Tax invoice; the note on every invoice; who
+// invoices are from; how an invoice sent now could be paid online, null while it could not be, in the currency every way
+// pays in, the one currency a bank account pays in, which the editor leaves a bank account out for any other, and those
+// PayPal is not offered for, which it leaves PayPal out for; and the customers a draft can be to, those on the lists.
 export interface Choices {
   today: string;
   time_zone: string;
@@ -281,6 +281,7 @@ export interface Choices {
   terms_days: number;
   tax_by: TaxBy;
   show_rates: boolean;
+  tax_heading: boolean;
   note: string;
   business: Business;
   paying: SentPaying | null;
@@ -375,14 +376,16 @@ export interface Billed {
 }
 
 // SentAs is what a sent invoice said beside its lines, kept as it was when it was sent: who it was from, who it was
-// to, whether each line showed its rate, the note at its foot, the language it was written in, and how it said it
-// could be paid online, null when it could not be when it was sent. fields are what it held in the business's own
-// fields on its kind of document, and customer_fields what its customer held in theirs that a customer is shown, each
-// in the list's order: staff are sent every one, and the customer's pages only those shown in the portal.
+// to, whether each line showed its rate, whether one that charges tax is headed Tax invoice, the note at its foot, the
+// language it was written in, and how it said it could be paid online, null when it could not be when it was sent.
+// fields are what it held in the business's own fields on its kind of document, and customer_fields what its customer
+// held in theirs that a customer is shown, each in the list's order: staff are sent every one, and the customer's pages
+// only those shown in the portal.
 export interface SentAs {
   business: Business;
   customer: Billed;
   show_rates: boolean;
+  tax_heading: boolean;
   foot_note: string;
   language: string;
   paying: SentPaying | null;
