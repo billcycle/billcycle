@@ -44,7 +44,7 @@ type Pages struct {
 	Site Sources
 	// SiteOpensWindows says that a payment on the site's pages may open a
 	// window of somebody else's, which has to answer the page: the sign-in of
-	// the bank a customer pays from, opened by Stripe.
+	// the bank a customer pays from, or Google Pay's, opened by Stripe.
 	SiteOpensWindows bool
 	// AdminMay is what admin's pages may use: nothing beside the site, and
 	// at an address of their own the site's pictures, as the emails admin
@@ -89,7 +89,8 @@ func SecurityHeaders(hstsEnabled bool, pages Pages, scriptHashes ...string) gin.
 			// so the page may keep hold of the windows it opens; it is still
 			// cut off from the one it was opened by. And Stripe's frames could
 			// not tell which site they are on, so they are told the site's
-			// address, and never the rest of the page's.
+			// address, and never the rest of the page's. Google Pay's window is
+			// cut off by the first of them as a bank's is.
 			referrer, opener = "strict-origin", "same-origin-allow-popups"
 		}
 		h := c.Writer.Header()
@@ -99,7 +100,9 @@ func SecurityHeaders(hstsEnabled bool, pages Pages, scriptHashes ...string) gin.
 		h.Set("Referrer-Policy", referrer)
 		// Only features browsers know are named: Chrome warns in the console
 		// of every page about one it does not, as it did about interest-cohort
-		// once it dropped the trial that feature belonged to.
+		// once it dropped the trial that feature belonged to. And payment is
+		// not among them: turned off here, it would be off in Stripe's frames
+		// too, and neither Apple Pay nor Google Pay would open.
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		h.Set("Cross-Origin-Opener-Policy", opener)
 

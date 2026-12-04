@@ -13,6 +13,7 @@ vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
 const palettes: Record<string, Record<string, string>> = {
   light: {
     "--bc-accent": "#2f5bff",
+    "--bc-accent-wash": "#eaefff",
     "--bc-surface": "#ffffff",
     "--bc-fg": "#0e1017",
     "--bc-muted": "#596074",
@@ -21,6 +22,7 @@ const palettes: Record<string, Record<string, string>> = {
   },
   dark: {
     "--bc-accent": "#6e8bff",
+    "--bc-accent-wash": "#1f243a",
     "--bc-surface": "#161924",
     "--bc-fg": "#ffffff",
     "--bc-muted": "#a1a7b8",
@@ -71,7 +73,7 @@ describe("Stripe's fields", () => {
     expect(fake.stripe.elements).not.toHaveBeenCalled();
   });
 
-  it("opens for what is to be paid, cards alone, in the page's colours, and draws itself into the page", async () => {
+  it("opens for what is to be paid, cards and their wallets, in the page's colours, and draws itself into the page", async () => {
     const w = await field();
     expect(stripeFor).toHaveBeenCalledWith("pk_test_51Pharbor");
     expect(opened()).toEqual({
@@ -100,6 +102,15 @@ describe("Stripe's fields", () => {
           ".Input--invalid": { border: "1px solid #c4262e", boxShadow: "none" },
           ".Label": { fontSize: "14px", fontWeight: "600" },
           ".Error": { fontSize: "13px" },
+          ".Tab": { border: "1px solid #e0e2e9", boxShadow: "none" },
+          ".Tab--selected": {
+            backgroundColor: "#eaefff",
+            border: "1px solid #2f5bff",
+            boxShadow: "0 0 0 1px #2f5bff",
+          },
+          ".TabLabel": { fontSize: "13px", fontWeight: "600" },
+          ".TabLabel--selected": { color: "#2f5bff" },
+          ".TabIcon--selected": { fill: "#2f5bff" },
         },
       },
       fonts: [
@@ -117,7 +128,7 @@ describe("Stripe's fields", () => {
     });
     expect(fake.elements.create).toHaveBeenCalledWith("payment", {
       layout: "tabs",
-      wallets: { applePay: "never", googlePay: "never", link: "never" },
+      wallets: { applePay: "auto", googlePay: "auto", link: "never" },
     });
     const host = vi.mocked(fake.element.mount).mock.lastCall![0];
     expect(w.element.contains(host)).toBe(true);
@@ -172,7 +183,10 @@ describe("Stripe's fields", () => {
     expect(w.vm.ready).toBe(false);
     fake.ready();
     expect(w.vm.ready).toBe(true);
-    expect(await w.vm.token()).toBe("ctok_1Harbor");
+    // Stripe is asked at once, within the press of Pay, or a browser would not let a wallet's sheet open.
+    const made = w.vm.token();
+    expect(fake.elements.submit).toHaveBeenCalledTimes(1);
+    expect(await made).toBe("ctok_1Harbor");
     expect(fake.elements.submit).toHaveBeenCalledTimes(1);
     expect(fake.stripe.createConfirmationToken).toHaveBeenCalledWith({ elements: fake.elements });
     expect(w.find('[role="alert"]').exists()).toBe(false);
@@ -278,6 +292,12 @@ describe("Stripe's fields", () => {
   ])("opens to save a %s with nothing to pay, and is told of no amount after", async (method, types, options) => {
     const w = await field(0, "USD", method, true);
     expect(opened()).toMatchObject({ mode: "setup", currency: "usd", allowedPaymentMethodTypes: types });
+    // Neither wallet, whose number is its device's, for autopay to charge.
+    const { elements } = method === "card" ? fake : fake.bank;
+    expect(elements.create).toHaveBeenCalledWith("payment", {
+      layout: "tabs",
+      wallets: { applePay: "never", googlePay: "never", link: "never" },
+    });
     expect(opened()).not.toHaveProperty("amount");
     expect(opened().paymentMethodOptions).toEqual(options);
     await w.setProps({ amount: 5000 });

@@ -742,10 +742,12 @@ themselves.
 each page the security headers that page needs, `Content-Security-Policy`,
 `Referrer-Policy`, `Permissions-Policy` and `Cross-Origin-Opener-Policy`
 among them. A proxy that writes the same ones for every site it serves can
-stop a customer from paying: a `Referrer-Policy` of `no-referrer`, or a
-`Cross-Origin-Opener-Policy` of `same-origin`, can stop them from signing in
-to the bank they pay from. Leave them out for BillCycle, or have the proxy
-write one only where the answer has none, as HAProxy does with:
+stop a customer from paying: `payment=()` in a `Permissions-Policy` keeps
+[Apple Pay and Google Pay](#apple-pay-and-google-pay) from opening, and a
+`Referrer-Policy` of `no-referrer`, or a `Cross-Origin-Opener-Policy` of
+`same-origin`, can stop them from signing in to the bank they pay from.
+Leave them out for BillCycle, or have the proxy write one only where the
+answer has none, as HAProxy does with:
 
 ```haproxy
     http-response set-header Referrer-Policy no-referrer unless { res.hdr(Referrer-Policy) -m found }
@@ -1185,10 +1187,11 @@ Before the first invoice goes out:
      Stripe's documentation leaves some of what a restricted key needs
      open. Going by it, the key needs PaymentIntents, SetupIntents,
      PaymentMethods, Customers, Charges and Payment Method Domains, each
-     Write (refunds come under Charges, and the last is for Apple Pay and
-     Google Pay), and Events, Disputes, Balance and Webhook Endpoints, each
-     Read. Stripe refuses a request the key may not make, saying which
-     permission it lacks, and BillCycle's log keeps what Stripe said.
+     Write (refunds come under Charges, and the last is for [Apple Pay and
+     Google Pay](#apple-pay-and-google-pay)), and Events, Disputes, Balance
+     and Webhook Endpoints, each Read. Stripe refuses a request the key may
+     not make, saying which permission it lacks, and BillCycle's log keeps
+     what Stripe said.
    - **PayPal:** paste the client ID and secret of a REST app from
      PayPal's developer dashboard, and Check with PayPal. Then add
      `https://billing.example.com/api/v1/webhooks/paypal` to the app, with
@@ -1328,6 +1331,39 @@ still recorded, an hour late.
 A Stripe account that other systems use too sends their events here as
 well, when they are of these kinds. BillCycle finds they are about no
 payment of its own, and keeps them as ignored.
+
+### Apple Pay and Google Pay
+
+A customer who pays by card through Stripe can pay with Apple Pay or
+Google Pay instead of typing one in, on the portal's Pay page and on the
+page an invoice's link opens. Stripe shows each only on a device, and in a
+browser, that has a card in it. Neither is switched on anywhere: they come
+with cards, and a payment made with one is a card payment like any other,
+with the same fee, receipt and refunds. A card saved for autopay is still
+typed in, as the number a phone pays with in the card's place is that
+phone's, and can stop working once it is replaced.
+
+They need three things, and **Settings › Payments** says under Cards
+whether both are on, or what stands in the way:
+
+- **An address on the internet, over HTTPS.** Neither opens on an
+  `http://` page, nor does BillCycle ask Stripe for them at `localhost` or
+  an IP address.
+- **That address registered with Stripe**, which BillCycle does itself
+  once Stripe's keys are saved, and checks again every day. Stripe's
+  Dashboard lists it on its [Payment method
+  domains](https://dashboard.stripe.com/settings/payment_method_domains)
+  page, where one turned off stays off. A restricted key that lacks
+  Payment Method Domains, Write, cannot register it: add it there by hand.
+- **No proxy that turns payments off.** A `Permissions-Policy` with
+  `payment=()` stops both, however BillCycle and Stripe are set; see
+  [Behind a proxy](#behind-a-proxy). BillCycle asks its own public address
+  for the header, and says so if it finds it.
+
+**Check connection** looks at all of it again at once. To try them with
+Stripe's test keys, Google Pay can offer the test cards Google keeps for
+it, and Apple Pay a real card from your own Wallet, which Stripe does not
+charge ([Testing wallets](https://docs.stripe.com/testing/wallets)).
 
 ### PayPal's payment events
 

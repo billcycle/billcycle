@@ -24,7 +24,7 @@ export interface StripeError {
 }
 
 // Appearance is how the card field is drawn (Stripe's Appearance API): Stripe's theme for the colour mode, the
-// variables it is drawn with, and rules for its parts by their class (.Input, .Label, .Error).
+// variables it is drawn with, and rules for its parts by their class (.Input, .Label, .Error, .Tab).
 export interface Appearance {
   theme: "stripe" | "night";
   labels: "above";
@@ -58,10 +58,10 @@ export interface FontSource {
 }
 
 // PaymentElementOptions are the field's own: how it lays out the ways to pay it offers, and the wallets it offers
-// besides the card, none here.
+// besides the card, each where the customer's device has it (auto) or not at all.
 export interface PaymentElementOptions {
   layout: "tabs";
-  wallets: { applePay: "never"; googlePay: "never"; link: "never" };
+  wallets: { applePay: "auto" | "never"; googlePay: "auto" | "never"; link: "never" };
 }
 
 // PaymentElement is the field, drawn into the page where it is mounted.
@@ -72,7 +72,8 @@ export interface PaymentElement {
   on(event: "loaderror", handler: (event: { error: StripeError }) => void): PaymentElement;
 }
 
-// StripeElements is what the field is made from, and what checks the card typed into it (submit).
+// StripeElements is what the field is made from, and what checks the card typed into it, or opens the sheet of the
+// wallet chosen in it (submit).
 export interface StripeElements {
   create(type: "payment", options: PaymentElementOptions): PaymentElement;
   submit(): Promise<{ error?: StripeError }>;
