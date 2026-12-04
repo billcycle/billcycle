@@ -256,7 +256,7 @@ binaries:
         GOOS="${target%/*}"; GOARCH="${target#*/}"; ext=""; [ "$GOOS" = windows ] && ext=".exe"
         name="billcycle-${CI_COMMIT_TAG}-${GOOS}-${GOARCH}"
         mkdir -p "stage/$name"
-        CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags "-s -w -X main.Version=${CI_COMMIT_TAG}" -o "stage/$name/billcycle$ext" .
+        CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags "-s -w -X main.Version=${CI_COMMIT_TAG} -X main.Env=production" -o "stage/$name/billcycle$ext" .
         cp LICENSE NOTICE README.md CHANGELOG.md .env.example .deploy/billcycle.service "stage/$name/"
         cp -R docs .deploy/examples "stage/$name/"
         # At the archive's top, as .deploy would be hidden there, with the links to fit.

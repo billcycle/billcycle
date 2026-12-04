@@ -46,7 +46,7 @@ func newRouter(t *testing.T) *gin.Engine {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d := api.Deps{
-		Config: config.Load(),
+		Config: config.Load(config.Build{}),
 		Log:    log,
 	}
 	gdb := testsupport.OpenDB(t)
@@ -442,7 +442,7 @@ func TestEachListenersRoutes(t *testing.T) {
 	routes := func(part api.Part) map[string]bool {
 		r := gin.New()
 		d := api.Deps{
-			Part: part, Config: config.Load(), Log: log, Metrics: metrics.NewRegistry("test"),
+			Part: part, Config: config.Load(config.Build{}), Log: log, Metrics: metrics.NewRegistry("test"),
 			DevPay: devpay.New(devpay.Options{}, log), DevPayPal: devpaypal.New(devpaypal.Options{}, log),
 		}
 		api.RegisterAPI(r, d)
@@ -485,7 +485,7 @@ func TestTheStandInsRoutesAreMountedWithIt(t *testing.T) {
 	log := testsupport.Logger()
 	r := gin.New()
 	api.RegisterAPI(r, api.Deps{
-		Config: config.Load(), Log: log, DevPay: devpay.New(devpay.Options{}, log),
+		Config: config.Load(config.Build{}), Log: log, DevPay: devpay.New(devpay.Options{}, log),
 		DevPayPal: devpaypal.New(devpaypal.Options{}, log),
 	})
 	found := map[string]bool{}
@@ -552,7 +552,7 @@ func TestHealthReportsADegradedDatabase(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := gin.New()
-			api.RegisterAPI(r, api.Deps{Config: config.Load(), Log: testsupport.Logger(), DB: tc.db})
+			api.RegisterAPI(r, api.Deps{Config: config.Load(config.Build{}), Log: testsupport.Logger(), DB: tc.db})
 
 			rec := do(r, http.MethodGet, "/health", "")
 			if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"status":"degraded"`) ||
@@ -576,7 +576,7 @@ func (lostPool) GetDBConn() (*sql.DB, error) {
 // what the server counts says how busy it is and with what, which is
 // nobody's business but whoever runs it.
 func TestMetricsAreServedBehindTheToken(t *testing.T) {
-	cfg := config.Load()
+	cfg := config.Load(config.Build{})
 	cfg.Server.MetricsToken = "a-scrape-token-of-its-own"
 	r := gin.New()
 	api.RegisterAPI(r, api.Deps{Config: cfg, Log: testsupport.Logger(), Metrics: metrics.NewRegistry("test")})

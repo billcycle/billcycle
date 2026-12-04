@@ -66,8 +66,7 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | `ADMIN_PUBLIC_URL` | *(empty)* | The address staff reach admin at when it has [one of its own](docs/deploying.md#admin-at-an-address-of-its-own), to keep it off the public one |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated addresses or CIDR ranges of the proxies in front, whose `X-Forwarded-For` is believed; empty trusts nobody |
 | `HSTS_ENABLED` | `false` | Send `Strict-Transport-Security` for a year; browsers keep it, so turn it on once https is there to stay |
-| `APP_ENV` | `development` | `development` or `production` |
-| `APP_VERSION` | *(empty)* | Not used: the version is the one built into the binary, which takes its place |
+| `APP_ENV` | `development` | `development` or `production`, in a BillCycle built from the source; a release and the Docker image [always run in production](docs/deploying.md#production-mode), whatever it says |
 | `LOG_LEVEL` | *(empty)* | `debug`, `info`, `warn`, `error`; when set, decides the level instead of Settings › Server |
 | `LOG_FORMAT` | `text` | `text` or `json` |
 | `SERVER_READ_HEADER_TIMEOUT` | `10s` | How long a request's headers may take to arrive |

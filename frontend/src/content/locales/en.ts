@@ -7236,6 +7236,8 @@ export const en = {
     // Under a setting's control: where its value came from.
     source: {
       env: "Set in the server's environment, so it is changed there",
+      // What a release is built with, such as the mode it runs in.
+      built: "Built in, so nothing on the server changes it",
       notSaved: "Not saved yet",
       was: "· was {value}",
       setBy: "Set by {who}, {when}",

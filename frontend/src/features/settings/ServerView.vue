@@ -398,6 +398,8 @@ interface EnvRow {
   help: string;
   value: string;
   variables: string[];
+  // Decided as this BillCycle was built, so that its variable changes nothing.
+  builtIn?: boolean;
 }
 const envRows = computed<EnvRow[]>(() => {
   const r = data.value;
@@ -428,6 +430,7 @@ const envRows = computed<EnvRow[]>(() => {
       help: t("server.appEnvHelp"),
       value: e.app_env,
       variables: ["APP_ENV"],
+      builtIn: e.app_env_built_in,
     },
     { key: "log_format", title: t("server.logFormat"), help: "", value: e.log_format, variables: ["LOG_FORMAT"] },
     {
@@ -611,6 +614,7 @@ const moreEnvRows = computed<EnvRow[]>(() => {
         :title="row.title"
         :help="row.help"
         :env="row.variables"
+        :built-in="row.builtIn"
       >
         <input
           class="form-control"

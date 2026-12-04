@@ -174,8 +174,11 @@ type environmentResponse struct {
 	// while admin is beside the site.
 	AdminAddr string `json:"admin_addr"`
 	AdminURL  string `json:"admin_url"`
-	AppEnv    string `json:"app_env"`
-	LogFormat string `json:"log_format"`
+	// AppEnv is how the server runs, and AppEnvBuiltIn whether it was built to
+	// rather than told to by APP_ENV.
+	AppEnv        string `json:"app_env"`
+	AppEnvBuiltIn bool   `json:"app_env_built_in"`
+	LogFormat     string `json:"log_format"`
 	// DatabaseDriver is sqlite, mysql or postgres, and Database where it is,
 	// without the user or the password.
 	DatabaseDriver string `json:"database_driver"`
@@ -220,7 +223,7 @@ func toResponse(r status.Report) serverResponse {
 		Events: events, FailedEvents: r.FailedEvents, Workers: workers,
 		Environment: environmentResponse{
 			Addr: e.Addr, PublicURL: e.PublicURL, AdminAddr: e.AdminAddr, AdminURL: e.AdminURL,
-			AppEnv: e.AppEnv, LogFormat: e.LogFormat,
+			AppEnv: e.AppEnv, AppEnvBuiltIn: e.AppEnvBuiltIn, LogFormat: e.LogFormat,
 			DatabaseDriver: e.DatabaseDriver, Database: e.Database, SecretKeySet: e.SecretKeySet,
 			TrustedProxies: orEmpty(e.TrustedProxies), MailSender: e.MailSender, BillingProvider: e.BillingProvider,
 		},

@@ -54,7 +54,7 @@ func openDatabase(ctx context.Context) (config.Config, *gorm.DB, func(), error) 
 	if err := initializers.LoadEnv(""); err != nil {
 		return config.Config{}, nil, nil, err
 	}
-	cfg := config.Load()
+	cfg := config.Load(thisBuild())
 	if _, err := cfg.Validate(); err != nil {
 		return config.Config{}, nil, nil, err
 	}

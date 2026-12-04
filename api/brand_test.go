@@ -57,7 +57,7 @@ func TestTheBrandsPicturesAreServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := gin.New()
-	api.RegisterAPI(r, api.Deps{Config: config.Load(), Log: log, Brand: brand.New(kept, brand.Options{}, log)})
+	api.RegisterAPI(r, api.Deps{Config: config.Load(config.Build{}), Log: log, Brand: brand.New(kept, brand.Options{}, log)})
 
 	tests := []struct {
 		name string

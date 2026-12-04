@@ -39,9 +39,11 @@ COPY --from=ui /src/build/spa ./build/spa
 ARG VERSION=dev
 # CGO_ENABLED=0 produces a fully static binary, which is what makes the empty
 # runtime stage possible.
+#
+# main.Env makes production the one mode the image has: no variable changes it.
 RUN CGO_ENABLED=0 GOOS=linux go build \
       -trimpath \
-      -ldflags "-s -w -X main.Version=${VERSION}" \
+      -ldflags "-s -w -X main.Version=${VERSION} -X main.Env=production" \
       -o /out/billcycle .
 
 # ---- assemble the runtime filesystem --------------------------------------
@@ -102,8 +104,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
 # which seals the secrets it saves and must be its own. ADDR binds
 # every interface because a container's own address is not knowable in
 # advance; DB_NAME points at the writable /data volume.
-ENV APP_ENV=production \
-    ADDR=0.0.0.0:8080 \
+ENV ADDR=0.0.0.0:8080 \
     LOG_FORMAT=json \
     HOME=/home/nonroot
 

@@ -352,7 +352,9 @@ export interface ServerReport {
     // Admin's own listener and address, both "" while admin is beside the site.
     admin_addr: string;
     admin_url: string;
+    // How the server runs, and whether it was built to, as a release is, rather than told to by APP_ENV.
     app_env: string;
+    app_env_built_in: boolean;
     log_format: string;
     // sqlite, mysql or postgres, and where it is, without the user or the password.
     database_driver: string;

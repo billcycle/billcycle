@@ -73,6 +73,7 @@ type serverBody struct {
 		AdminAddr       string   `json:"admin_addr"`
 		AdminURL        string   `json:"admin_url"`
 		AppEnv          string   `json:"app_env"`
+		AppEnvBuiltIn   bool     `json:"app_env_built_in"`
 		LogFormat       string   `json:"log_format"`
 		DatabaseDriver  string   `json:"database_driver"`
 		Database        string   `json:"database"`
@@ -89,8 +90,8 @@ type serverBody struct {
 func TestTheServerReport(t *testing.T) {
 	a := newAPIFor(t, config.Config{
 		App: config.AppConfig{
-			Version: "1.0.0", Env: config.EnvProduction, LogFormat: "json", PublicURL: "http://localhost:8080",
-			MailSender: config.MailSMTP, BillingProvider: config.ProviderStripe,
+			Version: "1.0.0", Env: config.EnvProduction, EnvBuiltIn: true, LogFormat: "json",
+			PublicURL: "http://localhost:8080", MailSender: config.MailSMTP, BillingProvider: config.ProviderStripe,
 			SecretKey: []byte("a key of the server's own, kept out of every answer"),
 		},
 		Server: config.ServerConfig{Addr: "0.0.0.0:8080", TrustedProxies: []string{"10.0.4.1"}},
@@ -185,7 +186,7 @@ func TestTheServerReport(t *testing.T) {
 		t.Fatalf("the clean-up: %+v", w)
 	}
 	if e := r.Environment; e.Addr != "0.0.0.0:8080" || e.PublicURL != "http://localhost:8080" || e.AppEnv != "production" ||
-		e.LogFormat != "json" || e.DatabaseDriver != "mysql" || e.Database != "10.0.4.12:3306/billcycle" ||
+		!e.AppEnvBuiltIn || e.LogFormat != "json" || e.DatabaseDriver != "mysql" || e.Database != "10.0.4.12:3306/billcycle" ||
 		!e.SecretKeySet || !slices.Equal(e.TrustedProxies, []string{"10.0.4.1"}) || e.MailSender != "smtp" ||
 		e.BillingProvider != "stripe" {
 		t.Fatalf("environment: %+v", e)

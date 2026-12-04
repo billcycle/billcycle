@@ -54,19 +54,20 @@ Building needs Go 1.27.5, Node 26 with npm, make and git. In a checkout of
 the source:
 
 ```bash
-make build
+make build BUILD_ENV=production
 build/bin/billcycle --version
 ```
 
 `make build` builds the web interface, then the binary that carries it.
 A binary built with `go build` alone starts, and has no interface: its
-`/health` says `"ui": false`.
+`/health` says `"ui": false`. `BUILD_ENV=production` builds it as a
+release is, to run [in production](#production-mode) and in nothing else.
 
 The binary is built for the machine that builds it. For a server of
 another kind, name its system and processor:
 
 ```bash
-GOOS=linux GOARCH=amd64 make build     # or GOARCH=arm64
+GOOS=linux GOARCH=amd64 make build BUILD_ENV=production     # or GOARCH=arm64
 ```
 
 It is one static file, with nothing to install beside it: copy it to the
@@ -94,12 +95,12 @@ certificate authorities' roots, the user it runs as and its licence, and
 nothing else to run, not even a shell. It runs as user and group 65532,
 keeps its data in the volume `/data`, which is also its working
 directory, listens on 8080, and checks itself every 30 seconds with
-`billcycle healthcheck`. It sets these, which `--env-file` or `-e` can
-change:
+`billcycle healthcheck`. It always runs
+[in production](#production-mode), and sets these, which `--env-file` or
+`-e` can change:
 
 | Variable | In the image |
 |---|---|
-| `APP_ENV` | `production` |
 | `ADDR` | `0.0.0.0:8080` |
 | `LOG_FORMAT` | `json` |
 | `DB_DRIVER` | `sqlite` |
@@ -123,7 +124,12 @@ Until the first release, neither exists.
 
 ## Production mode
 
-`APP_ENV=production` is for a server people rely on. With it, BillCycle:
+Production is the mode for a server people rely on. A release, the image,
+and a binary built with `BUILD_ENV=production` are built to run in it, and
+nothing set on the server changes that: an `APP_ENV` that says otherwise is
+ignored, with a warning as BillCycle starts. Any other binary built from
+the source runs for development until `APP_ENV=production` is among its
+settings. In production, BillCycle:
 
 - refuses to start without `SECRET_KEY`, or with the development key
   published in BillCycle's own code;
@@ -160,7 +166,6 @@ and [`.env.example`](../.env.example) says why each exists.
 A server in production, behind a proxy on the same machine, on SQLite:
 
 ```bash
-APP_ENV=production
 PUBLIC_URL=https://billing.example.com
 SECRET_KEY=<what openssl rand -base64 32 printed>
 METRICS_TOKEN=<what openssl rand -hex 32 printed>
