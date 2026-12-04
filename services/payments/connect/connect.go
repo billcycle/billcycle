@@ -14,7 +14,8 @@
 // Package connect connects the payment providers from Settings › Payments:
 // it tries Stripe's keys and PayPal's with them before they are saved, and
 // puts each provider in force with the keys that are saved, or takes it away
-// when they are removed.
+// when they are removed. While Stripe is in force it also sees that Stripe
+// offers Apple Pay and Google Pay at this server's address (Run).
 //
 // The keys are settings rather than environment, so that whoever runs the
 // business connects a provider from admin, with the keys checked as they are
@@ -25,6 +26,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"sync"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/payments/paypal"
@@ -46,6 +49,8 @@ const webhookPath = "/api/v1/webhooks/stripe"
 type Options struct {
 	Stripe stripe.Options
 	PayPal paypal.Options
+	// Site is the client this server's own public address is asked through.
+	Site *http.Client
 }
 
 // Service tries the providers' keys and puts them in force.
@@ -57,14 +62,33 @@ type Service struct {
 	publicURL string
 	opts      Options
 	log       *slog.Logger
+
+	// domain is where Stripe offers Apple Pay and Google Pay ("" where it
+	// cannot), and site asks this server's own address for its headers. nudge
+	// wakes Run when Stripe's keys have changed.
+	domain string
+	site   *http.Client
+	nudge  chan struct{}
+
+	mu sync.Mutex
+	// stripe is Stripe with the keys in force, nil without, and wallets what
+	// was last found with them (Wallets).
+	stripe  *stripe.Provider
+	wallets *Wallets
 }
 
 // New returns the service, which puts Stripe into online and PayPal into
 // paypal. publicURL is the address people reach the server at, which the
 // providers' payment events are sent to.
 func New(online, paypal *provider.Switch, publicURL string, opts Options, log *slog.Logger) *Service {
+	site := opts.Site
+	if site == nil {
+		// The page itself is wanted, not one it sends browsers on to.
+		site = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
 	return &Service{
 		online: online, paypal: paypal, publicURL: publicURL, opts: opts, log: log.With("component", "connect"),
+		domain: walletsDomain(publicURL), site: site, nudge: make(chan struct{}, 1),
 	}
 }
 
@@ -110,8 +134,8 @@ func (s *Service) Try(ctx context.Context, keys settings.Stripe) (stripe.Connect
 	s.log.Warn("Stripe refused what its keys were tried with", "error", err)
 	return stripe.Connection{}, apierr.Validation(
 		"Stripe would not let the secret key do what BillCycle needs. A restricted key needs PaymentIntents, " +
-			"SetupIntents, PaymentMethods, Customers and Charges, each Write, and Events, Disputes, Balance and " +
-			"Webhook Endpoints, each Read.").
+			"SetupIntents, PaymentMethods, Customers, Charges and Payment Method Domains, each Write, and Events, " +
+			"Disputes, Balance and Webhook Endpoints, each Read.").
 		WithDetails(map[string]any{"setting": "stripe_secret_key"})
 }
 
@@ -123,7 +147,7 @@ func (s *Service) Apply(v settings.Values) {
 		return
 	}
 	if !v.Stripe.Connected() {
-		s.online.Set(nil)
+		s.use(nil)
 		return
 	}
 	p, err := stripe.New(s.options(v.Stripe), s.log)
@@ -132,9 +156,26 @@ func (s *Service) Apply(v settings.Values) {
 		// in some other way: payments stay unavailable rather than going
 		// through keys that are wrong.
 		s.log.Error("Stripe's saved keys cannot be used: payments online are unavailable", "error", err)
-		s.online.Set(nil)
+		s.use(nil)
 		return
 	}
-	s.online.Set(p)
+	s.use(p)
 	s.log.Info("payments online through Stripe", "account", v.Stripe.Account)
+}
+
+// use has p take the payments, or nobody when it is nil. What was found of
+// the wallets was the last keys' account's, so Run asks with these.
+func (s *Service) use(p *stripe.Provider) {
+	if p == nil {
+		s.online.Set(nil)
+	} else {
+		s.online.Set(p)
+	}
+	s.mu.Lock()
+	s.stripe, s.wallets = p, nil
+	s.mu.Unlock()
+	select {
+	case s.nudge <- struct{}{}:
+	default:
+	}
 }

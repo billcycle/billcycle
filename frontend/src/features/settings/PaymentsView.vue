@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, useId, type WritableComputedRef } from "vue";
+import { computed, onMounted, reactive, ref, useId, type WritableComputedRef } from "vue";
 import { useI18n } from "vue-i18n";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageToasts } from "@/composables/usePageToasts";
-import type { Setting, Value } from "@/features/settings/api";
+import type { Setting, Value, Wallets } from "@/features/settings/api";
 import AutopayNow from "@/features/settings/components/AutopayNow.vue";
 import PayPalConnection from "@/features/settings/components/PayPalConnection.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
@@ -21,7 +21,8 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 //
 // Stripe's section holds its connection (StripeConnection, which Admins alone change, and saves apart from the rest),
 // what customers may pay with through it, cards and US bank accounts, and the card fee with the words the customer
-// reads beside it. PayPal's holds its connection (PayPalConnection, the same), whether PayPal is offered, whether
+// reads beside it. Apple Pay and Google Pay come with cards, and the line under their switch says whether Stripe offers
+// both where customers pay, or what stands in the way. PayPal's holds its connection (PayPalConnection, the same), whether PayPal is offered, whether
 // customers may save a PayPal account, and PayPal's own fee with its words. Paying online holds part payments, for
 // every provider, and two rows of how BillCycle always works; and Payments recorded by hand the ways Record a payment
 // offers. A fee is one row of three settings, as the drawing has it (whether there is one, its percent and its fixed
@@ -69,6 +70,7 @@ const form = useSettingsForm("payments");
 const { values, settings, refused } = form;
 const ids = {
   cards: useId(),
+  wallets: useId(),
   banks: useId(),
   fee: useId(),
   paypal: useId(),
@@ -96,6 +98,9 @@ const fee = switchOf("card_fee");
 const offerPayPal = switchOf("offer_paypal");
 const paypalFee = switchOf("paypal_fee");
 const part = switchOf("part_payments");
+
+// How Apple Pay and Google Pay stand, as StripeConnection says it; null while nothing is known.
+const wallets = ref<Wallets | null>(null);
 
 // PayPal's connection, as PayPalConnection says it: whether its keys are saved, and whether PayPal lets the business
 // save accounts. Until PayPal has said, saving is not refused.
@@ -267,7 +272,7 @@ async function submit(): Promise<void> {
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
         <SettingsSection :title="t('paymentSettings.stripe')" :sub="t('paymentSettings.stripeSub')">
-          <StripeConnection>
+          <StripeConnection @wallets="(w) => (wallets = w)">
             <SettingRow
               v-slot="c"
               v-bind="cardsRow"
@@ -282,9 +287,13 @@ async function submit(): Promise<void> {
                   class="form-check-input"
                   type="checkbox"
                   role="switch"
-                  :aria-describedby="c.describedby"
+                  :aria-describedby="cards && wallets ? `${c.describedby} ${ids.wallets}` : c.describedby"
                 />
                 <label class="form-check-label" :for="ids.cards">{{ t("paymentSettings.offerCards") }}</label>
+              </div>
+              <div v-if="cards && wallets" :id="ids.wallets" class="small text-body-secondary mt-1">
+                <span class="bc-dot me-1" :class="wallets.problem ? 'warn' : 'ok'" aria-hidden="true"></span>
+                {{ wallets.problem || t("paymentSettings.walletsOn", { domain: wallets.domain }) }}
               </div>
             </SettingRow>
             <SettingRow

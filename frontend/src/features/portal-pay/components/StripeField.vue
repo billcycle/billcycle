@@ -27,8 +27,13 @@ import {
 // its own, and the server makes a payment for the one way its token was made for. A bank account is taken only once
 // the customer has signed in to their bank through Stripe, as the server asks for it (verified at once): one checked by
 // small deposits would wait days for the customer to type their amounts in, which nothing in BillCycle asks them to
-// do, so Stripe leaves typing the account's numbers out. Apple Pay and Google Pay are left out, as they need the
-// business's address registered with Stripe, and Link, which is a way to pay of its own.
+// do, so Stripe leaves typing the account's numbers out.
+//
+// The card's field offers Apple Pay and Google Pay beside it, in tabs of Stripe's own, to a customer whose device and
+// browser have a card in either, once Stripe has this address registered, which the server sees to
+// (services/payments/connect). What either pays with is a card's token like any other, for the same fee. A field that
+// saves a card offers neither: the number a device pays with in a card's place is that device's, and can stop working
+// once it is replaced, which autopay would find out when a payment is due. Link, a way to pay of its own, is left out.
 //
 // A field that saves the card or the account (saving) is opened with nothing to pay, as Payment methods saves one: the
 // token it makes is what the server saves it with, and Stripe's field then says itself that the business may charge
@@ -121,6 +126,18 @@ function appearance(): Appearance {
       ".Input--invalid": { border: `1px solid ${read("--bc-danger")}`, boxShadow: "none" },
       ".Label": { fontSize: "14px", fontWeight: "600" },
       ".Error": { fontSize: "13px" },
+      // The tabs Stripe draws once it offers a wallet beside the card, as the page's own over them (.bc-paytab). The
+      // chosen one's words and icon are given their colour too, as Stripe's night theme has them dark, for a tab filled
+      // with the accent.
+      ".Tab": { border: `1px solid ${read("--bc-border")}`, boxShadow: "none" },
+      ".Tab--selected": {
+        backgroundColor: read("--bc-accent-wash"),
+        border: `1px solid ${read("--bc-accent")}`,
+        boxShadow: `0 0 0 1px ${read("--bc-accent")}`,
+      },
+      ".TabLabel": { fontSize: "13px", fontWeight: "600" },
+      ".TabLabel--selected": { color: read("--bc-accent") },
+      ".TabIcon--selected": { fill: read("--bc-accent") },
     },
   };
 }
@@ -185,10 +202,12 @@ async function open(): Promise<void> {
   }
   elements = loaded.elements(options);
   // Tabs, as the page's own over it are, which Stripe leaves out for a field offering one way: the card's form or the
-  // bank's alone, under the page's tab for it, rather than in a box of its own headed with the way again.
+  // bank's alone, under the page's tab for it, rather than in a box of its own headed with the way again. With a
+  // wallet to offer there is a tab for each, in the order Stripe finds the customer best served by.
+  const wallet = props.method === "card" && !props.saving ? "auto" : "never";
   element = elements.create("payment", {
     layout: "tabs",
-    wallets: { applePay: "never", googlePay: "never", link: "never" },
+    wallets: { applePay: wallet, googlePay: wallet, link: "never" },
   });
   element.on("ready", () => {
     ready.value = true;
@@ -216,7 +235,9 @@ watch(
 
 // token is the confirmation token Stripe makes of the card as typed, or of the account chosen, which the page pays
 // with; or null when there is none to give, and why has been said: by Stripe, in the field, for what is typed wrong or
-// left out, and under the field for anything else.
+// left out, and under the field for anything else. A wallet chosen opens its own sheet as Stripe is asked (submit),
+// showing what is to be paid. A browser lets it open only as the answer to the customer's own press of Pay, so nothing
+// is waited for before asking.
 async function token(): Promise<string | null> {
   said.value = "";
   if (!stripe || !elements || !ready.value) {

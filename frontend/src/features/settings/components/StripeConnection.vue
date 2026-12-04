@@ -10,7 +10,7 @@ import BaseModal from "@/components/BaseModal.vue";
 import BaseSteps from "@/components/BaseSteps.vue";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useStaffLengths } from "@/composables/useStaffLengths";
-import { checkStripe, type Changes, type StripeCheck } from "@/features/settings/api";
+import { checkStripe, type Changes, type StripeCheck, type Wallets } from "@/features/settings/api";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -29,9 +29,12 @@ import { dayAndTime, shortDay } from "@/utils/dates";
 //
 // The page's rows (what customers pay with, and the card fee) go in the slot, between the connection and Check
 // connection, as the drawing has them; they are shown before Stripe is connected too, as they are settings of their own.
+// Under Cards the page says how Apple Pay and Google Pay stand, which it hears from here (wallets): as the server last
+// said, or as Check connection has just found.
 const STEPS = ["keys", "check", "events", "save"] as const;
 const PRESENT = "https://dashboard.stripe.com/test/apikeys";
 
+const emit = defineEmits<{ wallets: [Wallets | null] }>();
 const { t } = useI18n();
 const { recentFor } = useStaffLengths();
 const session = useAdminSessionStore();
@@ -46,6 +49,7 @@ const connected = computed(() => !!settings.value.stripe_secret_key?.set);
 const signed = computed(() => !!settings.value.stripe_webhook_secret?.set);
 const live = computed(() => String(settings.value.stripe_publishable_key?.value ?? "").startsWith("pk_live_"));
 const info = computed(() => form.stripe.value);
+watch(info, (i) => emit("wallets", i?.wallets ?? null));
 
 // A key or an ID with its middle left out, as the drawing shows them: enough to tell one from another. The publishable
 // key keeps a key's length of dots, the account ID a few.
@@ -67,6 +71,9 @@ async function check(changes: Changes): Promise<boolean> {
   checked.value = null;
   try {
     checked.value = await checkStripe(changes);
+    if (checked.value.wallets) {
+      emit("wallets", checked.value.wallets);
+    }
     return true;
   } catch (e) {
     checkError.value = errorMessage(e);

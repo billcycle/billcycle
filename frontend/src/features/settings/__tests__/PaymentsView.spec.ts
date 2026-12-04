@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { Setting, Settings, Value } from "@/features/settings/api";
+import type { Setting, Settings, Value, Wallets } from "@/features/settings/api";
 import PaymentsView from "@/features/settings/PaymentsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -95,7 +95,7 @@ function settings(change: Record<string, Partial<Setting>> = {}, paypal: PayPal 
     health: {},
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
-    stripe: { webhook_url: "", events: [], last_event_at: null },
+    stripe: { webhook_url: "", events: [], last_event_at: null, wallets: null },
     paypal: {
       webhook_url: "",
       events: [],
@@ -202,6 +202,34 @@ async function save(w: VueWrapper): Promise<void> {
 }
 
 describe("Settings › Payments", () => {
+  it("says under Cards whether Apple Pay and Google Pay are on where customers pay, while cards are offered", async () => {
+    const standing = (wallets: Wallets | null): Answers => ({
+      "GET /admin/settings": { ...settings(), stripe: { ...settings().stripe, wallets } },
+    });
+    // What the switch is described by, after its row's own help and source.
+    const said = (w: VueWrapper): HTMLElement | null => {
+      const cards = row(w, "Cards");
+      const ids = cards.get("input[role=switch]").attributes("aria-describedby")!.split(" ");
+      const line = document.getElementById(ids.at(-1)!)!;
+      return line.querySelector(".bc-dot") && !line.classList.contains("src") ? line : null;
+    };
+    let w = await open(standing({ domain: "billing.example.com", problem: "" }));
+    expect(said(w)!.textContent.trim()).toBe("Apple Pay and Google Pay are on for billing.example.com.");
+    expect(said(w)!.querySelector(".bc-dot.ok")).not.toBeNull();
+    await flip(w, "Cards", false);
+    expect(said(w)).toBeNull();
+    expect(row(w, "Cards").text()).not.toContain("billing.example.com");
+    w.unmount();
+
+    w = await open(standing({ domain: "billing.example.com", problem: "Stripe hasn’t turned on Apple Pay." }));
+    expect(said(w)!.textContent.trim()).toBe("Stripe hasn’t turned on Apple Pay.");
+    expect(said(w)!.querySelector(".bc-dot.warn")).not.toBeNull();
+    w.unmount();
+
+    w = await open(standing(null));
+    expect(said(w)).toBeNull();
+  });
+
   it("shows how customers pay as drawn, saying where each value came from", async () => {
     const w = await open();
     expect(w.get(".bc-sub").text()).toBe(

@@ -78,6 +78,7 @@ function settings(state: State, change: Record<string, Partial<Setting>> = {}): 
       webhook_url: HOOK,
       events: EVENTS,
       last_event_at: state === "connected" ? new Date(2026, 11, 10, 11, 40).toISOString() : null,
+      wallets: state === "connected" ? { domain: "billing.example.com", problem: "Apple Pay is off." } : null,
     },
     paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0, ready: false, saving: false, autopay: 0 },
     online: state === "connected",
@@ -90,9 +91,10 @@ function settings(state: State, change: Record<string, Partial<Setting>> = {}): 
     bank_autopay: 0,
   };
 }
-const answered = (problems: string[] = []): StripeCheck => ({
+const answered = (problems: string[] = [], wallets: StripeCheck["wallets"] = null): StripeCheck => ({
   account: { id: "acct_1P7Qx2AbCd7Qx2", name: "Fjord Works LLC", live: false },
   problems,
+  wallets,
 });
 const SAVE = "PATCH /admin/settings/stripe";
 const CHECK = "POST /admin/settings/stripe/checks";
@@ -261,6 +263,23 @@ describe("Stripe's connection", () => {
     expect(w.get(".alert-success").text()).toBe(
       "Stripe answered. Fjord Works LLC, test mode. The payment events are signed and all 2 are on.",
     );
+  });
+
+  it("tells the page how Apple Pay and Google Pay stand, and again once Check connection has looked", async () => {
+    let wallets: StripeCheck["wallets"] = { domain: "billing.example.com", problem: "" };
+    const w = await open("connected", { [CHECK]: () => json(answered([], wallets)) });
+    const told = () => w.emitted("wallets");
+    expect(told()).toEqual([[{ domain: "billing.example.com", problem: "Apple Pay is off." }]]);
+    await button(w, "Check connection").trigger("click");
+    await flushPromises();
+    expect(told()).toHaveLength(2);
+    expect(told()![1]).toEqual([{ domain: "billing.example.com", problem: "" }]);
+
+    // A check that did not look at them leaves what is known.
+    wallets = null;
+    await button(w, "Check connection").trigger("click");
+    await flushPromises();
+    expect(told()).toHaveLength(2);
   });
 
   it("leads from Stripe's last event to Payment events, for a role that may read them", async () => {

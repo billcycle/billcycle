@@ -183,13 +183,25 @@ export interface StripeInfo {
   events: string[];
   // When Stripe's last event came, which says its events reach BillCycle; null before the first.
   last_event_at: string | null;
+  // How Apple Pay and Google Pay stand; null until Stripe has been asked, and where there is nothing to ask it: no keys
+  // in force, or an address that is not on the internet over HTTPS.
+  wallets: Wallets | null;
+}
+
+// Wallets is how Apple Pay and Google Pay stand at the address customers pay at (walletsResponse): the address as Stripe
+// has it, and what stands in the way of either, in words, "" when nothing does.
+export interface Wallets {
+  domain: string;
+  problem: string;
 }
 
 // StripeCheck is what Stripe answered when keys were tried (stripeCheckResponse): the account they belong to, its ID
-// and name "" for a restricted key, which may not read it, and what stands in the way of its payment events, in words.
+// and name "" for a restricted key, which may not read it, and what stands in the way of its payment events, in words;
+// and how Apple Pay and Google Pay stand, looked at again with the keys in force, null for keys that are not saved.
 export interface StripeCheck {
   account: { id: string; name: string; live: boolean };
   problems: string[];
+  wallets: Wallets | null;
 }
 
 // PayPalInfo is what Settings › Payments shows for adding to the app in PayPal (paypalResponse): where PayPal sends its

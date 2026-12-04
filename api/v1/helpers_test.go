@@ -388,6 +388,11 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		},
 		Words: drawer(t), Customers: people, Autopay: pays, Subscriptions: recurs,
 	}, exports.Options{}, log)
+	// Keys saved are put in force, as main has them, and the worker beside
+	// them is never run: Check connection does what it would.
+	connected := connect.New(online, payPal, cfg.App.PublicURL, providers, log)
+	store.OnChange(settings.SectionStripe, connected.Apply)
+	store.OnChange(settings.SectionPayPal, connected.ApplyPayPal)
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
@@ -402,7 +407,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 		Payments:      pays,
 		Portal:        customerSignIn,
 		Search:        search.New(people, bills, pays, recurs, quoted),
-		Connect:       connect.New(online, payPal, cfg.App.PublicURL, providers, log),
+		Connect:       connected,
 		DevPay:        bank,
 		DevPayPal:     pal,
 		Subscriptions: recurs,

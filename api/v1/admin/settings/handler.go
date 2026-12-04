@@ -300,6 +300,25 @@ type stripeResponse struct {
 	// reach BillCycle; null before the first, and after a save when it could
 	// not be read.
 	LastEventAt *time.Time `json:"last_event_at"`
+	// Wallets is how Apple Pay and Google Pay stand at this server's
+	// address; null until Stripe has been asked, and where there is nothing
+	// to ask it.
+	Wallets *walletsResponse `json:"wallets"`
+}
+
+type walletsResponse struct {
+	Domain string `json:"domain"`
+	// Problem is what stands in the way of either, in words for staff; empty
+	// when nothing does.
+	Problem string `json:"problem"`
+}
+
+// newWallets is the response for w, null for none.
+func newWallets(w *connect.Wallets) *walletsResponse {
+	if w == nil {
+		return nil
+	}
+	return &walletsResponse{Domain: w.Domain, Problem: w.Problem}
 }
 
 type stripeCheckResponse struct {
@@ -307,6 +326,9 @@ type stripeCheckResponse struct {
 	// Problems are what stands in the way of Stripe's payment events, in
 	// words for staff; empty when nothing does.
 	Problems []string `json:"problems"`
+	// Wallets is how Apple Pay and Google Pay stand, looked at again; null
+	// for keys that are not saved, as only those in force are asked with.
+	Wallets *walletsResponse `json:"wallets"`
 }
 
 type stripeAccountResponse struct {
@@ -814,7 +836,9 @@ func (h *Handler) values() settingsResponse {
 	currency := h.settings.Current().General.Currency
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)),
-		Stripe:   stripeResponse{WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events()},
+		Stripe: stripeResponse{
+			WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events(), Wallets: newWallets(h.connect.Wallets()),
+		},
 		PayPal: paypalResponse{
 			WebhookURL: h.connect.PayPalWebhookURL(), Events: h.connect.PayPalEvents(),
 			Ready: h.connect.PayPalReady(), Saving: h.payments.SavesPayPal(currency),

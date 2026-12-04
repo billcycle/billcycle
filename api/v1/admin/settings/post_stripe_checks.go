@@ -27,7 +27,9 @@ import (
 // postStripeChecks tries Stripe's keys without saving or using them: those
 // the request sends, over those saved, which is Check with Stripe before a
 // save and Check connection after one. Stripe says whose account they are,
-// and what stands in the way of its payment events.
+// and what stands in the way of its payment events; and, of the keys in
+// force, of Apple Pay and Google Pay, so that what was put right since shows
+// at once.
 //
 // Like Sending mail's test, it does not ask for the password: a saved key
 // goes only to Stripe, which is where a save would send it.
@@ -54,8 +56,13 @@ func (h *Handler) postStripeChecks(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, stripeCheckResponse{
+	out := stripeCheckResponse{
 		Account:  stripeAccountResponse{ID: conn.Account.ID, Name: conn.Account.Name, Live: conn.Account.Live},
 		Problems: orEmpty(conn.Problems),
-	})
+	}
+	if next.Stripe == h.settings.Current().Stripe {
+		h.connect.CheckWallets(c.Request.Context())
+		out.Wallets = newWallets(h.connect.Wallets())
+	}
+	response.OK(c, out)
 }

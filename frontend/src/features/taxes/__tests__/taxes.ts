@@ -200,7 +200,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     health: {},
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
-    stripe: { webhook_url: "", events: [], last_event_at: null },
+    stripe: { webhook_url: "", events: [], last_event_at: null, wallets: null },
     paypal: { webhook_url: "", events: [], last_event_at: null, payments: 0, ready: false, saving: false, autopay: 0 },
     online: false,
     paying: null,

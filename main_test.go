@@ -879,9 +879,10 @@ func freeAddr(t *testing.T) string {
 	return l.Addr().String()
 }
 
-// The site's pages may use Stripe's script, frames and API while Stripe takes
-// the payments, keys saved or not; under the development stand-in nothing
-// beyond this origin. Admin's pages are where api/ui serves them.
+// The site's pages may use Stripe's script, frames and API, and the windows it
+// opens, while Stripe takes the payments, keys saved or not; under the
+// development stand-in nothing beyond this origin. Admin's pages are where
+// api/ui serves them.
 func TestPagesAllowStripeOnlyWhileItTakesThePayments(t *testing.T) {
 	for _, tc := range []struct {
 		provider string
@@ -899,7 +900,8 @@ func TestPagesAllowStripeOnlyWhileItTakesThePayments(t *testing.T) {
 			// Each at an address of its own: the site's pages may use the same
 			// with no admin among them, and every one of admin's only shows
 			// the site's pictures.
-			if site := pages(cfg, api.SiteOnly); site.Admin != "" || !reflect.DeepEqual(site.Site, p.Site) {
+			if site := pages(cfg, api.SiteOnly); site.Admin != "" || !reflect.DeepEqual(site.Site, p.Site) ||
+				site.SiteOpensWindows != p.SiteOpensWindows {
 				t.Errorf("the site alone: %+v", site)
 			}
 			if admin, want := pages(cfg, api.AdminOnly), (middlewares.Pages{
@@ -910,8 +912,10 @@ func TestPagesAllowStripeOnlyWhileItTakesThePayments(t *testing.T) {
 			if fmt.Sprint(p.Site.Script) != fmt.Sprint(tc.script) {
 				t.Errorf("Script = %v, want %v", p.Site.Script, tc.script)
 			}
-			if stripe := tc.script != nil; (len(p.Site.Frame) > 0) != stripe || (len(p.Site.Connect) > 0) != stripe {
-				t.Errorf("Frame = %v, Connect = %v, for %s", p.Site.Frame, p.Site.Connect, tc.provider)
+			if stripe := tc.script != nil; (len(p.Site.Frame) > 0) != stripe || (len(p.Site.Connect) > 0) != stripe ||
+				p.SiteOpensWindows != stripe {
+				t.Errorf("Frame = %v, Connect = %v, SiteOpensWindows = %v, for %s",
+					p.Site.Frame, p.Site.Connect, p.SiteOpensWindows, tc.provider)
 			}
 		})
 	}
