@@ -12,7 +12,7 @@ running: the proxy in front, backups, upgrades and monitoring.
 - [Production mode](#production-mode) and [the settings](#the-settings)
 - [The database](#the-database), and [MariaDB Galera clusters](#mariadb-galera-clusters)
 - [Under systemd](#under-systemd), or [in Docker](#in-docker)
-- [Behind a proxy](#behind-a-proxy): [nginx](#nginx), [Caddy](#caddy), [HAProxy](#haproxy)
+- [Behind a proxy](#behind-a-proxy): [nginx](#nginx), [Apache](#apache), [Caddy](#caddy), [HAProxy](#haproxy), [Traefik](#traefik)
 - [The first start](#the-first-start), and [what to set first](#what-to-set-first)
 - [Directory sign-in](#directory-sign-in), for staff with Active Directory or another LDAP directory
 - [Two-step sign-in](#two-step-sign-in), for a code from an app on each person's phone after the password
@@ -719,24 +719,36 @@ request to BillCycle with:
   `PUBLIC_URL`, and never from the request, so nothing goes wrong without
   it.
 
+**[examples/](../.deploy/examples/README.md) has the whole configuration**
+of nginx, Apache, Caddy, HAProxy and Traefik. It is in `.deploy/` in the
+source, and at the top of each release archive. Take your proxy's, change
+what its first lines say, and check and load it as they say. This chapter
+is why each is as it is, and what can be added to it.
+
 **Uploads.** The largest is an import file under Settings › Import &
 export: up to 64 MiB, and the form it comes in adds a little. BillCycle
 refuses a larger one itself, saying so. It gives a file to import 10
 minutes to arrive, and answers it however long it took. The proxy needs
-only to let an upload take that long, which each set up below does: its
-timeouts count a pause in an upload, not the whole of it.
+only to let an upload take that long, which each of the examples does. The
+timeouts of nginx, Apache, Caddy and HAProxy count a pause in an upload,
+not the whole of it. Traefik's counts the whole, so it is set longer.
 
 **Downloads.** BillCycle writes any other answer within
 `SERVER_WRITE_TIMEOUT` of the end of the request's headers, a zip of many
-invoices' PDFs included. The proxy's own timeouts, below, are longer, so
-that BillCycle's is the one that applies, and the one to raise.
+invoices' PDFs included. The timeouts in the examples are longer, so that
+BillCycle's is the one that applies, and the one to raise.
+
+**Compression.** BillCycle sends its pages, scripts and styles as they
+are, and leaves it to the proxy to compress them: a first visit then
+fetches a quarter as much. The examples compress those and nothing else,
+as the API's answers are small, and a PDF is compressed already.
 
 **Paths are matched as BillCycle reads them.** BillCycle decodes a path
 before it routes it: `/%6Detrics` is `/metrics` to it, and `/%61dmin/` is
 `/admin/`. A rule at the proxy that refuses a path must match it decoded
 too, or anybody gets past it by writing a letter as `%` and its code.
-nginx and Caddy match the path decoded; HAProxy's rules below decode it
-themselves.
+nginx, Apache, Caddy and Traefik match the path decoded; HAProxy's rules
+decode it themselves.
 
 **BillCycle's own headers reach the browser as it sent them.** It gives
 each page the security headers that page needs, `Content-Security-Policy`,
@@ -763,68 +775,17 @@ the rule lets in, as each section below shows for a Prometheus at
 address as the portal, unless it has
 [an address of its own](#admin-at-an-address-of-its-own). To keep it to
 your own network where it is, refuse those two paths at the proxy to
-everybody else, as each section below shows for a network of
-10.0.0.0/24; staff then reach admin, and the links in staff's own emails,
-from there alone. That also keeps the setup page, open for 30 minutes
-while BillCycle has no account, from everybody else.
+everybody else, as the examples do for a network of 10.0.0.0/24; staff
+then reach admin, and the links in staff's own emails, from there alone.
+That also keeps the setup page, open for 30 minutes while BillCycle has
+no account, from everybody else.
 
 ### nginx
 
-Written for nginx 1.30, the stable line; `http2 on` needs 1.25.1 or later.
-
-```nginx
-server {
-    listen 80;
-    listen [::]:80;
-    server_name billing.example.com;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    http2 on;
-    server_name billing.example.com;
-
-    ssl_certificate     /etc/ssl/billing.example.com/fullchain.pem;
-    ssl_certificate_key /etc/ssl/billing.example.com/privkey.pem;
-
-    # An import file is up to 64 MiB, and its form adds a little. nginx
-    # takes the whole of it before passing it on.
-    client_max_body_size 65m;
-
-    # Here rather than in each location, which takes them from here only
-    # while it sets none of its own.
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    # Longer than SERVER_WRITE_TIMEOUT, so that BillCycle's applies.
-    proxy_read_timeout 90s;
-    proxy_send_timeout 90s;
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-    }
-
-    location = /metrics {
-        deny all;
-    }
-
-    # Admin from your own network alone. Leave these two out to let staff
-    # in from anywhere.
-    location /admin {
-        allow 10.0.0.0/24;
-        deny all;
-        proxy_pass http://127.0.0.1:8080;
-    }
-
-    location /api/v1/admin {
-        allow 10.0.0.0/24;
-        deny all;
-        proxy_pass http://127.0.0.1:8080;
-    }
-}
-```
+[examples/proxy/nginx/billcycle.conf](../.deploy/examples/proxy/nginx/billcycle.conf)
+goes in `/etc/nginx/conf.d/`. It is written for nginx 1.30, the stable
+line, and says what to write instead for one before 1.25.1, as Ubuntu
+24.04 has.
 
 - nginx matches a `location` against the path decoded, with `.` and `..`
   resolved and repeated slashes made one, so `/%6Detrics` meets
@@ -839,7 +800,7 @@ server {
 - `client_max_body_size` is 1 MiB unless set, too small for an import
   file. (`m` is MiB to nginx.)
 - For a Prometheus at 10.0.0.7, this takes the place of
-  `location = /metrics` above, and lets it in alone:
+  `location = /metrics`, and lets it in alone:
 
   ```nginx
   location = /metrics {
@@ -849,30 +810,30 @@ server {
   }
   ```
 
-`nginx -t` checks the file before `nginx -s reload` loads it.
+### Apache
+
+[examples/proxy/apache/billcycle.conf](../.deploy/examples/proxy/apache/billcycle.conf)
+goes in `/etc/apache2/sites-available/` on Debian and Ubuntu, and in
+`/etc/httpd/conf.d/` on Fedora and Red Hat. It is written for Apache 2.4,
+and names the modules it needs.
+
+- Apache matches a `Location` against the path decoded, with `.` and `..`
+  resolved and repeated slashes made one, as nginx does.
+- `ProxyPreserveHost On` passes the host the browser asked for; Apache
+  sends `127.0.0.1:8080` otherwise.
+- Apache adds the client's address to the end of whatever
+  `X-Forwarded-For` the client sent, without being told to.
+- It puts no limit on the size of what it passes on, and gives a slow
+  upload longer for as long as 500 bytes a second arrive, so nothing has
+  to be set for an import file.
+- For a Prometheus at 10.0.0.7, `Require ip 10.0.0.7` takes the place of
+  `Require all denied`.
 
 ### Caddy
 
-Written for Caddy 2.11. Caddy gets the certificate, renews it, and sends
-http on to https itself.
-
-```caddy
-billing.example.com {
-	respond /metrics 403
-
-	# Admin from your own network alone. Leave these out to let staff in
-	# from anywhere.
-	@outsiders {
-		path /admin /admin/* /api/v1/admin /api/v1/admin/*
-		not remote_ip 10.0.0.0/24
-	}
-	respond @outsiders 403
-
-	reverse_proxy 127.0.0.1:8080 {
-		health_uri /health
-	}
-}
-```
+[examples/proxy/caddy/Caddyfile](../.deploy/examples/proxy/caddy/Caddyfile) goes
+in `/etc/caddy/`. It is written for Caddy 2.11. Caddy gets the
+certificate, renews it, and sends http on to https itself.
 
 - Caddy matches `path` against the path decoded, so `/%6Detrics` meets
   `/metrics`, and without regard to case.
@@ -880,8 +841,9 @@ billing.example.com {
   and `X-Forwarded-Proto` itself, ignoring any the client sent.
 - It sets no limit on a request's size, and no timeout on BillCycle's
   answer: BillCycle's own apply.
-- `health_uri` asks `/health` every 30 seconds, and stops sending requests
-  while it does not answer 200.
+- `lb_try_duration` keeps a request waiting up to 5 seconds for BillCycle
+  to be there, so that nobody sees a restart. It answers 502 at once
+  otherwise.
 - For a Prometheus at 10.0.0.7, these take the place of
   `respond /metrics 403`, and refuse `/metrics` to everybody else:
 
@@ -893,11 +855,12 @@ billing.example.com {
   respond @metrics 403
   ```
 
-`caddy validate --config /etc/caddy/Caddyfile` checks the file.
-
 ### HAProxy
 
-Written for HAProxy 3.2, a long-term support release.
+[examples/proxy/haproxy/haproxy.cfg](../.deploy/examples/proxy/haproxy/haproxy.cfg)
+is written for HAProxy 3.4, a long-term support release, and works from
+2.8 on. The whole of it goes in `/etc/haproxy/` on a server whose HAProxy
+serves nothing else.
 
 An HAProxy that already serves other sites keeps its frontends, its
 certificates and its defaults. BillCycle adds three things: its
@@ -918,27 +881,8 @@ where that is another:
 ```
 
 `host_only` drops a port from the host before it is compared, and `-i`
-compares it without regard to case.
-
-The backend:
-
-```haproxy
-backend billcycle
-    mode http
-    timeout connect 5s
-    timeout server 90s
-    http-request redirect scheme https code 301 unless { ssl_fc }
-    http-request deny if { path,url_dec -m beg /metrics }
-    # Admin from your own network alone: leave this out to let staff in
-    # from anywhere.
-    http-request deny if { path,url_dec -m beg /admin /api/v1/admin } !{ src 10.0.0.0/24 }
-    http-request set-header X-Forwarded-For %[src]
-    http-request set-header X-Forwarded-Proto https
-    option httpchk
-    http-check send meth GET uri /health ver HTTP/1.1 hdr Host billing.example.com
-    http-check expect status 200
-    server billcycle1 127.0.0.1:8080 check
-```
+compares it without regard to case. The backend is the example's `backend
+billcycle`, as it is.
 
 Every site's requests reach HAProxy on the same ports, so it is the
 frontend already listening there that tells BillCycle's apart, by their
@@ -956,29 +900,39 @@ host: BillCycle needs no frontend of its own on those ports, and no
 - `timeout server` counts time with nothing sent, so a slow download that
   keeps moving is never cut, and is longer than `SERVER_WRITE_TIMEOUT`, so
   that BillCycle's applies. The frontend's `timeout client` counts a pause
-  in an upload in the same way.
+  in an upload in the same way. `timeout http-request` bounds the
+  request's headers, not its body.
 - The health check asks `GET /health` every 2 seconds. After three
   answers that are not 200, HAProxy takes BillCycle out, and sends it
-  nothing until it answers 200 twice.
+  nothing until it answers 200 twice. A restart is over before that, and
+  HAProxy tries what comes during it again, for about 3 seconds.
 - For a Prometheus at 10.0.0.7, the `/metrics` rule spares it:
   `http-request deny if { path,url_dec -m beg /metrics } !{ src 10.0.0.7 }`.
 
-On a server whose HAProxy serves nothing else, BillCycle can have the
-frontend to itself, with the backend above:
+### Traefik
 
-```haproxy
-frontend billing
-    mode http
-    bind :80
-    bind :443 ssl crt /etc/haproxy/certs/billing.example.com.pem alpn h2,http/1.1
-    timeout client 1m
-    timeout http-request 10s
-    timeout http-keep-alive 10s
-    default_backend billcycle
-```
+[examples/proxy/traefik/compose.yml](../.deploy/examples/proxy/traefik/compose.yml)
+runs Traefik and BillCycle in Docker, on SQLite. It is written for Traefik
+3.8. Traefik gets the certificate, renews it, and sends http on to https
+itself. A Traefik that already serves other containers takes the labels
+alone, with the names of its own entry point and certificate resolver.
 
-`timeout http-request` bounds the request's headers, not its body.
-`haproxy -c -f /etc/haproxy/haproxy.cfg` checks the file.
+- Traefik gives a whole request 60 seconds to arrive, its body included,
+  and cuts what takes longer. `readtimeout` makes it 11 minutes, for the
+  10 that BillCycle gives a file to import. It belongs to the entry
+  point, so a Traefik that runs already needs it there.
+- It matches `PathPrefix` against the path decoded, and where two rules
+  match it takes the longer, so the ones for `/metrics` and admin come
+  before the one for the host alone.
+- It passes the host unchanged, and puts the client's address in
+  `X-Forwarded-For` in place of whatever the client sent.
+- `ipallowlist` looks at the address the connection came from.
+- BillCycle publishes no port: only Traefik reaches it. `TRUSTED_PROXIES`
+  is the range Docker gives its networks addresses from.
+- Traefik learns from Docker that BillCycle's container is gone, as it is
+  for a moment in an upgrade, and answers 404 or 502 until it is back.
+- For a Prometheus at 10.0.0.7, `10.0.0.7/32` takes the place of
+  `127.0.0.1/32`.
 
 ### Admin at an address of its own
 
@@ -993,11 +947,11 @@ ADMIN_PUBLIC_URL=https://admin.example.com
 Set both, or BillCycle does not start. Then:
 
 - **The public address has no admin.** `/admin/` there is a page that is
-  not found, and `/api/v1/admin/` is not there to be asked, so the rules
-  above that refuse the two are no longer needed. The other listener has
-  admin at its root, `https://admin.example.com/`, with admin's API and
-  `/health`, and nothing of the portal's, the document links' or the
-  webhooks'. `/metrics` stays on the first.
+  not found, and `/api/v1/admin/` is not there to be asked, so the
+  proxy's rules that refuse the two are no longer needed. The other
+  listener has admin at its root, `https://admin.example.com/`, with
+  admin's API and `/health`, and nothing of the portal's, the document
+  links' or the webhooks'. `/metrics` stays on the first.
 - **What leads staff to admin leads there**: the links in their own
   emails, the setup page's address in the log and the one `billcycle
   setup` prints. Bookmarks under `/admin/` have to be made again, and
@@ -1011,75 +965,11 @@ Set both, or BillCycle does not start. Then:
 In Docker the listener is inside the container: `ADMIN_ADDR=0.0.0.0:8081`,
 published beside the other with `-p 127.0.0.1:8081:8081`.
 
-In nginx, a server of its own, and the public one without its two
-`location` blocks for admin:
-
-```nginx
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    http2 on;
-    server_name admin.example.com;
-
-    ssl_certificate     /etc/ssl/admin.example.com/fullchain.pem;
-    ssl_certificate_key /etc/ssl/admin.example.com/privkey.pem;
-
-    # Your own network alone.
-    allow 10.0.0.0/24;
-    deny all;
-
-    client_max_body_size 65m;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_read_timeout 90s;
-    proxy_send_timeout 90s;
-
-    location / {
-        proxy_pass http://127.0.0.1:8081;
-    }
-}
-```
-
-In Caddy, a site of its own, and the public one without `@outsiders`.
-Caddy asks for its certificate over the internet: for a name that is not
-reached from there, use a DNS challenge, or name a certificate of your
-own with `tls`.
-
-```caddy
-admin.example.com {
-	@outsiders not remote_ip 10.0.0.0/24
-	respond @outsiders 403
-
-	reverse_proxy 127.0.0.1:8081 {
-		health_uri /health
-	}
-}
-```
-
-In HAProxy, admin's certificate beside the others, a second line in each
-frontend, and a second backend; the public one no longer needs its rule on
-`/admin`:
-
-```haproxy
-    use_backend billcycle_admin if { req.hdr(host),host_only -i admin.example.com }
-```
-
-```haproxy
-backend billcycle_admin
-    mode http
-    timeout connect 5s
-    timeout server 90s
-    http-request redirect scheme https code 301 unless { ssl_fc }
-    # Your own network alone.
-    http-request deny unless { src 10.0.0.0/24 }
-    http-request set-header X-Forwarded-For %[src]
-    http-request set-header X-Forwarded-Proto https
-    option httpchk
-    http-check send meth GET uri /health ver HTTP/1.1 hdr Host admin.example.com
-    http-check expect status 200
-    server billcycle1 127.0.0.1:8081 check
-```
+In the proxy, each example ends with the lines for it, commented out, and
+says which others go. The name needs a certificate beside the public
+one's. Caddy and Traefik ask for theirs over the internet: for a name that
+is not reached from there, use a DNS challenge, or give them a certificate
+of your own.
 
 ## The first start
 

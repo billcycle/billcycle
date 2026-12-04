@@ -1,0 +1,112 @@
+# BillCycle behind Traefik, both in Docker.
+#
+# Traefik gets the certificate, renews it and sends http on to https by itself.
+# Change these:
+#
+#   billing.example.com    your address, in PUBLIC_URL and in the three rules
+#   you@example.com        who Let's Encrypt has for the certificate
+#   10.0.0.0/24            the network staff sign in to admin from; or take out
+#                          the six labels under "Admin", to let staff in from
+#                          anywhere
+#
+# and put SECRET_KEY in a .env beside this file: what `openssl rand -base64 32`
+# printed once, with a copy kept off this machine, apart from your backups.
+# `docker compose config -q` checks this file, and `docker compose up -d`
+# starts both.
+#
+# A Traefik that runs already needs no other: take the service `app` alone, with
+# the names of that Traefik's entry point and certificate resolver in its
+# labels, and on a network they share. Give the entry point the read timeout
+# below.
+#
+# Written for Traefik 3.8. docs/deploying.md says what each part is for, under
+# "Behind a proxy".
+
+name: billcycle
+
+services:
+  traefik:
+    image: traefik:v3.8
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      # Traefik gives a whole request 60 seconds to arrive unless told
+      # otherwise, and BillCycle gives a file to import 10 minutes.
+      - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=11m
+      - --certificatesresolvers.letsencrypt.acme.email=you@example.com
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - letsencrypt:/letsencrypt
+      # Where Traefik reads BillCycle's labels. Whoever got hold of Traefik
+      # would have Docker with it, so give it no more than this.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  # Its port is published to nobody: Traefik alone reaches it, on the network
+  # Compose makes for the two.
+  app:
+    image: billcycle/billcycle:latest
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      PUBLIC_URL: https://billing.example.com
+      SECRET_KEY: ${SECRET_KEY:?put it in .env, as this file says}
+      # Traefik's address, for BillCycle to believe the one it passes on for
+      # each visitor: Docker gives its networks theirs from this range.
+      TRUSTED_PROXIES: 172.16.0.0/12
+      # For admin at an address of its own, with the last labels below.
+      #ADMIN_ADDR: 0.0.0.0:8081
+      #ADMIN_PUBLIC_URL: https://admin.example.com
+    volumes:
+      - app-data:/data
+    labels:
+      traefik.enable: "true"
+      traefik.http.services.billcycle.loadbalancer.server.port: "8080"
+
+      traefik.http.routers.billcycle.rule: Host(`billing.example.com`)
+      traefik.http.routers.billcycle.service: billcycle
+      traefik.http.routers.billcycle.entrypoints: websecure
+      traefik.http.routers.billcycle.tls.certresolver: letsencrypt
+      traefik.http.routers.billcycle.middlewares: billcycle-compress
+
+      # BillCycle sends its scripts and styles as they are. Compressed, a
+      # first visit fetches a quarter as much.
+      traefik.http.middlewares.billcycle-compress.compress.includedcontenttypes: text/css,text/html,text/javascript
+
+      # For your own monitoring, which reads it from BillCycle directly.
+      traefik.http.routers.billcycle-metrics.rule: Host(`billing.example.com`) && PathPrefix(`/metrics`)
+      traefik.http.routers.billcycle-metrics.service: billcycle
+      traefik.http.routers.billcycle-metrics.entrypoints: websecure
+      traefik.http.routers.billcycle-metrics.tls.certresolver: letsencrypt
+      traefik.http.routers.billcycle-metrics.middlewares: billcycle-nobody
+      traefik.http.middlewares.billcycle-nobody.ipallowlist.sourcerange: 127.0.0.1/32
+
+      # Admin, from your own network alone.
+      traefik.http.routers.billcycle-admin.rule: Host(`billing.example.com`) && (PathPrefix(`/admin`) || PathPrefix(`/api/v1/admin`))
+      traefik.http.routers.billcycle-admin.service: billcycle
+      traefik.http.routers.billcycle-admin.entrypoints: websecure
+      traefik.http.routers.billcycle-admin.tls.certresolver: letsencrypt
+      traefik.http.routers.billcycle-admin.middlewares: billcycle-staff,billcycle-compress
+      traefik.http.middlewares.billcycle-staff.ipallowlist.sourcerange: 10.0.0.0/24
+
+      # Admin at an address of its own: take the # off these and off the two
+      # settings above, and take out the six under "Admin".
+      #traefik.http.services.billcycle-own.loadbalancer.server.port: "8081"
+      #traefik.http.routers.billcycle-own.rule: Host(`admin.example.com`)
+      #traefik.http.routers.billcycle-own.service: billcycle-own
+      #traefik.http.routers.billcycle-own.entrypoints: websecure
+      #traefik.http.routers.billcycle-own.tls.certresolver: letsencrypt
+      #traefik.http.routers.billcycle-own.middlewares: billcycle-staff,billcycle-compress
+      #traefik.http.middlewares.billcycle-staff.ipallowlist.sourcerange: 10.0.0.0/24
+
+volumes:
+  letsencrypt:
+  app-data:
