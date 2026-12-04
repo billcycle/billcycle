@@ -1,30 +1,38 @@
-<p align="center">
+<div align="center">
+
+<p>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/readme-banner-dark.svg">
-    <img alt="BillCycle: From quote to paid, every cycle." src=".github/readme-banner-light.svg" width="720">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/billcycle/billcycle/develop/.github/readme-banner-dark.svg">
+    <img alt="BillCycle" src="https://raw.githubusercontent.com/billcycle/billcycle/develop/.github/readme-banner-light.svg" width="356">
   </picture>
 </p>
 
-# BillCycle
+[![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/billcycle/billcycle/test.yml?style=for-the-badge&color=22C55E)](https://github.com/billcycle/billcycle/actions/workflows/test.yml)
+[![GitHub Release](https://img.shields.io/github/v/release/billcycle/billcycle?style=for-the-badge&color=22C55E)](https://github.com/billcycle/billcycle/releases/latest)
+[![Docker Pulls](https://img.shields.io/docker/pulls/billcycle/billcycle?style=for-the-badge&color=1D63ED)](https://hub.docker.com/r/billcycle/billcycle)
+[![Docker Image Size](https://img.shields.io/docker/image-size/billcycle/billcycle/latest?style=for-the-badge&color=1D63ED)](https://hub.docker.com/r/billcycle/billcycle)
+[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/billcycle/billcycle?style=for-the-badge&label=OpenSSF)](https://scorecard.dev/viewer/?uri=github.com/billcycle/billcycle)
+[![License](https://img.shields.io/badge/license-Apache%202-g?style=for-the-badge&color=8B5CF6)](LICENSE)
 
 Billing from quote to paid: invoices, payments, subscriptions and a portal for your customers.
 
-[![Test](https://github.com/billcycle/billcycle/actions/workflows/test.yml/badge.svg?branch=develop)](https://github.com/billcycle/billcycle/actions/workflows/test.yml)
-[![Docker Pulls](https://img.shields.io/docker/pulls/billcycle/billcycle)](https://hub.docker.com/r/billcycle/billcycle)
+</div>
 
-One static binary with the web interface compiled in.
-It runs on SQLite with no configuration, or on PostgreSQL, MySQL or MariaDB.
+---
+
+> [!WARNING]
+> Early development. Nothing is released yet.
+
+One static binary with the web interface compiled in. It runs on SQLite with no
+configuration, or on PostgreSQL, MySQL or MariaDB.
 
 ## Install
 
 [docs/deploying.md](docs/deploying.md) is the guide to running BillCycle
 in production: building it, running it under systemd or in Docker, the
 database, a proxy in front, the first start, moving in from another
-system, backups, upgrades and monitoring.
-
-No release has been published yet, so for now BillCycle is built from its
-source, as the guide says. Once releases start, each is published as
-below.
+system, backups, upgrades and monitoring. Until the first release it is
+built from its source, as the guide says; from then on, as below.
 
 ### Docker
 
