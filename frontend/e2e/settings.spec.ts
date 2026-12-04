@@ -74,6 +74,23 @@ test("an Admin changes a detail of the business, and it stays changed", async ({
   await expect(row(page, mine.row).getByRole("textbox")).toHaveValue(mine.value);
 });
 
+test("a setting's control stays near its words in a wide window, and leaves them room in a narrow one", async ({
+  page,
+}) => {
+  await page.goto("/admin/settings/general");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  const setting = row(page, "Legal name");
+  const words = setting.getByText("Printed on documents, above the address.");
+  await expect(words).toBeVisible();
+  for (const width of [2560, 1920, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    const from = (await words.boundingBox())!;
+    const to = (await setting.getByRole("textbox").boundingBox())!;
+    expect(to.x - from.x, `from the words to the control, ${width} wide`).toBeLessThan(480);
+    expect(from.width, `room for the words, ${width} wide`).toBeGreaterThan(240);
+  }
+});
+
 test("a new time zone is saved once the Admin has read what moves with it", async ({ page }) => {
   const mine = own();
   ownServer = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);

@@ -9,7 +9,8 @@ import { getSettings, type Health } from "@/features/settings/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // A settings section, beside the settings' own sections: the page's head says Settings, the sections are listed down the
-// side (across the top, below 992px), and the section's own head and body are beside them.
+// side (across the top, below 1200px), and the section's own head and body are beside them, no wider than its options
+// read well at, but for an editor, which takes all the room there is (wide).
 //
 // Every section the drawing has is listed, in its groups: Business, Billing, Customers and System. Each needs only
 // settings.read, which the page itself needs, but Import & export, which only those who may change the server's
@@ -21,10 +22,10 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // the directory is on, warns while a backup server answers in the first one's place and fails while none does; and
 // Server takes the worst of these and its workers. A page that reads the settings itself passes what it read, and
 // keeps it current as it saves; on any other the side nav reads it, and says nothing of it if it cannot.
-const props = withDefaults(defineProps<{ title: string; sub?: string; health?: Record<string, Health> | null }>(), {
-  sub: "",
-  health: undefined,
-});
+const props = withDefaults(
+  defineProps<{ title: string; sub?: string; health?: Record<string, Health> | null; wide?: boolean }>(),
+  { sub: "", health: undefined, wide: false },
+);
 const { t } = useI18n();
 
 const own = ref<Record<string, Health> | null>(null);
@@ -137,7 +138,7 @@ const session = useAdminSessionStore();
         </a>
       </RouterLink>
     </nav>
-    <div class="min-w-0">
+    <div class="bc-side-main" :class="{ wide }">
       <PageHead section :title="title" :sub="sub">
         <template v-if="$slots.sub" #sub><slot name="sub" /></template>
         <template v-if="$slots.actions" #actions><slot name="actions" /></template>

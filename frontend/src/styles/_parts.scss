@@ -491,6 +491,15 @@
   gap: 28px;
   align-items: start;
 }
+// The section itself is no wider than its options read well at: on a wide screen a control stays near the words that say
+// what it does, rather than at the far side of the window. A section that is an editor takes all the room there is.
+.bc-side-main {
+  min-width: 0;
+  max-width: 62rem;
+}
+.bc-side-main.wide {
+  max-width: none;
+}
 .bc-sidenav {
   display: grid;
   gap: 1px;
@@ -549,7 +558,8 @@
 .bc-dot.danger {
   --bc-tone: var(--bc-danger);
 }
-@include media-breakpoint-down(lg) {
+// Below 1200px the sections go across the top: beside the rail there is no room for them and for a setting's two columns.
+@include media-breakpoint-down(xl) {
   .bc-side {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
@@ -587,7 +597,7 @@
 // ---- a setting: what it is beside its control, and under the control where its value came from
 .bc-set {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   gap: 10px 32px;
   padding: 18px 20px;
   border-top: 1px solid var(--bs-border-color);
