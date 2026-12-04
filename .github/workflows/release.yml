@@ -103,7 +103,12 @@ jobs:
               -o "${stage}/billcycle${ext}" .
 
             cp LICENSE NOTICE README.md CHANGELOG.md .env.example .deploy/billcycle.service "$stage/"
-            cp -R docs "$stage/"
+            cp -R docs .deploy/examples "$stage/"
+            # .deploy would be hidden from whoever unpacks the archive, so the
+            # examples are at its top, and the links between them and the
+            # guides are made to fit.
+            sed -i 's|\.deploy/examples/|examples/|g; s|\.\./\.\./docs/|../docs/|g' \
+              "$stage/README.md" "$stage/docs/deploying.md" "$stage/examples/README.md"
 
             if [ "$GOOS" = windows ]; then
               (cd stage && zip -qr "../dist/${name}.zip" "$name")

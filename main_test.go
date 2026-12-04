@@ -29,6 +29,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +48,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/imports"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/paypal"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -83,6 +85,64 @@ func TestPortsArePublishedToTheirOwnMachineAlone(t *testing.T) {
 		if found == 0 {
 			t.Errorf("%s publishes no port that this test finds", file)
 		}
+	}
+}
+
+// The proxies in .deploy/examples/ repeat what BillCycle does on its side:
+// where it listens, the largest file it takes, and how long it takes over an
+// answer.
+// Whoever changes one of those here finds the example that has to follow. Nor
+// does any of them write a header on an answer, which the browser would get in
+// place of the one BillCycle gave that page.
+func TestTheProxyExamplesFitBillCycle(t *testing.T) {
+	t.Setenv("ADDR", "")
+	t.Setenv("SERVER_WRITE_TIMEOUT", "")
+	server := config.Load().Server
+	_, port, err := net.SplitHostPort(server.Addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, upload := int(server.WriteTimeout.Seconds()), imports.UploadLimit>>20
+	writes := regexp.MustCompile(`add_header|\bHeader (always )?(set|add)|header_down|http-(after-)?response|customresponseheaders`)
+
+	for _, ex := range []struct {
+		file     string
+		upstream string
+		// What a number in the file has to be more than, by the setting that
+		// the number follows.
+		more map[string]int
+	}{
+		{"nginx/billcycle.conf", "proxy_pass http://" + server.Addr + ";",
+			map[string]int{"client_max_body_size ": upload, "proxy_read_timeout ": answer, "proxy_send_timeout ": answer}},
+		{"apache/billcycle.conf", "ProxyPass / http://" + server.Addr + "/ ", map[string]int{"timeout=": answer}},
+		{"caddy/Caddyfile", "reverse_proxy " + server.Addr + " {", nil},
+		{"haproxy/haproxy.cfg", "server billcycle1 " + server.Addr + " check", map[string]int{"    # Longer than SERVER_WRITE_TIMEOUT, so that BillCycle's applies.\n    timeout server ": answer}},
+		{"traefik/compose.yml", `loadbalancer.server.port: "` + port + `"`, nil},
+	} {
+		t.Run(ex.file, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join(".deploy", "examples", "proxy", filepath.FromSlash(ex.file)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			if !strings.Contains(text, ex.upstream) {
+				t.Errorf("does not say %q", ex.upstream)
+			}
+			if m := writes.FindString(text); m != "" {
+				t.Errorf("writes a header on what BillCycle answers: %s", m)
+			}
+			for setting, least := range ex.more {
+				found := regexp.MustCompile(regexp.QuoteMeta(setting)+`(\d+)`).FindAllStringSubmatch(text, -1)
+				if len(found) == 0 {
+					t.Errorf("does not say %q", setting)
+				}
+				for _, m := range found {
+					if n, _ := strconv.Atoi(m[1]); n <= least {
+						t.Errorf("%s%d is no more than BillCycle's own %d", setting, n, least)
+					}
+				}
+			}
+		})
 	}
 }
 
