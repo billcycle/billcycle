@@ -159,9 +159,9 @@ log goes to standard output, where systemd's journal and Docker keep it.
 What the server needs before it can read its database comes from the
 environment, or from a `.env` file in its working directory; a variable
 set in the environment wins over the file. Everything else is set in
-admin, under Settings, and kept in the database. The README's
-[configuration table](../README.md#configuration) lists every variable,
-and [`.env.example`](../.env.example) says why each exists.
+admin, under Settings, and kept in the database.
+[`.env.example`](../.env.example) lists every variable, with its default
+and why it exists.
 
 A server in production, behind a proxy on the same machine, on SQLite:
 

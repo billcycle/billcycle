@@ -14,8 +14,9 @@ Export everything on another BillCycle holds one, named
 `billcycle-import.zip`. For any other system, a converter written for it
 makes one: this document says what each record holds and how BillCycle
 reads it. A sample, with invented records, is offered under Settings ›
-Import & export as "Download a sample file", and its members are in
-[`services/imports/sample/`](../services/imports/sample).
+Import & export as "Download a sample file", and its members are in the
+source, in
+[`services/imports/sample/`](https://github.com/billcycle/billcycle/tree/master/services/imports/sample).
 
 An import file goes only into an empty BillCycle: one that holds no
 customers, products, documents, payments, subscriptions or projects yet.

@@ -257,10 +257,10 @@ binaries:
         name="billcycle-${CI_COMMIT_TAG}-${GOOS}-${GOARCH}"
         mkdir -p "stage/$name"
         CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags "-s -w -X main.Version=${CI_COMMIT_TAG} -X main.Env=production" -o "stage/$name/billcycle$ext" .
-        cp LICENSE NOTICE README.md CHANGELOG.md .env.example .deploy/billcycle.service "stage/$name/"
+        cp LICENSE NOTICE .env.example .deploy/billcycle.service "stage/$name/"
         cp -R docs .deploy/examples "stage/$name/"
         # At the archive's top, as .deploy would be hidden there, with the links to fit.
-        sed -i 's|\.deploy/examples/|examples/|g; s|\.\./\.\./docs/|../docs/|g' "stage/$name/README.md" "stage/$name/docs/deploying.md" "stage/$name/examples/README.md"
+        sed -i 's|\.deploy/examples/|examples/|g; s|\.\./\.\./docs/|../docs/|g' "stage/$name/docs/deploying.md" "stage/$name/examples/README.md"
         if [ "$GOOS" = windows ]; then (cd stage && zip -qr "../dist/$name.zip" "$name"); else tar -czf "dist/$name.tar.gz" -C stage "$name"; fi
       done
       (cd dist && sha256sum ./* > sha256sums.txt)
