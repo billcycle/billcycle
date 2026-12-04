@@ -48,7 +48,8 @@ docker run -d --name billcycle -p 127.0.0.1:8080:8080 -v billcycle-data:/data \
 Download an archive for your platform from the
 [releases page](https://github.com/billcycle/billcycle/releases), verify it against `sha256sums.txt`,
 and run `./billcycle`. Each archive includes a hardened systemd unit, an
-annotated `.env.example`, and the guides in `docs/`.
+annotated `.env.example`, the guides in `docs/`, and in [`examples/`](.deploy/examples/README.md)
+the configuration of a proxy to put in front: nginx, Apache, Caddy, HAProxy or Traefik.
 
 Then open <http://localhost:8080/health>.
 
