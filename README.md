@@ -23,8 +23,8 @@ Billing from quote to paid: invoices, payments, subscriptions and a portal for y
 > [!WARNING]
 > Early development. Nothing is released yet.
 
-One static binary with the web interface compiled in. It runs on SQLite with no
-configuration, or on PostgreSQL, MySQL or MariaDB.
+One static binary with the web interface compiled in. It keeps everything in one
+SQLite file, or in PostgreSQL, MySQL or MariaDB.
 
 ## Install
 
@@ -47,9 +47,10 @@ docker run -d --name billcycle -p 127.0.0.1:8080:8080 -v billcycle-data:/data \
 
 Download an archive for your platform from the
 [releases page](https://github.com/billcycle/billcycle/releases), verify it against `sha256sums.txt`,
-and run `./billcycle`. Each archive includes a hardened systemd unit, an
-annotated `.env.example`, the guides in `docs/`, and in [`examples/`](.deploy/examples/README.md)
-the configuration of a proxy to put in front: nginx, Apache, Caddy, HAProxy or Traefik.
+and unpack it. Copy its `.env.example` to `.env` beside the binary, set `PUBLIC_URL` and
+`SECRET_KEY` there, and run `./billcycle`. Each archive also has a hardened systemd unit, the
+guides in `docs/`, and in [`examples/`](.deploy/examples/README.md) the configuration of a proxy
+to put in front: nginx, Apache, Caddy, HAProxy or Traefik.
 
 Then open <http://localhost:8080/health>.
 
@@ -57,6 +58,8 @@ Then open <http://localhost:8080/health>.
 
 Everything is read from the environment, or from a `.env` file in the working
 directory. [`.env.example`](.env.example) lists every variable with its default.
+[`.deploy/.env.example`](.deploy/.env.example) is the file to start from on a server, and the one
+each release has.
 
 | Variable | Default | Purpose |
 |---|---|---|

@@ -114,8 +114,9 @@ Once releases start, the release workflow
 - archives on the GitHub releases page of `github.com/billcycle/billcycle`
   for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD
   (amd64) and Windows (amd64 and arm64), each holding the binary, the
-  systemd unit, an annotated `.env.example` and the guides in `docs/`,
-  with `sha256sums.txt` to check them against;
+  settings to start from (`.env.example`), the systemd unit, the proxies'
+  configurations (`examples/`) and the guides (`docs/`), with
+  `sha256sums.txt` to check them against;
 - the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
   linux/arm64, tagged with its version (`1.2.3`, `1.2` and `1`) and, but
   for a pre-release, `latest`.
@@ -160,10 +161,14 @@ What the server needs before it can read its database comes from the
 environment, or from a `.env` file in its working directory; a variable
 set in the environment wins over the file. Everything else is set in
 admin, under Settings, and kept in the database.
-[`.env.example`](../.env.example) lists every variable, with its default
-and why it exists.
 
-A server in production, behind a proxy on the same machine, on SQLite:
+[`.env.example`](../.deploy/.env.example), which is in `.deploy/` in the
+source and at the top of each release archive, is the file to start from.
+It has every variable a server uses, with what each is for. `PUBLIC_URL`
+and `SECRET_KEY` are to be filled in; the others, but for the proxy's
+address, are switched off with a `#`, and show their defaults.
+
+Filled in, for a server behind a proxy on the same machine, on SQLite:
 
 ```bash
 PUBLIC_URL=https://billing.example.com
@@ -524,15 +529,16 @@ WantedBy=multi-user.target
 
 (The file in the source also says why each part is there.)
 
-To install it:
+To install it, from the directory of an unpacked release (from the
+source, with the binary you built, the other two files are in `.deploy/`):
 
 ```bash
 sudo install -m 0755 billcycle /usr/local/bin/billcycle
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin billcycle
 
 sudo install -d -m 0700 /etc/billcycle
-sudo install -m 0600 /dev/null /etc/billcycle/billcycle.env
-sudoedit /etc/billcycle/billcycle.env        # the settings above
+sudo install -m 0600 .env.example /etc/billcycle/billcycle.env
+sudoedit /etc/billcycle/billcycle.env        # PUBLIC_URL and SECRET_KEY at least
 
 sudo install -m 0644 billcycle.service /etc/systemd/system/billcycle.service
 sudo systemctl daemon-reload
@@ -543,9 +549,7 @@ sudo systemctl enable --now billcycle
   to a line, with no quotes and no comment after a value
   ([The database](#the-database) says why). systemd reads the file as
   root and hands its values to BillCycle, so it can be root's alone:
-  `SECRET_KEY` and the database's password are in it. Start from the
-  settings above, rather than from a copy of `.env.example`, whose
-  `APP_ENV` is `development`.
+  `SECRET_KEY` and the database's password are in it.
 - **The working directory**, `/var/lib/billcycle`, is made by systemd
   (`StateDirectory`), owned by `billcycle`, and the one place the
   hardening lets BillCycle write: the SQLite database goes there. A `.env`

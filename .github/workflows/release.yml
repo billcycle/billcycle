@@ -102,12 +102,12 @@ jobs:
               -trimpath -ldflags "-s -w -X main.Version=${VERSION} -X main.Env=production" \
               -o "${stage}/billcycle${ext}" .
 
-            cp LICENSE NOTICE .env.example .deploy/billcycle.service "$stage/"
+            cp LICENSE NOTICE .deploy/.env.example .deploy/billcycle.service "$stage/"
             cp -R docs .deploy/examples "$stage/"
-            # .deploy would be hidden from whoever unpacks the archive, so the
-            # examples are at its top, and the links between them and the
-            # guides are made to fit.
-            sed -i 's|\.deploy/examples/|examples/|g; s|\.\./\.\./docs/|../docs/|g' \
+            # .deploy would be hidden from whoever unpacks the archive, so what
+            # is in it is at the archive's top, and the links between that and
+            # the guides are made to fit.
+            sed -i 's|\.deploy/examples/|examples/|g; s|\.\./\.deploy/\.env|../.env|g; s|\.\./\.\./docs/|../docs/|g' \
               "$stage/docs/deploying.md" "$stage/examples/README.md"
 
             if [ "$GOOS" = windows ]; then
