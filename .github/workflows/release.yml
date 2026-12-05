@@ -99,16 +99,16 @@ jobs:
             mkdir -p "$stage"
 
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" go build \
-              -trimpath -ldflags "-s -w -X main.Version=${VERSION}" \
+              -trimpath -ldflags "-s -w -X main.Version=${VERSION} -X main.Env=production" \
               -o "${stage}/billcycle${ext}" .
 
-            cp LICENSE NOTICE README.md CHANGELOG.md .env.example .deploy/billcycle.service "$stage/"
+            cp LICENSE NOTICE .deploy/.env.example .deploy/billcycle.service "$stage/"
             cp -R docs .deploy/examples "$stage/"
-            # .deploy would be hidden from whoever unpacks the archive, so the
-            # examples are at its top, and the links between them and the
-            # guides are made to fit.
-            sed -i 's|\.deploy/examples/|examples/|g; s|\.\./\.\./docs/|../docs/|g' \
-              "$stage/README.md" "$stage/docs/deploying.md" "$stage/examples/README.md"
+            # .deploy would be hidden from whoever unpacks the archive, so what
+            # is in it is at the archive's top, and the links between that and
+            # the guides are made to fit.
+            sed -i 's|\.deploy/examples/|examples/|g; s|\.\./\.deploy/\.env|../.env|g; s|\.\./\.\./docs/|../docs/|g' \
+              "$stage/docs/deploying.md" "$stage/examples/README.md"
 
             if [ "$GOOS" = windows ]; then
               (cd stage && zip -qr "../dist/${name}.zip" "$name")

@@ -19,19 +19,22 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Every setting the server reads is documented in .env.example, with its
-// default and why it exists, and in the README's configuration table, in the
-// same change that adds it. The settings are found where this package reads
-// them, in its own source, rather than listed here by hand: a list kept here
-// would be one more place to forget, and a setting added without its
-// documentation would pass.
+// default and why it exists, in the example a release has for a server, and
+// in the README's configuration table, in the same change that adds it. The
+// settings are found where this package reads them, in its own source, rather
+// than listed here by hand: a list kept here would be one more place to
+// forget, and a setting added without its documentation would pass.
 
 // envNames finds the variables files read, by the calls that read them: the
 // helpers in utils whose names start GetEnv, os.Getenv and os.LookupEnv, and
@@ -225,6 +228,16 @@ func TestEnvNamesFindsEachWayOfReading(t *testing.T) {
 // line commented out sets nothing.
 var envExampleName = regexp.MustCompile(`(?m)^([A-Z][A-Z0-9_]*)=`)
 
+// serverExampleName is a variable a server's example names, whether it sets
+// it or shows it switched off, with a # right before it.
+var serverExampleName = regexp.MustCompile(`(?m)^#?([A-Z][A-Z0-9_]*)=`)
+
+// developmentOnly are the settings a server's example leaves out, as only a
+// BillCycle built from the source has a use for them: the mode, which a
+// release has built in, and the stand-ins for mail and payments, which
+// production refuses.
+var developmentOnly = []string{"APP_ENV", "BILLING_PROVIDER", "MAIL_SENDER"}
+
 // readmeName is a row of the README's configuration table, by the variable
 // in its first cell.
 var readmeName = regexp.MustCompile("(?m)^\\| `([A-Z][A-Z0-9_]*)` \\|")
@@ -250,13 +263,18 @@ func TestEverySettingIsDocumented(t *testing.T) {
 		name  string
 		path  string
 		names func(t *testing.T, text string) []string
+		// The settings it leaves out on purpose.
+		without []string
 	}{
 		{".env.example", "../.env.example", func(_ *testing.T, text string) []string {
 			return submatches(envExampleName, text)
-		}},
+		}, nil},
+		{".deploy/.env.example", "../.deploy/.env.example", func(_ *testing.T, text string) []string {
+			return submatches(serverExampleName, text)
+		}, developmentOnly},
 		{"the README's configuration table", "../README.md", func(t *testing.T, text string) []string {
 			return submatches(readmeName, configurationTable(t, text))
-		}},
+		}, nil},
 	}
 
 	for _, d := range docs {
@@ -267,8 +285,11 @@ func TestEverySettingIsDocumented(t *testing.T) {
 			}
 			documented := d.names(t, string(data))
 			for _, name := range read {
-				if !slices.Contains(documented, name) {
+				switch there, leftOut := slices.Contains(documented, name), slices.Contains(d.without, name); {
+				case !there && !leftOut:
 					t.Errorf("config reads %s, which %s does not document", name, d.name)
+				case there && leftOut:
+					t.Errorf("%s documents %s, which it leaves out on purpose", d.name, name)
 				}
 			}
 			for _, name := range documented {
@@ -284,6 +305,79 @@ func TestEverySettingIsDocumented(t *testing.T) {
 				seen[name] = true
 			}
 		})
+	}
+}
+
+// readExample is an example file, by the settings it switches on, and those
+// it shows switched off.
+func readExample(t *testing.T, path string) (on, off map[string]string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err = utils.ParseEnvFile(data)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	shown := regexp.MustCompile(`(?m)^#([A-Z][A-Z0-9_]*=.*)$`)
+	off, err = utils.ParseEnvFile([]byte(strings.Join(submatches(shown, string(data)), "\n")))
+	if err != nil {
+		t.Fatalf("%s, switched off: %v", path, err)
+	}
+	return on, off
+}
+
+// Both examples show each setting's default, so that whoever reads one knows
+// what the server does while a setting is left alone. Set as .env.example has
+// it, each changes nothing, and a server's example shows the same.
+func TestTheExamplesShowTheDefaults(t *testing.T) {
+	clearEnv(t)
+	defaults := Load(Build{})
+	source, _ := readExample(t, "../.env.example")
+	for name, value := range source {
+		t.Setenv(name, value)
+		if !reflect.DeepEqual(Load(Build{}), defaults) {
+			t.Errorf(".env.example shows %s=%s, which is not its default", name, value)
+		}
+		t.Setenv(name, "")
+	}
+
+	_, off := readExample(t, "../.deploy/.env.example")
+	for name, value := range off {
+		if value != source[name] {
+			t.Errorf(".deploy/.env.example shows %s=%s, whose default is %q", name, value, source[name])
+		}
+	}
+}
+
+// A server's example starts a release once its key is filled in, and does not
+// before. It is read by systemd, by Docker and by BillCycle, which take a
+// quote, a backslash, a space or a comment in a value each in a way of its
+// own, so it has none of them.
+func TestAServersExampleWantsOnlyItsKey(t *testing.T) {
+	clearEnv(t)
+	on, off := readExample(t, "../.deploy/.env.example")
+	for _, values := range []map[string]string{on, off} {
+		for name, value := range values {
+			if strings.ContainsAny(value, "\"'\\# \t") {
+				t.Errorf("%s=%s is not read alike by systemd, Docker and BillCycle", name, value)
+			}
+		}
+	}
+	for name, value := range on {
+		t.Setenv(name, value)
+	}
+	release := Build{Version: "v1.2.3", Env: EnvProduction}
+	if _, err := Load(release).Validate(); err == nil || !strings.Contains(err.Error(), "SECRET_KEY") {
+		t.Fatalf("without its key, Validate() = %v, want SECRET_KEY asked for", err)
+	}
+	t.Setenv("SECRET_KEY", aKey)
+	if _, err := Load(release).Validate(); err != nil {
+		t.Fatalf("with its key, Validate() = %v", err)
+	}
+	if got := Load(release); got.App.PublicURL != "https://billing.example.com" || !slices.Equal(got.Server.TrustedProxies, []string{"127.0.0.1"}) {
+		t.Errorf("reached at %q, behind %v", got.App.PublicURL, got.Server.TrustedProxies)
 	}
 }
 

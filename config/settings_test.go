@@ -36,7 +36,7 @@ func TestTheEnvironmentPinsTheSettingsItSets(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("LOG_LEVEL", tt.value)
-			if got := Load().SettingPins; !maps.Equal(got, tt.want) {
+			if got := Load(Build{}).SettingPins; !maps.Equal(got, tt.want) {
 				t.Errorf("LOG_LEVEL=%q pins %v, want %v", tt.value, got, tt.want)
 			}
 		})

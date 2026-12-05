@@ -88,6 +88,81 @@ func TestPortsArePublishedToTheirOwnMachineAlone(t *testing.T) {
 	}
 }
 
+// Whatever builds a BillCycle for a server stamps it with production, the one
+// mode it then runs in: the release's workflows, the image, and make build as
+// the guide says to run it. The linker says nothing of a stamp it finds no
+// variable for, or was never given, so a release without this one would run
+// as a development server, on the key published in BillCycle's own code, on
+// any machine where nobody set APP_ENV.
+func TestWhatIsBuiltForAServerRunsInProduction(t *testing.T) {
+	stamped := regexp.MustCompile(`-X main\.Version=`)
+	for _, build := range []struct {
+		file string
+		// What a line that builds is known by, and what it has to say.
+		line *regexp.Regexp
+		says string
+	}{
+		{"Dockerfile", stamped, ` -X main.Env=production"`},
+		{".github/workflows/release.yml", stamped, ` -X main.Env=production"`},
+		{".gitlab-ci.yml", stamped, ` -X main.Env=production"`},
+		{"Makefile", stamped, " -X main.Env=$(BUILD_ENV)"},
+		{"docs/deploying.md", regexp.MustCompile(`^(GOOS=.* )?make build\b`), "make build BUILD_ENV=production"},
+	} {
+		data, err := os.ReadFile(filepath.FromSlash(build.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := 0
+		for i, line := range strings.Split(string(data), "\n") {
+			if !build.line.MatchString(line) {
+				continue
+			}
+			found++
+			if !strings.Contains(line, build.says) {
+				t.Errorf("%s:%d builds without saying %q: %s", build.file, i+1, build.says, strings.TrimSpace(line))
+			}
+		}
+		if found == 0 {
+			t.Errorf("%s has no line that builds", build.file)
+		}
+	}
+}
+
+// A release told to run as a development server stays one for production: the
+// server and its commands ask for what production needs, rather than go on
+// with the published key.
+func TestAReleaseRunsInProductionWhateverItIsTold(t *testing.T) {
+	built := Env
+	Env = config.EnvProduction
+	t.Cleanup(func() { Env = built })
+
+	for name, start := range map[string]func(ctx context.Context) error{
+		"the server": runContext,
+		"a command": func(ctx context.Context) error {
+			_, _, done, err := openDatabase(ctx)
+			if err == nil {
+				done()
+			}
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			serverEnv(t)
+			t.Setenv("APP_ENV", config.EnvDevelopment)
+			t.Setenv("PUBLIC_URL", "https://billing.example.com")
+			t.Setenv("SECRET_KEY", "")
+			// Bounded, so that a server that started after all serves only
+			// until the test gives up on it.
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			err := start(ctx)
+			if err == nil || !strings.Contains(err.Error(), "SECRET_KEY") || !strings.Contains(err.Error(), "APP_ENV=development is ignored") {
+				t.Fatalf("started with %v, want it refused without SECRET_KEY, saying APP_ENV is ignored", err)
+			}
+		})
+	}
+}
+
 // The proxies in .deploy/examples/ repeat what BillCycle does on its side:
 // where it listens, the largest file it takes, and how long it takes over an
 // answer.
@@ -97,7 +172,7 @@ func TestPortsArePublishedToTheirOwnMachineAlone(t *testing.T) {
 func TestTheProxyExamplesFitBillCycle(t *testing.T) {
 	t.Setenv("ADDR", "")
 	t.Setenv("SERVER_WRITE_TIMEOUT", "")
-	server := config.Load().Server
+	server := config.Load(config.Build{}).Server
 	_, port, err := net.SplitHostPort(server.Addr)
 	if err != nil {
 		t.Fatal(err)
@@ -452,7 +527,7 @@ func serverEnv(t *testing.T) (addr string) {
 // left there.
 func prepared(t *testing.T, change func(gdb *gorm.DB) error) {
 	t.Helper()
-	gdb, err := initializers.InitDatabase(t.Context(), config.Load(), testsupport.Logger())
+	gdb, err := initializers.InitDatabase(t.Context(), config.Load(config.Build{}), testsupport.Logger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -610,7 +685,7 @@ func TestRunContextLogsAtTheSavedLevel(t *testing.T) {
 	before := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(before) })
 
-	gdb, err := initializers.InitDatabase(t.Context(), config.Load(), testsupport.Logger())
+	gdb, err := initializers.InitDatabase(t.Context(), config.Load(config.Build{}), testsupport.Logger())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -766,7 +841,7 @@ func TestServeReportsAnAddressItCannotListenOn(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = taken.Close() })
 
-	cfg := config.Load()
+	cfg := config.Load(config.Build{})
 	cfg.Server.Addr = taken.Addr().String()
 	err = serve(t.Context(), cfg, testsupport.Logger(), newServer(cfg, cfg.Server.Addr, http.NotFoundHandler()))
 	if err == nil || !strings.Contains(err.Error(), cfg.Server.Addr) {
@@ -783,7 +858,7 @@ func TestServeStopsBothWhenOneCannotListen(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = taken.Close() })
 
-	cfg := config.Load()
+	cfg := config.Load(config.Build{})
 	site := newServer(cfg, freeAddr(t), http.NotFoundHandler())
 	admin := newServer(cfg, taken.Addr().String(), http.NotFoundHandler())
 	err = serve(t.Context(), cfg, testsupport.Logger(), site, admin)
@@ -800,7 +875,7 @@ func TestServeStopsBothWhenOneCannotListen(t *testing.T) {
 // runs out is cut off, and serve says so: the difference between a clean
 // restart and one that cut somebody off.
 func TestServeSaysWhenARequestOutlastsTheShutdown(t *testing.T) {
-	cfg := config.Load()
+	cfg := config.Load(config.Build{})
 	cfg.Server.Addr = freeAddr(t)
 	cfg.Server.ShutdownTimeout = 100 * time.Millisecond
 
@@ -916,7 +991,7 @@ func TestNewEngineTrustsNobodyWhenGinCannotReadTheList(t *testing.T) {
 }
 
 func TestNewServerHasTimeouts(t *testing.T) {
-	srv := newServer(config.Load(), "127.0.0.1:8080", http.NotFoundHandler())
+	srv := newServer(config.Load(config.Build{}), "127.0.0.1:8080", http.NotFoundHandler())
 
 	// A server with no ReadHeaderTimeout holds a connection that has sent
 	// nothing for as long as the client likes, which is what a slowloris is and

@@ -9,7 +9,8 @@ import { shortDay } from "@/utils/dates";
 // A setting: what it is and what it does, beside its control, and under the control where its value came from. The
 // control is the slot's, given the IDs of the row's title and help to name and describe it by.
 //
-// Where the value came from is said one of five ways, the first that holds:
+// Where the value came from is said one of six ways, the first that holds:
+//   it was decided as this BillCycle was built (builtIn);
 //   the server's environment decides it (pinned), with the variable's name, or the row shows what the environment
 //   set rather than a setting (env), with the name of each variable that sets it;
 //   it is changed and not saved yet, and what it was;
@@ -22,7 +23,7 @@ import { shortDay } from "@/utils/dates";
 // whose help names a record, to open it, the help slot.
 //
 // A setting the environment decides cannot be changed here, so its control is turned off; so is a row of what the
-// environment set.
+// environment set, and of what was built in.
 const props = withDefaults(
   defineProps<{
     title: string;
@@ -46,6 +47,8 @@ const props = withDefaults(
     // The variables in the server's environment that set what the row shows, for a row of what the environment set
     // rather than of a setting (Settings › Server).
     env?: string[];
+    // What the row shows was decided as this BillCycle was built, so that no variable changes it either.
+    builtIn?: boolean;
   }>(),
   {
     help: "",
@@ -58,6 +61,7 @@ const props = withDefaults(
     wide: false,
     resettable: false,
     env: () => [],
+    builtIn: false,
   },
 );
 const emit = defineEmits<{ reset: [] }>();
@@ -67,9 +71,10 @@ const titleId = useId();
 const helpId = useId();
 const errorId = useId();
 
-type Source = "env" | "pinned" | "dirty" | "set" | "changed" | "default" | "";
+type Source = "built" | "env" | "pinned" | "dirty" | "set" | "changed" | "default" | "";
 const source = computed<Source>(() => {
   const s = props.setting;
+  if (props.builtIn) return "built";
   if (props.env.length > 0) return "env";
   if (s?.pinned) return "pinned";
   if (props.dirty) return "dirty";
@@ -80,7 +85,7 @@ const source = computed<Source>(() => {
 const when = computed(() => (props.setting?.changed ? shortDay(props.setting.changed.at) : ""));
 const helped = computed(() => !!props.help || !!slots.help);
 const describedBy = computed(() => [helped.value ? helpId : "", props.error ? errorId : ""].filter(Boolean).join(" "));
-const locked = computed(() => props.env.length > 0 || !!props.setting?.pinned);
+const locked = computed(() => props.builtIn || props.env.length > 0 || !!props.setting?.pinned);
 </script>
 
 <template>
@@ -103,7 +108,8 @@ const locked = computed(() => props.env.length > 0 || !!props.setting?.pinned);
       <div v-if="error" :id="errorId" class="invalid-feedback d-block">{{ error }}</div>
       <div v-if="$slots.source || source" class="src">
         <slot name="source">
-          <template v-if="source === 'env'">
+          <span v-if="source === 'built'">{{ t("settings.source.built") }}</span>
+          <template v-else-if="source === 'env'">
             <span v-for="name in env" :key="name" class="bc-envtag">
               <i class="bi bi-lock-fill" aria-hidden="true"></i>{{ name }}
             </span>

@@ -183,6 +183,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       admin_addr: "",
       admin_url: "",
       app_env: "production",
+      app_env_built_in: false,
       log_format: "json",
       database_driver: "mysql",
       database: "10.0.4.12:3306/billcycle",
@@ -320,6 +321,7 @@ describe("Settings › Server", () => {
       "ADMIN_ADDR ADMIN_PUBLIC_URL Set in the server's environment, so it is changed there",
     );
     expect(env("Running as").value).toBe("production");
+    expect(source(w, "Running as")).toBe("APP_ENV Set in the server's environment, so it is changed there");
     expect(env("Log format").value).toBe("json");
     expect(env("Database").value).toBe("10.0.4.12:3306/billcycle");
     expect(row(w, "Database").get("p").text()).toBe(
@@ -332,6 +334,14 @@ describe("Settings › Server", () => {
     expect(env("Trusted proxies").value).toBe("10.0.4.1");
     expect([env("Development stand-ins").value, env("Development stand-ins").placeholder]).toEqual(["", "Not set"]);
     expect(row(w, "Listen address").get("fieldset").attributes("disabled")).toBeDefined();
+  });
+
+  it("says a release runs in production because it was built to, naming no variable to change", async () => {
+    const r = report();
+    const w = await open(admin, { ...r, environment: { ...r.environment, app_env_built_in: true } });
+    expect(source(w, "Running as")).toBe("Built in, so nothing on the server changes it");
+    expect(row(w, "Running as").get("fieldset").attributes("disabled")).toBeDefined();
+    expect(source(w, "Log format")).toBe("LOG_FORMAT Set in the server's environment, so it is changed there");
   });
 
   it("says where admin is, and listens, when it has an address of its own", async () => {

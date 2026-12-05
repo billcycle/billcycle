@@ -26,7 +26,7 @@ import (
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"APP_ENV", "APP_VERSION", "LOG_LEVEL", "LOG_FORMAT", "PUBLIC_URL", "ADMIN_PUBLIC_URL",
+		"APP_ENV", "LOG_LEVEL", "LOG_FORMAT", "PUBLIC_URL", "ADMIN_PUBLIC_URL",
 		"ADDR", "ADMIN_ADDR", "TRUSTED_PROXIES", "HSTS_ENABLED", "METRICS_TOKEN",
 		"SERVER_READ_HEADER_TIMEOUT", "SERVER_READ_TIMEOUT", "SERVER_WRITE_TIMEOUT",
 		"SERVER_IDLE_TIMEOUT", "SERVER_SHUTDOWN_TIMEOUT",
@@ -41,12 +41,89 @@ func clearEnv(t *testing.T) {
 
 func TestLoadDefaultsValidate(t *testing.T) {
 	clearEnv(t)
-	cfg := Load()
+	cfg := Load(Build{})
 	if _, err := cfg.Validate(); err != nil {
 		t.Fatalf("defaults must validate: %v", err)
 	}
 	if cfg.Database.Driver != DriverSQLite {
 		t.Fatalf("default driver = %q, want %q", cfg.Database.Driver, DriverSQLite)
+	}
+}
+
+// A release is built to run in production, and does whatever APP_ENV says,
+// with a word to whoever set it to something else. A program built from the
+// source leaves it to APP_ENV. Either way the version is the build's.
+func TestTheBuildDecidesTheModeAndTheVersion(t *testing.T) {
+	release := Build{Version: "v1.2.3", Env: EnvProduction}
+	source := Build{Version: "dev"}
+	tests := []struct {
+		name    string
+		build   Build
+		appEnv  string
+		want    string
+		ignored string
+	}{
+		{"a release", release, "", EnvProduction, ""},
+		{"a release told what it is", release, "Production", EnvProduction, ""},
+		{"a release told to be a development server", release, "development", EnvProduction,
+			"APP_ENV=development is ignored: this BillCycle was built to run in production"},
+		{"a release told what no BillCycle is", release, "staging", EnvProduction,
+			"APP_ENV=staging is ignored: this BillCycle was built to run in production"},
+		{"from the source", source, "", EnvDevelopment, ""},
+		{"from the source, for a server", source, "production", EnvProduction, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("APP_ENV", tt.appEnv)
+			t.Setenv("APP_VERSION", "v9.9.9")
+			t.Setenv("PUBLIC_URL", "https://billing.example.com")
+			t.Setenv("SECRET_KEY", aKey)
+
+			cfg := Load(tt.build)
+			if cfg.App.Env != tt.want || cfg.App.EnvBuiltIn != (tt.build.Env != "") || cfg.App.Version != tt.build.Version {
+				t.Fatalf("runs in %q (built in %v) as version %q, want %q (%v) as %q", cfg.App.Env, cfg.App.EnvBuiltIn,
+					cfg.App.Version, tt.want, tt.build.Env != "", tt.build.Version)
+			}
+
+			// Email and payments follow the mode the server runs in, and not
+			// the one it was told to.
+			mail, provider := MailLog, ProviderDev
+			if tt.want == EnvProduction {
+				mail, provider = MailSMTP, ProviderStripe
+			}
+			if cfg.App.MailSender != mail || cfg.App.BillingProvider != provider {
+				t.Errorf("sends mail by %q and takes payments by %q, want %q and %q", cfg.App.MailSender,
+					cfg.App.BillingProvider, mail, provider)
+			}
+
+			warnings, err := cfg.Validate()
+			if err != nil {
+				t.Fatalf("Validate() = %v", err)
+			}
+			var said string
+			for _, w := range warnings {
+				if strings.Contains(w, "APP_ENV") {
+					said += w
+				}
+			}
+			if said != tt.ignored {
+				t.Errorf("said of APP_ENV %q, want %q", said, tt.ignored)
+			}
+		})
+	}
+}
+
+// Whoever told a release to run as a development server is told, along with
+// what production needs, why it asks for that.
+func TestARefusalSaysWhatWasIgnored(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("APP_ENV", EnvDevelopment)
+	t.Setenv("PUBLIC_URL", "https://billing.example.com")
+	_, err := Load(Build{Env: EnvProduction}).Validate()
+	if err == nil || !strings.Contains(err.Error(), "SECRET_KEY") ||
+		!strings.HasSuffix(err.Error(), "(APP_ENV=development is ignored: this BillCycle was built to run in production)") {
+		t.Fatalf("Validate() = %v, want SECRET_KEY asked for, and APP_ENV said to be ignored", err)
 	}
 }
 
@@ -125,7 +202,7 @@ func TestValidateRejects(t *testing.T) {
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
-			_, err := Load().Validate()
+			_, err := Load(Build{}).Validate()
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("Validate() = %v, want an error naming %s", err, tt.want)
 			}
@@ -139,7 +216,7 @@ func TestOneConnectionIsEnoughOnSQLite(t *testing.T) {
 	t.Setenv("DB_DRIVER", "sqlite")
 	t.Setenv("DB_MAX_OPEN_CONNS", "1")
 	t.Setenv("DB_MAX_IDLE_CONNS", "1")
-	if _, err := Load().Validate(); err != nil {
+	if _, err := Load(Build{}).Validate(); err != nil {
 		t.Fatalf("Validate() = %v, want one connection to be enough on SQLite", err)
 	}
 }
@@ -153,7 +230,7 @@ func TestValidateWarnings(t *testing.T) {
 	t.Setenv("PUBLIC_URL", "https://billing.example.com")
 	t.Setenv("SECRET_KEY", aKey)
 
-	warnings, err := Load().Validate()
+	warnings, err := Load(Build{}).Validate()
 	if err != nil {
 		t.Fatalf("Validate() = %v", err)
 	}
@@ -162,18 +239,18 @@ func TestValidateWarnings(t *testing.T) {
 	}
 
 	t.Setenv("METRICS_TOKEN", "a-token")
-	if warnings, _ := Load().Validate(); len(warnings) != 1 {
+	if warnings, _ := Load(Build{}).Validate(); len(warnings) != 1 {
 		t.Fatalf("with a metrics token, warnings = %q, want only the one about SQLite", warnings)
 	}
 
 	t.Setenv("APP_ENV", EnvDevelopment)
-	if warnings, _ := Load().Validate(); len(warnings) != 0 {
+	if warnings, _ := Load(Build{}).Validate(); len(warnings) != 0 {
 		t.Fatalf("in development, warnings = %q, want none", warnings)
 	}
 
 	// A development server goes on with the published key, and says so.
 	t.Setenv("SECRET_KEY", "")
-	if warnings, _ := Load().Validate(); len(warnings) != 1 || !strings.Contains(warnings[0], "SECRET_KEY is unset") {
+	if warnings, _ := Load(Build{}).Validate(); len(warnings) != 1 || !strings.Contains(warnings[0], "SECRET_KEY is unset") {
 		t.Fatalf("in development without a secret key, warnings = %q, want one about SECRET_KEY", warnings)
 	}
 }
@@ -186,13 +263,13 @@ var (
 
 func TestSecretKey(t *testing.T) {
 	clearEnv(t)
-	cfg := Load()
+	cfg := Load(Build{})
 	if cfg.App.SecretKey != nil || !bytes.Equal(cfg.App.SealingKey(), DevelopmentSecretKey) {
 		t.Fatal("without SECRET_KEY, saved secrets are not sealed with the development key")
 	}
 
 	t.Setenv("SECRET_KEY", " "+aKey+" ")
-	cfg = Load()
+	cfg = Load(Build{})
 	if string(cfg.App.SecretKey) != "0123456789abcdef0123456789abcdef" || !bytes.Equal(cfg.App.SealingKey(), cfg.App.SecretKey) {
 		t.Fatalf("SECRET_KEY read as %q", cfg.App.SecretKey)
 	}
@@ -200,7 +277,7 @@ func TestSecretKey(t *testing.T) {
 	// A wrong key is a secret too: the refusal names the variable, not what
 	// it was set to.
 	t.Setenv("SECRET_KEY", "c2VjcmV0LWJ1dC10b28tc2hvcnQ=")
-	_, err := Load().Validate()
+	_, err := Load(Build{}).Validate()
 	if err == nil || strings.Contains(err.Error(), "c2VjcmV0") {
 		t.Fatalf("Validate() = %v, want SECRET_KEY refused without its value", err)
 	}
@@ -220,7 +297,7 @@ func TestMailSender(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("APP_ENV", tt.env)
 			t.Setenv("MAIL_SENDER", tt.sender)
-			if got := Load().App.MailSender; got != tt.want {
+			if got := Load(Build{}).App.MailSender; got != tt.want {
 				t.Fatalf("MailSender = %q, want %q", got, tt.want)
 			}
 		})
@@ -244,7 +321,7 @@ func TestBillingProvider(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("APP_ENV", tt.env)
 			t.Setenv("BILLING_PROVIDER", tt.provider)
-			if got := Load().App.BillingProvider; got != tt.want {
+			if got := Load(Build{}).App.BillingProvider; got != tt.want {
 				t.Fatalf("BillingProvider = %q, want %q", got, tt.want)
 			}
 		})
@@ -269,7 +346,7 @@ func TestPublicURL(t *testing.T) {
 		t.Run(tt.value, func(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("PUBLIC_URL", tt.value)
-			cfg := Load()
+			cfg := Load(Build{})
 			if cfg.App.PublicURL != tt.want || cfg.App.SecureCookies() != tt.secure || cfg.App.PublicSite() != tt.site {
 				t.Fatalf("PUBLIC_URL=%q gave %q (secure %v, site %q)", tt.value, cfg.App.PublicURL,
 					cfg.App.SecureCookies(), cfg.App.PublicSite())
@@ -304,7 +381,7 @@ func TestWhereAdminIs(t *testing.T) {
 			for k, v := range tt.env {
 				t.Setenv(k, v)
 			}
-			cfg := Load()
+			cfg := Load(Build{})
 			if _, err := cfg.Validate(); err != nil {
 				t.Fatalf("refused: %v", err)
 			}
@@ -338,7 +415,7 @@ func TestParseLogLevel(t *testing.T) {
 		t.Run(in, func(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("LOG_LEVEL", in)
-			cfg := Load()
+			cfg := Load(Build{})
 			if cfg.App.LogLevel != want {
 				t.Errorf("LOG_LEVEL=%q gave %v, want %v", in, cfg.App.LogLevel, want)
 			}

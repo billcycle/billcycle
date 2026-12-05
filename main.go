@@ -101,6 +101,15 @@ import (
 // tree.
 var Version = "dev"
 
+// Env is stamped in as Version is, as "production", by the release workflow
+// and the Dockerfile: what they build runs in production and in nothing else.
+// The Makefile leaves it empty, for APP_ENV to decide, unless it is asked for
+// a server's binary (BUILD_ENV).
+var Env string
+
+// thisBuild is what this program was built as, for its configuration.
+func thisBuild() config.Build { return config.Build{Version: Version, Env: Env} }
+
 func main() {
 	if code, handled := handleArgs(os.Args[1:]); handled {
 		os.Exit(code)
@@ -236,7 +245,7 @@ func healthcheck() int {
 		fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
 		return 1
 	}
-	cfg := config.Load()
+	cfg := config.Load(thisBuild())
 	addr := dialableAddr(cfg.Server.Addr)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -303,8 +312,7 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 
-	cfg := config.Load()
-	cfg.App.Version = Version
+	cfg := config.Load(thisBuild())
 
 	warnings, err := cfg.Validate()
 	if err != nil {

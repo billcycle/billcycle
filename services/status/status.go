@@ -302,8 +302,11 @@ type Environment struct {
 	// and ADMIN_PUBLIC_URL), both "" while admin is beside the site.
 	AdminAddr string
 	AdminURL  string
-	AppEnv    string
-	LogFormat string
+	// AppEnv is how the server runs, and AppEnvBuiltIn whether it was built to,
+	// as a release is, rather than told to by APP_ENV.
+	AppEnv        string
+	AppEnvBuiltIn bool
+	LogFormat     string
 	// DatabaseDriver is sqlite, mysql or postgres (DB_DRIVER), and Database
 	// where it is, without the user or the password.
 	DatabaseDriver string
@@ -601,7 +604,8 @@ func (s *Service) workers(runs map[string]models.JobRun, now time.Time, failedEv
 func (s *Service) environment() Environment {
 	c := s.opts.Config
 	return Environment{
-		Addr: c.Server.Addr, PublicURL: c.App.PublicURL, AppEnv: c.App.Env, LogFormat: c.App.LogFormat,
+		Addr: c.Server.Addr, PublicURL: c.App.PublicURL, AppEnv: c.App.Env, AppEnvBuiltIn: c.App.EnvBuiltIn,
+		LogFormat: c.App.LogFormat,
 		AdminAddr: c.Server.AdminAddr, AdminURL: c.App.AdminPublicURL,
 		DatabaseDriver: c.Database.Driver, Database: c.Database.Where(),
 		SecretKeySet:    len(c.App.SecretKey) > 0,

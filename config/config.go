@@ -22,11 +22,13 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +40,20 @@ const (
 	EnvDevelopment = "development"
 	EnvProduction  = "production"
 )
+
+// Build is what the program is, decided as it is built and stamped into it
+// (main.Version and main.Env). Nothing in the environment changes either.
+type Build struct {
+	// Version is the release's, or "dev" for a program built from a working
+	// tree.
+	Version string
+
+	// Env is EnvProduction in a release, which then runs in production
+	// whatever APP_ENV says: a server that people pay through must not fall
+	// back to the published key and the payments stand-in over one variable.
+	// Empty, as in a program built from the source, APP_ENV decides.
+	Env string
+}
 
 // Config is the whole of the server's configuration.
 //
@@ -57,15 +73,23 @@ type Config struct {
 	// unparsed are the variables set to what they cannot be read as, which Validate
 	// refuses rather than let the default stand in for what somebody meant.
 	unparsed []string
+
+	// ignored says which variables are set to what this build does not let
+	// them change, which Validate passes on.
+	ignored []string
 }
 
 // AppConfig covers process-wide behaviour that is not specific to one subsystem.
 type AppConfig struct {
-	// Env is "development" or "production". It decides Gin's mode and whether
-	// slog records source positions.
+	// Env is "development" or "production". It decides Gin's mode, whether
+	// slog records source positions, and what Validate insists on.
 	Env string
 
-	// Version is stamped in at build time and reported by --version, /health
+	// EnvBuiltIn reports whether the build decided Env (Build.Env), rather
+	// than APP_ENV.
+	EnvBuiltIn bool
+
+	// Version is the build's (Build.Version), reported by --version, /health
 	// and the startup log line.
 	Version string
 
@@ -196,11 +220,23 @@ type ServerConfig struct {
 	MetricsToken string
 }
 
-// Load reads the environment into a Config. It does not validate; call Validate
-// on the result.
-func Load() Config {
+// environment is the mode the server runs in: the one it was built for, or
+// APP_ENV's where the build leaves it open. An APP_ENV that says otherwise
+// than the build is answered with a warning, so that whoever set it is not
+// left to wonder why it changes nothing.
+func environment(build Build) (env string, ignored []string) {
+	env = strings.ToLower(utils.GetEnv("APP_ENV", cmp.Or(build.Env, EnvDevelopment)))
+	if build.Env == "" || env == build.Env {
+		return env, nil
+	}
+	return build.Env, []string{fmt.Sprintf("APP_ENV=%s is ignored: this BillCycle was built to run in %s", env, build.Env)}
+}
+
+// Load reads the environment into a Config, for a program that is what build
+// says. It does not validate; call Validate on the result.
+func Load(build Build) Config {
 	var r reader
-	env := strings.ToLower(utils.GetEnv("APP_ENV", EnvDevelopment))
+	env, ignored := environment(build)
 	// Mail is written to the log on a development server unless it is told
 	// to send it, and sent everywhere else; payments are taken by the
 	// stand-in for Stripe on a development server unless it is told to use
@@ -212,7 +248,8 @@ func Load() Config {
 	c := Config{
 		App: AppConfig{
 			Env:             env,
-			Version:         utils.GetEnv("APP_VERSION", "dev"),
+			EnvBuiltIn:      build.Env != "",
+			Version:         build.Version,
 			LogLevel:        parseLogLevel(utils.GetEnv("LOG_LEVEL", "info")),
 			LogFormat:       strings.ToLower(utils.GetEnv("LOG_FORMAT", "text")),
 			PublicURL:       strings.TrimRight(utils.GetEnv("PUBLIC_URL", "http://localhost:8080"), "/"),
@@ -243,7 +280,7 @@ func Load() Config {
 		Database:    loadDatabase(&r),
 		SettingPins: loadSettingPins(),
 	}
-	c.unparsed = r.unparsed
+	c.unparsed, c.ignored = r.unparsed, ignored
 	return c
 }
 
@@ -253,7 +290,22 @@ func Load() Config {
 // Warnings are returned rather than logged because Validate runs before the
 // logger exists — the log level and format it configures are themselves part of
 // what is being validated. main replays them once there is somewhere to write.
+//
+// A problem that is one only in production comes with the word that APP_ENV
+// was ignored, where it was: to whoever set it, this is no production server.
 func (c Config) Validate() (warnings []string, err error) {
+	warnings, err = c.validate()
+	if err != nil {
+		if len(c.ignored) > 0 {
+			err = fmt.Errorf("%w (%s)", err, strings.Join(c.ignored, "; "))
+		}
+		return nil, err
+	}
+	return append(slices.Clone(c.ignored), warnings...), nil
+}
+
+// validate is Validate, but for what the build ignored.
+func (c Config) validate() (warnings []string, err error) {
 	if len(c.unparsed) > 0 {
 		return nil, errors.New(strings.Join(c.unparsed, "; "))
 	}

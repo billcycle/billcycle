@@ -54,19 +54,20 @@ Building needs Go 1.27.5, Node 26 with npm, make and git. In a checkout of
 the source:
 
 ```bash
-make build
+make build BUILD_ENV=production
 build/bin/billcycle --version
 ```
 
 `make build` builds the web interface, then the binary that carries it.
 A binary built with `go build` alone starts, and has no interface: its
-`/health` says `"ui": false`.
+`/health` says `"ui": false`. `BUILD_ENV=production` builds it as a
+release is, to run [in production](#production-mode) and in nothing else.
 
 The binary is built for the machine that builds it. For a server of
 another kind, name its system and processor:
 
 ```bash
-GOOS=linux GOARCH=amd64 make build     # or GOARCH=arm64
+GOOS=linux GOARCH=amd64 make build BUILD_ENV=production     # or GOARCH=arm64
 ```
 
 It is one static file, with nothing to install beside it: copy it to the
@@ -94,12 +95,12 @@ certificate authorities' roots, the user it runs as and its licence, and
 nothing else to run, not even a shell. It runs as user and group 65532,
 keeps its data in the volume `/data`, which is also its working
 directory, listens on 8080, and checks itself every 30 seconds with
-`billcycle healthcheck`. It sets these, which `--env-file` or `-e` can
-change:
+`billcycle healthcheck`. It always runs
+[in production](#production-mode), and sets these, which `--env-file` or
+`-e` can change:
 
 | Variable | In the image |
 |---|---|
-| `APP_ENV` | `production` |
 | `ADDR` | `0.0.0.0:8080` |
 | `LOG_FORMAT` | `json` |
 | `DB_DRIVER` | `sqlite` |
@@ -113,8 +114,9 @@ Once releases start, the release workflow
 - archives on the GitHub releases page of `github.com/billcycle/billcycle`
   for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD
   (amd64) and Windows (amd64 and arm64), each holding the binary, the
-  systemd unit, an annotated `.env.example` and the guides in `docs/`,
-  with `sha256sums.txt` to check them against;
+  settings to start from (`.env.example`), the systemd unit, the proxies'
+  configurations (`examples/`) and the guides (`docs/`), with
+  `sha256sums.txt` to check them against;
 - the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
   linux/arm64, tagged with its version (`1.2.3`, `1.2` and `1`) and, but
   for a pre-release, `latest`.
@@ -123,7 +125,12 @@ Until the first release, neither exists.
 
 ## Production mode
 
-`APP_ENV=production` is for a server people rely on. With it, BillCycle:
+Production is the mode for a server people rely on. A release, the image,
+and a binary built with `BUILD_ENV=production` are built to run in it, and
+nothing set on the server changes that: an `APP_ENV` that says otherwise is
+ignored, with a warning as BillCycle starts. Any other binary built from
+the source runs for development until `APP_ENV=production` is among its
+settings. In production, BillCycle:
 
 - refuses to start without `SECRET_KEY`, or with the development key
   published in BillCycle's own code;
@@ -153,14 +160,17 @@ log goes to standard output, where systemd's journal and Docker keep it.
 What the server needs before it can read its database comes from the
 environment, or from a `.env` file in its working directory; a variable
 set in the environment wins over the file. Everything else is set in
-admin, under Settings, and kept in the database. The README's
-[configuration table](../README.md#configuration) lists every variable,
-and [`.env.example`](../.env.example) says why each exists.
+admin, under Settings, and kept in the database.
 
-A server in production, behind a proxy on the same machine, on SQLite:
+[`.env.example`](../.deploy/.env.example), which is in `.deploy/` in the
+source and at the top of each release archive, is the file to start from.
+It has every variable a server uses, with what each is for. `PUBLIC_URL`
+and `SECRET_KEY` are to be filled in; the others, but for the proxy's
+address, are switched off with a `#`, and show their defaults.
+
+Filled in, for a server behind a proxy on the same machine, on SQLite:
 
 ```bash
-APP_ENV=production
 PUBLIC_URL=https://billing.example.com
 SECRET_KEY=<what openssl rand -base64 32 printed>
 METRICS_TOKEN=<what openssl rand -hex 32 printed>
@@ -519,15 +529,16 @@ WantedBy=multi-user.target
 
 (The file in the source also says why each part is there.)
 
-To install it:
+To install it, from the directory of an unpacked release (from the
+source, with the binary you built, the other two files are in `.deploy/`):
 
 ```bash
 sudo install -m 0755 billcycle /usr/local/bin/billcycle
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin billcycle
 
 sudo install -d -m 0700 /etc/billcycle
-sudo install -m 0600 /dev/null /etc/billcycle/billcycle.env
-sudoedit /etc/billcycle/billcycle.env        # the settings above
+sudo install -m 0600 .env.example /etc/billcycle/billcycle.env
+sudoedit /etc/billcycle/billcycle.env        # PUBLIC_URL and SECRET_KEY at least
 
 sudo install -m 0644 billcycle.service /etc/systemd/system/billcycle.service
 sudo systemctl daemon-reload
@@ -538,9 +549,7 @@ sudo systemctl enable --now billcycle
   to a line, with no quotes and no comment after a value
   ([The database](#the-database) says why). systemd reads the file as
   root and hands its values to BillCycle, so it can be root's alone:
-  `SECRET_KEY` and the database's password are in it. Start from the
-  settings above, rather than from a copy of `.env.example`, whose
-  `APP_ENV` is `development`.
+  `SECRET_KEY` and the database's password are in it.
 - **The working directory**, `/var/lib/billcycle`, is made by systemd
   (`StateDirectory`), owned by `billcycle`, and the one place the
   hardening lets BillCycle write: the SQLite database goes there. A `.env`

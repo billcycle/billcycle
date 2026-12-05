@@ -25,7 +25,8 @@ Closes #
 - [ ] New behaviour has tests; `api/routes_test.go` updated if a route was added
 - [ ] **If users will notice this change**, an entry under `## main / unreleased`
       in `CHANGELOG.md` (`[CHANGE]`, `[FEATURE]`, `[ENHANCEMENT]` or `[BUGFIX]`)
-- [ ] `.env.example` and the README updated for any new setting
+- [ ] `.env.example`, `.deploy/.env.example` and the README updated for any
+      new setting
 - [ ] Frontend: `npm run typecheck` passes; checked in light and dark themes
 
 ### If this touches `db/`, `models/` or `migrations/`

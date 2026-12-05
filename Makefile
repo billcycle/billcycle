@@ -16,7 +16,14 @@
 # take it from the tag in release.yml instead. The VERSION file is what the
 # next release will be called; tag.yml turns it into a tag on master.
 VERSION       ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS       := -s -w -X main.Version=$(VERSION)
+
+# The mode to build in for good. `make build BUILD_ENV=production` makes a
+# binary for a server, which runs in production whatever APP_ENV says there, as
+# a released one does. Empty, APP_ENV decides where the binary runs, which is
+# what development and the end-to-end tests need. It is taken from the command
+# line alone, so that a variable left in a shell cannot decide it.
+BUILD_ENV     :=
+LDFLAGS       := -s -w -X main.Version=$(VERSION) -X main.Env=$(BUILD_ENV)
 BINARY        := billcycle
 DOCKER_IMAGE  ?= billcycle/billcycle
 
