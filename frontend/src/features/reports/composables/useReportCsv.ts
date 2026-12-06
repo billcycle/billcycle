@@ -23,6 +23,7 @@ import { feeWays } from "@/features/reports/feeWays";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { monthAndYear } from "@/utils/dates";
+import { moneyNumber } from "@/utils/money";
 
 // useReportCsv is a report as the rows of its CSV: what it is of, its figures, then each of its tables with its title,
 // its columns and its total row, in the tab's words. Amounts are numbers a spreadsheet adds up, in the report's
@@ -37,11 +38,6 @@ export function useReportCsv() {
   const tax = useTaxWords();
   const standing = useSubscriptionWords();
 
-  // number is an amount in minor units of currency as a spreadsheet reads it.
-  function number(minor: number, currency: string): string {
-    const places = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
-    return (minor / 10 ** (places ?? 2)).toFixed(places ?? 2);
-  }
   const count = (n: number): string => String(n);
   const month = (m: string): string => monthAndYear(`${m}-01`);
 
@@ -55,7 +51,7 @@ export function useReportCsv() {
   ];
 
   function revenue(r: Revenue): string[][] {
-    const n = (minor: number): string => number(minor, r.currency);
+    const n = (minor: number): string => moneyNumber(minor, r.currency);
     const span = r.period as Span;
     return [
       [t("reports.revenue.billed"), n(r.billed.amount)],
@@ -87,7 +83,7 @@ export function useReportCsv() {
   }
 
   function aging(r: Aging): string[][] {
-    const n = (minor: number): string => number(minor, r.currency);
+    const n = (minor: number): string => moneyNumber(minor, r.currency);
     const ages = AGES.map((a) => t(`reports.ages.${a}`));
     return [
       [t("reports.aging.outstanding"), n(r.outstanding.amount)],
@@ -130,7 +126,7 @@ export function useReportCsv() {
   const provider = (w: Way): string => (w.provider ? ways.provider(w.provider) : t("reports.recordedByStaff"));
 
   function methods(r: Methods): string[][] {
-    const n = (minor: number): string => number(minor, r.currency);
+    const n = (minor: number): string => moneyNumber(minor, r.currency);
     return [
       [t("reports.methods.collected"), n(r.collected.amount)],
       [t("reports.methods.online"), n(r.online)],
@@ -179,7 +175,7 @@ export function useReportCsv() {
   }
 
   function taxes(r: Tax): string[][] {
-    const n = (minor: number): string => number(minor, r.currency);
+    const n = (minor: number): string => moneyNumber(minor, r.currency);
     const span = r.period as Span;
     const where = (x: Tax["rates"][number]): string =>
       x.kind === "state"
@@ -257,7 +253,7 @@ export function useReportCsv() {
   }
 
   function fees(r: Fees): string[][] {
-    const n = (minor: number): string => number(minor, r.currency);
+    const n = (minor: number): string => moneyNumber(minor, r.currency);
     const span = r.period as Span;
     const rows = feeWays(r);
     return [
@@ -306,7 +302,7 @@ export function useReportCsv() {
   }
 
   function recurring(r: Recurring): string[][] {
-    const n = (minor: number): string => number(minor, r.currency);
+    const n = (minor: number): string => moneyNumber(minor, r.currency);
     const span = r.period as Span;
     return [
       [t("reports.mrr.monthly"), n(r.monthly)],
@@ -348,7 +344,7 @@ export function useReportCsv() {
   }
 
   function time(r: Time): string[][] {
-    const n = (minor: number): string => number(minor, r.currency);
+    const n = (minor: number): string => moneyNumber(minor, r.currency);
     const or = (v: number | null, say: (v: number) => string): string => (v === null ? "" : say(v));
     return [
       [t("reports.time.logged"), hoursTyped(r.minutes)],
@@ -421,5 +417,5 @@ export function useReportCsv() {
       currency: answer.currency.toLowerCase(),
     });
 
-  return { rows, file, number };
+  return { rows, file };
 }

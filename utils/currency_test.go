@@ -74,7 +74,7 @@ func TestCurrencyPlaces(t *testing.T) {
 	}{
 		{"USD", 2},
 		{"EUR", 2},
-		{"HUF", 2}, // two, as Intl writes it, though its cash has none
+		{"HUF", 2}, // two, though its cash has none, and some browsers say so of it all
 		{"JPY", 0},
 	}
 	for _, tt := range tests {

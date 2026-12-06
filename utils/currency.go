@@ -49,7 +49,9 @@ func NormalizeCurrency(code string) string { return strings.ToUpper(strings.Trim
 // CurrencyPlaces is how many places a currency's minor units take after the
 // point: 0 for the yen, which has none, and 2 for every other currency here.
 // An amount travels as a whole number of minor units, so this is what turns
-// it into the amount a person reads, as the interface's Intl formats do.
+// it into the amount a person reads. The interface has the same rule
+// (currencyPlaces in frontend/src/utils/money.ts), as browsers do not agree
+// on one.
 func CurrencyPlaces(code string) int {
 	if code == "JPY" {
 		return 0
