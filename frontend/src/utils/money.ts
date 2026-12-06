@@ -8,7 +8,7 @@
 // places and some with none, and the second would show 1,000 forints as 100,000, and read what is typed a hundred times
 // too small.
 export function currencyPlaces(currency: string): number {
-  return currency === "JPY" ? 0 : 2;
+  return currency === "JPY" || currency === "KRW" ? 0 : 2;
 }
 
 // inCurrency is what writes amounts of currency for the reader's language, to the places the currency has.

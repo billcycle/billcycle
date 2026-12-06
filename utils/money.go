@@ -26,7 +26,7 @@ import (
 var signs = map[string]string{
 	"USD": "$", "CAD": "CA$", "EUR": "€", "GBP": "£", "AUD": "A$", "MXN": "MX$", "BRL": "R$",
 	"CHF": "CHF ", "CNY": "CN¥", "CZK": "CZK ", "DKK": "DKK ", "HKD": "HK$", "HUF": "HUF ",
-	"ILS": "₪", "JPY": "¥", "MYR": "MYR ", "NOK": "NOK ", "NZD": "NZ$", "PHP": "₱", "PLN": "PLN ",
+	"ILS": "₪", "JPY": "¥", "KRW": "₩", "MYR": "MYR ", "NOK": "NOK ", "NZD": "NZ$", "PHP": "₱", "PLN": "PLN ",
 	"SEK": "SEK ", "SGD": "SGD ", "THB": "THB ", "TWD": "NT$",
 }
 

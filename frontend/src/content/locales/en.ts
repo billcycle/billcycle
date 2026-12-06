@@ -11736,6 +11736,7 @@ export const en = {
     HUF: "Hungarian forint | Hungarian forints",
     ILS: "Israeli shekel | Israeli shekels",
     JPY: "Japanese yen | Japanese yen",
+    KRW: "South Korean won | South Korean won",
     MYR: "Malaysian ringgit | Malaysian ringgits",
     NOK: "Norwegian krone | Norwegian kroner",
     NZD: "New Zealand dollar | New Zealand dollars",
