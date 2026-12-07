@@ -125,6 +125,8 @@ func TestCountryCode(t *testing.T) {
 		{"Côte d'Ivoire", "CI"}, {"Cote d'Ivoire", "CI"}, {"St. Kitts & Nevis", "KN"}, {"Saint Kitts and Nevis", "KN"},
 		{"The Bahamas", "BS"}, {"Türkiye", "TR"}, {"Turkey", "TR"}, {"DR Congo", "CD"}, {"Congo", "CG"},
 		{"Czech Republic", "CZ"}, {"canada", "CA"}, {"Narnia", ""}, {"", ""}, {"XX", ""},
+		{"Deutschland", "DE"}, {"ALLEMAGNE", "DE"}, {"Österreich", "AT"}, {"Espana", "ES"}, {"Estados Unidos", "US"},
+		{"日本", "JP"}, {"대한민국", "KR"}, {"Wielka Brytania", "GB"},
 	} {
 		got, ok := utils.CountryCode(tt.typed)
 		if got != tt.want || ok != (tt.want != "") {

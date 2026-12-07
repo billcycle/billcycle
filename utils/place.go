@@ -16,6 +16,7 @@ package utils
 import (
 	"slices"
 	"strings"
+	"sync"
 )
 
 // countries are the ISO 3166-1 two-letter codes. An address keeps its
@@ -410,14 +411,38 @@ func countryKey(name string) string {
 }
 
 // CountryCode is the code of the country typed: by its two-letter code in
-// any case, or by its English name or another it is often written as
-// (countryNames), in any case and with or without accents; and whether
+// any case, by its English name or another it is often written as
+// (countryNames), in any case and with or without accents, or by its name in
+// another language BillCycle writes in ("Deutschland", "日本"); and whether
 // there is one.
 func CountryCode(typed string) (string, bool) {
 	typed = strings.TrimSpace(typed)
 	if code := strings.ToUpper(typed); IsCountry(code) {
 		return code, true
 	}
-	code, ok := countryByName[countryKey(typed)]
-	return code, ok && typed != ""
+	if code, ok := countryByName[countryKey(typed)]; ok && typed != "" {
+		return code, true
+	}
+	code := countryAbroad()[strings.ToLower(typed)]
+	return code, code != ""
 }
+
+// countryAbroad is each country's code by its names in every language but
+// English, in lower case and as spreadsheets often write them, without
+// accents. A name two countries go by in two languages is none's. It is made
+// when a name first asks for it, as few ever do.
+var countryAbroad = sync.OnceValue(func() map[string]string {
+	out := map[string]string{}
+	for _, names := range countriesIn {
+		for code, name := range names {
+			name = strings.ToLower(name)
+			for _, key := range []string{name, strings.ReplaceAll(Slug(name, name), "-", " ")} {
+				if had, ok := out[key]; ok && had != code {
+					code = ""
+				}
+				out[key] = code
+			}
+		}
+	}
+	return out
+})

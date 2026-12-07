@@ -13,7 +13,10 @@
 
 package utils
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Truncate is s cut to at most n bytes, never inside a character.
 //
@@ -30,4 +33,24 @@ func Truncate(s string, n int) string {
 		n--
 	}
 	return s[:n]
+}
+
+// Sentences is sentences one after another, leaving out any that is empty,
+// with a space between them; but none after a full stop as wide as a letter,
+// as Japanese and Chinese end theirs, which has its own room. The pages join
+// theirs by the same rule (frontend/src/utils/lists.ts).
+func Sentences(said ...string) string {
+	var all strings.Builder
+	last := ""
+	for _, one := range said {
+		if one == "" {
+			continue
+		}
+		if last != "" && !strings.HasSuffix(last, "。") && !strings.HasSuffix(last, "！") && !strings.HasSuffix(last, "？") {
+			all.WriteByte(' ')
+		}
+		all.WriteString(one)
+		last = one
+	}
+	return all.String()
 }
