@@ -129,8 +129,10 @@ type File struct {
 	Pages int
 }
 
-// Service draws documents. It reads its typefaces, catalogs and stamps when
-// it is made, and draws any number of documents at once.
+// Service draws documents. It reads its catalogs, its stamps and the
+// typefaces every document needs when it is made, the rest of its typefaces
+// when a document first needs them, and draws any number of documents at
+// once.
 type Service struct {
 	faces  *typefaces
 	words  map[string]words
@@ -198,7 +200,7 @@ func (s *Service) layout(inv Invoice, opt Options) (*sheet, paper, error) {
 	as := *inv.Invoice.SentAs
 	return &sheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: as.Business, online: as.Paying, currency: inv.Invoice.Currency, opt: opt,
+			tf: s.faces.in(lang), w: w, lang: lang, business: as.Business, online: as.Paying, currency: inv.Invoice.Currency, opt: opt,
 			stamps: s.stamps, width: pp.w - 2*marginX, taxes: inv.Taxes,
 		},
 		inv: inv, as: as, num: *inv.Invoice.Number,

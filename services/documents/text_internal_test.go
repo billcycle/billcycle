@@ -55,6 +55,7 @@ func TestRuns(t *testing.T) {
 	tf := service(t).faces
 	latin, ext := tf.inter[400].fonts[0], tf.inter[400].fonts[1]
 	tabular := tf.tabular[400].fonts[0]
+	noto := tf.inter[400].drawing('世')
 	type part struct {
 		font *font
 		text string
@@ -66,8 +67,10 @@ func TestRuns(t *testing.T) {
 	}{
 		// Latin draws what it has; latin-ext the rest.
 		{tf.inter[400], "Łódź", []part{{ext, "Ł"}, {latin, "ód"}, {ext, "ź"}}},
-		// What neither has is a question mark, in the first font.
-		{tf.inter[400], "世a", []part{{latin, "?a"}}},
+		// What Inter has not at all, Noto draws.
+		{tf.inter[400], "世a", []part{{noto, "世"}, {latin, "a"}}},
+		// What none has is a question mark, in the first font.
+		{tf.inter[400], "اa", []part{{latin, "?a"}}},
 		// What is drawn as nothing is left out.
 		{tf.inter[400], "a\u00adb\u200bc", []part{{latin, "abc"}}},
 		// A raised hyphen is drawn from the alternates' copy.

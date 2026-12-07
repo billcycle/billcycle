@@ -106,7 +106,7 @@ func (s *Service) creditNoteLayout(n CreditNote, opt Options) (*creditNoteSheet,
 	}
 	return &creditNoteSheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: n.Business, currency: n.Note.Currency, opt: opt, stamps: s.stamps,
+			tf: s.faces.in(lang), w: w, lang: lang, business: n.Business, currency: n.Note.Currency, opt: opt, stamps: s.stamps,
 			width: pp.w - 2*marginX, taxes: taxes,
 		},
 		n: n,

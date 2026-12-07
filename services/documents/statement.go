@@ -188,7 +188,7 @@ func (s *Service) statementLayout(st Statement, opt Options) (*statementSheet, p
 	}
 	return &statementSheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: st.Business, online: st.Paying, currency: st.Currency, opt: opt,
+			tf: s.faces.in(lang), w: w, lang: lang, business: st.Business, online: st.Paying, currency: st.Currency, opt: opt,
 			stamps: s.stamps, width: pp.w - 2*marginX,
 		},
 		st: st, num: statementNumber(st.Customer.Name, st.Today),

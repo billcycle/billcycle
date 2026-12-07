@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
@@ -75,12 +76,13 @@ type frameMark struct {
 // stampMark is the stamp pressed beside who an invoice is to: the box the
 // screen lays the stamp out in, before it is turned; and either the brand
 // kit's picture of it, centred on that box at artW by artH, or the word to
-// set in the stamp's frame.
+// set in the stamp's frame, its baseline base below the box's top.
 type stampMark struct {
 	x, y, w, h float64
 	art        []byte
 	artW, artH float64
 	word       string
+	base       float64
 	st         style
 }
 
@@ -618,7 +620,8 @@ const (
 // in the secondary text's ink, as the screen draws a state the kit has no
 // stamp for, but for a credit note still open, which the screen draws in the
 // accent's, as the drawing stamps it. Its box is the one the screen lays the
-// stamp out in.
+// stamp out in, made taller when the word reaches further than English's
+// (fitStamp).
 func (d *doc) stamp(standing string) (stampMark, bool) {
 	if !d.opt.Stamps {
 		return stampMark{}, false
@@ -631,15 +634,50 @@ func (d *doc) stamp(standing string) (stampMark, bool) {
 	if standing == models.CreditNoteOpen {
 		st.ink = inkAccent
 	}
-	m := stampMark{word: strings.ToUpper(word), st: st}
+	m := stampMark{word: strings.ToUpper(word)}
+	m.h, m.base, st.size = fitStamp(st, m.word)
+	m.st = st
 	m.w = (2*stampFrame+stampLeft+stampRight)*stampSize + st.width(m.word)
-	m.h = (2*stampFrame + stampTop + stampBottom + 1) * stampSize
 	if d.lang == fallback {
 		if a, ok := d.stamps[standing]; ok {
 			m.art, m.artW, m.artH = a.png, a.w, a.h
 		}
 	}
 	return m, true
+}
+
+// fitStamp is how a stamp of word, in st at the stamp's size, is set: the
+// height of its box, how far below the box's top the word's baseline falls,
+// and the size of the word. A word stands as tall as English's capitals do:
+// one in Chinese characters, kana or Hangul, which are taller for their size
+// than Big Shoulders' capitals, is set smaller to stand as tall. The frame is
+// English's, made taller by whatever the word reaches beyond the band the
+// capitals stand in, an accent over one or a tail under one, and the word
+// stands in the middle of it.
+func fitStamp(st style, word string) (height, base, size float64) {
+	plain := style{face: st.face, size: st.size}
+	capital, _ := plain.extent("H")
+	above, below := plain.extent(word)
+	size = st.size
+	if ideographic(word) && above+below > capital {
+		k := capital / (above + below)
+		size, above, below = size*k, above*k, below*k
+	}
+	// Round letters dip a pixel or so past the capitals' lines, as they are
+	// drawn to; only what reaches further makes the frame taller.
+	extra := max(0, above+below-capital-1)
+	height = (2*stampFrame+stampTop+stampBottom+1)*st.size + extra
+	// The baseline English's capitals stand on, inside the frame.
+	on := (stampFrame+stampTop)*st.size + plain.baseline(st.size)
+	return height, on - capital/2 + extra/2 + (above-below)/2, size
+}
+
+// ideographic reports whether s has a Chinese character, a kana or a Hangul
+// syllable in it.
+func ideographic(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
+	})
 }
 
 // colKind is how a column of a table of lines is set: as text that wraps (a

@@ -114,7 +114,7 @@ func (s *Service) receiptLayout(r Receipt, opt Options) (*receiptSheet, paper) {
 	}
 	return &receiptSheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: r.Business, currency: r.Payment.Currency, opt: opt, stamps: s.stamps,
+			tf: s.faces.in(lang), w: w, lang: lang, business: r.Business, currency: r.Payment.Currency, opt: opt, stamps: s.stamps,
 			width: pp.w - 2*marginX,
 		},
 		r: r, num: r.Payment.Receipt(),

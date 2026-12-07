@@ -122,7 +122,7 @@ func (s *Service) quoteLayout(q Quote, opt Options) (*quoteSheet, paper) {
 	}
 	return &quoteSheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: q.Business, currency: q.Quote.Currency, opt: opt, stamps: s.stamps,
+			tf: s.faces.in(lang), w: w, lang: lang, business: q.Business, currency: q.Quote.Currency, opt: opt, stamps: s.stamps,
 			width: pp.w - 2*marginX, taxes: taxes,
 		},
 		q: q,

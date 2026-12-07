@@ -46,16 +46,27 @@ func render(pages []page, pp paper, meta info) ([]byte, error) {
 	pdf.SetInfo(pi)
 
 	used := map[string]*font{}
+	// use notes the fonts text is drawn in, and refuses a font that could
+	// not be read, rather than print the page without the characters it has.
+	use := func(st style, text string) error {
+		for _, r := range st.runs(text) {
+			if r.font.err != nil {
+				return r.font.err
+			}
+			used[r.font.name] = r.font
+		}
+		return nil
+	}
 	for _, p := range pages {
 		for _, t := range p.texts {
-			for _, r := range t.st.runs(t.text) {
-				used[r.font.name] = r.font
+			if err := use(t.st, t.text); err != nil {
+				return nil, err
 			}
 		}
 		for _, s := range p.stamps {
 			if s.art == nil {
-				for _, r := range s.st.runs(s.word) {
-					used[r.font.name] = r.font
+				if err := use(s.st, s.word); err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -158,7 +169,9 @@ func drawStamp(pdf *gopdf.GoPdf, s stampMark) error {
 	if s.art != nil {
 		return drawPicture(pdf, pictureMark{x: cx - s.artW/2, y: cy - s.artH/2, w: s.artW, h: s.artH, png: s.art})
 	}
-	em := s.st.size
+	// The frame is the stamp's at its own size, whatever size its word is set
+	// at to stand as tall.
+	const em = stampSize
 	pdf.Rotate(stampTilt, cx*ptPerPx, cy*ptPerPx)
 	defer pdf.RotateReset()
 	pdf.SetStrokeColor(s.st.ink.r, s.st.ink.g, s.st.ink.b)
@@ -177,10 +190,5 @@ func drawStamp(pdf *gopdf.GoPdf, s stampMark) error {
 	if err := frame(outer+0.055*em, max(1, 0.05*em), 0.115*em); err != nil {
 		return err
 	}
-	return drawText(pdf, textMark{
-		x:    s.x + (stampFrame+stampLeft)*em,
-		y:    s.y + (stampFrame+stampTop)*em + s.st.baseline(em),
-		text: s.word,
-		st:   s.st,
-	})
+	return drawText(pdf, textMark{x: s.x + (stampFrame+stampLeft)*em, y: s.y + s.base, text: s.word, st: s.st})
 }
