@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { afterAll, beforeEach } from "vitest";
 
 import { i18n } from "@/i18n";
+import "@/i18n/admin";
 import { setBusinessZone, setChosenZone } from "@/utils/dates";
 
 // Every component a test mounts has the translator, as every page of the application does. Without it, a component's
