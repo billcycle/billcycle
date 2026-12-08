@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
 import { errorMessage } from "@/api/http";
+import BaseFigure from "@/components/BaseFigure.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -339,21 +340,21 @@ async function send(): Promise<void> {
           <div class="card-body" data-test="side">
             <template v-if="n.unused > 0">
               <div class="bc-label">{{ t("creditNotes.view.creditLeft") }}</div>
-              <div class="bc-figure">{{ amount(n.unused) }}</div>
+              <BaseFigure :said="amount(n.unused)" />
               <p class="small text-body-secondary mt-1 mb-3">
                 {{ t("creditNotes.view.ofKept", { total: amount(n.total), customer: n.customer.name }) }}
               </p>
             </template>
             <template v-else-if="n.status === 'void'">
               <div class="bc-label">{{ t("creditNotes.view.takenBack") }}</div>
-              <div class="bc-figure">{{ amount(n.taken_back) }}</div>
+              <BaseFigure :said="amount(n.taken_back)" />
               <p class="small text-body-secondary mt-1 mb-3">
                 {{ t("creditNotes.view.of", { total: amount(n.total) }) }}
               </p>
             </template>
             <template v-else-if="n.status === 'refunded'">
               <div class="bc-label">{{ t("creditNotes.view.refunded") }}</div>
-              <div class="bc-figure">{{ amount(refundedSum) }}</div>
+              <BaseFigure :said="amount(refundedSum)" />
               <p class="small text-body-secondary mt-1 mb-3">
                 {{
                   t(refundedSum === n.total ? "creditNotes.view.all" : "creditNotes.view.of", {
@@ -364,7 +365,7 @@ async function send(): Promise<void> {
             </template>
             <template v-else>
               <div class="bc-label">{{ t("creditNotes.view.used") }}</div>
-              <div class="bc-figure">{{ amount(n.total) }}</div>
+              <BaseFigure :said="amount(n.total)" />
               <p class="small text-body-secondary mt-1 mb-3">
                 {{ t("creditNotes.view.all", { total: amount(n.total) }) }}
               </p>

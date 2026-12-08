@@ -43,19 +43,24 @@
   fill: var(--bc-icon-pulse);
 }
 
-// ---- the page's one large figure, such as what an invoice leaves to pay: in Unbounded, the wordmark's face
+// ---- the page's one large figure, such as what an invoice leaves to pay: in Unbounded, the wordmark's face, and never
+// wider than its box (components/BaseFigure.vue, which gives its width in ems)
+.bc-figure-box {
+  container-type: inline-size;
+}
 .bc-figure {
   font-family: "Unbounded", $font-family-sans-serif;
-  font-size: 2.5rem;
+  font-size: min(2.5rem, calc(100cqi / var(--bc-ems, 1)));
   font-weight: 600;
   line-height: 1.05;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-// The same figure where the page already has its one, the portal's account card beside it: in Inter, and smaller.
+// The same figure where the page already has its one, the portal's account card beside it: in Inter, which is narrower,
+// and smaller.
 .bc-figure-plain {
-  font-size: 2rem;
+  font-size: min(2rem, calc(120cqi / var(--bc-ems, 1)));
   font-weight: 700;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -232,6 +237,11 @@
   margin: 2px 0 0;
   color: var(--bs-secondary-color);
   font-size: 0.8125rem;
+}
+// A table too wide for a phone scrolls in its card. What it has for screen readers alone is placed out of sight, and
+// would widen the page itself if the table's own box were not what it is placed in.
+.table-responsive {
+  position: relative;
 }
 .card > .table-responsive > .table,
 .card > .table {

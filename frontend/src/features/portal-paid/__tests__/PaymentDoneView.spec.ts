@@ -98,7 +98,7 @@ describe("the page after paying", () => {
     expect(wrapper!.get("h1").text()).toBe("Payment received");
     expect(wrapper!.get(".bc-entry-icon + h1 + p").text()).toBe("Thank you. Your invoices are paid.");
     expect(wrapper!.get(".bc-figure").text()).toBe("$4,423.64");
-    expect(wrapper!.get(".bc-figure + p").text()).toBe("Charged to Visa ••4242 · December 6, 2026, 10:21 AM");
+    expect(wrapper!.get(".bc-figure-box + p").text()).toBe("Charged to Visa ••4242 · December 6, 2026, 10:21 AM");
     expect(lines()).toEqual([
       ["INV-2026-0406 · Workstation replacements", "$2,337.30"],
       ["INV-2026-0435 · Patient portal integration, November", "$1,957.50"],
@@ -163,7 +163,7 @@ describe("the page after paying", () => {
     expect(wrapper!.find(".bc-entry-icon .bi-hourglass-split").exists()).toBe(true);
     expect(wrapper!.get(".bc-entry-icon + h1 + p").text()).toBe("Your bank payment has started.");
     expect(wrapper!.get(".bc-figure").text()).toBe("$4,294.80");
-    expect(wrapper!.get(".bc-figure + p").text()).toBe("From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM");
+    expect(wrapper!.get(".bc-figure-box + p").text()).toBe("From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM");
     expect(lines()).toEqual([
       ["INV-2026-0406 · Workstation replacements", "$2,337.30"],
       ["INV-2026-0435 · Patient portal integration, November", "$1,957.50"],
@@ -208,7 +208,7 @@ describe("the page after paying", () => {
     });
     expect(wrapper!.get("h1").text()).toBe("Payment received");
     expect(wrapper!.get(".bc-entry-icon + h1 + p").text()).toBe("Thank you. Your invoices are paid.");
-    expect(wrapper!.get(".bc-figure + p").text()).toBe("From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM");
+    expect(wrapper!.get(".bc-figure-box + p").text()).toBe("From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM");
     expect(lines().at(-2)).toEqual(["Bank payment", "No fee"]);
     expect(wrapper!.find(".alert-info").exists()).toBe(false);
     expect(wrapper!.get("p.d-flex").text()).toBe("Receipt RCT-2026-0415 is on its way to office@harborpine.example.");
@@ -228,7 +228,7 @@ describe("the page after paying", () => {
     });
     expect(wrapper!.get("h1").text()).toBe("Payment received");
     expect(wrapper!.get(".bc-figure").text()).toBe("$4,445.12");
-    const how = wrapper!.get(".bc-figure + p");
+    const how = wrapper!.get(".bc-figure-box + p");
     expect(how.text()).toBe("Paid with PayPal, office@harborpine.example · December 6, 2026, 10:21 AM");
     expect(how.classes()).toContain("text-break");
     expect(lines()).toEqual([
@@ -244,7 +244,7 @@ describe("the page after paying", () => {
     await open({
       [`GET ${PAID}`]: harbor({ method: "paypal", card: "", last4: "", fee: 0, fee_percent: 0, payer_email: "" }),
     });
-    expect(wrapper!.get(".bc-figure + p").text()).toBe("Paid with PayPal · December 6, 2026, 10:21 AM");
+    expect(wrapper!.get(".bc-figure-box + p").text()).toBe("Paid with PayPal · December 6, 2026, 10:21 AM");
     expect(lines()).toContainEqual(["PayPal", "No fee"]);
   });
 
@@ -263,7 +263,7 @@ describe("the page after paying", () => {
 
   it("names a card of a brand it does not know as the provider gives it", async () => {
     await open({ [`GET ${PAID}`]: harbor({ card: "cartes_bancaires", last4: "1001" }) });
-    expect(wrapper!.get(".bc-figure + p").text()).toBe(
+    expect(wrapper!.get(".bc-figure-box + p").text()).toBe(
       "Charged to cartes_bancaires ••1001 · December 6, 2026, 10:21 AM",
     );
   });

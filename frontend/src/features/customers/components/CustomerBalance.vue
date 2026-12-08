@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import { customerStatement, type Account, type Owed, type SentStatement } from "@/features/customers/api";
 import SendStatementModal from "@/features/customers/components/SendStatementModal.vue";
@@ -46,7 +47,7 @@ const line = computed(() => {
       <div class="row g-4 align-items-center">
         <div class="col-md-7">
           <div class="bc-label">{{ t("customers.balanceDue") }}</div>
-          <div class="bc-figure">{{ figure }}</div>
+          <BaseFigure :said="figure" />
           <div v-for="other in others" :key="other" class="small text-body-secondary">
             {{ t("customers.plus", { amount: other }) }}
           </div>

@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import OrgTile from "@/components/OrgTile.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import type { AutopayGlance, Billing, PortalOverview } from "@/stores/portalAccount";
@@ -153,7 +154,7 @@ const standing = computed(() => {
       </slot>
       <div class="bc-label">{{ t("portal.balanceDue") }}</div>
       <template v-if="overview">
-        <div class="bc-figure">{{ figure }}</div>
+        <BaseFigure :said="figure" />
         <div v-if="overview.owed.length > 1" class="small fw-semibold mt-1">
           {{ t("portal.alsoOwed", { amounts: others }) }}
         </div>

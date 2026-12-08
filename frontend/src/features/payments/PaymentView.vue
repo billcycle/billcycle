@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage } from "@/api/http";
+import BaseFigure from "@/components/BaseFigure.vue";
 import CustomFieldList from "@/components/CustomFieldList.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -685,7 +686,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           </div>
           <div class="card-body">
             <div class="bc-label">{{ label }}</div>
-            <div class="bc-figure">{{ amount(p.amount + p.fee) }}</div>
+            <BaseFigure :said="amount(p.amount + p.fee)" />
             <div class="mt-3">
               <div class="bc-row-line">
                 <span class="text-body-secondary">{{ t("payments.view.towardInvoices") }}</span><span
