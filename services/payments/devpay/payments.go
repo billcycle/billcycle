@@ -271,8 +271,8 @@ func checkRequest(req provider.Request) error {
 	return nil
 }
 
-func (in *intent) fail(code, message string) {
-	in.status, in.failureCode, in.failureMessage = provider.Failed, code, message
+func (in *intent) fail(code string, message apierr.Phrase) {
+	in.status, in.failureCode, in.failureMessage = provider.Failed, code, string(message)
 }
 
 // succeed takes the money, with p.mu held: a charge, and the card saved for
@@ -362,7 +362,8 @@ func (p *Provider) Authenticate(ctx context.Context, clientSecret string, approv
 	case approve:
 		p.saveSetup(s)
 	default:
-		s.status, s.failureCode, s.failureMessage = provider.Failed, codeAuthenticationFail, messageAuthenticationFail
+		s.status, s.failureCode, s.failureMessage = provider.Failed, codeAuthenticationFail,
+			string(messageAuthenticationFail)
 	}
 	if in != nil {
 		p.queueEvent(ctx, paymentEventType(in.status), now, event{

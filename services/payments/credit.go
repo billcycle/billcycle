@@ -242,14 +242,14 @@ func (s *Service) ApplyCredit(ctx context.Context, by audit.Actor, number string
 			return apierr.Conflict("%s has no account credit to apply to %s.", c.Name, number)
 		case amount > credit.Amount:
 			return invalid("amount", "%s has %s of credit, so no more than that can be applied.",
-				c.Name, utils.Money(credit.Amount, credit.Currency))
+				c.Name, utils.Amount(credit.Amount, credit.Currency))
 		case amount > inv.Payable() && inv.AmountClearing > 0:
 			return invalid("amount", "%s is owed %s, and a bank payment of %s towards it is clearing, so no more "+
-				"than %s can be applied.", number, utils.Money(inv.Balance(), inv.Currency),
-				utils.Money(inv.AmountClearing, inv.Currency), utils.Money(inv.Payable(), inv.Currency))
+				"than %s can be applied.", number, utils.Amount(inv.Balance(), inv.Currency),
+				utils.Amount(inv.AmountClearing, inv.Currency), utils.Amount(inv.Payable(), inv.Currency))
 		case amount > inv.Payable():
 			return invalid("amount", "%s is owed %s, so no more than that can be applied.",
-				number, utils.Money(inv.Balance(), inv.Currency))
+				number, utils.Amount(inv.Balance(), inv.Currency))
 		}
 		if err := s.useCredit(ctx, tx, by, inv, c, credit.Held(), amount, credit.Amount-amount, CreditByStaff); err != nil {
 			return err
@@ -344,11 +344,11 @@ func (s *Service) ApplyNote(ctx context.Context, tx *gorm.DB, by audit.Actor, in
 			inv.Currency, n.Currency)
 	case n.Unused > inv.Payable() && inv.AmountClearing > 0:
 		return invalid("amount", "%s is owed %s, and a bank payment of %s towards it is clearing, so no more "+
-			"than %s can be applied.", number, utils.Money(inv.Balance(), inv.Currency),
-			utils.Money(inv.AmountClearing, inv.Currency), utils.Money(inv.Payable(), inv.Currency))
+			"than %s can be applied.", number, utils.Amount(inv.Balance(), inv.Currency),
+			utils.Amount(inv.AmountClearing, inv.Currency), utils.Amount(inv.Payable(), inv.Currency))
 	case n.Unused > inv.Payable():
 		return invalid("amount", "%s is owed %s, so no more than that can be applied.", number,
-			utils.Money(inv.Balance(), inv.Currency))
+			utils.Amount(inv.Balance(), inv.Currency))
 	}
 	credit, err := creditOf(ctx, tx, c, true)
 	if err != nil {

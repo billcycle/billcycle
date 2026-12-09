@@ -36,5 +36,5 @@ func (h *Handler) postPaymentRefund(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newPaymentResponse(f))
+	response.Created(c, newPaymentResponse(response.Locale(c), f))
 }

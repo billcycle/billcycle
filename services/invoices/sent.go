@@ -403,14 +403,14 @@ func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, type
 		}
 		if paid := inv.AmountPaid - fromNotes; paid > 0 {
 			return apierr.Conflict("%s has been paid %s, so it cannot be voided: refund the payment first.",
-				number, utils.Money(paid, inv.Currency))
+				number, utils.Amount(paid, inv.Currency))
 		}
 		// Nor is one a bank payment is still clearing towards: if the bank
 		// confirms it, the money pays it, and if the bank returns it, the
 		// invoice is due again, and can be voided then.
 		if inv.AmountClearing > 0 {
 			return apierr.Conflict("A bank payment of %s towards %s is still clearing, so it cannot be voided until "+
-				"the bank answers.", utils.Money(inv.AmountClearing, inv.Currency), number)
+				"the bank answers.", utils.Amount(inv.AmountClearing, inv.Currency), number)
 		}
 		now := s.now()
 		if err := giveBackNotes(ctx, tx, by, inv, shares, now); err != nil {

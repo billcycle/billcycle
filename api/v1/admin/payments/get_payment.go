@@ -26,5 +26,5 @@ func (h *Handler) getPayment(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newPaymentResponse(f))
+	response.OK(c, newPaymentResponse(response.Locale(c), f))
 }

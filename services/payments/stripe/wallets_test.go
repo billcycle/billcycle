@@ -67,7 +67,7 @@ func TestWallets(t *testing.T) {
 			checked: domain(true, "Not verified.", ""), wantCreated: 1, wantCheckedOver: 1,
 			says: []string{"Stripe hasn’t turned on Apple Pay for " + site + ". It says: “Not verified.”"}},
 		{name: "both off, without a reason", listed: list(bare), checked: bare, wantCheckedOver: 1,
-			says: []string{"Stripe hasn’t turned on Apple Pay for " + site + ". Stripe hasn’t turned on Google Pay for " + site + "."}},
+			says: []string{"Stripe hasn’t turned on Apple Pay and Google Pay for " + site + "."}},
 		{name: "a reason that quotes an address", listed: list(domain(true, "", "Write to help@example.com")),
 			checked: domain(true, "", "Write to help@example.com"), wantCheckedOver: 1,
 			says: []string{"Google Pay", "“Write to [address]”"}},

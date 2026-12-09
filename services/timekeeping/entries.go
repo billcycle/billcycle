@@ -145,7 +145,7 @@ func (s *Service) Change(ctx context.Context, who Who, id uint64, in Input) (*mo
 	}
 	var e *models.TimeEntry
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		if e, err = find(ctx, tx, who, id, "change"); err != nil {
+		if e, err = find(ctx, tx, who, id, "Only Admins and Billing can change time somebody else logged."); err != nil {
 			return err
 		}
 		before := *e
@@ -186,7 +186,7 @@ func (s *Service) Change(ctx context.Context, who Who, id uint64, in Input) (*mo
 // or somebody who changes others' time.
 func (s *Service) Remove(ctx context.Context, who Who, id uint64) error {
 	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		e, err := find(ctx, tx, who, id, "remove")
+		e, err := find(ctx, tx, who, id, "Only Admins and Billing can remove time somebody else logged.")
 		if err != nil {
 			return err
 		}
@@ -212,9 +212,9 @@ func (s *Service) Remove(ctx context.Context, who Who, id uint64) error {
 }
 
 // find is the time with the ID, locked for the transaction, which who may
-// change or remove (doing): their own, or anyone's when they change others'
-// time.
-func find(ctx context.Context, tx *gorm.DB, who Who, id uint64, doing string) (*models.TimeEntry, error) {
+// change or remove: their own, or anyone's when they change others' time.
+// Anyone else is told whose (notTheirs).
+func find(ctx context.Context, tx *gorm.DB, who Who, id uint64, notTheirs apierr.Phrase) (*models.TimeEntry, error) {
 	var e models.TimeEntry
 	if err := db.LockForUpdate(tx.WithContext(ctx)).Where("id = ?", id).Take(&e).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -223,7 +223,7 @@ func find(ctx context.Context, tx *gorm.DB, who Who, id uint64, doing string) (*
 		return nil, fmt.Errorf("read the time: %w", err)
 	}
 	if e.StaffID != who.ID && !who.Others {
-		return nil, apierr.Forbidden("Only Admins and Billing can %s time somebody else logged.", doing)
+		return nil, apierr.Forbidden("%s", notTheirs)
 	}
 	return &e, nil
 }

@@ -320,7 +320,7 @@ func (s *Service) backFor(ctx context.Context, tx *gorm.DB, c models.Customer, i
 		return nil, invalid("refund", "%s has paid nothing to refund.", c.Name)
 	case n.Total > back.Room:
 		return nil, invalid("amount", "No more than %s can go back through %s.",
-			utils.Money(back.Room, n.Currency), back.Payment.Number)
+			utils.Amount(back.Room, n.Currency), back.Payment.Number)
 	}
 	return back, nil
 }
@@ -456,7 +456,7 @@ func numberOf(inv models.Invoice) string {
 }
 
 // money is minor units in inv's currency, as a refusal says them.
-func money(minor int64, inv models.Invoice) string { return utils.Money(minor, inv.Currency) }
+func money(minor int64, inv models.Invoice) utils.Worded { return utils.Amount(minor, inv.Currency) }
 
 // invalid is a refusal of the field named, which the page shows under it.
 func invalid(field, format string, args ...any) error {

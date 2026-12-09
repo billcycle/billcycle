@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
@@ -136,16 +137,16 @@ func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (prov
 // Verify: TRANSACTION_DISPUTED is the issue PayPal's API reference gives
 // for an open case; REFUND_NOT_ALLOWED_AFTER_180_DAYS is named only by its
 // refund guide's negative tests.
-func refundRefusal(e *apiError) string {
+func refundRefusal(e *apiError) apierr.Phrase {
 	switch {
 	case e.has("REFUND_NOT_ALLOWED_AFTER_180_DAYS"):
 		return "PayPal refunds payments for 180 days after they are made, and this one is older."
 	case e.has("TRANSACTION_DISPUTED"):
 		return "The payer has a case open about it at PayPal, and until it is closed PayPal won't refund part of it."
 	case e.detail != "":
-		return e.detail
+		return apierr.Phrase(e.detail)
 	case e.message != "":
-		return e.message
+		return apierr.Phrase(e.message)
 	}
 	return "PayPal didn't say why."
 }

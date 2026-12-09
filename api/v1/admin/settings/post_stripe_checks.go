@@ -62,7 +62,7 @@ func (h *Handler) postStripeChecks(c *gin.Context) {
 	}
 	if next.Stripe == h.settings.Current().Stripe {
 		h.connect.CheckWallets(c.Request.Context())
-		out.Wallets = newWallets(h.connect.Wallets())
+		out.Wallets = newWallets(response.Locale(c), h.connect.Wallets())
 	}
 	response.OK(c, out)
 }

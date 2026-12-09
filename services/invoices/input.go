@@ -288,7 +288,7 @@ func tidyLine(n int, in LineInput, monthly bool) (line, bool, error) {
 
 // recipients are the addresses what goes to ("An invoice"), each once, in the
 // order typed, refused under field. A draft may have none yet.
-func recipients(field, what string, typed []string) ([]string, error) {
+func recipients(field string, what apierr.Phrase, typed []string) ([]string, error) {
 	out := []string{}
 	for _, t := range typed {
 		e := strings.TrimSpace(t)
@@ -313,7 +313,7 @@ func recipients(field, what string, typed []string) ([]string, error) {
 
 // day is a date typed as 2006-01-02. Empty is refused with needed, or, when
 // needed is empty, as not a date.
-func day(field, typed, needed string) (time.Time, error) {
+func day(field, typed string, needed apierr.Phrase) (time.Time, error) {
 	t := strings.TrimSpace(typed)
 	if t == "" && needed != "" {
 		return time.Time{}, invalid(field, "%s", needed)

@@ -892,19 +892,20 @@ func (s *Service) failed(ctx context.Context, e models.PaymentEvent, by string, 
 // problemOf is why a try failed, in words staff can act on: a refusal's own,
 // the provider out of reach or without the object, an event from a provider
 // this server no longer takes payments through, and anything else as it was
-// said, for the log's fuller account to explain.
+// said, for the log's fuller account to explain. It is kept in English
+// (apierr.Retold).
 func problemOf(err error) string {
 	var e *apierr.Error
 	switch {
 	case errors.As(err, &e):
 		return e.Message
 	case errors.Is(err, provider.ErrUnavailable):
-		return "The payment provider could not be reached."
+		return apierr.English("The payment provider could not be reached.")
 	case errors.Is(err, provider.ErrNotFound):
-		return "The payment provider has no record of what the event names."
+		return apierr.English("The payment provider has no record of what the event names.")
 	case errors.Is(err, errElsewhere):
-		return "The event came from a payment provider this server no longer takes payments through, so it " +
-			"cannot be read back."
+		return apierr.English("The event came from a payment provider this server no longer takes payments through, " +
+			"so it cannot be read back.")
 	}
-	return "BillCycle could not apply it: " + err.Error()
+	return apierr.English("BillCycle could not apply it: %v", err)
 }

@@ -41,5 +41,5 @@ func (h *Handler) putEmailTemplate(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newTemplateResponse(got))
+	response.OK(c, newTemplateResponse(response.Locale(c), got))
 }

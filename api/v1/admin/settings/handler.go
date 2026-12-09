@@ -27,6 +27,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
@@ -46,6 +47,7 @@ import (
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
 	"github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the settings.
@@ -314,11 +316,11 @@ type walletsResponse struct {
 }
 
 // newWallets is the response for w, null for none.
-func newWallets(w *connect.Wallets) *walletsResponse {
+func newWallets(l utils.Locale, w *connect.Wallets) *walletsResponse {
 	if w == nil {
 		return nil
 	}
-	return &walletsResponse{Domain: w.Domain, Problem: w.Problem}
+	return &walletsResponse{Domain: w.Domain, Problem: apierr.Retold(l, w.Problem)}
 }
 
 type stripeCheckResponse struct {
@@ -688,7 +690,7 @@ func byDays(counts map[int]int64) map[string]int64 {
 }
 
 // view is every setting as admin shows it.
-func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
+func (h *Handler) view(ctx context.Context, l utils.Locale) (settingsResponse, error) {
 	dots, err := h.status.Dots(ctx)
 	if err != nil {
 		return settingsResponse{}, err
@@ -729,7 +731,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
-	out := h.values()
+	out := h.values(l)
 	out.Pictures = pictures
 	out.LateFeeFigures = lateFeeFigures(fees)
 	out.LastCode = lastCode(used)
@@ -749,7 +751,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 // one that did not: the page keeps those it had (settingsResponse).
 func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	ctx := c.Request.Context()
-	out := h.values()
+	out := h.values(response.Locale(c))
 	if dots, err := h.status.Dots(ctx); err == nil {
 		out.Health = dots
 	} else {
@@ -831,13 +833,13 @@ func (h *Handler) pictures(ctx context.Context) (*picturesResponse, error) {
 
 // values is every setting as the server goes by it, which is kept in memory
 // and cannot fail to be read.
-func (h *Handler) values() settingsResponse {
+func (h *Handler) values(l utils.Locale) settingsResponse {
 	v := h.settings.View()
 	currency := h.settings.Current().General.Currency
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)),
 		Stripe: stripeResponse{
-			WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events(), Wallets: newWallets(h.connect.Wallets()),
+			WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events(), Wallets: newWallets(l, h.connect.Wallets()),
 		},
 		PayPal: paypalResponse{
 			WebhookURL: h.connect.PayPalWebhookURL(), Events: h.connect.PayPalEvents(),

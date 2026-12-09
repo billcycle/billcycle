@@ -42,7 +42,7 @@ func (s *Service) CannotTake(sub models.Subscription, currency string) error {
 	case sub.Status == models.SubscriptionEnded:
 		return refuse("%s has ended.", sub.Name)
 	case sub.Cancelled():
-		return refuse("%s was cancelled, and ends after %s.", sub.Name, utils.FullDay(*sub.CancelEndsOn))
+		return refuse("%s was cancelled, and ends after %s.", sub.Name, utils.OnFullDay(*sub.CancelEndsOn))
 	case sub.EveryUnit != models.EveryMonths || sub.EveryCount != 1:
 		return refuse("%s is not billed every month, so a monthly line cannot join it.", sub.Name)
 	case sub.Currency != currency:

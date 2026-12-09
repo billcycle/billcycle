@@ -594,7 +594,7 @@ func (s *Service) keepBackupCodes(ctx context.Context, tx *gorm.DB, staffID uint
 // account and the network it came from, as a wrong password is counted
 // (failed), and answers it: says so, with the lock wrong tries put on an
 // account, or that the account is locked now.
-func (s *Service) wrongCode(ctx context.Context, p *Principal, client Client, says string) error {
+func (s *Service) wrongCode(ctx context.Context, p *Principal, client Client, says apierr.Phrase) error {
 	s.countFrom(client)
 	if answer := s.failed(ctx, &p.Staff); !isWrongPassword(answer) {
 		return answer

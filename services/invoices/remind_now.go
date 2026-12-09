@@ -53,7 +53,7 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*S
 			return err
 		}
 		if inv.Status != models.InvoiceDue {
-			return apierr.Conflict("%s is %s, so it is sent no reminder.", number, inv.Status)
+			return apierr.Conflict("%s is not waiting to be paid, so it is sent no reminder.", number)
 		}
 		if r, err = reminderOn(inv.DueOn, today); err != nil {
 			return err

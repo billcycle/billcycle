@@ -137,14 +137,14 @@ func (p *Principal) Refusal(c Capability) error {
 // do, as a refusal and the portal's No access page put it: "Your sign-in
 // lets you see and pay invoices, but not change payment methods." An account
 // owner is refused nothing by their role.
-var roleAllows = map[string]string{
+var roleAllows = map[string]apierr.Phrase{
 	models.MemberOwner:  "do everything here",
 	models.MemberPays:   "see and pay invoices",
 	models.MemberQuotes: "see invoices and quotes, and approve or decline quotes",
 }
 
 // refusedWords are the words for what a capability does, after "but not".
-var refusedWords = map[Capability]string{
+var refusedWords = map[Capability]apierr.Phrase{
 	SeeInvoices:      "see invoices",
 	Pay:              "pay invoices",
 	PaySaved:         "pay with a saved payment method",

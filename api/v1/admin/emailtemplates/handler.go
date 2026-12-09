@@ -21,9 +21,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the email templates.
@@ -120,7 +122,7 @@ type variableResponse struct {
 	List  bool   `json:"list"`
 }
 
-func newTemplateResponse(o mail.Opened) templateResponse {
+func newTemplateResponse(l utils.Locale, o mail.Opened) templateResponse {
 	out := templateResponse{
 		Kind: o.Kind.Name, Customer: o.Kind.Customer, Permission: string(changes(o.Kind)), Language: o.Language,
 		Subject: o.Subject, HTML: o.HTML, Required: o.Kind.RequiredAll(),
@@ -131,7 +133,9 @@ func newTemplateResponse(o mail.Opened) templateResponse {
 		out.Edited = &e
 	}
 	for _, v := range o.Variables {
-		out.Variables = append(out.Variables, variableResponse{Name: v.Name, About: v.About, List: v.Shape.List()})
+		out.Variables = append(out.Variables, variableResponse{
+			Name: v.Name, About: apierr.Retold(l, string(v.About)), List: v.Shape.List(),
+		})
 	}
 	return out
 }

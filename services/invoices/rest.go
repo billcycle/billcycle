@@ -85,7 +85,7 @@ func covered(inv models.Invoice) error {
 		return nil
 	}
 	return invalid("lines", "The lines come to %s with their tax, less than the deposit of %s taken off them.",
-		utils.Money(inv.Total+inv.Deposit, inv.Currency), utils.Money(inv.Deposit, inv.Currency))
+		utils.Amount(inv.Total+inv.Deposit, inv.Currency), utils.Amount(inv.Deposit, inv.Currency))
 }
 
 // depositTaken is the number of the deposit invoice whose deposit inv takes

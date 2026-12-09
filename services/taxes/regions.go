@@ -494,9 +494,9 @@ func idsOf(ts []models.TaxRegion) []uint64 {
 // listedAlready refuses a place listed already, which the form marks: by its
 // region, or by its country when it is the whole of one.
 func listedAlready(country, region string) error {
-	field, name := "region", region
+	field, name := "region", any(region)
 	if region == "" {
-		field, name = "country", utils.CountryName(country)
+		field, name = "country", utils.InCountry(country)
 	}
 	return apierr.Conflict("%s is listed already: change its rate or edit it instead.", name).
 		WithDetails(map[string]any{"field": field})
@@ -522,7 +522,7 @@ func placeOf(country, region string) (string, string, error) {
 		return "", "", invalid("region", "%q is not a province of Canada.", strings.TrimSpace(region))
 	case r == "" && utils.InEU(c):
 		return "", "", invalid("region", "%s is in the European Union, and its VAT is charged under EU VAT. Name a region "+
-			"that has taxes of its own, as the Canary Islands have.", utils.CountryName(c))
+			"that has taxes of its own, as the Canary Islands have.", utils.InCountry(c))
 	case len(r) > maxRegion || !utf8.ValidString(r):
 		return "", "", invalid("region", "A region's name is %d characters at most.", maxRegion)
 	}

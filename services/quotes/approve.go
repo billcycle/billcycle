@@ -219,7 +219,7 @@ func (s *Service) approvable(q models.Quote, a Approval) error {
 			q.Number)
 	}
 	if sent := s.SentOn(q); a.On < sent {
-		return invalid("on", "It was sent on %s: they approved it that day or after.", utils.FullDay(sent))
+		return invalid("on", "It was sent on %s: they approved it that day or after.", utils.OnFullDay(sent))
 	}
 	return nil
 }
@@ -236,7 +236,7 @@ func (s *Service) waiting(q models.Quote) error {
 		return apierr.Conflict("%s was declined: copy it into a new quote to offer the work again.", q.Number)
 	case models.QuoteExpired:
 		return apierr.Conflict("%s ran out on %s: extend it and send it again, and it can be approved.", q.Number,
-			utils.FullDay(q.ValidUntil))
+			utils.OnFullDay(q.ValidUntil))
 	}
 	return nil
 }

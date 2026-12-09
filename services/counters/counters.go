@@ -56,24 +56,29 @@ const ActionRaised = "counters.raised"
 // after it twenty digits long.
 const MaxNext int64 = 999_999_999
 
-// kind is a kind of document that is numbered: its name, the word a refusal
-// calls its documents by, and how its numbers are written, as the form and
+// kind is a kind of document that is numbered: its name, what lowering its
+// count is refused with, and how its numbers are written, as the form and
 // the fewest digits of the place in the count.
 type kind struct {
 	name string
-	word string
+	down apierr.Phrase
 	form func(settings.Invoicing) (string, int)
 }
+
+// words are the kind's name as an error says it: "credit note".
+func (k kind) words() string { return strings.ReplaceAll(k.name, "_", " ") }
 
 // kinds are the kinds of document numbered, in the order Settings › Invoices
 // & quotes lists them.
 var kinds = []kind{
-	{models.CounterInvoice, "invoice", func(x settings.Invoicing) (string, int) { return x.InvoiceFormat, x.InvoiceDigits }},
-	{models.CounterQuote, "quote", func(x settings.Invoicing) (string, int) { return x.QuoteFormat, x.QuoteDigits }},
-	{models.CounterCreditNote, "credit note", func(x settings.Invoicing) (string, int) {
-		return x.CreditNoteFormat, x.CreditNoteDigits
-	}},
-	{models.CounterPayment, "payment", func(x settings.Invoicing) (string, int) { return x.PaymentFormat, x.PaymentDigits }},
+	{models.CounterInvoice, "The next invoice is already %s: a number can go up, never down.",
+		func(x settings.Invoicing) (string, int) { return x.InvoiceFormat, x.InvoiceDigits }},
+	{models.CounterQuote, "The next quote is already %s: a number can go up, never down.",
+		func(x settings.Invoicing) (string, int) { return x.QuoteFormat, x.QuoteDigits }},
+	{models.CounterCreditNote, "The next credit note is already %s: a number can go up, never down.",
+		func(x settings.Invoicing) (string, int) { return x.CreditNoteFormat, x.CreditNoteDigits }},
+	{models.CounterPayment, "The next payment is already %s: a number can go up, never down.",
+		func(x settings.Invoicing) (string, int) { return x.PaymentFormat, x.PaymentDigits }},
 }
 
 // Kinds are the names of the kinds of document numbered, in order.
@@ -220,8 +225,7 @@ func (s *Service) Raise(ctx context.Context, by audit.Actor, name string, next i
 		}
 		form, digits := k.form(v.Invoicing)
 		if next <= c.Next {
-			return refused("The next %s is already %s: a number can go up, never down.",
-				k.word, Format(form, digits, c.Year, c.Next))
+			return refused(string(k.down), Format(form, digits, c.Year, c.Next))
 		}
 		from = c.Next
 		c.Next, c.Skipped, c.RaisedAt, c.RaisedBy, c.UpdatedAt = next, c.Skipped+next-from, &now, by.Name, now
@@ -286,12 +290,12 @@ func locked(ctx context.Context, tx *gorm.DB, k kind, year int, restart bool, no
 		row := fresh(k.name, year)
 		row.UpdatedAt = now
 		if err := tx.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
-			return c, fmt.Errorf("start the %s count: %w", k.word, err)
+			return c, fmt.Errorf("start the %s count: %w", k.words(), err)
 		}
 		c, err = lockedRow(ctx, tx, k.name)
 	}
 	if err != nil {
-		return c, fmt.Errorf("read the %s count: %w", k.word, err)
+		return c, fmt.Errorf("read the %s count: %w", k.words(), err)
 	}
 	return rolled(c, year, restart), nil
 }
@@ -311,7 +315,7 @@ func save(ctx context.Context, tx *gorm.DB, c models.Counter, k kind) error {
 		"raised_at": c.RaisedAt, "raised_by": c.RaisedBy, "updated_at": c.UpdatedAt,
 	}).Error
 	if err != nil {
-		return fmt.Errorf("move the %s count on: %w", k.word, err)
+		return fmt.Errorf("move the %s count on: %w", k.words(), err)
 	}
 	return nil
 }

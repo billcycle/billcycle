@@ -101,11 +101,17 @@ var (
 type Problem struct {
 	// Rule is one of the Rule constants.
 	Rule string
-	// Message says what is wrong, in words fit to show whoever chose it.
+	// Message says what is wrong, in words fit to show whoever chose it,
+	// in English (apierr.Retold).
 	Message string
 }
 
 func (p *Problem) Error() string { return p.Message }
+
+// Breaks is a new password that breaks rule, as format says with args.
+func Breaks(rule, format string, args ...any) *Problem {
+	return &Problem{Rule: rule, Message: fmt.Sprintf(format, args...)}
+}
 
 // Validate says which of the rules plain breaks as a new password, as a
 // *Problem, or returns nil. That it is not the temporary password it
@@ -114,13 +120,14 @@ func (p *Problem) Error() string { return p.Message }
 func (r Rules) Validate(plain string) error {
 	switch n := utf8.RuneCountInString(plain); {
 	case len(plain) > MaxLength:
-		return &Problem{RuleTooLong, fmt.Sprintf("A password can be at most %d bytes long.", MaxLength)}
+		return Breaks(RuleTooLong, "A password can be at most %d bytes long.", MaxLength)
 	case strings.TrimSpace(plain) == "":
-		return &Problem{RuleBlank, "A password cannot be only spaces."}
+		return Breaks(RuleBlank, "A password cannot be only spaces.")
 	case n < r.least():
-		return &Problem{RuleLength, fmt.Sprintf("A password needs at least %d characters.", r.least())}
+		return Breaks(RuleLength, "A password needs at least %d characters.", r.least())
 	case r.RefuseCommon && IsCommon(plain):
-		return &Problem{RuleCommon, "That password is too common: it is on a list of passwords people often use, or that have leaked. Choose another."}
+		return Breaks(RuleCommon, "That password is too common: it is on a list of passwords people often use, or "+
+			"that have leaked. Choose another.")
 	}
 	return nil
 }

@@ -31,5 +31,5 @@ func (h *Handler) postPaymentCredit(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newPaymentResponse(f))
+	response.OK(c, newPaymentResponse(response.Locale(c), f))
 }

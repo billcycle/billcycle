@@ -34,5 +34,5 @@ func (h *Handler) deleteDraftSchedule(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newDraftResponse(d, h.invoices.Local))
+	response.OK(c, newDraftResponse(response.Locale(c), d, h.invoices.Local))
 }

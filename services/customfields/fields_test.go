@@ -195,8 +195,8 @@ func TestAddingAFieldRefused(t *testing.T) {
 		}, 422, "choices", "too many choices: 100 at most"},
 		{"required by no field", func(in *customfields.Input) { in.Required, in.RequiredWhen = true, "po_missing" }, 422, "required_when", "a yes-or-no field on customers"},
 		{"required by a date", func(in *customfields.Input) { in.Required, in.RequiredWhen = true, "contract_renews" }, 422, "required_when", "a yes-or-no field on customers"},
-		{"a name taken", func(in *customfields.Input) { in.Name = "po  REQUIRED" }, 409, "name", "Another field on customers is called that."},
-		{"a variable taken", func(in *customfields.Input) { in.Name = "PO-required" }, 409, "name", "PO required on customers has the variable {{customer.po_required}} already."},
+		{"a name taken", func(in *customfields.Input) { in.Name = "po  REQUIRED" }, 409, "name", "Another field on the same kind of record is called that."},
+		{"a variable taken", func(in *customfields.Input) { in.Name = "PO-required" }, 409, "name", "PO required has the variable {{customer.po_required}} already."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

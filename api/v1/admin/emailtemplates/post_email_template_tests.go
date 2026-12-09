@@ -16,6 +16,7 @@ package emailtemplates
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
@@ -41,5 +42,5 @@ func (h *Handler) postEmailTemplateTest(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, testResponse{To: got.To, Sent: got.Sent, Problem: got.Problem})
+	response.OK(c, testResponse{To: got.To, Sent: got.Sent, Problem: apierr.Retold(response.Locale(c), got.Problem)})
 }

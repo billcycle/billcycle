@@ -152,7 +152,7 @@ func TestCustomFieldsThroughTheAPI(t *testing.T) {
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/custom-fields", cookie: sam,
 		body: map[string]any{"on": "customer", "kind": "text", "name": "account  MANAGER"}})
 	expect(t, rec, http.StatusConflict, "conflict")
-	if refused := decode[errorBody](t, rec); refused.Error != "Another field on customers is called that." ||
+	if refused := decode[errorBody](t, rec); refused.Error != "Another field on the same kind of record is called that." ||
 		refused.Details["field"] != "name" || refused.Details["id"] != float64(manager.ID) {
 		t.Fatalf("the second %s", rec.Body)
 	}

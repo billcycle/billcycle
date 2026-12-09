@@ -40,9 +40,8 @@ func (s *Service) ChoosePassword(ctx context.Context, p *Principal, plain string
 	}
 	switch err := s.verify(ctx, plain, p.Staff.TemporaryHash); {
 	case err == nil:
-		return nil, problem(&password.Problem{
-			Rule: password.RuleTemporary, Message: "That is your temporary password. Choose one of your own.",
-		}, "password")
+		return nil, problem(password.Breaks(password.RuleTemporary,
+			"That is your temporary password. Choose one of your own."), "password")
 	case !errors.Is(err, password.ErrMismatch) && !errors.Is(err, password.ErrInvalidHash):
 		return nil, fmt.Errorf("check the password: %w", err)
 	}

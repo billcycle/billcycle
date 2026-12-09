@@ -16,11 +16,13 @@ package stripe
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	sdk "github.com/stripe/stripe-go/v87"
+
+	"github.com/billcycle/billcycle/apierr"
 )
 
 // Wallets sees that Stripe offers Apple Pay and Google Pay at domain, the
@@ -40,12 +42,13 @@ func (p *Provider) Wallets(ctx context.Context, domain string) (string, error) {
 	var se *sdk.Error
 	switch {
 	case errors.As(err, &se) && se.HTTPStatusCode == http.StatusForbidden:
-		return fmt.Sprintf("This key may not see to payment method domains, so whether Apple Pay and Google Pay are on for %s "+
-			"wasn’t checked. Give it Payment Method Domains, Write, or add the address in Stripe yourself.", domain), nil
+		return apierr.English("This key may not see to payment method domains, so whether Apple Pay and Google Pay are "+
+			"on for %s wasn’t checked. Give it Payment Method Domains, Write, or add the address in Stripe yourself.", domain), nil
 	case err != nil:
 		return "", wrap("register the site's address for Apple Pay and Google Pay", err)
 	case !d.Enabled:
-		return fmt.Sprintf("Apple Pay and Google Pay are off: %s is turned off in Stripe, under Payment method domains.", domain), nil
+		return apierr.English("Apple Pay and Google Pay are off: %s is turned off in Stripe, under Payment method "+
+			"domains.", domain), nil
 	}
 	return walletsOff(d), nil
 }
@@ -72,27 +75,37 @@ func (p *Provider) walletDomain(ctx context.Context, domain string) (*sdk.Paymen
 // walletsOff says which of the two Stripe has not turned on at d, with the
 // reason it gives; nothing when both are on.
 func walletsOff(d *sdk.PaymentMethodDomain) string {
-	var off []string
-	say := func(wallet, why string) {
-		said := fmt.Sprintf("Stripe hasn’t turned on %s for %s.", wallet, d.DomainName)
-		if why != "" {
-			said += " It says: “" + redact(why) + "”"
+	var off, said []string
+	see := func(wallet, why string) {
+		off = append(off, wallet)
+		if why = redact(why); why != "" && !slices.Contains(said, why) {
+			said = append(said, why)
 		}
-		off = append(off, said)
 	}
 	if a := d.ApplePay; a == nil || a.Status != sdk.PaymentMethodDomainApplePayStatusActive {
 		var why string
 		if a != nil && a.StatusDetails != nil {
 			why = a.StatusDetails.ErrorMessage
 		}
-		say("Apple Pay", why)
+		see("Apple Pay", why)
 	}
 	if g := d.GooglePay; g == nil || g.Status != sdk.PaymentMethodDomainGooglePayStatusActive {
 		var why string
 		if g != nil && g.StatusDetails != nil {
 			why = g.StatusDetails.ErrorMessage
 		}
-		say("Google Pay", why)
+		see("Google Pay", why)
 	}
-	return strings.Join(off, " ")
+	if len(off) == 0 {
+		return ""
+	}
+	wallets := off[0]
+	if len(off) > 1 {
+		wallets = apierr.English("Apple Pay and Google Pay")
+	}
+	if len(said) == 0 {
+		return apierr.English("Stripe hasn’t turned on %s for %s.", wallets, d.DomainName)
+	}
+	return apierr.English("Stripe hasn’t turned on %s for %s. It says: “%s”", wallets, d.DomainName,
+		strings.Join(said, " "))
 }

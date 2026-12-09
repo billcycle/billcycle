@@ -28,6 +28,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/billcycle/billcycle/apierr"
 )
 
 // Provider keeps customers' cards and moves money, and that is all. What is
@@ -149,7 +151,7 @@ var (
 // gives back. Why says so in a sentence that is shown to staff as it is;
 // Err is the provider's answer, for the log.
 type RefusedError struct {
-	Why string
+	Why apierr.Phrase
 	Err error
 }
 

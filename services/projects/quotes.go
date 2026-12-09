@@ -20,6 +20,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 )
@@ -46,7 +47,7 @@ var standings = []string{models.QuotePending, models.QuoteApproved}
 
 // standingWords are how a refusal says what a quote that cannot start a
 // project is instead.
-var standingWords = map[string]string{
+var standingWords = map[string]apierr.Phrase{
 	models.QuoteDraft:    "still a draft",
 	models.QuoteDeclined: "declined",
 	models.QuoteExpired:  "past its date",

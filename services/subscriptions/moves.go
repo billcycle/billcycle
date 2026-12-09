@@ -105,7 +105,7 @@ func (s *Service) MoveStart(ctx context.Context, tx *gorm.DB, by audit.Actor, id
 		return apierr.Conflict("The start of what %s started on %s can no longer move.", q.Number, sub.Name)
 	}
 	if !slices.Contains(moves, on) {
-		return apierr.Validation("%s is not one of the runs of %s it can start on.", utils.FullDay(on), sub.Name).
+		return apierr.Validation("%s is not one of the runs of %s it can start on.", utils.OnFullDay(on), sub.Name).
 			WithDetails(map[string]any{"field": "on"})
 	}
 	now := s.now()

@@ -362,7 +362,7 @@ func split(r *models.Refund, fee bool, amountLeft, feeLeft int64, p models.Payme
 	case most <= 0 && feeLeft > 0:
 		return invalid("fee", "Only the card fee of %s is left to give back.", p.Number)
 	case r.Amount > most:
-		return invalid("amount", "No more than %s of %s can go back.", utils.Money(most, p.Currency), p.Number)
+		return invalid("amount", "No more than %s of %s can go back.", utils.Amount(most, p.Currency), p.Number)
 	}
 	if fee && feeLeft > 0 {
 		r.Fee = share(r.Amount, feeLeft, most)

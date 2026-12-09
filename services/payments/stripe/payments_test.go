@@ -605,7 +605,7 @@ func TestRefundRefused(t *testing.T) {
 			f.on(http.MethodPost, "/v1/refunds", tt.answer)
 			_, err := p.Refund(context.Background(), provider.RefundRequest{Reference: "ref_1", PaymentID: "pi_1"})
 			var refused *provider.RefusedError
-			if !errors.As(err, &refused) || refused.Why != tt.why {
+			if !errors.As(err, &refused) || string(refused.Why) != tt.why {
 				t.Fatalf("Refund = %v; want a refusal saying %q", err, tt.why)
 			}
 			if !strings.Contains(err.Error(), tt.logged) || strings.Contains(err.Error(), "billing@kestrel.example") {

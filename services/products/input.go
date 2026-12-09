@@ -99,7 +99,7 @@ func fill(p *models.Product, in Input) error {
 
 // text is a line of text as it is kept: trimmed, with its runs of spaces made
 // one. Empty is refused with needed when needed is not empty.
-func text(field, typed string, limit int, needed string) (string, error) {
+func text(field, typed string, limit int, needed apierr.Phrase) (string, error) {
 	t := strings.Join(strings.Fields(typed), " ")
 	switch {
 	case t == "" && needed != "":

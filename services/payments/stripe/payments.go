@@ -24,6 +24,7 @@ import (
 
 	sdk "github.com/stripe/stripe-go/v87"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
@@ -288,7 +289,7 @@ func result(pi *sdk.PaymentIntent) provider.Result {
 		// the customer, so nothing of it goes to their browser.
 		out.Status = provider.Failed
 		out.FailureCode = provider.CodeBankNotVerified
-		out.FailureMessage = "Your bank account could not be verified at once."
+		out.FailureMessage = apierr.English("Your bank account could not be verified at once.")
 	case pi.Status == sdk.PaymentIntentStatusRequiresAction:
 		out.Status = provider.RequiresAction
 		out.ClientSecret = pi.ClientSecret
@@ -402,7 +403,7 @@ func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (prov
 // the payment being disputed, the business's Stripe balance being too low to
 // cover it, or the payment being one Stripe can't refund. Any other refusal
 // is a request this service should not have made, and stays its own error.
-func refusedRefund(err error) (*sdk.Error, string, bool) {
+func refusedRefund(err error) (*sdk.Error, apierr.Phrase, bool) {
 	var se *sdk.Error
 	if !errors.As(err, &se) {
 		return nil, "", false
@@ -416,7 +417,7 @@ func refusedRefund(err error) (*sdk.Error, string, bool) {
 	case sdk.ErrorCodeChargeNotRefundable:
 		// Stripe's message says why, as for one too old to give back.
 		if msg := redact(se.Msg); msg != "" {
-			return se, msg, true
+			return se, apierr.Phrase(msg), true
 		}
 		return se, "Stripe says it can't be refunded.", true
 	}
@@ -426,12 +427,12 @@ func refusedRefund(err error) (*sdk.Error, string, bool) {
 // lowBalance is why Stripe won't give money back that the business's Stripe
 // balance does not hold: it holds a card's refund until it does, and
 // refuses the rest.
-const lowBalance = "The business's Stripe balance is too low to cover it. Try again once payments have come in, " +
+const lowBalance apierr.Phrase = "The business's Stripe balance is too low to cover it. Try again once payments have come in, " +
 	"or add funds to the balance in Stripe."
 
 // refundFailed is why a refund Stripe took could not give the money back, by
 // the reason Stripe gave, as a sentence for staff.
-func refundFailed(reason sdk.RefundFailureReason) string {
+func refundFailed(reason sdk.RefundFailureReason) apierr.Phrase {
 	switch reason {
 	case sdk.RefundFailureReasonExpiredOrCanceledCard:
 		return "The card it was paid with has expired or been cancelled, so the money can't go back to it."

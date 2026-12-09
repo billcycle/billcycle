@@ -99,7 +99,7 @@ func (s *Service) ComingRun(ctx context.Context, id uint64, on string, within ti
 			return s.invoices.ComingRun(ctx, r.Customer, r.run, r.at)
 		}
 	}
-	return invoices.ComingEmail{}, apierr.NotFound("Subscription %d emails no invoice on %s.", id, utils.LongDay(on))
+	return invoices.ComingEmail{}, apierr.NotFound("Subscription %d emails no invoice on %s.", id, utils.OnLongDay(on))
 }
 
 // runsComing are the runs Coming lists within the time given from now, the

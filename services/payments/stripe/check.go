@@ -16,12 +16,13 @@ package stripe
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	sdk "github.com/stripe/stripe-go/v87"
+
+	"github.com/billcycle/billcycle/apierr"
 )
 
 // Check reads the account's webhook endpoints, for Settings › Payments' check
@@ -47,7 +48,8 @@ func (p *Provider) Check(ctx context.Context, webhookURL string) ([]string, erro
 				if _, err := p.Events(ctx, now.Add(-time.Hour), now); err != nil {
 					return nil, err
 				}
-				return []string{"This key may not read webhook endpoints, so whether Stripe sends this server its events wasn’t checked."}, nil
+				return []string{apierr.English("This key may not read webhook endpoints, so whether Stripe sends this " +
+					"server its events wasn’t checked.")}, nil
 			}
 			return nil, wrap("list Stripe's webhook endpoints", err)
 		}
@@ -56,16 +58,16 @@ func (p *Provider) Check(ctx context.Context, webhookURL string) ([]string, erro
 		}
 		found = true
 		if ep.Status != "enabled" {
-			problems = append(problems, "The webhook endpoint for this server is turned off in Stripe.")
+			problems = append(problems, apierr.English("The webhook endpoint for this server is turned off in Stripe."))
 		}
 		if missing := missingEvents(ep.EnabledEvents); len(missing) > 0 {
-			problems = append(problems, fmt.Sprintf("The webhook endpoint for this server doesn’t send %s.",
+			problems = append(problems, apierr.English("The webhook endpoint for this server doesn’t send %s.",
 				strings.Join(missing, ", ")))
 		}
 	}
 	if !found {
-		problems = append(problems, fmt.Sprintf("No webhook endpoint in Stripe sends events to %s. Add one with these events: %s.",
-			webhookURL, strings.Join(EventTypes(), ", ")))
+		problems = append(problems, apierr.English("No webhook endpoint in Stripe sends events to %s. Add one with "+
+			"these events: %s.", webhookURL, strings.Join(EventTypes(), ", ")))
 	}
 	return problems, nil
 }

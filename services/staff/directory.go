@@ -354,7 +354,7 @@ func (s *Service) claimUsername(ctx context.Context, tx *gorm.DB, username strin
 
 // FromTheDirectory is the answer to a change to a directory account that is
 // the directory's to make, saying why.
-func FromTheDirectory(a *models.Staff, why string) error {
+func FromTheDirectory(a *models.Staff, why apierr.Phrase) error {
 	return apierr.Conflict("%s signs in with the directory. %s", a.Name, why)
 }
 

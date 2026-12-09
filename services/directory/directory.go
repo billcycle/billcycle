@@ -452,7 +452,7 @@ func wrongPassword(cause error) error {
 // keptOut is somebody whom the directory knows and does not let in for now.
 // It said so when it had seen the right password, so this is no guess, and
 // they can be told why.
-func keptOut(why string, cause error) error {
+func keptOut(why apierr.Phrase, cause error) error {
 	return apierr.Forbidden("%s", why).Wrap(brief(cause))
 }
 

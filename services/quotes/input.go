@@ -183,7 +183,7 @@ func recipients(field string, typed []string) ([]string, error) {
 
 // day is a date typed as 2006-01-02, refused under field: empty with needed,
 // and anything else that is not a date as not one.
-func day(field, typed, needed string) (time.Time, error) {
+func day(field, typed string, needed apierr.Phrase) (time.Time, error) {
 	t := strings.TrimSpace(typed)
 	if t == "" {
 		return time.Time{}, invalid(field, "%s", needed)

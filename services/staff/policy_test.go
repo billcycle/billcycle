@@ -372,25 +372,3 @@ func TestAResetLinkKeepsItsTime(t *testing.T) {
 		})
 	}
 }
-
-// A reset link's length is said as a sentence says it: whole hours in hours,
-// one of them as "an hour", and anything else in minutes.
-func TestLengthSaid(t *testing.T) {
-	tests := []struct {
-		d    time.Duration
-		want string
-	}{
-		{15 * time.Minute, "15 minutes"},
-		{30 * time.Minute, "30 minutes"},
-		{90 * time.Minute, "90 minutes"},
-		{time.Hour, "an hour"},
-		{4 * time.Hour, "4 hours"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.d.String(), func(t *testing.T) {
-			if got := lengthSaid(tt.d); got != tt.want {
-				t.Errorf("lengthSaid(%s) = %q, want %q", tt.d, got, tt.want)
-			}
-		})
-	}
-}
