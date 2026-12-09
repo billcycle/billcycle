@@ -16,10 +16,12 @@ package v1_test
 import (
 	"net/http"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // accountBody is the customer's company as the portal's Company details reads
@@ -38,6 +40,7 @@ type accountBody struct {
 	Email        string   `json:"email"`
 	SendTo       []string `json:"send_to"`
 	Language     string   `json:"language"`
+	Languages    []string `json:"languages"`
 	Currency     string   `json:"currency"`
 	Currencies   []string `json:"currencies"`
 	Choose       bool     `json:"choose"`
@@ -148,6 +151,27 @@ func TestThePortalsAccount(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPut, path: "/api/v1/portal/account/currency", cookie: cookie,
 		body: map[string]string{"currency": "CAD"}}), http.StatusUnprocessableEntity, "validation_failed")
 
+	// They are written to in the language they choose of those offered, all
+	// BillCycle writes in until the business says otherwise. One it no
+	// longer offers stays theirs, and is listed after those it does.
+	if !slices.Equal(got.Languages, utils.Languages()) || got.Language != "en" {
+		t.Fatalf("in %q of %q", got.Language, got.Languages)
+	}
+	rec = a.do(request{method: http.MethodPut, path: "/api/v1/portal/account/language", cookie: cookie,
+		body: map[string]string{"language": "de"}})
+	expect(t, rec, http.StatusOK, "")
+	if saved := decode[accountBody](t, rec); saved.Language != "de" {
+		t.Fatalf("saved: %s", rec.Body)
+	}
+	expect(t, a.do(request{method: http.MethodPut, path: "/api/v1/portal/account/language", cookie: cookie,
+		body: map[string]string{"language": "sv"}}), http.StatusUnprocessableEntity, "validation_failed")
+	a.member("lchen", "Lee Chen", models.RoleAdmin, leePassword)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/general", cookie: a.signIn("lchen", leePassword, computerUA),
+		body: map[string]any{"languages_offered": "fr"}}), http.StatusOK, "")
+	if kept := get(); kept.Language != "de" || !slices.Equal(kept.Languages, []string{"en", "fr", "de"}) {
+		t.Fatalf("in %q of %q", kept.Language, kept.Languages)
+	}
+
 	sentDraft(t, a, sam)
 	if billed := get(); !billed.Billed {
 		t.Fatalf("after an invoice: %+v", billed)
@@ -187,6 +211,8 @@ func TestThePortalsAccountRefused(t *testing.T) {
 		{"the last address", cookie, request{method: http.MethodDelete,
 			path: "/api/v1/portal/account/addresses/billing%40kestrel.example"}, http.StatusConflict, "conflict"},
 		{"a currency that is no object", cookie, request{method: http.MethodPut, path: "/api/v1/portal/account/currency",
+			body: "[]"}, http.StatusUnprocessableEntity, "validation_failed"},
+		{"a language that is no object", cookie, request{method: http.MethodPut, path: "/api/v1/portal/account/language",
 			body: "[]"}, http.StatusUnprocessableEntity, "validation_failed"},
 	}
 	for _, tc := range tests {

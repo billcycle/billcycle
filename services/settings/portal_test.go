@@ -269,8 +269,12 @@ func TestEachSwitchTurnsOffItsOwn(t *testing.T) {
 		t.Error("a name that is no switch's allows something")
 	}
 	v := defaults()
-	v.Portal.Pay = false
-	if e, ok := apierr.As(v.TurnedOff(SwitchPay)); !ok || e.Message != "This is turned off in the portal." {
-		t.Errorf("before the business has a name, it is answered %v", e)
+	v.Portal.Pay, v.Portal.PayFromLink = false, false
+	for sw, want := range map[Switch]string{
+		SwitchPay: "This is turned off in the portal.", SwitchPayFromLink: "This is turned off for links in emails.",
+	} {
+		if e, ok := apierr.As(v.TurnedOff(sw)); !ok || e.Message != want {
+			t.Errorf("before the business has a name, %s is answered %v", sw, e)
+		}
 	}
 }

@@ -242,6 +242,21 @@ func (s *Service) ChooseCurrency(ctx context.Context, by audit.Actor, slug, curr
 	})
 }
 
+// ChooseLanguage writes to the customer whose address name is slug in
+// language, as their contact, by, chooses it: one of those the business
+// writes to customers in. Their documents, emails and portal are in it from
+// then on, but for what was already sent, which stays as it was sent.
+func (s *Service) ChooseLanguage(ctx context.Context, by audit.Actor, slug, language string) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+		language := strings.TrimSpace(language)
+		if language != c.Language && !slices.Contains(s.settings.Current().General.Written(), language) {
+			return invalid("language", "%q is not one of the languages offered.", language)
+		}
+		c.Language = language
+		return nil
+	})
+}
+
 // What fixes the currency a customer is billed in, for good: nothing
 // already billed or paid is converted.
 const (

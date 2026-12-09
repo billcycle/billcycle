@@ -14,8 +14,9 @@
 // Package business is what the foot of every page says of the business and of
 // BillCycle: the business's name and how to reach it, the version running, and
 // the address customers sign in at, which a quote tells them they can answer
-// it at; the time zone it keeps, which every page writes its times in; how
-// the business looks, its logo and accent, which the site's pages show; what
+// it at; the time zone it keeps, which every page writes its times in; the
+// languages it writes to customers in, which the site's pages can be read in;
+// how the business looks, its logo and accent, which those pages show; what
 // Settings › Customer portal lets customers do there, and how long their
 // sign-in and links last, which the portal's pages follow; and whether
 // customers can pay online, which the portal's sign-in says.
@@ -66,6 +67,12 @@ type businessResponse struct {
 	// another (session.StaffResponse). It is always a zone: UTC until the
 	// business has chosen one.
 	TimeZone string `json:"time_zone"`
+	// Language is the language a new customer starts in, which a page of the
+	// site is in when neither who reads it nor their browser says another,
+	// and Languages those the business writes to customers in, it among them,
+	// which every page of the site can be read in.
+	Language  string   `json:"language"`
+	Languages []string `json:"languages"`
 	// Brand is how the business looks; null when it could not be read, and
 	// the page is BillCycle's.
 	Brand *brandResponse `json:"brand"`

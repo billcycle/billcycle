@@ -38,6 +38,7 @@ func TestTheSettings(t *testing.T) {
 		"general.time_zone text", "general.date_format text", "general.week_start text",
 		"general.customers_choose_currency boolean", "general.currency text", "general.currencies_offered text",
 		"general.language text",
+		"general.languages_offered text",
 		"branding.logo integer", "branding.logo_dark integer", "branding.icon integer", "branding.accent text",
 		"invoicing.invoice_format text", "invoicing.invoice_digits integer", "invoicing.restart_each_year boolean",
 		"invoicing.payment_format text", "invoicing.payment_digits integer",

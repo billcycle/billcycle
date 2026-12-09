@@ -221,6 +221,12 @@ func RegisterFallback(r *gin.Engine, d Deps) {
 		// Likewise.
 		pages.Earlier = d.Earlier
 	}
+	if d.Settings != nil {
+		pages.Languages = func() ([]string, string) {
+			g := d.Settings.Current().General
+			return g.Written(), g.Language
+		}
+	}
 	ui.RegisterRoutes(r, d.Log, pages)
 }
 

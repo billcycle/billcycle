@@ -211,7 +211,7 @@ func exemptionOf(in Input, ask bool) (string, string, error) {
 
 // text is a line of text as it is kept: trimmed, with its runs of spaces made
 // one. Empty is refused with needed when needed is not empty.
-func text(field, typed string, limit int, needed string) (string, error) {
+func text(field, typed string, limit int, needed apierr.Phrase) (string, error) {
 	t := strings.Join(strings.Fields(typed), " ")
 	switch {
 	case t == "" && needed != "":
@@ -325,16 +325,19 @@ func currencyOf(g settings.General, typed, current string, isNew bool) (string, 
 	return cur, nil
 }
 
-// languageOf is what a customer is written to in: one BillCycle writes in.
+// languageOf is what a customer is written to in: one of the languages
+// offered, or the one they are written to in already.
 func languageOf(g settings.General, typed, current string, isNew bool) (string, error) {
 	lang := strings.TrimSpace(typed)
 	switch {
 	case lang == "" && isNew:
 		return g.Language, nil
-	case lang == "":
+	case lang == "" || lang == current:
 		return current, nil
 	case !slices.Contains(settings.Languages, lang):
 		return "", invalid("language", "BillCycle does not write in %q.", lang)
+	case !slices.Contains(g.Written(), lang):
+		return "", invalid("language", "%s is not one of the languages offered (Settings › General).", lang)
 	}
 	return lang, nil
 }

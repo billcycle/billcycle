@@ -13,7 +13,12 @@
 
 package models
 
-import "time"
+import (
+	"cmp"
+	"time"
+
+	"github.com/billcycle/billcycle/utils"
+)
 
 // The roles a member of staff can have, from most to least able. What each
 // may do is services/staff's to say, as the Roles page draws it.
@@ -127,10 +132,25 @@ type Staff struct {
 	// It is about what they see and nothing else: a day is still a day where
 	// the business is, and what goes out keeps the business's zone.
 	TimeZone string `gorm:"column:time_zone;size:64;not null;default:''"`
+
+	// Language is the language admin and BillCycle's emails to them are in,
+	// as utils.Languages names it, chosen on their profile. "" is none
+	// chosen, as it is until they choose: admin is then in their browser's
+	// language, and what is emailed to them in the one new customers start
+	// with. Customers are written to in their own, whoever does the writing.
+	Language string `gorm:"column:language;size:16;not null;default:''"`
 }
 
 // TableName is the staff table.
 func (Staff) TableName() string { return "staff" }
+
+// Locale is the language they are written to in: their own, or first, the one
+// new customers start with (Settings › General), while they have chosen none.
+// Nobody says which country they read it in, so amounts and days are written
+// as the language's own country writes them.
+func (s *Staff) Locale(first string) utils.Locale {
+	return utils.LocaleOf(cmp.Or(s.Language, first), "")
+}
 
 // LockedAt reports whether wrong passwords have locked the account at now.
 func (s *Staff) LockedAt(now time.Time) bool {

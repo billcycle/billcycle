@@ -146,10 +146,19 @@ type General struct {
 	CurrenciesOffered string `setting:"currencies_offered"`
 	// Language is a new customer's, for their documents, emails and portal.
 	Language string `setting:"language"`
+	// LanguagesOffered are what customers choose from in the portal, and
+	// staff on the customer, in the order BillCycle lists its languages, with
+	// Language always among them. Admin is in each staff member's own
+	// language, which this has no say in.
+	LanguagesOffered string `setting:"languages_offered"`
 }
 
 // Offered is CurrenciesOffered as a list.
 func (g General) Offered() []string { return splitList(g.CurrenciesOffered) }
+
+// Written is LanguagesOffered as a list: the languages customers are written
+// to in.
+func (g General) Written() []string { return splitList(g.LanguagesOffered) }
 
 // Sent is the business as a document from it prints it, today: who it is,
 // as Settings › General says, and the logo it heads with, Settings ›
@@ -734,13 +743,17 @@ func (v Values) TurnedOff(sw Switch) error {
 	if v.Portal.Allows(sw) {
 		return nil
 	}
-	where := "in the portal"
-	if sw == SwitchApproveFromLink || sw == SwitchPayFromLink {
-		where = "for links in emails"
-	}
-	e := apierr.TurnedOff("This is turned off %s.", where)
-	if name := v.General.BusinessName; name != "" {
-		e = apierr.TurnedOff("%s has turned this off %s.", name, where)
+	var e *apierr.Error
+	name, link := v.General.BusinessName, sw == SwitchApproveFromLink || sw == SwitchPayFromLink
+	switch {
+	case name == "" && link:
+		e = apierr.TurnedOff("This is turned off for links in emails.")
+	case name == "":
+		e = apierr.TurnedOff("This is turned off in the portal.")
+	case link:
+		e = apierr.TurnedOff("%s has turned this off for links in emails.", name)
+	default:
+		e = apierr.TurnedOff("%s has turned this off in the portal.", name)
 	}
 	return e.WithDetails(map[string]any{"setting": string(sw)})
 }
@@ -1004,9 +1017,8 @@ var (
 	DateFormats = []string{"month_day_year", "day_month_year", "numeric", "iso"}
 	// WeekStarts are the days a week may start on.
 	WeekStarts = []string{"monday", "sunday"}
-	// Languages are those BillCycle writes in. More come with their
-	// translations.
-	Languages = []string{"en"}
+	// Languages are those BillCycle writes in, English first.
+	Languages = utils.Languages()
 	// LogLevels are how much the server may log, from the most.
 	LogLevels = []string{"debug", "info", "warn", "error"}
 	// DebugFors are how long debug logging may last: an hour, a day, or
@@ -1180,6 +1192,9 @@ func FromConfig(cfg config.Config) Values {
 			WeekStart:  "monday",
 			Currency:   "USD",
 			Language:   "en",
+			// Every one, so that a language added to BillCycle is offered
+			// wherever nobody has chosen among them.
+			LanguagesOffered: strings.Join(Languages, ","),
 		},
 		Branding: Branding{Accent: brand.SignalBlue},
 		Invoicing: Invoicing{ //nolint:gosec // a credit note number's form, not a credential
@@ -1292,9 +1307,11 @@ func tidy(v Values) Values {
 	}
 	g.Address = tidyLines(g.Address)
 	g.Website = tidyWebsite(g.Website)
-	for _, s := range []*string{&g.DateFormat, &g.WeekStart, &g.Language} {
+	for _, s := range []*string{&g.DateFormat, &g.WeekStart} {
 		*s = strings.ToLower(strings.TrimSpace(*s))
 	}
+	g.Language = tidyLanguage(g.Language)
+	g.LanguagesOffered = tidyLanguages(g.LanguagesOffered, g.Language)
 	g.Currency = utils.NormalizeCurrency(g.Currency)
 	g.CurrenciesOffered = tidyOffered(g.CurrenciesOffered, g.Currency, g.CustomersChoose)
 
@@ -1437,6 +1454,34 @@ func tidyOffered(s, currency string, choose bool) string {
 	for _, code := range splitList(s) {
 		if code = utils.NormalizeCurrency(code); code != "" && !slices.Contains(out, code) {
 			out = append(out, code)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+// tidyLanguage is a language as it is kept, by the tag BillCycle knows it by:
+// pt-BR for "PT-br". What it has no words in is kept as it was typed, for the
+// check to refuse.
+func tidyLanguage(s string) string {
+	s = strings.TrimSpace(s)
+	if l := utils.LanguageOf(s); strings.EqualFold(l, s) {
+		return l
+	}
+	return s
+}
+
+// tidyLanguages is the languages offered as they are kept: each once, in the
+// order BillCycle lists them, with language always among them. What is not
+// one is kept at the end, for the check to refuse.
+func tidyLanguages(s, language string) string {
+	given := []string{language}
+	for _, l := range splitList(s) {
+		given = append(given, tidyLanguage(l))
+	}
+	var out []string
+	for _, l := range append(slices.Clone(Languages), given...) {
+		if l != "" && slices.Contains(given, l) && !slices.Contains(out, l) {
+			out = append(out, l)
 		}
 	}
 	return strings.Join(out, ",")
@@ -1587,6 +1632,11 @@ func checkGeneral(g General) error {
 	if g.CustomersChoose && len(g.Offered()) < 2 {
 		return invalid(SectionGeneral, "currencies_offered",
 			"%s are fewer than two: offer at least two for customers to choose from, or bill everyone in one.")
+	}
+	for _, l := range g.Written() {
+		if !slices.Contains(Languages, l) {
+			return invalid(SectionGeneral, "languages_offered", "%s include %q, which BillCycle does not write in.", l)
+		}
 	}
 	return nil
 }
@@ -2202,7 +2252,7 @@ func invalid(section, setting, format string, args ...any) *apierr.Error {
 }
 
 // labels are the settings as a sentence starts with them, by whole name.
-var labels = map[string]string{ //nolint:gosec // the settings' names in words, not credentials
+var labels = map[string]apierr.Phrase{ //nolint:gosec // the settings' names in words, not credentials
 	"general.business_name":             "The business name",
 	"general.legal_name":                "The legal name",
 	"general.address":                   "The address",
@@ -2217,6 +2267,7 @@ var labels = map[string]string{ //nolint:gosec // the settings' names in words, 
 	"general.currency":                  "The currency",
 	"general.currencies_offered":        "The currencies offered",
 	"general.language":                  "The language",
+	"general.languages_offered":         "The languages offered",
 	"branding.logo":                     "The logo",
 	"branding.logo_dark":                "The logo for dark grounds",
 	"branding.icon":                     "The icon",
@@ -2362,11 +2413,11 @@ var labels = map[string]string{ //nolint:gosec // the settings' names in words, 
 
 // words is what a setting is called at the start of a sentence: its label,
 // or its name for one without.
-func words(whole string) string {
+func words(whole string) apierr.Phrase {
 	if l, ok := labels[whole]; ok {
 		return l
 	}
-	return whole[strings.IndexByte(whole, '.')+1:]
+	return apierr.Phrase(whole[strings.IndexByte(whole, '.')+1:])
 }
 
 // isAddress reports whether s is an email address alone, with no name in
