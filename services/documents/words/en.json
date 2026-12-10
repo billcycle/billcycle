@@ -41,6 +41,7 @@
       "paypal": "PayPal",
       "bank_account": "bank account"
     },
+    "comma": ", ",
     "and": "{first} and {last}",
     "or": "{first} or {last}",
     "feeBoth": "{percent} + {fixed}",
@@ -52,6 +53,7 @@
   },
   "statement": {
     "word": "Statement",
+    "stamp": "Overdue",
     "date": "Date",
     "period": "Period",
     "between": "{from} to {to}",
@@ -105,6 +107,7 @@
   },
   "receipt": {
     "word": "Receipt",
+    "stamp": "Paid",
     "number": "Receipt",
     "date": "Date",
     "payment": "Payment",

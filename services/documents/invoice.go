@@ -109,21 +109,18 @@ func (s *sheet) parties() block {
 }
 
 // billTo is who the invoice is to, a line at a time, under their name: their
-// contact, their address (the street, its second line, the town with its
-// state and postcode, the country), their email, and their tax ID, by the name
-// of the tax when they account for it themselves; then what they held in their
-// fields that show on the PDF when it was sent.
+// contact, their address as its country writes one, with the country under it,
+// their email, and their tax ID, by the name of the tax when they account for
+// it themselves; then what they held in their fields that show on the PDF when
+// it was sent.
 func (s *sheet) billTo(c models.SentCustomer) []string {
-	place := strings.Join(nonEmpty(c.City, c.Region), ", ")
-	return append(nonEmpty(
-		c.Contact,
-		c.AddressLine1,
-		c.AddressLine2,
-		strings.Join(nonEmpty(place, c.Postcode), " "),
-		s.country(c.Country),
-		c.Email,
-		cmp.Or(s.customerNumber(c.TaxID), s.taxID(c.TaxID)),
-	), s.fieldLines(s.as.CustomerFields)...)
+	address := utils.AddressLines(c.AddressLine1, c.AddressLine2, c.City, c.Region, c.Postcode, c.Country)
+	return slices.Concat(
+		nonEmpty(c.Contact),
+		address,
+		nonEmpty(s.country(c.Country), c.Email, cmp.Or(s.customerNumber(c.TaxID), s.taxID(c.TaxID))),
+		s.fieldLines(s.as.CustomerFields),
+	)
 }
 
 // lines is the table of the invoice's lines: what each was, under it its
@@ -147,7 +144,7 @@ func (s *sheet) lines() lineTable {
 		}
 		qty := ""
 		if l.Kind == models.LineItem {
-			qty = quantity(l.Quantity)
+			qty = s.w.quantity(l.Quantity)
 		}
 		cells := []string{qty, s.rateCell(l)}
 		if showRates {
@@ -170,7 +167,7 @@ func (s *sheet) rateCell(l models.InvoiceLine) string {
 		return s.amount(l.UnitPrice)
 	}
 	if l.DiscountPercent > 0 {
-		return percent(l.DiscountPercent)
+		return s.w.percent(l.DiscountPercent)
 	}
 	return ""
 }
@@ -186,7 +183,7 @@ func (s *sheet) taxCell(l models.InvoiceLine) string {
 	if l.Kind != models.LineItem || !l.Taxable || len(s.inv.Taxes) == 0 {
 		return s.w.t("sheet.nothing")
 	}
-	return percent(rate)
+	return s.w.percent(rate)
 }
 
 // totals are the invoice's sums: the subtotal; a line for each tax, on what
@@ -262,7 +259,7 @@ func (s *sheet) notes() block {
 // by more than one, or partly with credit, it says the day alone, as the
 // totals above it list what was paid and what credit took off.
 func (s *sheet) paidInFull() string {
-	on := utils.FullDay(s.inv.PaidOn)
+	on := s.longDay(s.inv.PaidOn)
 	if p := s.inv.PaidBy; p != nil {
 		return s.w.t("sheet.paidInFullBy", "date", on, "method", s.w.paidWith(*p))
 	}

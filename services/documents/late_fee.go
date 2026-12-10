@@ -14,8 +14,6 @@
 package documents
 
 import (
-	"strconv"
-
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -27,12 +25,8 @@ import (
 // $25.00, is added from 14 days after the due date." They are written once,
 // when it is sent, and kept with it as its terms, so that what it said stays
 // said whatever the rule comes to.
-func (s *Service) LateFeeTerms(lang string, days int, r models.SentLateFee, currency string) string {
-	w, ok := s.words[lang]
-	if !ok {
-		w = s.words[fallback]
-	}
-	return w.lateFeeTerms(days, r, currency)
+func (s *Service) LateFeeTerms(l utils.Locale, days int, r models.SentLateFee, currency string) string {
+	return s.wordsIn(l).lateFeeTerms(days, r, currency)
 }
 
 // lateFeeTerms are LateFeeTerms in w's words. A rule of no percent is a
@@ -43,21 +37,21 @@ func (w words) lateFeeTerms(days int, r models.SentLateFee, currency string) str
 	case days == 1:
 		due = w.t("lateFee.dueOne")
 	case days > 1:
-		due = w.t("lateFee.dueMany", "n", strconv.Itoa(days))
+		due = w.count(days, "lateFee.dueMany")
 	}
-	least := utils.Money(r.Smallest, currency)
-	fee, key := percent(r.Rate), "lateFee.terms"
+	least := w.locale.Money(r.Smallest, currency)
+	fee, key := w.percent(r.Rate), "lateFee.terms"
 	switch {
 	case r.Rate == 0:
 		fee = least
 	case r.Smallest > 0:
 		key = "lateFee.termsLeast"
 	}
-	after := w.t("lateFee.afterMany", "n", strconv.Itoa(r.After))
+	after := w.count(r.After, "lateFee.afterMany")
 	if r.After == 1 {
 		after = w.t("lateFee.afterOne")
 	}
-	return due + " " + w.t(key, "rule", w.lateFeeEvery(fee, r), "least", least, "after", after)
+	return utils.Sentences(due, w.t(key, "rule", w.lateFeeEvery(fee, r), "least", least, "after", after))
 }
 
 // lateFeeRule is the rule r as a statement says it under a fee it added, in
@@ -65,14 +59,14 @@ func (w words) lateFeeTerms(days int, r models.SentLateFee, currency string) str
 // at least $25.00". A rule of no percent is a fixed fee, said as its
 // smallest; one of no smallest fee says none.
 func (w words) lateFeeRule(r models.SentLateFee, currency string) string {
-	least := utils.Money(r.Smallest, currency)
+	least := w.locale.Money(r.Smallest, currency)
 	switch {
 	case r.Rate == 0:
 		return w.lateFeeEvery(least, r)
 	case r.Smallest > 0:
-		return w.t("lateFee.ruleLeast", "rule", w.lateFeeEvery(percent(r.Rate), r), "least", least)
+		return w.t("lateFee.ruleLeast", "rule", w.lateFeeEvery(w.percent(r.Rate), r), "least", least)
 	}
-	return w.lateFeeEvery(percent(r.Rate), r)
+	return w.lateFeeEvery(w.percent(r.Rate), r)
 }
 
 // lateFeeEvery is fee, a percent or an amount, with how often the rule adds
@@ -88,7 +82,7 @@ func (w words) lateFeeEvery(fee string, r models.SentLateFee) string {
 	case r.Every == 1:
 		return w.t("lateFee.daily", "fee", fee)
 	}
-	return w.t("lateFee.every", "fee", fee, "n", strconv.Itoa(r.Every))
+	return w.count(r.Every, "lateFee.every", "fee", fee)
 }
 
 // feeRows are the late fees standing on the sheet's invoice, each a line of
@@ -99,7 +93,7 @@ func (w words) lateFeeEvery(fee string, r models.SentLateFee) string {
 func (s *sheet) feeRows() []totalRow {
 	var rows []totalRow
 	for _, f := range s.inv.Fees {
-		rows = append(rows, s.mutedRow(s.w.t("lateFee.line", "date", utils.MonthDay(f.AddedOn)), s.amount(f.Amount)))
+		rows = append(rows, s.mutedRow(s.w.t("lateFee.line", "date", s.w.locale.MonthDay(f.AddedOn)), s.amount(f.Amount)))
 		if f.Tax != 0 {
 			rows = append(rows, s.mutedRow(s.w.t("lateFee.tax"), s.amount(f.Tax)))
 		}

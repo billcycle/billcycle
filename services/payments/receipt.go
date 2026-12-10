@@ -39,7 +39,7 @@ import (
 type Documents interface {
 	Receipt(r documents.Receipt, opt documents.Options) (*documents.File, error)
 	Method(lang string, p models.Payment) string
-	Agreement(lang string, t documents.AgreementTerms) string
+	Agreement(l utils.Locale, t documents.AgreementTerms) string
 }
 
 // Outbox queues email through the transaction of the change it is about
@@ -181,7 +181,7 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 	if err != nil {
 		return err
 	}
-	v := s.settings.Current()
+	v, loc := s.settings.Current(), c.Locale()
 	for _, address := range c.ReceiptsTo(members) {
 		who := mail.Address{Name: c.NameAt(address, members), Address: address}
 		l, err := s.receipts.Links.Make(ctx, tx, models.LinkReceipt, p.ID, address, who.Name)
@@ -190,12 +190,12 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		}
 		params := map[string]any{
 			"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
-			"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
+			"amount": loc.Money(p.Gross(), p.Currency), "paid": loc.Day(v.General.DateFormat, p.ReceivedOn),
 			"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers,
 			"several": len(numbers) > 1, "link": s.receipts.Links.URL(l),
 		}
 		if len(invs) > 0 {
-			params["invoice"], params["left"] = invoice, utils.Money(left, p.Currency)
+			params["invoice"], params["left"] = invoice, loc.Money(left, p.Currency)
 		}
 		// What the invoices did not take is kept as credit, or is to be
 		// given back, as staff said when they recorded the payment.
@@ -204,10 +204,10 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 			if p.LeftOver == LeftGiveBack {
 				kept = "give_back"
 			}
-			params[kept] = utils.Money(credit, p.Currency)
+			params[kept] = loc.Money(credit, p.Currency)
 		}
 		if p.Method == models.MethodBankAccount && p.ClearedOn != "" {
-			params["cleared"] = utils.MonthDay(p.ClearedOn)
+			params["cleared"] = loc.MonthDay(p.ClearedOn)
 		}
 		// A customer whose fees are waived is told nothing of fees, not
 		// even that a bank payment carries none, as their receipt says.
@@ -218,7 +218,7 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 			params["autopay"] = true
 		}
 		if next != "" {
-			params["autopay_next"] = utils.FullDay(next)
+			params["autopay_next"] = loc.FullDay(next)
 		}
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateReceipt, Language: c.Language, To: who, CustomerID: &c.ID, Params: params,

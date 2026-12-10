@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The states of an invoice. A draft is the only one that can be changed or
@@ -424,6 +426,10 @@ type SentAs struct {
 	Fields         []SentField `json:"fields,omitempty"`
 	CustomerFields []SentField `json:"customer_fields,omitempty"`
 }
+
+// Locale is the language the document is written in, with the country its
+// customer was in when it was sent: how it writes its amounts and days.
+func (a *SentAs) Locale() utils.Locale { return utils.LocaleOf(a.Language, a.Customer.Country) }
 
 // HeadedWith is the file ID of the business's own logo the document headed
 // with when it was sent, and 0 for BillCycle's, which a document not sent

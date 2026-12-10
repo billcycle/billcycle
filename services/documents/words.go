@@ -41,15 +41,29 @@ var wordFiles embed.FS
 // catalog.
 const fallback = "en"
 
-// words are one language's catalog, its keys flattened to "sheet.total".
-type words map[string]string
+// words are what a document says: its language's catalog, its keys flattened
+// to "sheet.total", and who it says it to, whose country decides how its
+// amounts and days are written where that differs in one language.
+type words struct {
+	said   map[string]string
+	locale utils.Locale
+}
+
+// wordsIn are the words of l's language, for whoever reads l; or English's,
+// when there is no catalog for it.
+func (s *Service) wordsIn(l utils.Locale) words {
+	if said, ok := s.words[l.Language()]; ok {
+		return words{said: said, locale: l}
+	}
+	return words{said: s.words[fallback], locale: fallback}
+}
 
 // loadWords reads every catalog from files (wordFiles, but for a test), by
 // language.
-func loadWords(files fs.FS) (map[string]words, error) {
+func loadWords(files fs.FS) (map[string]map[string]string, error) {
 	// Glob fails only on a malformed pattern, which this is not.
 	names, _ := fs.Glob(files, "words/*.json")
-	out := make(map[string]words, len(names))
+	out := make(map[string]map[string]string, len(names))
 	for _, f := range names {
 		b, err := fs.ReadFile(files, f)
 		if err != nil {
@@ -59,41 +73,68 @@ func loadWords(files fs.FS) (map[string]words, error) {
 		if err := json.Unmarshal(b, &tree); err != nil {
 			return nil, fmt.Errorf("read %s: %w", f, err)
 		}
-		w := words{}
-		flatten(w, "", tree)
-		out[strings.TrimSuffix(path.Base(f), ".json")] = w
+		said := map[string]string{}
+		flatten(said, "", tree)
+		out[strings.TrimSuffix(path.Base(f), ".json")] = said
 	}
 	if out[fallback] == nil {
 		return nil, fmt.Errorf("no catalog for %s, which every document falls back to", fallback)
 	}
+	// Words a catalog has not got yet are said in English, but for the
+	// countries, which every language names itself (words.country).
+	for _, said := range out {
+		for key, words := range out[fallback] {
+			if _, ok := said[key]; !ok && !strings.HasPrefix(key, "countries.") {
+				said[key] = words
+			}
+		}
+	}
 	return out, nil
 }
 
-// flatten puts tree's words in w under their dotted keys.
-func flatten(w words, prefix string, tree map[string]any) {
+// flatten puts tree's words in said under their dotted keys.
+func flatten(said map[string]string, prefix string, tree map[string]any) {
 	for k, v := range tree {
 		switch v := v.(type) {
 		case string:
-			w[prefix+k] = v
+			said[prefix+k] = v
 		case map[string]any:
-			flatten(w, prefix+k+".", v)
+			flatten(said, prefix+k+".", v)
 		}
 	}
 }
 
 // t is the words under key with each {name} filled in from args, given as
-// name and value in turn. A key the catalog lacks is said as itself, as the
+// name and value in turn. A key no catalog has is said as itself, as the
 // pages say one, so that it shows rather than vanishes.
 func (w words) t(key string, args ...string) string {
-	s, ok := w[key]
+	s, ok := w.said[key]
 	if !ok {
 		return key
 	}
+	return filledIn(s, args)
+}
+
+// count is t for words that count something, in the form the language gives
+// n of it (utils.Locale.Form), with n written in them as {n}.
+func (w words) count(n int, key string, args ...string) string {
+	s, ok := w.said[key]
+	if !ok {
+		return key
+	}
+	return filledIn(w.locale.Form(int64(n), s), append([]string{"n", strconv.Itoa(n)}, args...))
+}
+
+// filledIn is s with each {name} filled in from args.
+func filledIn(s string, args []string) string {
 	for i := 0; i+1 < len(args); i += 2 {
 		s = strings.ReplaceAll(s, "{"+args[i]+"}", args[i+1])
 	}
 	return s
 }
+
+// commas is items as a plain list of them: "INV-2026-0068, INV-2026-0071".
+func (w words) commas(items []string) string { return strings.Join(items, w.t("sheet.comma")) }
 
 // and is items as one list, in the catalog's words: "INV-2026-0068 and
 // INV-2026-0071"; one item alone is itself.
@@ -101,7 +142,7 @@ func (w words) and(items []string) string {
 	if len(items) < 2 {
 		return strings.Join(items, "")
 	}
-	return w.t("sheet.and", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
+	return w.t("sheet.and", "first", w.commas(items[:len(items)-1]), "last", items[len(items)-1])
 }
 
 // or is items as one choice among them, in the catalog's words: "card or
@@ -110,7 +151,7 @@ func (w words) or(items []string) string {
 	if len(items) < 2 {
 		return strings.Join(items, "")
 	}
-	return w.t("sheet.or", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
+	return w.t("sheet.or", "first", w.commas(items[:len(items)-1]), "last", items[len(items)-1])
 }
 
 // terms are the terms in a word: "Due on receipt", or "Net 30".
@@ -124,19 +165,20 @@ func (w words) terms(days int) string {
 // state is a US state, district or territory by its name, or by its code
 // when the catalog has none for it.
 func (w words) state(code string) string {
-	if name, ok := w["usStates."+code]; ok {
+	if name, ok := w.said["usStates."+code]; ok {
 		return name
 	}
 	return code
 }
 
-// country is a country by its name, or by its code when the catalog has
-// none for it.
+// country is a country by its name: the catalog's own, which only English
+// has, or the one the language has for it (utils.Locale.Country), or its code
+// when neither has one.
 func (w words) country(code string) string {
-	if name, ok := w["countries."+code]; ok {
+	if name, ok := w.said["countries."+code]; ok {
 		return name
 	}
-	return code
+	return w.locale.Country(code)
 }
 
 // method is how a payment came, as a list names it: a check by its number,
@@ -188,7 +230,7 @@ func (w words) paidWith(p models.Payment) string {
 // brand is a card's network by its name, from the provider's word for it
 // ("visa"), or "Card" for one the catalog has no name for.
 func (w words) brand(word string) string {
-	if name, ok := w["cards."+word]; ok {
+	if name, ok := w.said["cards."+word]; ok {
 		return name
 	}
 	return w.t("methods." + models.MethodCard)
@@ -198,11 +240,7 @@ func (w words) brand(word string) string {
 // catalog for it), as its receipt names it (words.paidWith): what the email
 // that carries the receipt says of it too.
 func (s *Service) Method(lang string, p models.Payment) string {
-	w, ok := s.words[lang]
-	if !ok {
-		w = s.words[fallback]
-	}
-	return w.paidWith(p)
+	return s.wordsIn(utils.Locale(lang)).paidWith(p)
 }
 
 // Country is the country with code by its name, in lang (English when there
@@ -210,11 +248,7 @@ func (s *Service) Method(lang string, p models.Payment) string {
 // States"; the code itself when the catalog has no name for it, and "" for
 // none.
 func (s *Service) Country(lang, code string) string {
-	w, ok := s.words[lang]
-	if !ok {
-		w = s.words[fallback]
-	}
-	return w.country(code)
+	return s.wordsIn(utils.Locale(lang)).country(code)
 }
 
 // TaxName is a tax by its name alone, in lang (English when there is no
@@ -223,11 +257,7 @@ func (s *Service) Country(lang, code string) string {
 // its own. An export's import file names each rate it carries by it, as
 // the documents it imports print the name they are given.
 func (s *Service) TaxName(lang string, x models.InvoiceTax) string {
-	w, ok := s.words[lang]
-	if !ok {
-		w = s.words[fallback]
-	}
-	return w.taxName(x)
+	return s.wordsIn(utils.Locale(lang)).taxName(x)
 }
 
 // tax is a tax by its name and rate, as the sheet prints it under the
@@ -238,7 +268,7 @@ func (w words) tax(x models.InvoiceTax) string {
 	if x.Kind == "reverse" {
 		return w.taxName(x)
 	}
-	return w.t("taxes.applied", "name", w.taxName(x), "rate", percent(x.Rate))
+	return w.t("taxes.applied", "name", w.taxName(x), "rate", w.percent(x.Rate))
 }
 
 // taxName is a tax by its name alone, as tax prints it before its rate.
@@ -254,18 +284,10 @@ func (w words) taxName(x models.InvoiceTax) string {
 	return x.Name
 }
 
-// The numbers below are written as English writes them, as utils.Money
-// writes amounts (utils.Thousandths); the languages to come will bring their
-// own marks.
-
 // quantity is a quantity in thousandths as a document prints it, with the
 // places it needs and no more, the thousands marked: "1", "2.5", "1,250".
-func quantity(thousandths int64) string {
-	return utils.Thousandths(thousandths)
-}
+func (w words) quantity(thousandths int64) string { return w.locale.Thousandths(thousandths) }
 
 // percent is a rate in thousandths of a percent as a percentage: "6%",
 // "5.5%", "9.975%".
-func percent(thousandths int) string {
-	return utils.Percent(thousandths)
-}
+func (w words) percent(thousandths int) string { return w.locale.Percent(thousandths) }

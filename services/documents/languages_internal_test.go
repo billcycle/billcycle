@@ -162,10 +162,17 @@ func TestStampsFit(t *testing.T) {
 	capital, _ := style{face: s.faces.stamp, size: stampSize}.extent("H")
 	for _, lang := range utils.Languages() {
 		sh, _ := sheetOf(t, s, written(lang), stamped)
+		stamps := map[string]string{"receipt.stamp": models.InvoicePaid, "statement.stamp": models.InvoiceOverdue}
 		for _, standing := range standings {
+			stamps[standing] = standing
+		}
+		for of, standing := range stamps {
 			m, ok := sh.stamp(standing)
+			if of != standing {
+				m, ok = sh.stampSaying(standing, of)
+			}
 			if !ok {
-				t.Fatalf("%s: no stamp for %s", lang, standing)
+				t.Fatalf("%s: no stamp for %s", lang, of)
 			}
 			above, below := style{face: m.st.face, size: m.st.size}.extent(m.word)
 			if m.base-above < inner-0.01 || m.base+below > m.h-inner+0.01 {

@@ -22,6 +22,7 @@ import (
 	"unicode"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // A statement is a customer's account over a period, as the drawing's
@@ -177,11 +178,8 @@ func (s *Service) Statement(st Statement, opt Options) (*File, error) {
 
 // statementLayout is the sheet st is laid out as, and the paper it goes on.
 func (s *Service) statementLayout(st Statement, opt Options) (*statementSheet, paper) {
-	lang := st.Language
-	w, ok := s.words[lang]
-	if !ok {
-		lang, w = fallback, s.words[fallback]
-	}
+	w := s.wordsIn(utils.LocaleOf(st.Language, st.Customer.Country))
+	lang := w.locale.Language()
 	pp, ok := papers[opt.Paper]
 	if !ok {
 		pp = papers[PaperLetter]
@@ -275,10 +273,10 @@ func (s *statementSheet) parties() block {
 	body, bold := s.text(400, sizeText, inkText), s.text(700, sizeText, inkText)
 	c := s.st.Customer
 	who := column{line(c.Name, bold)}
-	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
+	for _, l := range nonEmpty(c.Contact, utils.Town(c.City, c.Region, c.Country), c.Email) {
 		who = append(who, line(l, body))
 	}
-	count := s.w.t("statement.invoicesMany", "n", strconv.Itoa(len(s.st.Open)))
+	count := s.w.count(len(s.st.Open), "statement.invoicesMany")
 	switch len(s.st.Open) {
 	case 0:
 		count = s.w.t("statement.invoicesNone")
@@ -294,7 +292,7 @@ func (s *statementSheet) parties() block {
 		s.labelled(s.w.t("statement.for"), who),
 		s.labelled(s.w.t("statement.open"), column{line(count, bold), line(overdue, body)}),
 	}
-	if st, ok := s.stamp(models.InvoiceOverdue); ok && len(late) > 0 {
+	if st, ok := s.stampSaying(models.InvoiceOverdue, "statement.stamp"); ok && len(late) > 0 {
 		boxes = append(boxes, stampBox(st))
 	}
 	return s.partyRow(boxes)
@@ -488,7 +486,7 @@ func (s *statementSheet) autopay() (note, bool) {
 		}
 		said = append(said, s.w.t(not))
 	}
-	return note{s.w.t("statement.autopayNote"), strings.Join(said, " ")}, true
+	return note{s.w.t("statement.autopayNote"), utils.Sentences(said...)}, true
 }
 
 // lateSaid is what the note on the late invoices says: which are late, and
@@ -501,7 +499,7 @@ func (s *statementSheet) lateSaid(late []OpenInvoice) string {
 	said := make([]string, len(late))
 	sep := "; "
 	for i, o := range late {
-		said[i] = s.w.t("statement.wasDue", "number", o.Number, "date", longDay(o.DueOn))
+		said[i] = s.w.t("statement.wasDue", "number", o.Number, "date", s.longDay(o.DueOn))
 		if fees := s.feesSaid(o); fees != "" {
 			said[i], sep = said[i]+". "+fees, ". "
 		}
@@ -518,11 +516,11 @@ func (s *statementSheet) feesSaid(o OpenInvoice) string {
 	var out string
 	switch {
 	case o.Fees == 1:
-		out = s.w.t("statement.feeAdded", "amount", s.amount(o.FeesTotal), "date", longDay(o.FeeOn))
+		out = s.w.t("statement.feeAdded", "amount", s.amount(o.FeesTotal), "date", s.longDay(o.FeeOn))
 	case o.Fees > 1:
-		out = s.w.t("statement.feesAdded", "amount", s.amount(o.FeesTotal), "date", longDay(o.FeeOn))
+		out = s.w.t("statement.feesAdded", "amount", s.amount(o.FeesTotal), "date", s.longDay(o.FeeOn))
 	case o.NextOn != "":
-		return s.w.t("statement.firstFee", "amount", s.amount(o.Next), "date", longDay(o.NextOn))
+		return s.w.t("statement.firstFee", "amount", s.amount(o.Next), "date", s.longDay(o.NextOn))
 	default:
 		return ""
 	}
@@ -533,34 +531,8 @@ func (s *statementSheet) feesSaid(o OpenInvoice) string {
 	if o.Every == 1 {
 		key = "statement.anotherDaily"
 	}
-	return out + "; " + s.w.t(key, "n", strconv.Itoa(o.Every), "most", strconv.Itoa(o.Most))
+	return out + "; " + s.w.count(o.Every, key, "most", strconv.Itoa(o.Most))
 }
 
-// short is a day as the statement writes the days of its period, as the
-// business writes dates but without the year when it is this one ("Nov 1 to
-// Dec 6", as drawn); a day of another year, or a date written in figures,
-// keeps its year.
-func (s *statementSheet) short(day string) string {
-	d, err := time.Parse(time.DateOnly, day)
-	if err != nil || day[:4] != s.st.Today[:4] {
-		return s.day(day)
-	}
-	switch s.business.DateFormat {
-	case "numeric", "iso":
-		return s.day(day)
-	case "day_month_year":
-		return d.Format("2 Jan")
-	}
-	return d.Format("Jan 2")
-}
-
-// longDay is a day written out in full, as the statement's note on a late
-// invoice says it: "December 18, 2026". The languages to come will bring
-// their own.
-func longDay(day string) string {
-	d, err := time.Parse(time.DateOnly, day)
-	if err != nil {
-		return day
-	}
-	return d.Format("January 2, 2006")
-}
+// short is a day as the statement writes the days of its period (shortDay).
+func (s *statementSheet) short(day string) string { return s.shortDay(day, s.st.Today) }

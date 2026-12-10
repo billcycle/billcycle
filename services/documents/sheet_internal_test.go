@@ -546,7 +546,7 @@ func TestPayingOnline(t *testing.T) {
 
 // A choice among more than two ways names them all, the last after "or".
 func TestOr(t *testing.T) {
-	w := service(t).words[fallback]
+	w := service(t).wordsIn(fallback)
 	for _, c := range []struct {
 		items []string
 		want  string

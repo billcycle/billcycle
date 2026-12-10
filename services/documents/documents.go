@@ -135,7 +135,7 @@ type File struct {
 // once.
 type Service struct {
 	faces  *typefaces
-	words  map[string]words
+	words  map[string]map[string]string
 	stamps map[string]art
 }
 
@@ -188,11 +188,8 @@ func (s *Service) layout(inv Invoice, opt Options) (*sheet, paper, error) {
 	if inv.Invoice.SentAs == nil || inv.Invoice.Number == nil {
 		return nil, paper{}, errors.New("draw an invoice: only a sent invoice is drawn")
 	}
-	lang := inv.Invoice.SentAs.Language
-	w, ok := s.words[lang]
-	if !ok {
-		lang, w = fallback, s.words[fallback]
-	}
+	w := s.wordsIn(inv.Invoice.SentAs.Locale())
+	lang := w.locale.Language()
 	pp, ok := papers[opt.Paper]
 	if !ok {
 		pp = papers[PaperLetter]

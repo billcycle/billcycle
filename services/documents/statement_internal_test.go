@@ -166,7 +166,7 @@ func TestStatementLines(t *testing.T) {
 	st := statement()
 	// A payment lowers the balance, under Payments.
 	st.Lines = append(st.Lines, StatementLine{Day: "2026-12-05", Number: "INV-2026-0368", Amount: -95000})
-	st.Open, st.Opening, st.Language = st.Open[:1], 12500, "fr"
+	st.Open, st.Opening, st.Language = st.Open[:1], 12500, "sv"
 	got := saidOn(statementPages(t, st, stamped))
 	for _, want := range [][]string{
 		{"Nov 1", "Opening balance", "$125.00"},
@@ -396,8 +396,14 @@ func TestStatementDays(t *testing.T) {
 			t.Errorf("short(%q) as %s = %q, want %q", c.day, c.format, got, c.want)
 		}
 	}
-	if longDay("2026-12-18") != "December 18, 2026" || longDay("soon") != "soon" {
-		t.Errorf("longDay = %q", longDay("2026-12-18"))
+	st := statement()
+	st.Language = "de"
+	german, _ := service(t).statementLayout(st, stamped)
+	if got := german.short("2026-11-01") + ", " + german.short("2025-11-01"); got != "1. Nov., 1. Nov. 2025" {
+		t.Errorf("in German the days are %q", got)
+	}
+	if sh.longDay("2026-12-18") != "December 18, 2026" || sh.longDay("soon") != "soon" {
+		t.Errorf("longDay = %q", sh.longDay("2026-12-18"))
 	}
 	for due, want := range map[string]int{
 		"2026-12-06": 0, "2026-12-30": 0, "2026-12-05": 1, "2026-11-06": 1, "2026-11-05": 2, "2026-10-07": 2,

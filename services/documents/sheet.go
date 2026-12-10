@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/billcycle/billcycle/models"
@@ -296,17 +297,45 @@ func (d *doc) figures(weight int, size float64, ink color) style {
 }
 
 // amount is an amount in minor units of the document's currency.
-func (d *doc) amount(minor int64) string { return utils.Money(minor, d.currency) }
+func (d *doc) amount(minor int64) string { return d.w.locale.Money(minor, d.currency) }
 
-// day is a day as the business writes dates on what it sends.
-func (d *doc) day(s string) string { return utils.WriteDay(d.business.DateFormat, s) }
+// day is a day as the document's language writes one with its year, and in
+// English as the business writes dates on what it sends.
+func (d *doc) day(s string) string { return d.w.locale.Day(d.business.DateFormat, s) }
+
+// longDay is a day written out in full, as a note on a document says it:
+// "December 18, 2026".
+func (d *doc) longDay(s string) string { return d.w.locale.FullDay(s) }
+
+// shortDay is day as the facts and the lines of a document of the day of write
+// one: as its days are written, but without the year when it is that year
+// ("Nov 1 to Dec 6", as drawn). A day of another year, or a date English
+// writes in figures, keeps its year.
+func (d *doc) shortDay(day, of string) string {
+	on, err := time.Parse(time.DateOnly, day)
+	if err != nil || day[:4] != of[:4] {
+		return d.day(day)
+	}
+	if d.w.locale != fallback {
+		return d.w.locale.MonthDay(day)
+	}
+	switch d.business.DateFormat {
+	case "numeric", "iso":
+		return d.day(day)
+	case "day_month_year":
+		return on.Format("2 Jan")
+	}
+	return on.Format("Jan 2")
+}
 
 // fieldValue is what one of the business's own fields held as a document
 // prints it, as the pages' sheets print it (fieldWords): a date as the
-// business writes its days, yes or no in words, several choices joined by
-// commas, and anything else as it was typed.
+// business writes its days, a number with every digit typed, yes or no in
+// words, several choices joined by commas, and anything else as it was typed.
 func (d *doc) fieldValue(f models.SentField) string {
 	switch f.Kind {
+	case models.FieldNumber:
+		return d.w.locale.Typed(f.Value)
 	case models.FieldDate:
 		return d.day(f.Value)
 	case models.FieldYesNo:
@@ -315,7 +344,7 @@ func (d *doc) fieldValue(f models.SentField) string {
 		}
 		return d.w.t("customFields.no")
 	case models.FieldSeveralOf:
-		return strings.Join(models.FieldChoices(f.Kind, f.Value), ", ")
+		return d.w.commas(models.FieldChoices(f.Kind, f.Value))
 	}
 	return f.Value
 }
@@ -623,13 +652,22 @@ const (
 // stamp out in, made taller when the word reaches further than English's
 // (fitStamp).
 func (d *doc) stamp(standing string) (stampMark, bool) {
+	word := "statuses." + standing
+	if standing == models.InvoiceVoid {
+		word = "sheet.void"
+	}
+	return d.stampSaying(standing, word)
+}
+
+// stampSaying is the stamp of a standing with a word of its own in place of
+// the standing's. The standings' words are said of an invoice, and many
+// languages have another form of them for a receipt ("Pagada" and "Pagado" in
+// Spanish) or for the balance of a statement.
+func (d *doc) stampSaying(standing, key string) (stampMark, bool) {
 	if !d.opt.Stamps {
 		return stampMark{}, false
 	}
-	word := d.w.t("statuses." + standing)
-	if standing == models.InvoiceVoid {
-		word = d.w.t("sheet.void")
-	}
+	word := d.w.t(key)
 	st := style{face: d.tf.stamp, size: stampSize, spacing: stampSpacing * stampSize, ink: inkMuted}
 	if standing == models.CreditNoteOpen {
 		st.ink = inkAccent
@@ -959,7 +997,7 @@ func (d *doc) paying() (note, bool) {
 	if len(said) == 0 {
 		return note{}, false
 	}
-	return note{d.w.t("sheet.paying"), strings.Join(said, " ")}, true
+	return note{d.w.t("sheet.paying"), utils.Sentences(said...)}, true
 }
 
 // feeTerms are the terms of a processing fee, a card's or PayPal's, a percent
@@ -969,9 +1007,9 @@ func (d *doc) paying() (note, bool) {
 func (d *doc) feeTerms(rate int, fixed int64) string {
 	switch {
 	case rate > 0 && fixed > 0:
-		return d.w.t("sheet.feeBoth", "percent", percent(rate), "fixed", d.amount(fixed))
+		return d.w.t("sheet.feeBoth", "percent", d.w.percent(rate), "fixed", d.amount(fixed))
 	case rate > 0:
-		return percent(rate)
+		return d.w.percent(rate)
 	case fixed > 0:
 		return d.amount(fixed)
 	}

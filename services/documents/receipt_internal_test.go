@@ -541,7 +541,7 @@ func TestReceiptOfAWaivedCustomer(t *testing.T) {
 // stamp; and an invoice with nothing it was for says its number alone.
 func TestReceiptAsSettingsHaveIt(t *testing.T) {
 	r := receipt()
-	r.Language, r.Payment.Number = "fr", "P-0007"
+	r.Language, r.Payment.Number = "sv", "P-0007"
 	r.Lines = r.Lines[:1]
 	r.Lines[0].Title = ""
 	pages := receiptPages(t, r, Options{Paper: "legal"})

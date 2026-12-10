@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The terms of an invoice sent under the late fee's rule say the rule after
@@ -30,7 +31,7 @@ func TestLateFeeTerms(t *testing.T) {
 	rule := models.SentLateFee{Rate: 1500, Smallest: 2500, After: 14, Every: 30, Most: 3}
 	tests := []struct {
 		name string
-		lang string
+		lang utils.Locale
 		days int
 		with func(r *models.SentLateFee)
 		want string
@@ -45,7 +46,7 @@ func TestLateFeeTerms(t *testing.T) {
 			"Payment is due within 30 days. A late fee of $25.00 a month is added from 14 days after the due date."},
 		{"no smallest fee", "en", 30, func(r *models.SentLateFee) { r.Smallest = 0 },
 			"Payment is due within 30 days. A late fee of 1.5% a month is added from 14 days after the due date."},
-		{"one fee at most, in a language with no catalog", "xx", 30, func(r *models.SentLateFee) { r.Most = 1 },
+		{"one fee at most, in a language with no catalog", "sv", 30, func(r *models.SentLateFee) { r.Most = 1 },
 			"Payment is due within 30 days. A late fee of 1.5%, at least $25.00, is added from 14 days after the due date."},
 	}
 	for _, tt := range tests {

@@ -13,7 +13,11 @@
 
 package documents
 
-import "strconv"
+import (
+	"strconv"
+
+	"github.com/billcycle/billcycle/utils"
+)
 
 // DepositLine is the line a quote's deposit invoice bills it with, in lang
 // (English when there is no catalog for it): what it is, the quote's title
@@ -22,10 +26,7 @@ import "strconv"
 // of the one-time total of QUO-2026-0093"). What it is titles the invoice
 // too, as the deposit is all it bills.
 func (s *Service) DepositLine(lang, title string, percent int, number string) (what, details string) {
-	w, ok := s.words[lang]
-	if !ok {
-		w = s.words[fallback]
-	}
+	w := s.wordsIn(utils.Locale(lang))
 	what = w.t("deposit.untitled", "number", number)
 	if title != "" {
 		what = w.t("deposit.line", "title", title)
