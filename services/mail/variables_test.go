@@ -118,7 +118,7 @@ func TestEveryVariableIsDescribed(t *testing.T) {
 	for _, k := range append(slices.Clone(Kinds), testKind) {
 		seen := map[string]bool{}
 		for _, v := range k.All() {
-			if !named.MatchString(v.Name) || seen[v.Name] || !strings.HasSuffix(v.About, ".") && !strings.HasSuffix(v.About, "”") {
+			if !named.MatchString(v.Name) || seen[v.Name] || !strings.HasSuffix(string(v.About), ".") && !strings.HasSuffix(string(v.About), "”") {
 				t.Errorf("%s: %q, %q", k.Name, v.Name, v.About)
 			}
 			seen[v.Name] = true

@@ -310,7 +310,7 @@ func (s *Service) answerable(q models.Quote, version int) error {
 		return apierr.Conflict("%s was declined already.", q.Number)
 	case models.QuoteExpired:
 		return apierr.Conflict("%s ran out on %s, so it can no longer be answered: ask for a new quote.", q.Number,
-			utils.FullDay(q.ValidUntil))
+			utils.OnFullDay(q.ValidUntil))
 	}
 	if version != q.Version {
 		return apierr.Conflict("%s was changed and sent again since this page was opened: read it again before "+
@@ -380,13 +380,13 @@ func (s *Service) sendSignedCopy(ctx context.Context, tx *gorm.DB, q models.Quot
 	if err != nil {
 		return err
 	}
-	at := d.DecidedAt.In(s.zone())
+	at, loc := d.DecidedAt.In(s.zone()), c.Locale()
 	for i, address := range q.SendTo {
 		params := quoteParams(q, &c, s.settings.Current().General.DateFormat, "")
 		delete(params, "link")
 		params["by"], params["through"], params["typed"] = d.ByName, d.Through, d.TypedName
 		params["staff_link"] = from.staffs
-		params["when"] = utils.FullDay(d.GivenOn) + " at " + at.Format("3:04 PM")
+		params["when"] = loc.At(loc.FullDay(d.GivenOn), at)
 		if err := s.outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateQuoteApproved, Language: c.Language,
 			To: mail.Address{Name: c.NameAt(address, members), Address: address}, CustomerID: &c.ID, Params: params,
@@ -440,10 +440,9 @@ func (s *Service) decline(ctx context.Context, tx *gorm.DB, by audit.Actor, q *m
 // member of Billing that c answered q online, as d keeps the answer and ds,
 // the trail's details of it, say what approving it started: who answered,
 // where and when, and why a decline was given, with the quote's page in
-// admin. It is in English, as staff have no language of their own yet. One
-// who is turned off, has no address, or turned the email off in their
-// profile, is left out. An answer staff gave for the customer tells nobody:
-// whoever gave it knows.
+// admin. Each is written to in their own language. One who is turned off,
+// has no address, or turned the email off in their profile, is left out. An
+// answer staff gave for the customer tells nobody: whoever gave it knows.
 func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, q models.Quote, c models.Customer,
 	d models.QuoteDecision, ds map[string]any,
 ) error {
@@ -452,38 +451,13 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, q models.Quote, c 
 		[]string{models.RoleAdmin, models.RoleBilling}, false, "", false).Order("id").Find(&staff).Error; err != nil {
 		return fmt.Errorf("find the staff to tell: %w", err)
 	}
-	// What approving started is said by what it billed: the deposit's or
-	// the whole invoice's amount, and the subscription the monthly part
-	// went to. A decline started nothing, and says none of them.
-	money := func(key string) string {
-		if v, ok := ds[key].(int64); ok {
-			return utils.Money(v, q.Currency)
-		}
-		return ""
-	}
-	amount, monthly := "", ""
-	if q.Total > 0 {
-		amount = utils.Money(q.Total, q.Currency)
-	}
-	if q.MonthlyTotal > 0 {
-		monthly = utils.Money(q.MonthlyTotal, q.Currency)
-	}
-	sub, _ := ds["subscription"].(string)
-	made, _ := ds["subscription_made"].(bool)
-	staffs, _ := ds["staff_link"].(bool)
-	at := d.DecidedAt.In(s.zone())
-	params := map[string]any{
-		"customer": c.Name, "number": q.Number, "title": q.Title, "approved": d.Answer == models.QuoteApproved,
-		"by": d.ByName, "through": d.Through, "staff_link": staffs,
-		"when":  utils.LongDay(at.Format(time.DateOnly)) + " at " + at.Format("3:04 PM"),
-		"typed": d.TypedName, "reason": d.Reason, "amount": amount, "monthly": monthly, "deposit": money("deposit"),
-		"invoiced": money("invoiced"), "subscription": sub, "subscription_made": made,
-		"link": s.admin + "/quotes/" + q.Number,
-	}
+	first := s.settings.Current().General.Language
 	for _, a := range staff {
+		loc := a.Locale(first)
 		if err := s.outbox.Queue(ctx, tx, mailer.Message{
-			Template: mailer.TemplateQuoteDecided, To: mail.Address{Name: a.Name, Address: a.Email},
-			StaffID: &a.ID, CustomerID: &c.ID, Params: params,
+			Template: mailer.TemplateQuoteDecided, Language: loc.Language(),
+			To: mail.Address{Name: a.Name, Address: a.Email}, StaffID: &a.ID, CustomerID: &c.ID,
+			Params:    s.decidedParams(loc, q, c, d, ds),
 			Document:  &mailer.Document{Kind: models.LinkQuote, ID: q.ID},
 			DedupeKey: fmt.Sprintf("quote_decided:%d:%d", q.ID, a.ID),
 		}); err != nil {
@@ -491,6 +465,40 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, q models.Quote, c 
 		}
 	}
 	return nil
+}
+
+// decidedParams are what that email, in l, says of c's answer d to q. What
+// approving started is said by what it billed, as ds, the trail's details,
+// have it: the deposit's or the whole invoice's amount, and the subscription
+// the monthly part went to. A decline started nothing, and says none of them.
+func (s *Service) decidedParams(l utils.Locale, q models.Quote, c models.Customer, d models.QuoteDecision,
+	ds map[string]any,
+) map[string]any {
+	money := func(key string) string {
+		if v, ok := ds[key].(int64); ok {
+			return l.Money(v, q.Currency)
+		}
+		return ""
+	}
+	amount, monthly := "", ""
+	if q.Total > 0 {
+		amount = l.Money(q.Total, q.Currency)
+	}
+	if q.MonthlyTotal > 0 {
+		monthly = l.Money(q.MonthlyTotal, q.Currency)
+	}
+	sub, _ := ds["subscription"].(string)
+	made, _ := ds["subscription_made"].(bool)
+	staffs, _ := ds["staff_link"].(bool)
+	at := d.DecidedAt.In(s.zone())
+	return map[string]any{
+		"customer": c.Name, "number": q.Number, "title": q.Title, "approved": d.Answer == models.QuoteApproved,
+		"by": d.ByName, "through": d.Through, "staff_link": staffs,
+		"when":  l.At(l.LongDay(at.Format(time.DateOnly)), at),
+		"typed": d.TypedName, "reason": d.Reason, "amount": amount, "monthly": monthly, "deposit": money("deposit"),
+		"invoiced": money("invoiced"), "subscription": sub, "subscription_made": made,
+		"link": s.admin + "/quotes/" + q.Number,
+	}
 }
 
 // termsFor are the terms a customer, c, agrees to as they approve a quote

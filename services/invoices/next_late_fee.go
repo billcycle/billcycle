@@ -23,7 +23,6 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/settings"
-	"github.com/billcycle/billcycle/utils"
 )
 
 // NextFee is the late fee an invoice takes next if it stays unpaid: the day
@@ -93,7 +92,7 @@ func (s *Service) lateFeeParams(ctx context.Context, tx *gorm.DB, v settings.Val
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{}
+	out, loc := map[string]any{}, c.Locale()
 	var total int64
 	standing := 0
 	last := ""
@@ -105,7 +104,7 @@ func (s *Service) lateFeeParams(ctx context.Context, tx *gorm.DB, v settings.Val
 	}
 	if standing > 0 {
 		out["fee_total"], out["fee_on_full"], out["fee_on_short"] =
-			utils.Money(total, inv.Currency), utils.FullDay(last), utils.MonthDay(last)
+			loc.Money(total, inv.Currency), loc.FullDay(last), loc.MonthDay(last)
 		if standing > 1 {
 			out["fees_many"], out["fees_n"] = true, strconv.Itoa(standing)
 		}
@@ -116,7 +115,7 @@ func (s *Service) lateFeeParams(ctx context.Context, tx *gorm.DB, v settings.Val
 	}
 	if next != nil {
 		out["next_fee"], out["next_full"], out["next_long"] =
-			utils.Money(next.Amount, inv.Currency), utils.FullDay(next.On), utils.LongDay(next.On)
+			loc.Money(next.Amount, inv.Currency), loc.FullDay(next.On), loc.LongDay(next.On)
 	}
 	return out, nil
 }

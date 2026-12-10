@@ -181,7 +181,7 @@ func (s *Service) mailStarted(ctx context.Context, tx *gorm.DB, p models.Payment
 	if err != nil {
 		return err
 	}
-	format := s.settings.Current().General.DateFormat
+	format, loc := s.settings.Current().General.DateFormat, c.Locale()
 	clears := ClearsOn(p)
 	for _, address := range c.SendTo {
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
@@ -189,8 +189,8 @@ func (s *Service) mailStarted(ctx context.Context, tx *gorm.DB, p models.Payment
 			To: mail.Address{Name: c.NameAt(address, members), Address: address}, CustomerID: &c.ID,
 			Params: map[string]any{
 				"customer": c.Name, "first": utils.FirstName(c.Contact), "payment": p.Number,
-				"amount": utils.Money(p.Gross(), p.Currency), "started": utils.WriteDay(format, p.ReceivedOn),
-				"clears": utils.WriteDay(format, clears), "clears_long": utils.LongDay(clears),
+				"amount": loc.Money(p.Gross(), p.Currency), "started": loc.Day(format, p.ReceivedOn),
+				"clears": loc.Day(format, clears), "clears_long": loc.LongDay(clears),
 				"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers, "several": len(numbers) > 1,
 				"invoice": invoice,
 			},
@@ -459,14 +459,14 @@ func (s *Service) mailReturned(ctx context.Context, tx *gorm.DB, p models.Paymen
 	if err != nil {
 		return err
 	}
-	format := s.settings.Current().General.DateFormat
+	format, loc := s.settings.Current().General.DateFormat, c.Locale()
 	for _, address := range c.SendTo {
 		who := mail.Address{Name: c.NameAt(address, members), Address: address}
 		params := map[string]any{
 			"customer": c.Name, "first": utils.FirstName(c.Contact), "payment": p.Number,
-			"amount": utils.Money(p.Gross(), p.Currency), "started": utils.WriteDay(format, p.ReceivedOn),
+			"amount": loc.Money(p.Gross(), p.Currency), "started": loc.Day(format, p.ReceivedOn),
 			"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers, "several": len(numbers) > 1,
-			"invoice": invoice, "reason": strings.TrimSpace(reason),
+			"invoice": invoice, "reason": apierr.Retold(loc, strings.TrimSpace(reason)),
 		}
 		if len(invs) == 1 {
 			l, err := s.receipts.Links.Make(ctx, tx, models.LinkInvoice, invs[0].ID, address, who.Name)

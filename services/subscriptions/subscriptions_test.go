@@ -125,10 +125,10 @@ func TestMakeRefuses(t *testing.T) {
 		{"every so many fortnights", func(t *testing.T, w *world, in *subscriptions.Input) { in.EveryUnit = "fortnights" },
 			"every_unit", "A subscription runs every so many days, weeks, months or years."},
 		{"every no months", func(t *testing.T, w *world, in *subscriptions.Input) { in.EveryCount = 0 },
-			"every_count", "A subscription runs every 1 to 99 months."},
+			"every_count", "A subscription runs every 1 to 99 days, weeks, months or years."},
 		{"every hundred weeks", func(t *testing.T, w *world, in *subscriptions.Input) {
 			in.EveryCount, in.EveryUnit = 100, models.EveryWeeks
-		}, "every_count", "A subscription runs every 1 to 99 weeks."},
+		}, "every_count", "A subscription runs every 1 to 99 days, weeks, months or years."},
 		{"on no day of the month", func(t *testing.T, w *world, in *subscriptions.Input) { in.OnDay = 0 },
 			"on_day", "A day of the month is 1 to 31."},
 		{"on the 32nd", func(t *testing.T, w *world, in *subscriptions.Input) {
@@ -340,7 +340,7 @@ func TestChangeTellsTheCustomerANewAmount(t *testing.T) {
 		t.Fatalf("emails %q", got)
 	}
 	if got := w.toldOf(t, 0); got["first"] != "Dana" || got["customer"] != "Harbor & Pine Dental" ||
-		got["amount"] != "$1,140.00 a month" || got["before"] != "$950.00 a month" || got["next"] != "Jan 1, 2027" {
+		billedAs(got, "amount") != "$1,140.00, 1 months" || billedAs(got, "before") != "$950.00, 1 months" || got["next"] != "Jan 1, 2027" {
 		t.Errorf("told %v", got)
 	}
 
@@ -348,7 +348,7 @@ func TestChangeTellsTheCustomerANewAmount(t *testing.T) {
 	w.set(t, w.sub(t, id), "status", models.SubscriptionPaused)
 	w.set(t, w.sub(t, id), "paused_until", "2027-04-01")
 	change(t, func(in *subscriptions.Input) { in.Lines[1].UnitPrice = 20000 })
-	if got := w.toldOf(t, 1); got["amount"] != "$1,045.00 a month" || got["before"] != "$1,140.00 a month" ||
+	if got := w.toldOf(t, 1); billedAs(got, "amount") != "$1,045.00, 1 months" || billedAs(got, "before") != "$1,140.00, 1 months" ||
 		got["next"] != "Apr 1, 2027" {
 		t.Errorf("told %v", got)
 	}
@@ -401,7 +401,7 @@ func TestChangingOneAutopayPaused(t *testing.T) {
 	if s := w.sub(t, id); s.Status != models.SubscriptionPaused || s.PausedUntil != nil {
 		t.Errorf("it is %s until %v, want it paused still", s.Status, s.PausedUntil)
 	}
-	if got := w.toldOf(t, 0); got["amount"] != "$1,140.00 a month" || got["before"] != "$950.00 a month" ||
+	if got := w.toldOf(t, 0); billedAs(got, "amount") != "$1,140.00, 1 months" || billedAs(got, "before") != "$950.00, 1 months" ||
 		got["next"] != "Jan 1, 2027" {
 		t.Errorf("told %v", got)
 	}
@@ -725,4 +725,10 @@ func TestNextOn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// billedAs is the amount an email is written with under name and how often it is
+// billed, for the email's language to say: "$950.00, 1 months".
+func billedAs(params map[string]any, name string) string {
+	return fmt.Sprintf("%v, %v %v", params[name], params[name+"_every"], params[name+"_unit"])
 }

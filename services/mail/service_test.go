@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // service is the admin service over h's database and worker.
@@ -120,7 +121,7 @@ func TestTheTestSend(t *testing.T) {
 			if tt.change != nil {
 				tt.change(&v)
 			}
-			got, err := h.service(tt.sender).Test(t.Context(), v, " ana@harborpine.example ", sam)
+			got, err := h.service(tt.sender).Test(t.Context(), utils.English, v, " ana@harborpine.example ", sam)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -199,7 +200,7 @@ func TestTheTestSendIsChecked(t *testing.T) {
 			if tt.change != nil {
 				tt.change(&v)
 			}
-			_, err := h.service(config.MailSMTP).Test(t.Context(), v, tt.to, sam)
+			_, err := h.service(config.MailSMTP).Test(t.Context(), utils.English, v, tt.to, sam)
 			ae, ok := apierr.As(err)
 			if !ok || ae.Code != apierr.CodeValidation || ae.Details["setting"] != tt.setting {
 				t.Fatalf("err = %v (%+v), want a validation error on %s", err, ae, tt.setting)
@@ -242,7 +243,7 @@ func TestTheLastTestCounts(t *testing.T) {
 					sender = config.MailSMTP
 					v.Mail.SMTPHost, v.Mail.SMTPPort, v.Mail.SMTPSecurity = "127.0.0.1", nobody, "none"
 				}
-				if _, err := h.service(sender).Test(t.Context(), v, "ana@harborpine.example", sam); err != nil {
+				if _, err := h.service(sender).Test(t.Context(), utils.English, v, "ana@harborpine.example", sam); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -427,7 +428,7 @@ func TestTheTestSaysWhoItIsFrom(t *testing.T) {
 			if tt.change != nil {
 				tt.change(&v)
 			}
-			if got, err := h.service(config.MailSMTP).Test(t.Context(), v, "ana@harborpine.example", sam); err != nil || !got.Sent {
+			if got, err := h.service(config.MailSMTP).Test(t.Context(), utils.English, v, "ana@harborpine.example", sam); err != nil || !got.Sent {
 				t.Fatalf("Test = %+v, %v", got, err)
 			}
 			r := f.received()
@@ -447,7 +448,7 @@ func TestATestThatCannotBeWritten(t *testing.T) {
 	unwritable(t, r, TemplateTest)
 	s := NewService(h.db, r, h.worker, ServiceOptions{Sender: config.MailSMTP, Now: func() time.Time { return h.now }},
 		testsupport.Logger())
-	got, err := s.Test(t.Context(), through(f), "ana@harborpine.example", sam)
+	got, err := s.Test(t.Context(), utils.English, through(f), "ana@harborpine.example", sam)
 	if err == nil || !strings.HasPrefix(err.Error(), "write the test email: ") || got != (TestResult{}) {
 		t.Fatalf("Test = %+v, %v; want it unwritten", got, err)
 	}
@@ -469,7 +470,7 @@ func TestATestThatCannotBeRecorded(t *testing.T) {
 	h := newHarness(t)
 	f := startSMTP(t, &fakeSMTP{})
 	testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Create, Table: "activity"})
-	got, err := h.service(config.MailSMTP).Test(t.Context(), through(f), "ana@harborpine.example", sam)
+	got, err := h.service(config.MailSMTP).Test(t.Context(), utils.English, through(f), "ana@harborpine.example", sam)
 	if err != nil || !got.Sent || got.Problem != "" {
 		t.Fatalf("Test = %+v, %v; want the test answered as sent", got, err)
 	}

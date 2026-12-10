@@ -16,6 +16,7 @@ package mail
 import (
 	"slices"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 )
 
@@ -32,8 +33,9 @@ import (
 // Variable is one variable a kind of email knows.
 type Variable struct {
 	Name string
-	// About is what it holds, as the template editor says it.
-	About string
+	// About is what it holds, as the template editor says it, in the
+	// reader's language (apierr.Retold).
+	About apierr.Phrase
 	Shape Shape
 }
 
@@ -190,16 +192,16 @@ var attachingKinds = []string{TemplateInvoice, TemplateOverdue, TemplateLateFee,
 	TemplateStatement, TemplateQuote, TemplateQuoteApproved}
 
 // v is a variable holding words, or yes or no for a section.
-func v(name, about string) Variable { return Variable{Name: name, About: about} }
+func v(name string, about apierr.Phrase) Variable { return Variable{Name: name, About: about} }
 
 // opens is a variable that opens something for whoever has it: what
 // secretParams says is not kept with the email.
-func opens(name, about string) Variable {
+func opens(name string, about apierr.Phrase) Variable {
 	return Variable{Name: name, About: about, Shape: Shape{Opens: true}}
 }
 
 // list is a variable holding a list, whose items have fields.
-func list(name, about string, fields ...string) Variable {
+func list(name string, about apierr.Phrase, fields ...string) Variable {
 	shape := Shape{Fields: map[string]Shape{}}
 	for _, f := range fields {
 		shape.Fields[f] = Shape{}

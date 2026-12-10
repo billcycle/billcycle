@@ -574,7 +574,7 @@ func methodDetails(m models.PaymentMethod) map[string]any {
 // save, in the words it gave, as a decline when paying is said (declined),
 // with the provider's code, which the page's own words go by.
 func notSaved(setup provider.Setup) error {
-	said := strings.TrimSpace(setup.FailureMessage)
+	said := apierr.Phrase(strings.TrimSpace(setup.FailureMessage))
 	switch {
 	case said == "" && setup.Bank != nil:
 		said = "Your bank account could not be saved."
@@ -727,7 +727,7 @@ func (s *Service) tellRemoved(ctx context.Context, tx *gorm.DB, c models.Custome
 	if s.receipts.Outbox == nil {
 		return nil
 	}
-	waiting, err := s.leftToPay(ctx, tx, c.ID)
+	waiting, err := s.leftToPay(ctx, tx, c)
 	if err != nil {
 		return err
 	}

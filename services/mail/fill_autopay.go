@@ -66,7 +66,12 @@ func fillAutopayLink(f *fill) {
 }
 
 func fillCardExpiring(f *fill) {
-	f.copyText("card.method", "method", "card.ends", "ends", "card.pays", "pays", "customer.methods_url", "link")
+	f.copyText("card.method", "method", "card.ends", "ends", "customer.methods_url", "link")
+	pays := f.text("pays")
+	if names := f.list("pays"); names != nil {
+		pays = f.c.and(names)
+	}
+	f.set("card.pays", pays)
 	f.copyIs("card.autopay", "autopay")
 	f.why("why.card_expiring")
 }
@@ -142,13 +147,13 @@ func fillMethodRequest(f *fill) {
 	var which []string
 	for _, m := range []string{"card", "bank", "paypal"} {
 		if f.is(m) {
-			which = append(which, f.c.t("methods."+m))
+			which = append(which, f.c.t("methods.a_"+m))
 		}
 	}
 	if len(which) == 0 {
 		// Asked for while nothing can be added but through PayPal, which
 		// the asking itself turned on.
-		which = []string{f.c.t("methods.paypal")}
+		which = []string{f.c.t("methods.a_paypal")}
 	}
 	f.set("methods.which", f.c.t("methods.a", "methods", f.c.or(which)))
 	f.why("why.account_owner")

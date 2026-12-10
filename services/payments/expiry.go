@@ -17,7 +17,6 @@ import (
 	"context"
 	"fmt"
 	"net/mail"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -191,27 +190,25 @@ func (s *Service) remindExpiry(ctx context.Context, card ExpiringCard) error {
 			return nil
 		}
 		autopay := c.Autopay == models.AutopayOn && c.AutopayMethodID != nil && *c.AutopayMethodID == m.ID
-		pays := ""
+		names := []string{}
 		if autopay {
-			var names []string
 			if err := tx.WithContext(ctx).Model(&models.Subscription{}).
 				Where("customer_id = ? AND charge_itself = ? AND status <> ?", c.ID, true, models.SubscriptionEnded).
 				Order("id").Pluck("name", &names).Error; err != nil {
 				return fmt.Errorf("read what customer %d's autopay pays: %w", c.ID, err)
 			}
-			pays = joinAnd(names)
 		}
 		if s.receipts.Outbox != nil {
 			method := s.receipts.Documents.Method(c.Language, models.Payment{
 				Method: m.Kind, CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4,
 			})
-			ends := time.Date(m.ExpYear, time.Month(m.ExpMonth), 1, 0, 0, 0, 0, time.UTC).Format("January 2006")
+			ends := c.Locale().Month(time.Date(m.ExpYear, time.Month(m.ExpMonth), 1, 0, 0, 0, 0, time.UTC))
 			err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 				Template: mailer.TemplateCardExpiring, Language: c.Language,
 				To: mail.Address{Name: c.Contact, Address: c.Email}, CustomerID: &c.ID,
 				Params: map[string]any{
 					"customer": c.Name, "first": utils.FirstName(c.Contact), "method": method, "ends": ends,
-					"autopay": autopay, "pays": pays, "link": s.methodsPage,
+					"autopay": autopay, "pays": names, "link": s.methodsPage,
 				},
 			})
 			if err != nil {
@@ -228,16 +225,4 @@ func (s *Service) remindExpiry(ctx context.Context, card ExpiringCard) error {
 		return fmt.Errorf("remind customer %d of card %d: %w", c.ID, m.ID, err)
 	}
 	return nil
-}
-
-// joinAnd writes names as a list in English, "Website care and Hosting", as
-// the emails are written: "Website care, Hosting and Backups" for three.
-func joinAnd(names []string) string {
-	switch len(names) {
-	case 0:
-		return ""
-	case 1:
-		return names[0]
-	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }

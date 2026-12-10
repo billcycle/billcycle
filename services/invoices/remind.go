@@ -444,7 +444,7 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 	}
 	_, err = s.mailEach(ctx, tx, inv, c, to, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
 		params := s.emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
-		reminderParams(params, *inv, r)
+		reminderParams(params, c.Locale(), *inv, r)
 		maps.Copy(params, fees)
 		return mailer.Message{
 			Template: template, Language: c.Language, To: who, Params: params, CustomerID: &c.ID,
@@ -476,17 +476,17 @@ func (s *Service) autopayParams(ctx context.Context, tx *gorm.DB, inv models.Inv
 	})}, nil
 }
 
-// reminderParams adds to params, the invoice email's of inv, what r's email
-// says beside: how many days until it is due or since it was, as text for the
+// reminderParams adds to params, the invoice email's of inv, what r's email in
+// l says beside: how many days until it is due or since it was, as text for the
 // templates to compare ("0" is the day itself, which only a reminder sent by
 // hand falls on), whether that is tomorrow or yesterday, and the due date as
 // the overdue email writes it.
-func reminderParams(params map[string]any, inv models.Invoice, r reminder) {
+func reminderParams(params map[string]any, l utils.Locale, inv models.Invoice, r reminder) {
 	params["days"] = strconv.Itoa(r.days)
 	if r.step == StepBefore {
 		params["tomorrow"] = r.days == 1
 		return
 	}
 	params["yesterday"] = r.days == 1
-	params["due_full"], params["due_short"] = utils.FullDay(inv.DueOn), utils.MonthDay(inv.DueOn)
+	params["due_full"], params["due_short"] = l.FullDay(inv.DueOn), l.MonthDay(inv.DueOn)
 }

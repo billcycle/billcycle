@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // An email that cannot be queued fails the change it is about, and leaves
@@ -98,7 +99,7 @@ func TestTheDatabasesClockIsTheDefault(t *testing.T) {
 	if _, err := worker.RunOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Test(ctx, fjordWorks(), "ana@harborpine.example", sam); err != nil {
+	if _, err := service.Test(ctx, utils.English, fjordWorks(), "ana@harborpine.example", sam); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := templates.Save(ctx, sam, TemplateReminder, "en", Draft{Subject: "Due soon",

@@ -31,7 +31,6 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
-	"github.com/billcycle/billcycle/utils"
 )
 
 // How the lines of the time invoiced read, as Invoice unbilled time offers
@@ -298,11 +297,10 @@ type marked struct {
 // product it came from is, and carrying a reference of its own; and the
 // entries each line bills, to be marked with its reference.
 //
-// The words are those a line from time is written with, which staff
-// may change on the draft. They are English, as a subscription's run names
-// its month in English.
+// The words are those a line from time is written with, in the customer's
+// language as the invoice is, which staff may change on the draft.
 func (b *billing) work(lines string) (invoices.Work, []marked) {
-	project := b.project.Name
+	project, l := b.project.Name, b.customer.Locale()
 	var groups [][]models.TimeEntry
 	var named []string
 	var details []string
@@ -333,7 +331,7 @@ func (b *billing) work(lines string) (invoices.Work, []marked) {
 				name = t.Name
 			}
 			named = append(named, name)
-			details = append(details, project+" (time from the project)")
+			details = append(details, apierr.Say(l, "%s (time from the project)", project))
 		}
 	case LinesEntry:
 		for _, e := range b.entries {
@@ -345,7 +343,7 @@ func (b *billing) work(lines string) (invoices.Work, []marked) {
 				name = e.Note
 			}
 			named = append(named, name)
-			details = append(details, utils.MonthDay(e.WorkedOn)+" · "+b.staff[e.StaffID])
+			details = append(details, l.MonthDay(e.WorkedOn)+" · "+b.staff[e.StaffID])
 		}
 	default:
 		groups = append(groups, b.entries)
@@ -354,11 +352,11 @@ func (b *billing) work(lines string) (invoices.Work, []marked) {
 		for _, e := range b.entries {
 			first, last = min(first, e.WorkedOn), max(last, e.WorkedOn)
 		}
-		days := utils.MonthDay(first)
+		days := l.MonthDay(first)
 		if last != first {
-			days += "–" + utils.MonthDay(last)
+			days += "–" + l.MonthDay(last)
 		}
-		details = append(details, project+", "+days+" (time from the project)")
+		details = append(details, apierr.Say(l, "%s, %s (time from the project)", project, days))
 	}
 	work := invoices.Work{
 		Project: b.project.ID, Name: project, Currency: b.project.Currency,

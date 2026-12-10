@@ -16,14 +16,13 @@ package timekeeping
 import (
 	"context"
 	"fmt"
-	"math"
 	"net/mail"
-	"strconv"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/models"
 	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // tell tells p's lead when the time logged on it reaches 80% of its budget,
@@ -46,7 +45,7 @@ func (s *Service) tell(ctx context.Context, tx *gorm.DB, p *models.Project) erro
 		return nil
 	}
 	var lead models.Staff
-	if err := tx.WithContext(ctx).Select("id", "name", "email", "disabled").Where("id = ?", *p.LeadID).
+	if err := tx.WithContext(ctx).Select("id", "name", "email", "disabled", "language").Where("id = ?", *p.LeadID).
 		Take(&lead).Error; err != nil {
 		return fmt.Errorf("read who leads the project: %w", err)
 	}
@@ -62,20 +61,22 @@ func (s *Service) tell(ctx context.Context, tx *gorm.DB, p *models.Project) erro
 		}
 		customer = c.Name
 	}
+	loc := lead.Locale(s.settings.Current().General.Language)
+	hours := func(minutes int64) string { return utils.InHours(int(minutes)).In(loc) }
 	left, over := "", ""
 	switch {
 	case logged < budget:
-		left = hours(int(budget - logged))
+		left = hours(budget - logged)
 	case logged > budget:
-		over = hours(int(logged - budget))
+		over = hours(logged - budget)
 	}
 	now := s.now()
 	if err := s.outbox.Queue(ctx, tx, mailer.Message{
-		Template: mailer.TemplateProjectBudget, To: mail.Address{Name: lead.Name, Address: lead.Email},
-		StaffID: &lead.ID,
+		Template: mailer.TemplateProjectBudget, Language: loc.Language(),
+		To: mail.Address{Name: lead.Name, Address: lead.Email}, StaffID: &lead.ID,
 		Params: map[string]any{
-			"name": p.Name, "customer": customer, "logged": hours(int(logged)), "budget": hours(int(budget)),
-			"percent": strconv.FormatInt(logged*100/budget, 10) + "%", "left": left, "over": over,
+			"name": p.Name, "customer": customer, "logged": hours(logged), "budget": hours(budget),
+			"percent": loc.Percent(int(logged*100/budget) * 1000), "left": left, "over": over,
 			"link": fmt.Sprintf("%s/projects/%d", s.admin, p.ID),
 		},
 		DedupeKey: fmt.Sprintf("project_budget:%d:%d", p.ID, now.UnixMilli()),
@@ -88,14 +89,4 @@ func (s *Service) tell(ctx context.Context, tx *gorm.DB, p *models.Project) erro
 	}
 	p.BudgetToldAt = &now
 	return nil
-}
-
-// hours are minutes as an email says them: in hours, to the hundredth at
-// most, "19.5 hours", and "1 hour".
-func hours(minutes int) string {
-	h := strconv.FormatFloat(math.Round(float64(minutes)/60*100)/100, 'f', -1, 64)
-	if h == "1" {
-		return "1 hour"
-	}
-	return h + " hours"
 }

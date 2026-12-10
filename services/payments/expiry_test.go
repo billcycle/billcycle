@@ -60,7 +60,11 @@ func (w *world) reminded(t *testing.T) []string {
 		}
 		said := m.ToAddress + ": " + m.Params["method"].(string) + ", " + m.Params["ends"].(string)
 		if m.Params["autopay"] == true {
-			said += ", autopay pays " + m.Params["pays"].(string)
+			names := []string{}
+			for _, name := range m.Params["pays"].([]any) {
+				names = append(names, name.(string))
+			}
+			said += ", autopay pays " + strings.Join(names, " + ")
 		}
 		if m.Params["link"] != methodsPage {
 			said += ", linking to " + m.Params["link"].(string)
@@ -141,7 +145,7 @@ func TestRemindingCustomersOfCardsAboutToExpire(t *testing.T) {
 	want := []string{
 		"copperline-logistics@example.com: Visa ••4246, December 2026, autopay pays ",
 		"granite-peak@example.com: Mastercard ••4247, December 2026",
-		"harbor-pine-dental@example.com: Visa ••4242, December 2026, autopay pays Website care, Hosting and Backups",
+		"harbor-pine-dental@example.com: Visa ••4242, December 2026, autopay pays Website care + Hosting + Backups",
 		"juniper-ridge@example.com: Visa ••4244, December 2026, autopay pays Website hosting",
 		"juniper-ridge@example.com: Mastercard ••4245, December 2026",
 	}

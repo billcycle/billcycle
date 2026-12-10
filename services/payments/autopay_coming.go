@@ -72,7 +72,7 @@ func (s *Service) waitingTries(ctx context.Context) ([]waitingTry, error) {
 		if err != nil {
 			return nil, err
 		}
-		if why == "" && ready(s.through(m.Kind)) {
+		if why == nil && ready(s.through(m.Kind)) {
 			out = append(out, waitingTry{inv: inv, c: c, m: m, on: on})
 		}
 	}
@@ -235,7 +235,7 @@ func (s *Service) chargesRun(ctx context.Context, r ComingCharge) (models.Custom
 	if err != nil {
 		return c, m, false, err
 	}
-	return c, m, why == "" && ready(s.through(m.Kind)), nil
+	return c, m, why == nil && ready(s.through(m.Kind)), nil
 }
 
 // triedEmails are how many emails a try of autopay's that goes through sends
@@ -315,7 +315,7 @@ func (s *Service) BeforeComing(ctx context.Context, within time.Duration) ([]Com
 		if err != nil {
 			return nil, err
 		}
-		if why == "" {
+		if why == nil {
 			tells = append(tells, told{on: inv.AutopayOn, c: c})
 		}
 	}
@@ -333,7 +333,7 @@ func (s *Service) BeforeComing(ctx context.Context, within time.Duration) ([]Com
 			if err != nil {
 				return nil, err
 			}
-			if why == "" {
+			if why == nil {
 				tells = append(tells, told{on: r.On, c: c})
 			}
 		}

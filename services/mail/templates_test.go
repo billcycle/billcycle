@@ -185,8 +185,8 @@ func TestATemplateIsRefused(t *testing.T) {
 			apierr.CodeValidation, "The subject, line 1: {{invoice.gone}} is not a variable this email knows.", PartSubject, 1},
 		{"an email there is none of", "no_such_email", "en", drawn(t), apierr.CodeNotFound, `There is no email "no_such_email".`, "", 0},
 		{"Sending mail's test", TemplateTest, "en", drawn(t), apierr.CodeNotFound, `There is no email "test".`, "", 0},
-		{"a language BillCycle does not write", TemplateOverdue, "fr", drawn(t), apierr.CodeNotFound,
-			`BillCycle writes no emails in "fr".`, "", 0},
+		{"a language BillCycle does not write", TemplateOverdue, "sv", drawn(t), apierr.CodeNotFound,
+			`BillCycle writes no emails in "sv".`, "", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -243,7 +243,7 @@ func TestATemplateIsReset(t *testing.T) {
 	}{
 		{"BillCycle's own already", TemplateOverdue, "en", apierr.CodeNotFound},
 		{"an email there is none of", "no_such_email", "en", apierr.CodeNotFound},
-		{"a language BillCycle does not write", TemplateOverdue, "de", apierr.CodeNotFound},
+		{"a language BillCycle does not write", TemplateOverdue, "sv", apierr.CodeNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if _, err := s.Reset(t.Context(), sam, tt.kind, tt.lang); !isCode(err, tt.code) {
@@ -290,7 +290,7 @@ func TestTheTemplatesAreListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One of a language BillCycle no longer writes is no version of any.
-	if err := h.db.Create(&models.EmailTemplate{Kind: TemplateReminder, Language: "fr", Subject: "Bientôt", HTML: "x",
+	if err := h.db.Create(&models.EmailTemplate{Kind: TemplateReminder, Language: "sv", Subject: "Snart", HTML: "x",
 		UpdatedBy: "Sam Ortiz", CreatedAt: start, UpdatedAt: start}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -332,8 +332,8 @@ func TestTheEditorOpensATemplate(t *testing.T) {
 	)
 	k, _ := KindNamed(TemplateOverdue)
 	want := append(k.All(),
-		Variable{Name: "customer.account_manager", About: "The customer's custom field “Account manager”, as a document prints it, or nothing."},
-		Variable{Name: "invoice.po_number", About: "The invoice's custom field “PO number”, as a document prints it, or nothing."},
+		Variable{Name: "customer.account_manager", About: "The custom field “Account manager”, as a document prints it, or nothing."},
+		Variable{Name: "invoice.po_number", About: "The custom field “PO number”, as a document prints it, or nothing."},
 	)
 
 	got, err := s.Get(t.Context(), TemplateOverdue, "en")
@@ -381,7 +381,7 @@ func TestATemplateThatNoLongerWorksIsPassedOver(t *testing.T) {
 		{Kind: TemplateOverdue, Language: "en", Subject: "PO {{invoice.po_number}}", HTML: drawnOverdue(t)},
 		{Kind: TemplateReminder, Language: "en", Subject: "Due {{invoice.gone}}", HTML: drawnOverdue(t)},
 		{Kind: "no_such_email", Language: "en", Subject: "Statement", HTML: "<p>Statement</p>"},
-		{Kind: TemplateInvoice, Language: "fr", Subject: "Facture", HTML: "<p>Facture</p>"},
+		{Kind: TemplateInvoice, Language: "sv", Subject: "Faktura", HTML: "<p>Faktura</p>"},
 	} {
 		row.UpdatedBy, row.CreatedAt, row.UpdatedAt = "Sam Ortiz", start, start
 		if err := h.db.Create(&row).Error; err != nil {

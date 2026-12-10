@@ -85,11 +85,11 @@ func (s *Service) mail(ctx context.Context, tx *gorm.DB, n models.CreditNote, c 
 			numbers = append(numbers, a.Invoice)
 		}
 	}
-	v := s.settings.Current()
+	v, loc := s.settings.Current(), c.Locale()
 	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": n.Number,
-		"issued": utils.WriteDay(v.General.DateFormat, n.IssuedOn), "reason": n.Reason,
-		"amount": utils.Money(n.Total, n.Currency), "applied": numbers, "owes": "", "paid": false, "kept": "",
+		"issued": loc.Day(v.General.DateFormat, n.IssuedOn), "reason": n.Reason,
+		"amount": loc.Money(n.Total, n.Currency), "applied": numbers, "owes": "", "paid": false, "kept": "",
 		"next": "", "refunded": "", "refunded_all": false, "refunded_to": "",
 	}
 	if len(o.Refunds) > 0 {
@@ -97,7 +97,7 @@ func (s *Service) mail(ctx context.Context, tx *gorm.DB, n models.CreditNote, c 
 		for _, r := range o.Refunds {
 			back += r.Amount
 		}
-		params["refunded"], params["refunded_all"] = utils.Money(back, n.Currency), back == n.Total
+		params["refunded"], params["refunded_all"] = loc.Money(back, n.Currency), back == n.Total
 		if last := o.Refunds[len(o.Refunds)-1].Payment; last.Provider != "" {
 			params["refunded_to"] = s.needs.Documents.Method(c.Language, last)
 		}
@@ -106,13 +106,13 @@ func (s *Service) mail(ctx context.Context, tx *gorm.DB, n models.CreditNote, c 
 		if applied.Status == models.InvoicePaid {
 			params["paid"] = true
 		} else {
-			params["owes"] = utils.Money(applied.Balance(), applied.Currency)
+			params["owes"] = loc.Money(applied.Balance(), applied.Currency)
 		}
 	}
 	if n.Unused > 0 {
-		params["kept"] = utils.Money(n.Unused, n.Currency)
+		params["kept"] = loc.Money(n.Unused, n.Currency)
 		if o.Next != nil {
-			params["next"] = utils.FullDay(o.Next.On)
+			params["next"] = loc.FullDay(o.Next.On)
 		}
 	}
 	members, err := people.Of(ctx, tx, c.ID)

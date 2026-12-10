@@ -51,7 +51,7 @@ func TestAStoredTemplateIsWrittenInPlaceOfBillCyclesOwn(t *testing.T) {
 	}
 	r.use("en", TemplateOverdue, &c)
 
-	for _, lang := range []string{"en", "fr", ""} {
+	for _, lang := range []string{"en", "sv", ""} {
 		t.Run("in "+cmp.Or(lang, "no language"), func(t *testing.T) {
 			got, err := r.Render(t.Context(), lang, TemplateOverdue, overdueSample())
 			if err != nil {

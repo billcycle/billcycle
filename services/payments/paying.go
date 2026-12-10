@@ -270,7 +270,7 @@ func (s *Service) unanswered(ctx context.Context, try models.PaymentTry, err err
 	if uerr := s.db.WithContext(ctx).Model(&models.PaymentTry{}).Where("id = ? AND status = ?", try.ID, models.TryStarted).
 		Updates(map[string]any{
 			"status": models.TryFailed, "failure_code": codeCardDetails, "updated_at": now,
-			"failure_message": "The card details could not be used.",
+			"failure_message": apierr.English("The card details could not be used."),
 		}).Error; uerr != nil {
 		return fmt.Errorf("keep why try %d failed: %w", try.ID, uerr)
 	}
@@ -280,6 +280,15 @@ func (s *Service) unanswered(ctx context.Context, try models.PaymentTry, err err
 // codeCardDetails is the failure code a try keeps when the provider could
 // not use the card as its field gave it.
 const codeCardDetails = "card_details"
+
+// Why a saved method could not be charged when the provider did not get as
+// far as asking its bank, kept as what the try failed for.
+const (
+	savedUnusable  apierr.Phrase = "The saved card or bank account could not be used."
+	savedGone      apierr.Phrase = "The saved card or bank account is no longer there."
+	paypalUnusable apierr.Phrase = "The saved PayPal account could not be used."
+	paypalGone     apierr.Phrase = "The saved PayPal account is no longer there."
+)
 
 // fromProvider is what a customer is told of an error from the payment
 // provider: out of reach is a 503 and a card it cannot use a 422, as either
@@ -532,7 +541,7 @@ func (s *Service) settled(ctx context.Context, tx *gorm.DB, try models.PaymentTr
 // words, to staff: the provider words that one for its developers ("ask
 // them to return to your application").
 func declined(try models.PaymentTry) error {
-	said := try.FailureMessage
+	said := apierr.Phrase(strings.TrimSpace(try.FailureMessage))
 	switch {
 	case try.FailureCode == provider.CodeAuthenticationRequired && try.Method == models.MethodPayPal:
 		said = "PayPal wants the customer to approve this payment themselves."
@@ -547,7 +556,7 @@ func declined(try models.PaymentTry) error {
 	case said == "":
 		said = "Your card was declined."
 	}
-	return apierr.PaymentFailed("%s Nothing was charged.", strings.TrimSpace(said)).
+	return apierr.PaymentFailed("%s Nothing was charged.", said).
 		WithDetails(map[string]any{"code": try.FailureCode, "reference": try.Reference})
 }
 

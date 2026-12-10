@@ -81,11 +81,31 @@ func (f *fill) length(name string) string {
 	case minutes == 60:
 		return f.c.t("length.hour")
 	case minutes > 0 && minutes%60 == 0:
-		return f.c.t("length.hours", "n", strconv.Itoa(minutes/60))
+		return f.c.count(minutes/60, "length.hours", "n", strconv.Itoa(minutes/60))
 	case minutes == 1:
 		return f.c.t("length.minute")
 	}
-	return f.c.t("length.minutes", "n", strconv.Itoa(minutes))
+	return f.c.count(minutes, "length.minutes", "n", strconv.Itoa(minutes))
+}
+
+// counted is the sentence under key in the form for the param name, a whole
+// number, which args name too.
+func (f *fill) counted(name, key string, args ...string) string {
+	n, _ := strconv.Atoi(f.text(name))
+	return f.c.count(n, key, args...)
+}
+
+// every is the param name, what a subscription bills, with how often it
+// does, which the params beside it say (name_unit and name_every): "$125.00
+// a month", "$300.00 every 3 months". An email queued before they were
+// params of their own says it all in one.
+func (f *fill) every(name string) string {
+	unit := f.text(name + "_unit")
+	if unit == "" {
+		return f.text(name)
+	}
+	return f.c.t("per.amount", "amount", f.text(name),
+		"per", f.counted(name+"_every", "per."+unit, "n", f.text(name+"_every")))
 }
 
 // is reports whether the param name is set, as a template's if takes it:
@@ -261,7 +281,7 @@ var accent = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 // and how many pages it has, in the accent given, in the words of the
 // catalog c.
 func attachedLine(c catalog, accentColour, name string, pages int) htmltemplate.HTML {
-	n := c.t("attached.pages", "n", strconv.Itoa(pages))
+	n := c.count(pages, "attached.pages", "n", strconv.Itoa(pages))
 	if pages == 1 {
 		n = c.t("attached.page")
 	}

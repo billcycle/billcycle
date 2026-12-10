@@ -82,7 +82,7 @@ func (s *Service) RunNow(ctx context.Context, by audit.Actor, id uint64) error {
 		}
 		if !made {
 			return apierr.Conflict("Nothing it bills starts by its next run, on %s: there is nothing to invoice yet.",
-				utils.FullDay(on))
+				utils.OnFullDay(on))
 		}
 		sent = sub.SendItself
 		return audit.Record(ctx, tx, s.now(), audit.Event{
@@ -302,7 +302,7 @@ func (s *Service) Skip(ctx context.Context, by audit.Actor, id uint64, tell bool
 		skipped := *sub.NextRunOn
 		next, ok := SkipTo(*sub)
 		if !ok {
-			return apierr.Conflict("The %s run is its last: end it instead.", day(skipped).Format("Jan 2"))
+			return apierr.Conflict("The %s run is its last: end it instead.", utils.OnMonthDay(skipped))
 		}
 		sub.NextRunOn, sub.UpdatedAt = &next, s.now()
 		if err := tx.WithContext(ctx).Select("next_run_on", "updated_at").Updates(sub).Error; err != nil {
@@ -325,7 +325,8 @@ func (s *Service) Skip(ctx context.Context, by audit.Actor, id uint64, tell bool
 			return err
 		}
 		return s.tell(ctx, tx, c, sub, mailer.TemplateSubscriptionSkipped, map[string]any{
-			"month": monthIn(day(skipped), c.Language), "skipped": s.writeDay(skipped), "next": s.writeDay(next),
+			"month": monthIn(day(skipped), c.Language), "skipped": s.writeDay(c.Locale(), skipped),
+			"next": s.writeDay(c.Locale(), next),
 		})
 	})
 }
@@ -381,9 +382,9 @@ func (s *Service) End(ctx context.Context, by audit.Actor, id uint64, when, on s
 		if err != nil {
 			return err
 		}
-		params := map[string]any{"ended": s.writeDay(s.Today())}
+		params := map[string]any{"ended": s.writeDay(c.Locale(), s.Today())}
 		if action == ActionEndSet {
-			params = map[string]any{"last": s.writeDay(lastRun(*sub))}
+			params = map[string]any{"last": s.writeDay(c.Locale(), lastRun(*sub))}
 		}
 		return s.tell(ctx, tx, c, sub, mailer.TemplateSubscriptionEnded, params)
 	})
@@ -422,7 +423,7 @@ func (s *Service) end(ctx context.Context, tx *gorm.DB, by audit.Actor, sub *mod
 	// be ended sooner, now.
 	if sub.Cancelled() && when != EndNow {
 		return "", apierr.Conflict("It is cancelled, and ends after %s by itself: end it now, or let it run to then.",
-			utils.FullDay(*sub.CancelEndsOn))
+			utils.OnFullDay(*sub.CancelEndsOn))
 	}
 	switch when {
 	case EndAfterNext:
@@ -520,14 +521,17 @@ func (s *Service) tellOnce(ctx context.Context, tx *gorm.DB, c models.Customer, 
 // run (for one paused, the run it resumes with: billsFrom) than it did as
 // was.
 func (s *Service) tellAmount(ctx context.Context, tx *gorm.DB, c models.Customer, sub, was models.Subscription) error {
-	return s.tell(ctx, tx, c, &sub, mailer.TemplateSubscriptionAmount, map[string]any{
-		"amount": s.everyAmount(sub), "before": s.everyAmount(was), "next": s.writeDay(*s.billsFrom(sub)),
-	})
+	loc := c.Locale()
+	params := map[string]any{"next": s.writeDay(loc, *s.billsFrom(sub))}
+	everyAmount(params, "amount", loc, sub)
+	everyAmount(params, "before", loc, was)
+	return s.tell(ctx, tx, c, &sub, mailer.TemplateSubscriptionAmount, params)
 }
 
-// writeDay is the day kept (2006-01-02) as Settings › General writes days.
-func (s *Service) writeDay(kept string) string {
-	return utils.WriteDay(s.settings.Current().General.DateFormat, kept)
+// writeDay is the day kept (2006-01-02) as l writes days, which English
+// writes as Settings › General says.
+func (s *Service) writeDay(l utils.Locale, kept string) string {
+	return l.Day(s.settings.Current().General.DateFormat, kept)
 }
 
 // errCancelled refuses to change sub, which its customer cancelled, but to
@@ -535,5 +539,5 @@ func (s *Service) writeDay(kept string) string {
 // invoices.
 func errCancelled(sub *models.Subscription) error {
 	return apierr.Conflict("Its customer cancelled it, and it ends after %s, making no more invoices: keep it "+
-		"going first.", utils.FullDay(*sub.CancelEndsOn))
+		"going first.", utils.OnFullDay(*sub.CancelEndsOn))
 }

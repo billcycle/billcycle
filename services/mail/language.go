@@ -187,7 +187,14 @@ type parser struct {
 }
 
 func (p *parser) refuse(line int, format string, args ...any) error {
-	return &Refusal{Part: p.part, Line: line, Problem: fmt.Sprintf(format, args...)}
+	return refuse(p.part, line, format, args...)
+}
+
+// refuse is the refusal of a template's part at line, 0 for none, for what
+// format says with args in it, in English, which editorRefusal tells
+// whoever edits it in the language they read.
+func refuse(part string, line int, format string, args ...any) *Refusal {
+	return &Refusal{Part: part, Line: line, Problem: fmt.Sprintf(format, args...)}
 }
 
 // next is the next piece of the template from where p is.
@@ -300,8 +307,8 @@ func check(part string, nodes []*node, vocab Vocabulary, s scope) error {
 				return unknown(part, n, s)
 			}
 			if shape.List() {
-				return &Refusal{Part: part, Line: n.line, Problem: fmt.Sprintf(
-					"{{%s}} is a list: repeat what shows each item with {{#%s}}…{{/%s}}", n.name, n.name, n.name)}
+				return refuse(part, n.line, "{{%s}} is a list: repeat what shows each item with {{#%s}}…{{/%s}}",
+					n.name, n.name, n.name)
 			}
 		case sectionNode, invertedNode:
 			shape, _, ok := s.lookup(vocab, n.name)
@@ -322,10 +329,10 @@ func check(part string, nodes []*node, vocab Vocabulary, s scope) error {
 
 func unknown(part string, n *node, s scope) error {
 	if !strings.Contains(n.name, ".") && len(s.lists) == 0 {
-		return &Refusal{Part: part, Line: n.line, Problem: fmt.Sprintf(
-			"{{%s}} is not a variable this email knows: a name of one word is a field of a list's item, inside its section", n.name)}
+		return refuse(part, n.line, "{{%s}} is not a variable this email knows: a name of one word is a field of a "+
+			"list's item, inside its section", n.name)
 	}
-	return &Refusal{Part: part, Line: n.line, Problem: fmt.Sprintf("{{%s}} is not a variable this email knows", n.name)}
+	return refuse(part, n.line, "{{%s}} is not a variable this email knows", n.name)
 }
 
 // translate writes nodes as the source of an html/template, whose actions
@@ -413,7 +420,7 @@ type Subject struct {
 // vocab, refusing what it cannot write.
 func ParseSubject(src string, vocab Vocabulary) (*Subject, error) {
 	if strings.ContainsRune(src, 0) {
-		return nil, &Refusal{Part: PartSubject, Line: lineOf(src, strings.IndexByte(src, 0)), Problem: "a NUL character cannot be in a subject"}
+		return nil, refuse(PartSubject, lineOf(src, strings.IndexByte(src, 0)), "a NUL character cannot be in a subject")
 	}
 	nodes, err := parse(PartSubject, src, 1)
 	if err != nil {
@@ -530,11 +537,11 @@ type comment struct {
 // know.
 func read(src string, vocab Vocabulary) (*document, error) {
 	if len(src) > MaxTemplate {
-		return nil, &Refusal{Part: PartHTML, Problem: fmt.Sprintf("the HTML is %d KB, and a template is at most %d KB",
-			(len(src)+1023)>>10, MaxTemplate>>10)}
+		return nil, refuse(PartHTML, 0, "the HTML is %d KB, and a template is at most %d KB", (len(src)+1023)>>10,
+			MaxTemplate>>10)
 	}
 	if i := strings.IndexByte(src, 0); i >= 0 {
-		return nil, &Refusal{Part: PartHTML, Line: lineOf(src, i), Problem: "a NUL character cannot be in an email"}
+		return nil, refuse(PartHTML, lineOf(src, i), "a NUL character cannot be in an email")
 	}
 	outer, lifted := lift(src)
 	pieces := func(src string, first int) ([]*node, error) {
@@ -634,24 +641,27 @@ func refusal(err error, source string) error {
 			}
 		}
 	}
-	problem := te.Description
+	said := refuse(PartHTML, 0, "%s", te.Description)
 	switch te.ErrorCode {
 	case htmltemplate.ErrEndContext:
-		problem = "the HTML ends inside a tag, an attribute or a comment: close it"
+		said = refuse(PartHTML, 0, "the HTML ends inside a tag, an attribute or a comment: close it")
 		if line == 0 {
 			line = unfinished(source)
 		}
 	case htmltemplate.ErrBranchEnd, htmltemplate.ErrRangeLoopReentry:
-		problem = "a section ends somewhere other than where its other side does: put a section around whole tags or whole values"
+		said = refuse(PartHTML, 0, "a section ends somewhere other than where its other side does: put a section "+
+			"around whole tags or whole values")
 	case htmltemplate.ErrAmbigContext:
-		problem = "a variable here could be part of an address or not: put it where it is one or the other"
+		said = refuse(PartHTML, 0, "a variable here could be part of an address or not: put it where it is one or "+
+			"the other")
 	case htmltemplate.ErrBadHTML:
-		problem = "the HTML here does not parse: " + te.Description
+		said = refuse(PartHTML, 0, "the HTML here does not parse: %s", te.Description)
 		if at := quotedAt(source, from, te.Description); at > 0 {
 			line = at
 		}
 	}
-	return &Refusal{Part: PartHTML, Line: line, Problem: problem}
+	said.Line = line
+	return said
 }
 
 // rawText are the elements whose text html/template reads as their own, up

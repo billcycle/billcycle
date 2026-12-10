@@ -13,8 +13,6 @@
 
 package mail
 
-import "strings"
-
 // invoiceFills read the params of an invoice's emails, of a credit note's,
 // and of a statement's.
 var invoiceFills = map[string]fillFunc{
@@ -53,7 +51,7 @@ func fillReminder(f *fill) {
 		f.set("reminder.when", f.c.t("reminder.tomorrow"))
 		f.set("reminder.due", f.c.t("reminder.due_on", "due", due))
 	default:
-		f.set("reminder.when", f.c.t("reminder.in_days", "days", days))
+		f.set("reminder.when", f.counted("days", "reminder.in_days", "days", days))
 		f.set("reminder.due", f.c.t("reminder.due_on", "due", due))
 	}
 	next := ""
@@ -79,14 +77,14 @@ func fillOverdue(f *fill) {
 	if f.is("yesterday") {
 		f.set("overdue.since", f.c.t("overdue.since_yesterday", "due", f.text("due_full")))
 	} else {
-		f.set("overdue.since", f.c.t("overdue.since", "due", f.text("due_full"), "days", f.text("days")))
+		f.set("overdue.since", f.counted("days", "overdue.since", "due", f.text("due_full"), "days", f.text("days")))
 	}
 	charged, many := f.is("fee_total"), f.is("fees_many")
 	total := f.text("fee_total")
 	notice, added := "", ""
 	switch {
 	case charged && many:
-		notice = f.c.t("overdue.fees", "n", f.text("fees_n"), "total", total, "on", f.text("fee_on_full"))
+		notice = f.counted("fees_n", "overdue.fees", "n", f.text("fees_n"), "total", total, "on", f.text("fee_on_full"))
 		added = f.c.t("overdue.fees_added", "total", total, "on", f.text("fee_on_short"))
 	case charged:
 		notice = f.c.t("overdue.fee", "total", total, "on", f.text("fee_on_full"))
@@ -139,7 +137,7 @@ func fillStatement(f *fill) {
 // creditWhere is where a credit note's credit went, in a sentence: back to
 // the customer, to their invoices, or onto their account, or some of each.
 func (f *fill) creditWhere() string {
-	applied := strings.Join(f.list("applied"), ", ")
+	applied := f.c.commas(f.list("applied"))
 	to := ""
 	if f.is("refunded_to") {
 		to = f.c.t("credit_note.to", "to", f.text("refunded_to"))

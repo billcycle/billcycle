@@ -224,8 +224,8 @@ func TestThePreviewIsRefused(t *testing.T) {
 		{"an email that kept nothing", TemplateOverdue, "en", drawn(t), old.ID, apierr.CodeNotFound,
 			fmt.Sprintf("What email %d said was not kept", old.ID)},
 		{"an email there is no kind of", "no_such_email", "en", drawn(t), 0, apierr.CodeNotFound, `There is no email "no_such_email".`},
-		{"a language BillCycle does not write", TemplateOverdue, "es", drawn(t), 0, apierr.CodeNotFound,
-			`BillCycle writes no emails in "es".`},
+		{"a language BillCycle does not write", TemplateOverdue, "sv", drawn(t), 0, apierr.CodeNotFound,
+			`BillCycle writes no emails in "sv".`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

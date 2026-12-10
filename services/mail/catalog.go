@@ -19,6 +19,8 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	"github.com/billcycle/billcycle/utils"
 )
 
 // An email's template holds its own words, as whoever edits it writes them.
@@ -29,11 +31,16 @@ import (
 // ({{email.why}}). Those sentences are in a catalog of the language the
 // email is written in, words/<language>.json, beside the send window's
 // message, as the documents' words are beside the documents. A language
-// with no catalog is written in English.
+// with no catalog is written in English, and so is a sentence its catalog
+// has not got yet.
 
 // catalog is one language's sentences, their keys flattened to
-// "invoice.run_subject".
-type catalog map[string]string
+// "invoice.run_subject", and the language, whose grammar chooses among the
+// forms of one that counts something (count).
+type catalog struct {
+	locale utils.Locale
+	words  map[string]string
+}
 
 // loadCatalogs reads every catalog in files (the embedded files, but for a
 // test), by language.
@@ -50,12 +57,21 @@ func loadCatalogs(files fs.FS) (map[string]catalog, error) {
 		if err := json.Unmarshal(b, &tree); err != nil {
 			return nil, fmt.Errorf("read %s: %w", f, err)
 		}
-		c := catalog{}
+		lang := strings.TrimSuffix(path.Base(f), ".json")
+		c := catalog{locale: utils.Locale(lang), words: map[string]string{}}
 		c.flatten("", tree)
-		out[strings.TrimSuffix(path.Base(f), ".json")] = c
+		out[lang] = c
 	}
-	if out["en"] == nil {
+	english, ok := out["en"]
+	if !ok {
 		return nil, fmt.Errorf("no catalog of the emails' words in English, which every email falls back to")
+	}
+	for _, c := range out {
+		for key, words := range english.words {
+			if _, ok := c.words[key]; !ok {
+				c.words[key] = words
+			}
+		}
 	}
 	return out, nil
 }
@@ -65,7 +81,7 @@ func (c catalog) flatten(prefix string, tree map[string]any) {
 	for k, v := range tree {
 		switch v := v.(type) {
 		case string:
-			c[prefix+k] = v
+			c.words[prefix+k] = v
 		case map[string]any:
 			c.flatten(prefix+k+".", v)
 		}
@@ -73,20 +89,47 @@ func (c catalog) flatten(prefix string, tree map[string]any) {
 }
 
 // t is the sentence under key with each {name} filled in from args, given as
-// name and value in turn. A key the catalog lacks is said as itself, so that
-// it shows rather than vanishes; the catalog's test sees that none is.
+// name and value in turn. A key no catalog has is said as itself, so that it
+// shows rather than vanishes; the catalog's test sees that none is.
 func (c catalog) t(key string, args ...string) string {
-	s, ok := c[key]
+	s, ok := c.words[key]
 	if !ok {
 		return key
 	}
+	return filledIn(s, args)
+}
+
+// count is t for a sentence that counts something, in the form the language
+// gives n of it, which args name too.
+func (c catalog) count(n int, key string, args ...string) string {
+	s, ok := c.words[key]
+	if !ok {
+		return key
+	}
+	return filledIn(c.locale.Form(int64(n), s), args)
+}
+
+// filledIn is sentence with each {name} filled in from args.
+func filledIn(sentence string, args []string) string {
 	pairs := make([]string, 0, len(args))
 	for i := 0; i+1 < len(args); i += 2 {
 		pairs = append(pairs, "{"+args[i]+"}", args[i+1])
 	}
 	// One pass, so that a value holding a {name} of its own, as a
 	// customer's name may, is written as it is.
-	return strings.NewReplacer(pairs...).Replace(s)
+	return strings.NewReplacer(pairs...).Replace(sentence)
+}
+
+// commas is items as a plain list of them: "INV-2026-0042, INV-2026-0043".
+func (c catalog) commas(items []string) string { return strings.Join(items, c.t("list.comma")) }
+
+// and is items as a list of all of them: "Website care, Hosting and
+// Backups". One item alone is itself, and none is nothing.
+func (c catalog) and(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return c.commas(items[:len(items)-1]) + c.t("list.and") + items[len(items)-1]
 }
 
 // or is items as one choice among them, in the catalog's words: "a card or
@@ -96,5 +139,5 @@ func (c catalog) or(items []string) string {
 	if len(items) < 2 {
 		return strings.Join(items, "")
 	}
-	return c.t("list.or", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
+	return c.t("list.or", "first", c.commas(items[:len(items)-1]), "last", items[len(items)-1])
 }

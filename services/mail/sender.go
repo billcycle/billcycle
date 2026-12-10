@@ -37,6 +37,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/services/settings"
 )
@@ -188,7 +189,7 @@ func (l LogSender) Send(_ context.Context, e Envelope) (Receipt, error) {
 		attrs = append(attrs, "attachments", names)
 	}
 	l.Log.Info("email written to the log, not sent (MAIL_SENDER=log)", attrs...)
-	return Receipt{MessageID: id, Reply: "Written to the server's log, as MAIL_SENDER=log says"}, nil
+	return Receipt{MessageID: id, Reply: apierr.English("Written to the server's log, as MAIL_SENDER=log says")}, nil
 }
 
 // SMTPConfig is how to reach the mail server.
@@ -271,19 +272,20 @@ func (s *SMTPSender) Send(ctx context.Context, e Envelope) (Receipt, error) {
 	defer closeConn()
 
 	host := s.cfg.Host
-	step, sender, what := stepFrom, e.From.Address, "the from address "
+	step, sender, what := stepFrom, e.From.Address, apierr.English("the from address %s", e.From.Address)
 	if e.BounceTo != "" {
-		step, sender, what = stepBounce, e.BounceTo, "the address bounced email goes to, "
+		step, sender, what = stepBounce, e.BounceTo,
+			apierr.English("the address bounced email goes to, %s", e.BounceTo)
 	}
 	if err := c.Mail(sender); err != nil {
-		return Receipt{}, serverError{refused(host, step, what+sender, err)}
+		return Receipt{}, serverError{refused(host, step, what, err)}
 	}
 	if err := c.Rcpt(e.recipient()); err != nil {
-		return Receipt{}, byReply(refused(host, stepTo, "the address "+e.recipient(), err))
+		return Receipt{}, byReply(refused(host, stepTo, apierr.English("the address %s", e.recipient()), err))
 	}
 	reply, err := data(c, body)
 	if err != nil {
-		return Receipt{}, byReply(refused(host, stepData, "the email", err))
+		return Receipt{}, byReply(refused(host, stepData, apierr.English("the email"), err))
 	}
 	// Taken: a server that does not say goodbye has the email all the same.
 	_ = c.Quit()
@@ -316,7 +318,7 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 		if s.cfg.Security == "tls" && (errors.As(err, &certErr) || errors.As(err, &recordErr)) {
 			step = stepPrivate
 		}
-		return nil, nil, serverError{at(step, fmt.Errorf("could not reach %s: %s", addr, Why(err)))}
+		return nil, nil, serverError{at(step, wrong("could not reach %s: %s", addr, Why(err)))}
 	}
 	if s.cfg.wrap != nil {
 		conn = s.cfg.wrap(conn)
@@ -329,7 +331,7 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 	if err != nil {
 		stop()
 		_ = conn.Close()
-		return nil, nil, serverError{at(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, Why(err)))}
+		return nil, nil, serverError{at(stepConnect, wrong("%s did not answer as a mail server does: %s", addr, Why(err)))}
 	}
 	closeConn := func() {
 		stop()
@@ -341,23 +343,23 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 	}
 	if s.cfg.HelloName != "" {
 		if err := c.Hello(s.cfg.HelloName); err != nil {
-			return fail(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, Why(err)))
+			return fail(stepConnect, wrong("%s did not answer as a mail server does: %s", addr, Why(err)))
 		}
 	}
 	if s.cfg.Security == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fail(stepPrivate, fmt.Errorf("%s does not offer STARTTLS: choose TLS for it, or another port", addr))
+			return fail(stepPrivate, wrong("%s does not offer STARTTLS: choose TLS for it, or another port", addr))
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return fail(stepPrivate, fmt.Errorf("could not make the connection to %s private: %s", addr, Why(err)))
+			return fail(stepPrivate, wrong("could not make the connection to %s private: %s", addr, Why(err)))
 		}
 	}
 	if s.cfg.Username != "" {
 		if err := c.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, host)); err != nil {
 			if lost(err) {
-				return fail(stepSignIn, hungUp(host, "during the sign-in", err))
+				return fail(stepSignIn, hungUp(host, apierr.English("during the sign-in"), err))
 			}
-			return fail(stepSignIn, fmt.Errorf("%s refused the sign-in: %s", host, Why(err)))
+			return fail(stepSignIn, wrong("%s refused the sign-in: %s", host, Why(err)))
 		}
 	}
 	return c, closeConn, nil
@@ -398,18 +400,23 @@ func data(c *smtp.Client, body []byte) (string, error) {
 // worth trying again.
 func refused(host, step, what string, err error) error {
 	if lost(err) {
-		return hungUp(host, "before saying it had taken the email", err)
+		return hungUp(host, apierr.English("before saying it had taken the email"), err)
 	}
-	return at(step, fmt.Errorf("%s refused %s: %w", host, what, said(err)))
+	return at(step, wrong("%s refused %s: %w", host, what, said(err)))
 }
+
+// wrong is what went wrong in handing an email over, as format says it with
+// args, in English, which the Emails page and the Try on Settings › Sending
+// mail tell in the reader's language (apierr.Retold).
+func wrong(format string, args ...any) error { return fmt.Errorf(format, args...) }
 
 // hungUp words a failure of the connection's, at when: the server hung up,
 // or the connection broke or timed out.
 func hungUp(host, when string, err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf("%s hung up %s", host, when)
+		return wrong("%s hung up %s", host, when)
 	}
-	return fmt.Errorf("the connection to %s broke %s: %s", host, when, Why(err))
+	return wrong("the connection to %s broke %s: %s", host, when, Why(err))
 }
 
 // lost reports whether err is the connection's rather than an answer: the
@@ -462,13 +469,13 @@ func Why(err error) string {
 	case errors.As(err, &r):
 		return replyText(r.Code, r.Msg)
 	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
-		return "there is no such host"
+		return apierr.English("there is no such host")
 	case errors.As(err, &certErr):
-		return "its certificate cannot be trusted (" + certErr.Err.Error() + ")"
+		return apierr.English("its certificate cannot be trusted (%s)", certErr.Err)
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return "the connection was refused"
+		return apierr.English("the connection was refused")
 	case errors.As(err, &netErr) && netErr.Timeout():
-		return "it did not answer in time"
+		return apierr.English("it did not answer in time")
 	}
 	return err.Error()
 }

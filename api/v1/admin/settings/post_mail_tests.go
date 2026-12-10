@@ -37,7 +37,7 @@ func (h *Handler) postMailTests(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	got, err := h.mail.Test(c.Request.Context(), v, req.To, p.Actor())
+	got, err := h.mail.Test(c.Request.Context(), response.Locale(c), v, req.To, p.Actor())
 	if err != nil {
 		response.Fail(c, err)
 		return

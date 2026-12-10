@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
+	"github.com/billcycle/billcycle/services/customfields"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -206,5 +207,21 @@ func TestCustomFieldsInEmails(t *testing.T) {
 	}
 	if _, err := s.Preview(t.Context(), invoiceEmail(c, inv, 4), nil); !errors.Is(err, testsupport.ErrInjected) {
 		t.Fatalf("Preview = %v, want the failure", err)
+	}
+}
+
+// What a field holds is said in the email's language: a number with its
+// decimal mark, a day, and yes and no.
+func TestCustomFieldsInAnEmailsLanguage(t *testing.T) {
+	german := newHarness(t).worker.renderer.catalog("de")
+	for _, tc := range []struct{ kind, held, want string }{
+		{models.FieldNumber, "2.50", "2,50"},
+		{models.FieldDate, "2027-03-01", "1. März 2027"},
+		{models.FieldYesNo, models.FieldYes, "Ja"},
+		{models.FieldText, "2.50", "2.50"},
+	} {
+		if got := customValue(german, "month_day_year", customfields.Held{Kind: tc.kind, Value: tc.held}); got != tc.want {
+			t.Errorf("a %s of %q reads %q, want %q", tc.kind, tc.held, got, tc.want)
+		}
 	}
 }

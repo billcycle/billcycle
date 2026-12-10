@@ -899,7 +899,7 @@ func TestWhatStaffAreToldOfASubscription(t *testing.T) {
 		if err := w.db.Where("template = ?", "subscription_change").Order("id").Take(&e).Error; err != nil {
 			t.Fatal(err)
 		}
-		if e.Kept["amount"] != "$950.00 every 3 months" || e.Kept["what"] != "Pause it for a while" || e.Kept["from"] != "" {
+		if billedAs(e.Kept, "amount") != "$950.00, 3 months" || e.Kept["what"] != "pause" || e.Kept["from"] != "" {
 			t.Fatalf("kept %v", e.Kept)
 		}
 	})

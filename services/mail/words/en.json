@@ -1,5 +1,6 @@
 {
   "list": {
+    "comma": ", ",
     "or": "{first} or {last}",
     "and": " and "
   },
@@ -16,6 +17,19 @@
     "minutes": "{n} minutes",
     "hour": "an hour",
     "hours": "{n} hours"
+  },
+  "per": {
+    "amount": "{amount} {per}",
+    "days": "every {n} days | a day | every {n} days",
+    "weeks": "every {n} weeks | a week | every {n} weeks",
+    "months": "every {n} months | a month | every {n} months",
+    "years": "every {n} years | a year | every {n} years"
+  },
+  "change": {
+    "add": "Add seats or services",
+    "remove": "Remove seats or services",
+    "pause": "Pause it for a while",
+    "other": "Something else"
   },
   "fields": {
     "yes": "Yes",
@@ -41,6 +55,9 @@
   },
   "methods": {
     "a": "a {methods}",
+    "a_card": "card",
+    "a_bank": "bank account",
+    "a_paypal": "PayPal account",
     "card": "card",
     "bank": "bank account",
     "paypal": "PayPal account"

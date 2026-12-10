@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/utils"
 )
 
 const (
@@ -419,8 +420,7 @@ func within(text string, limit int) string {
 	return text[:limit]
 }
 
-// monthIn is day's month as a customer who reads language reads it. English
-// is the only language invoices are written in yet, so it is English's.
-func monthIn(day time.Time, _ string) string {
-	return day.Month().String()
+// monthIn is day's month as a customer who reads language reads it.
+func monthIn(day time.Time, language string) string {
+	return utils.Locale(language).MonthName(day)
 }

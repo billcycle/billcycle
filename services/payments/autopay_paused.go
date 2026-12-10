@@ -142,7 +142,7 @@ func (s *Service) tellPausedTo(ctx context.Context, id uint64) (bool, error) {
 		if a.ID == 0 || a.PausedToldAt != nil {
 			return nil
 		}
-		waiting, err := s.leftToPay(ctx, tx, c.ID)
+		waiting, err := s.leftToPay(ctx, tx, c)
 		if err != nil {
 			return err
 		}
@@ -174,27 +174,26 @@ func (s *Service) leftOutBy(c models.Customer, m models.PaymentMethod) string {
 	return m.Kind
 }
 
-// leftToPay are the invoices autopay would have charged the customer with id
-// for, read through tx, which wait for them to pay now that it is paused, as
-// the email that tells them lists each: its number, what is owed of it and
-// the day it is due, as the business writes one. One a bank payment is
-// clearing for all of waits for the bank, and not for them.
-func (s *Service) leftToPay(ctx context.Context, tx *gorm.DB, id uint64) ([]map[string]any, error) {
+// leftToPay are the invoices autopay would have charged customer c for, read
+// through tx, which wait for them to pay now that it is paused, as the email
+// that tells them lists each: its number, what is owed of it and the day it
+// is due. One a bank payment is clearing for all of waits for the bank, and
+// not for them.
+func (s *Service) leftToPay(ctx context.Context, tx *gorm.DB, c models.Customer) ([]map[string]any, error) {
 	var invs []models.Invoice
-	if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND autopay_state IN ?", id,
+	if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND autopay_state IN ?", c.ID,
 		models.InvoiceDue, []string{models.AutopayWaiting, models.AutopayRetrying}).
 		Order("due_on").Order("id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices autopay would have charged: %w", err)
 	}
-	format := s.settings.Current().General.DateFormat
+	format, loc := s.settings.Current().General.DateFormat, c.Locale()
 	waiting := make([]map[string]any, 0, len(invs))
 	for _, inv := range invs {
 		if inv.Payable() == 0 {
 			continue
 		}
 		waiting = append(waiting, map[string]any{
-			"number": numberOf(inv), "amount": utils.Money(inv.Payable(), inv.Currency),
-			"due": utils.WriteDay(format, inv.DueOn),
+			"number": numberOf(inv), "amount": loc.Money(inv.Payable(), inv.Currency), "due": loc.Day(format, inv.DueOn),
 		})
 	}
 	return waiting, nil
