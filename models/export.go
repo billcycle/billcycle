@@ -13,7 +13,12 @@
 
 package models
 
-import "time"
+import (
+	"cmp"
+	"time"
+
+	"github.com/billcycle/billcycle/utils"
+)
 
 // The kinds of export there are (Export.Kind): everything BillCycle holds,
 // as CSV files, the PDF of every document sent and an import file that
@@ -79,7 +84,14 @@ type Export struct {
 	Problem   string    `gorm:"column:problem;size:1000;not null;default:''"`
 	CreatedAt time.Time `gorm:"column:created_at;not null"`
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// Language is the language its files are written in, with the country
+	// where that is known ("es-MX"): that of whoever asked for it, as they
+	// read admin. "" is English.
+	Language string `gorm:"column:language;size:16;not null;default:''"`
 }
+
+// Locale is the language its files are written in.
+func (e *Export) Locale() utils.Locale { return cmp.Or(utils.Locale(e.Language), utils.English) }
 
 // TableName is the exports table.
 func (Export) TableName() string { return "exports" }

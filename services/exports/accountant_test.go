@@ -23,6 +23,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/exports"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // A period for the accountant is two dates, the last on or after the
@@ -41,14 +42,14 @@ func TestAPeriodForTheAccountant(t *testing.T) {
 			"Until is before From: a period ends on or after the day it starts."},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := w.svc.Accountant(ctx, alex, tt.from, tt.until)
+			_, err := w.svc.Accountant(ctx, alex, utils.English, tt.from, tt.until)
 			e := wantCode(t, err, apierr.CodeValidation)
 			if e.Message != tt.message || e.Details["field"] != tt.field {
 				t.Errorf("refused %q on %v", e.Message, e.Details)
 			}
 		})
 	}
-	e, err := w.svc.Accountant(ctx, alex, " 2026-12-01 ", "2026-12-01")
+	e, err := w.svc.Accountant(ctx, alex, utils.English, " 2026-12-01 ", "2026-12-01")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,16 +64,16 @@ func TestAPeriodForTheAccountant(t *testing.T) {
 // beside it.
 func TestOneExportForTheAccountantAtATime(t *testing.T) {
 	w := newWorld(t, 0)
-	if _, err := w.svc.Accountant(ctx, alex, "2026-11-01", "2026-11-30"); err != nil {
+	if _, err := w.svc.Accountant(ctx, alex, utils.English, "2026-11-01", "2026-11-30"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := w.svc.Accountant(ctx, alex, "2026-01-01", "2026-12-08")
+	_, err := w.svc.Accountant(ctx, alex, utils.English, "2026-01-01", "2026-12-08")
 	e := wantCode(t, err, apierr.CodeConflict)
 	if e.Message != "Alex Rivera is making an export for your accountant already, of Nov 1, 2026 to Nov 30, 2026. "+
 		"Start yours once it is made." {
 		t.Errorf("refused: %q", e.Message)
 	}
-	if _, err := w.svc.Everything(ctx, alex); err != nil {
+	if _, err := w.svc.Everything(ctx, alex, utils.English); err != nil {
 		t.Errorf("everything beside it: %v", err)
 	}
 }
@@ -95,7 +96,7 @@ func TestForYourAccountant(t *testing.T) {
 	w.running(t)
 	export := func(from, until string) map[string][]byte {
 		t.Helper()
-		e, err := w.svc.Accountant(ctx, alex, from, until)
+		e, err := w.svc.Accountant(ctx, alex, utils.English, from, until)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -420,7 +421,7 @@ func addLateFee(t *testing.T, w *world, number, day string) {
 // from from to until, made as Alex asked.
 func lateFeesIn(t *testing.T, w *world, from, until string) [][]string {
 	t.Helper()
-	e, err := w.svc.Accountant(ctx, alex, from, until)
+	e, err := w.svc.Accountant(ctx, alex, utils.English, from, until)
 	if err != nil {
 		t.Fatal(err)
 	}

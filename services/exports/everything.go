@@ -29,7 +29,7 @@ import (
 // at a time (writePDFs); and the files staff uploaded, read one at a time
 // (writeUploads). Each is written in turn, and the first that cannot be
 // stops the export.
-func (s *Service) everything(ctx context.Context, _ *models.Export, z *zip.Writer, m *meter) error {
+func (s *Service) everything(ctx context.Context, e *models.Export, z *zip.Writer, m *meter) error {
 	var b *beside
 	r, err := s.load(ctx, func(tx *gorm.DB, r *records) (err error) {
 		b, err = s.besides(ctx, tx, r)
@@ -38,6 +38,7 @@ func (s *Service) everything(ctx context.Context, _ *models.Export, z *zip.Write
 	if err != nil {
 		return err
 	}
+	r.wording = wording{e.Locale()}
 	tables, file, docs := s.tables(r, b), s.importFile(r, s.version), r.documents()
 	files := r.uploads(s.settings.Current().Branding)
 	writes := make([]func() error, 0, len(tables)+3)

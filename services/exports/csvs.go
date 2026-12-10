@@ -25,12 +25,12 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/imports/importfile"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/subscriptions"
-	"github.com/billcycle/billcycle/utils"
 )
 
 // table is one CSV file of an export: its name in the ZIP, the heads of its
@@ -44,10 +44,10 @@ type table struct {
 
 // heads are the words of the columns under family, by their keys:
 // heads("invoices.csv", "number", "title") is ["Invoice", "Title"].
-func heads(family string, keys ...string) []string {
+func (w wording) heads(family string, keys ...string) []string {
 	out := make([]string, len(keys))
 	for i, k := range keys {
-		out[i] = say(family + "." + k)
+		out[i] = w.say(family + "." + k)
 	}
 	return out
 }
@@ -165,7 +165,7 @@ func money(minor int64, currency string) string {
 func (s *Service) customersTable(r *records, b *beside) table {
 	return table{
 		name: "customers.csv",
-		head: heads("customers.csv", "name", "contact", "email", "phone", "address1", "address2", "city", "region",
+		head: r.heads("customers.csv", "name", "contact", "email", "phone", "address1", "address2", "city", "region",
 			"postcode", "country", "currency", "terms", "since", "subscription", "autopay", "portal", "balance", "overdue",
 			"credit"),
 		n: len(r.customers),
@@ -174,8 +174,8 @@ func (s *Service) customersTable(r *records, b *beside) table {
 			bal := b.balances[c.ID]
 			return []string{
 				c.Name, c.Contact, c.Email, c.Phone, c.AddressLine1, c.AddressLine2, c.City, c.Region, c.Postcode,
-				s.sources.Words.Country("en", c.Country), c.Currency, strconv.Itoa(c.TermsDays), c.Since,
-				r.subscriptionLine(b.shown, c.ID), autopayOf(c, b.methods), r.portal(c.ID),
+				s.sources.Words.Country(r.locale().Language(), c.Country), c.Currency, strconv.Itoa(c.TermsDays), c.Since,
+				r.subscriptionLine(b.shown, c.ID), r.autopayOf(c, b.methods), r.portal(c.ID),
 				money(own(bal.Owed, c.Currency), c.Currency), money(own(bal.Overdue, c.Currency), c.Currency),
 				money(bal.Credit, c.Currency),
 			}
@@ -195,14 +195,14 @@ func own(sums []customers.Owed, currency string) int64 {
 
 // autopayOf is customer c's autopay as the list says it: the card or bank
 // account it charges, Paused while it waits for another, or Off.
-func autopayOf(c *models.Customer, methods map[uint64]models.PaymentMethod) string {
+func (w wording) autopayOf(c *models.Customer, methods map[uint64]models.PaymentMethod) string {
 	if m, ok := methods[c.ID]; ok {
-		return how(m.Kind, "", m.CardBrand, m.BankName, m.Last4)
+		return w.how(m.Kind, "", m.CardBrand, m.BankName, m.Last4)
 	}
 	if c.AutopayCharges() {
-		return say("customers.autopayPaused")
+		return w.say("customers.autopayPaused")
 	}
-	return say("customers.autopayNone")
+	return w.say("customers.autopayNone")
 }
 
 // portal is how far the people of the customer with id have come into the
@@ -211,20 +211,20 @@ func (r *records) portal(id uint64) string {
 	standing, at := models.PortalStanding(r.members[id])
 	switch standing {
 	case models.PortalVisited:
-		return say("customers.csv.visited", "day", r.day(at))
+		return r.say("customers.csv.visited", "day", r.day(at))
 	case models.PortalInvited:
-		return say("customers.csv.invited", "day", r.day(at))
+		return r.say("customers.csv.invited", "day", r.day(at))
 	}
-	return say("customers.portal.never")
+	return r.say("customers.portal.never")
 }
 
 // calendarDay is a day as the pages write one in a sentence: "Jan 1", with
 // the year when it is not this year's: "Jan 1, 2027".
 func (r *records) calendarDay(day string) string {
 	if strings.HasPrefix(day, r.today[:4]) {
-		return utils.MonthDay(day)
+		return r.locale().MonthDay(day)
 	}
-	return utils.ShortDay(day)
+	return r.locale().ShortDay(day)
 }
 
 // subscriptionLine is the subscription the list shows for the customer
@@ -240,23 +240,23 @@ func (r *records) subscriptionLine(shown map[uint64]subscriptions.Shown, id uint
 	said := sub.Name
 	switch {
 	case cancelled(sub):
-		said = say("customers.subCancelled", "day", r.calendarDay(*sub.CancelEndsOn))
+		said = r.say("customers.subCancelled", "day", r.calendarDay(*sub.CancelEndsOn))
 	case sub.Status == models.SubscriptionScheduled:
-		said = say("customers.subStarts", "day", r.calendarDay(sub.StartsOn))
+		said = r.say("customers.subStarts", "day", r.calendarDay(sub.StartsOn))
 	case sub.Status == models.SubscriptionPaused && sub.PausedUntil != nil:
-		said = say("customers.subPausedUntil", "day", r.calendarDay(*sub.PausedUntil))
+		said = r.say("customers.subPausedUntil", "day", r.calendarDay(*sub.PausedUntil))
 	case sub.Status == models.SubscriptionPaused:
-		said = say("customers.subPaused")
+		said = r.say("customers.subPaused")
 	case sub.Status == models.SubscriptionEnded && sh.EndedOn != "":
-		said = say("customers.subEnded", "day", r.calendarDay(sh.EndedOn))
+		said = r.say("customers.subEnded", "day", r.calendarDay(sh.EndedOn))
 	case sub.Status == models.SubscriptionEnded:
-		said = say("customers.subEndedNoDay")
+		said = r.say("customers.subEndedNoDay")
 	}
 	if sh.More > 0 {
-		said = say("customers.subMore", "what", said, "n", utils.Thousandths(int64(sh.More)*1000))
+		said = r.say("customers.subMore", "what", said, "n", r.locale().Thousandths(int64(sh.More)*1000))
 	}
-	return say("customers.csv.subscriptionLine", "amount", utils.Money(sub.Amount, sub.Currency), "per", per(sub),
-		"state", said)
+	return r.say("customers.csv.subscriptionLine", "amount", r.locale().Money(sub.Amount, sub.Currency),
+		"per", r.per(sub), "state", said)
 }
 
 // cancelled is whether subscription sub was cancelled by the customer and
@@ -268,11 +268,11 @@ func cancelled(sub *models.Subscription) bool {
 
 // per is how often subscription sub bills, as the list says it after the
 // amount: "a month", "a quarter", "every 2 weeks".
-func per(sub *models.Subscription) string {
+func (w wording) per(sub *models.Subscription) string {
 	if sub.EveryUnit == models.EveryMonths && sub.EveryCount == 3 {
-		return say("subscriptions.per.quarter")
+		return w.say("subscriptions.per.quarter")
 	}
-	return choose("subscriptions.per."+sub.EveryUnit, sub.EveryCount)
+	return w.choose("subscriptions.per."+sub.EveryUnit, sub.EveryCount)
 }
 
 // invoicesTable is invoices.csv, as the list of invoices exports them: each
@@ -284,7 +284,7 @@ func per(sub *models.Subscription) string {
 func invoicesTable(r *records) table {
 	return table{
 		name: "invoices.csv",
-		head: heads("invoices.csv", "number", "title", "customer", "issued", "due", "currency", "total", "balance",
+		head: r.heads("invoices.csv", "number", "title", "customer", "issued", "due", "currency", "total", "balance",
 			"status"),
 		n: len(r.invoices),
 		row: func(i int) []string {
@@ -325,11 +325,11 @@ func (r *records) standing(inv *models.Invoice) string {
 	now := inv.Standing(r.today)
 	switch {
 	case r.scheduled[inv.ID]:
-		return status("invoices.statuses", "scheduled")
+		return r.status("invoices.statuses", "scheduled")
 	case now == models.InvoiceDue && inv.Balance() > 0 && inv.Balance() < inv.Total:
-		return status("invoices.statuses", "partial")
+		return r.status("invoices.statuses", "partial")
 	}
-	return status("invoices.statuses", now)
+	return r.status("invoices.statuses", now)
 }
 
 // paymentsTable is payments.csv of payments, as the list of payments
@@ -346,8 +346,8 @@ func (r *records) standing(inv *models.Invoice) string {
 func paymentsTable(r *records, payments []models.Payment) table {
 	return table{
 		name: "payments.csv",
-		head: append(heads("payments.csv", "payment", "receipt", "customer", "date", "came", "method", "currency",
-			"amount", "fee", "status", "clears", "failure"), heads("exports.csv.payments", "providerFee",
+		head: append(r.heads("payments.csv", "payment", "receipt", "customer", "date", "came", "method", "currency",
+			"amount", "fee", "status", "clears", "failure"), r.heads("exports.csv.payments", "providerFee",
 			"providerFeeCurrency", "disputeFee", "disputeFeeCurrency")...),
 		n: len(payments),
 		row: func(i int) []string {
@@ -359,9 +359,9 @@ func paymentsTable(r *records, payments []models.Payment) table {
 			kept, keptIn := keptOf(p.ProviderFee, p.ProviderFeeCurrency)
 			disputes, in := keptOf(p.DisputeFee, p.DisputeFeeCurrency)
 			return []string{
-				p.Number, receipt, r.customerName(&p.CustomerID), p.ReceivedOn, came(p),
-				how(p.Method, p.Reference, p.CardBrand, p.BankName, p.Last4), p.Currency, money(p.Amount, p.Currency),
-				money(p.Fee, p.Currency), status("payments.statuses", p.Status), paysvc.ClearsOn(*p), r.failures[p.ID],
+				p.Number, receipt, r.customerName(&p.CustomerID), p.ReceivedOn, r.came(p),
+				r.how(p.Method, p.Reference, p.CardBrand, p.BankName, p.Last4), p.Currency, money(p.Amount, p.Currency),
+				money(p.Fee, p.Currency), r.status("payments.statuses", p.Status), paysvc.ClearsOn(*p), apierr.Retold(r.locale(), r.failures[p.ID]),
 				kept, keptIn, disputes, in,
 			}
 		},
@@ -381,16 +381,16 @@ func keptOf(fee *int64, currency string) (string, string) {
 // came is how payment p came in, as the list says it under its number:
 // charged by autopay; recorded by whom; charged by whom to the customer's
 // saved card or bank account; or paid online.
-func came(p *models.Payment) string {
+func (w wording) came(p *models.Payment) string {
 	switch {
 	case p.Autopay:
-		return say("payments.byAutopay")
+		return w.say("payments.byAutopay")
 	case p.Provider == "":
-		return say("payments.recordedBy", "who", p.RecordedBy)
+		return w.say("payments.recordedBy", "who", p.RecordedBy)
 	case p.RecordedBy != "":
-		return say("payments.chargedBy", "who", p.RecordedBy)
+		return w.say("payments.chargedBy", "who", p.RecordedBy)
 	}
-	return say("payments.paidOnline")
+	return w.say("payments.paidOnline")
 }
 
 // given is a line of refunds.csv: a refund, on the day it went back, or,
@@ -446,7 +446,7 @@ func givenRows(refunds []models.Refund, in func(day string) bool) []given {
 func refundsTable(r *records, rows []given) table {
 	return table{
 		name: "refunds.csv",
-		head: heads("payments.csv", "refundOf", "customer", "date", "to", "currency", "amount", "why", "by"),
+		head: r.heads("payments.csv", "refundOf", "customer", "date", "to", "currency", "amount", "why", "by"),
 		n:    len(rows),
 		row: func(i int) []string {
 			ref, back := rows[i].refund, rows[i].back
@@ -465,17 +465,17 @@ func refundsTable(r *records, rows []given) table {
 			// provider it came through: its card, its bank account by its
 			// bank, or PayPal. One recorded by hand, through none, staff
 			// gave back by hand.
-			to := say("payments.refundList.byHand")
+			to := r.say("payments.refundList.byHand")
 			if p.Provider != "" {
-				to = how(p.Method, p.Reference, p.CardBrand, p.BankName, p.Last4)
+				to = r.how(p.Method, p.Reference, p.CardBrand, p.BankName, p.Last4)
 			}
 			why := ref.Note
 			if why == "" {
-				why = refundReason(ref.Reason)
+				why = r.refundReason(ref.Reason)
 			}
 			amount := ref.Amount
 			if back {
-				amount, why = -amount, say("exports.csv.refunds.reversed")
+				amount, why = -amount, r.say("exports.csv.refunds.reversed")
 			}
 			return []string{
 				of, r.customerName(&p.CustomerID), rows[i].day(), to, p.Currency, money(amount, p.Currency), why,
@@ -490,8 +490,9 @@ func refundsTable(r *records, rows []given) table {
 // window offers, or one it never does, for a refund made in the payment
 // provider's own dashboard and for one of a credit note's credit; "" for
 // any other.
-func refundReason(reason string) string {
-	return english["payments.refund.reasons."+reason]
+func (w wording) refundReason(reason string) string {
+	words, _ := w.words("payments.refund.reasons." + reason)
+	return words
 }
 
 // quotesTable is quotes.csv, in the list of quotes' columns: each quote's
@@ -503,9 +504,9 @@ func quotesTable(r *records) table {
 	return table{
 		name: "quotes.csv",
 		head: []string{
-			say("quotes.quote"), say("exports.csv.title"), say("quotes.customer"), say("quotes.quoteDate"),
-			say("quotes.sent"), say("quotes.validUntil"), say("exports.csv.currency"), say("quotes.once"),
-			say("quotes.monthly"), say("quotes.status"),
+			r.say("quotes.quote"), r.say("exports.csv.title"), r.say("quotes.customer"), r.say("quotes.quoteDate"),
+			r.say("quotes.sent"), r.say("quotes.validUntil"), r.say("exports.csv.currency"), r.say("quotes.once"),
+			r.say("quotes.monthly"), r.say("quotes.status"),
 		},
 		n: len(r.quotes),
 		row: func(i int) []string {
@@ -516,7 +517,7 @@ func quotesTable(r *records) table {
 			}
 			return []string{
 				q.Number, q.Title, r.customerName(&q.CustomerID), q.IssuedOn, r.day(q.SentAt), q.ValidUntil, q.Currency,
-				money(q.Total, q.Currency), monthly, status("quotes.statuses", q.Standing(r.today)),
+				money(q.Total, q.Currency), monthly, r.status("quotes.statuses", q.Standing(r.today)),
 			}
 		},
 	}
@@ -531,10 +532,10 @@ func creditNotesTable(name string, r *records, notes []models.CreditNote) table 
 	return table{
 		name: name,
 		head: []string{
-			say("creditNotes.number"), say("creditNotes.customer"), say("creditNotes.issuedOn"),
-			say("exports.csv.creditNotes.invoice"), say("exports.csv.currency"), say("exports.csv.creditNotes.subtotal"),
-			say("exports.csv.creditNotes.tax"), say("exports.csv.creditNotes.total"),
-			say("exports.csv.creditNotes.unused"), say("creditNotes.status"), say("exports.csv.creditNotes.reason"),
+			r.say("creditNotes.number"), r.say("creditNotes.customer"), r.say("creditNotes.issuedOn"),
+			r.say("exports.csv.creditNotes.invoice"), r.say("exports.csv.currency"), r.say("exports.csv.creditNotes.subtotal"),
+			r.say("exports.csv.creditNotes.tax"), r.say("exports.csv.creditNotes.total"),
+			r.say("exports.csv.creditNotes.unused"), r.say("creditNotes.status"), r.say("exports.csv.creditNotes.reason"),
 		},
 		n: len(notes),
 		row: func(i int) []string {
@@ -542,7 +543,7 @@ func creditNotesTable(name string, r *records, notes []models.CreditNote) table 
 			return []string{
 				n.Number, r.customerName(&n.CustomerID), n.IssuedOn, r.invoiceNumber(n.InvoiceID), n.Currency,
 				money(n.Amount, n.Currency), money(n.TaxTotal, n.Currency), money(n.Total, n.Currency),
-				money(n.Unused, n.Currency), status("creditNotes.statuses", n.Status), n.Reason,
+				money(n.Unused, n.Currency), r.status("creditNotes.statuses", n.Status), n.Reason,
 			}
 		},
 	}
@@ -559,10 +560,10 @@ func subscriptionsTable(r *records) table {
 	return table{
 		name: "subscriptions.csv",
 		head: []string{
-			say("subscriptions.customer"), say("exports.csv.subscriptions.name"),
-			say("exports.csv.subscriptions.every"), say("exports.csv.currency"), say("subscriptions.amount"),
-			say("exports.csv.subscriptions.starts"), say("subscriptions.nextRunColumn"),
-			say("exports.csv.subscriptions.ends"), say("subscriptions.autopay"), say("subscriptions.status"),
+			r.say("subscriptions.customer"), r.say("exports.csv.subscriptions.name"),
+			r.say("exports.csv.subscriptions.every"), r.say("exports.csv.currency"), r.say("subscriptions.amount"),
+			r.say("exports.csv.subscriptions.starts"), r.say("subscriptions.nextRunColumn"),
+			r.say("exports.csv.subscriptions.ends"), r.say("subscriptions.autopay"), r.say("subscriptions.status"),
 		},
 		n: len(r.subscriptions),
 		row: func(i int) []string {
@@ -571,17 +572,17 @@ func subscriptionsTable(r *records) table {
 			if cancelled(sub) {
 				ends = *sub.CancelEndsOn
 			}
-			paying := say("subscriptions.autopayings.emailed")
+			paying := r.say("subscriptions.autopayings.emailed")
 			if sub.ChargeItself {
-				paying = say("subscriptions.autopayings.charged")
+				paying = r.say("subscriptions.autopayings.charged")
 			}
 			standing, next := sub.Status, deref(subscriptions.NextOn(*sub))
 			if cancelled(sub) {
 				standing, next = "cancelled", ""
 			}
 			return []string{
-				r.customerName(&sub.CustomerID), sub.Name, per(sub), sub.Currency, money(sub.Amount, sub.Currency),
-				sub.StartsOn, next, ends, paying, status("subscriptions.statuses", standing),
+				r.customerName(&sub.CustomerID), sub.Name, r.per(sub), sub.Currency, money(sub.Amount, sub.Currency),
+				sub.StartsOn, next, ends, paying, r.status("subscriptions.statuses", standing),
 			}
 		},
 	}
@@ -603,15 +604,15 @@ func productsTable(r *records) table {
 	return table{
 		name: "products.csv",
 		head: []string{
-			say("products.product"), say("products.sku"), say("products.kind"), say("products.unit"),
-			say("products.taxable"), say("exports.csv.currency"), say("products.price"), say("products.description"),
-			say("exports.csv.archived"),
+			r.say("products.product"), r.say("products.sku"), r.say("products.kind"), r.say("products.unit"),
+			r.say("products.taxable"), r.say("exports.csv.currency"), r.say("products.price"), r.say("products.description"),
+			r.say("exports.csv.archived"),
 		},
 		n: len(r.products),
 		row: func(i int) []string {
 			p := &r.products[i]
 			return []string{
-				p.Name, p.SKU, status("products.kinds", p.Kind), p.Unit, yes(p.Taxable), p.Currency,
+				p.Name, p.SKU, r.status("products.kinds", p.Kind), p.Unit, r.yes(p.Taxable), p.Currency,
 				money(p.Price, p.Currency), p.Description, r.day(p.ArchivedAt),
 			}
 		},
@@ -639,10 +640,10 @@ func projectsTable(r *records) table {
 		}
 	}
 	head := []string{
-		say("projects.project"), say("projects.customer"), say("projects.billing"), say("exports.csv.currency"),
-		say("exports.csv.projects.rate"), say("exports.csv.projects.budget"), say("exports.csv.projects.started"),
-		say("projects.due"), say("exports.csv.projects.lead"), say("projects.status"),
-		say("exports.csv.projects.logged"),
+		r.say("projects.project"), r.say("projects.customer"), r.say("projects.billing"), r.say("exports.csv.currency"),
+		r.say("exports.csv.projects.rate"), r.say("exports.csv.projects.budget"), r.say("exports.csv.projects.started"),
+		r.say("projects.due"), r.say("exports.csv.projects.lead"), r.say("projects.status"),
+		r.say("exports.csv.projects.logged"),
 	}
 	for _, f := range fields {
 		head = append(head, f.Name)
@@ -664,8 +665,8 @@ func projectsTable(r *records) table {
 				lead = r.staff[*p.LeadID]
 			}
 			row := []string{
-				p.Name, r.customerName(p.CustomerID), status("projects.window.billings", p.Billing), p.Currency, rate,
-				budget, p.StartedOn, p.DueOn, lead, status("projects.statuses", p.Status), hours(logged[p.ID]),
+				p.Name, r.customerName(p.CustomerID), r.status("projects.window.billings", p.Billing), p.Currency, rate,
+				budget, p.StartedOn, p.DueOn, lead, r.status("projects.statuses", p.Status), hours(logged[p.ID]),
 			}
 			return append(row, r.shown(fields, models.FieldOnProject, p.ID)...)
 		},
@@ -685,7 +686,7 @@ func (r *records) shown(fields []models.CustomField, kind string, id uint64) []s
 		switch f, v := &fields[i], kept[fields[i].ID]; {
 		case v == "":
 		case f.Kind == models.FieldYesNo:
-			out[i] = yes(v == models.FieldYes)
+			out[i] = r.yes(v == models.FieldYes)
 		default:
 			out[i] = strings.Join(models.FieldChoices(f.Kind, v), ", ")
 		}
@@ -701,9 +702,9 @@ func timeTable(r *records) table {
 	return table{
 		name: "time.csv",
 		head: []string{
-			say("exports.csv.time.date"), say("time.who"), say("projects.customer"), say("projects.project"),
-			say("exports.csv.time.task"), say("time.hours"), say("time.billableKey"), say("exports.csv.time.invoice"),
-			say("exports.csv.time.note"),
+			r.say("exports.csv.time.date"), r.say("time.who"), r.say("projects.customer"), r.say("projects.project"),
+			r.say("exports.csv.time.task"), r.say("time.hours"), r.say("time.billableKey"), r.say("exports.csv.time.invoice"),
+			r.say("exports.csv.time.note"),
 		},
 		n: len(r.entries),
 		row: func(i int) []string {
@@ -718,7 +719,7 @@ func timeTable(r *records) table {
 				task = r.tasks[*e.TaskID]
 			}
 			return []string{
-				e.WorkedOn, r.staff[e.StaffID], customer, project, task, hours(e.Minutes), yes(e.Billable),
+				e.WorkedOn, r.staff[e.StaffID], customer, project, task, hours(e.Minutes), r.yes(e.Billable),
 				r.invoiceNumber(e.InvoiceID), e.Note,
 			}
 		},

@@ -22,9 +22,11 @@ package exports
 import (
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	exportsvc "github.com/billcycle/billcycle/services/exports"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the exports.
@@ -87,11 +89,11 @@ type progressResponse struct {
 }
 
 // newExportResponse is e as the page has it.
-func newExportResponse(e *models.Export) exportResponse {
+func newExportResponse(l utils.Locale, e *models.Export) exportResponse {
 	return exportResponse{
 		ID: e.ID, Kind: e.Kind, FromOn: e.FromOn, UntilOn: e.UntilOn, Status: e.Status,
 		Progress: progressResponse{Done: e.Done, Total: e.Total}, FileName: e.FileName, ByteCount: e.ByteCount,
 		StartedBy: e.StartedBy, CreatedAt: e.CreatedAt, MadeAt: e.MadeAt, ExpiresAt: e.ExpiresAt,
-		Downloads: e.Downloads, Problem: e.Problem,
+		Downloads: e.Downloads, Problem: apierr.Retold(l, e.Problem),
 	}
 }

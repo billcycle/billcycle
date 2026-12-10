@@ -47,6 +47,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // now is the tests' clock: the afternoon of Dec 8, 2026, in New York.
@@ -195,7 +196,7 @@ func (w *world) importFile(t *testing.T, data []byte, dryRun bool) *imports.Dire
 func (w *world) everything(t *testing.T) map[string][]byte {
 	t.Helper()
 	w.running(t)
-	e, err := w.svc.Everything(ctx, alex)
+	e, err := w.svc.Everything(ctx, alex, utils.English)
 	if err != nil {
 		t.Fatal(err)
 	}

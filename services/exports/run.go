@@ -49,9 +49,9 @@ const (
 // not record how it ended; and one that went wrong for a reason of
 // BillCycle's own, which is logged. Each is made again from the start.
 const (
-	stopped = "BillCycle stopped while it was being made. Start it again."
-	lost    = "BillCycle stopped while making it, or could not record how it ended. Start it again."
-	failed  = "Something went wrong on the server while it was being made. Start it again."
+	stopped apierr.Phrase = "BillCycle stopped while it was being made. Start it again."
+	lost    apierr.Phrase = "BillCycle stopped while making it, or could not record how it ended. Start it again."
+	failed  apierr.Phrase = "Something went wrong on the server while it was being made. Start it again."
 )
 
 // Progress is how far the making of an export has come: Done of Total
@@ -92,11 +92,11 @@ func (s *Service) makers() map[string]maker {
 	return map[string]maker{models.ExportEverything: s.everything, models.ExportAccountant: s.accountant}
 }
 
-// Everything starts an export of everything, by by, made in the background
-// (Run), unless one is being made already.
-func (s *Service) Everything(ctx context.Context, by audit.Actor) (*models.Export, error) {
+// Everything starts an export of everything, by by, written in l and made in
+// the background (Run), unless one is being made already.
+func (s *Service) Everything(ctx context.Context, by audit.Actor, l utils.Locale) (*models.Export, error) {
 	name := "billcycle-export-" + s.Today() + ".zip"
-	return s.begin(ctx, by, models.Export{Kind: models.ExportEverything, FileName: name})
+	return s.begin(ctx, by, models.Export{Kind: models.ExportEverything, FileName: name, Language: string(l)})
 }
 
 // begin keeps e, an export of one kind just asked for by by, as being made,
@@ -172,7 +172,7 @@ func (s *Service) refuseBeside(ctx context.Context, kind string, below uint64) e
 	if kind == models.ExportAccountant {
 		format := s.settings.Current().General.DateFormat
 		return apierr.Conflict("%s is making an export for your accountant already, of %s to %s. Start yours once "+
-			"it is made.", o.StartedBy, utils.WriteDay(format, o.FromOn), utils.WriteDay(format, o.UntilOn))
+			"it is made.", o.StartedBy, utils.OnDay(format, o.FromOn), utils.OnDay(format, o.UntilOn))
 	}
 	return apierr.Conflict("%s is making an export of everything already. Download it once it is made.", o.StartedBy)
 }
@@ -363,7 +363,7 @@ func (s *Service) settle(ctx context.Context, e *models.Export, file made, took 
 	if err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		return tx.WithContext(ctx).Model(&models.Export{}).Where("id = ? AND status = ?", e.ID, models.ExportMaking).
 			Updates(map[string]any{
-				"status": models.ExportFailed, "problem": problem, "heartbeat_at": nil, "updated_at": now,
+				"status": models.ExportFailed, "problem": string(problem), "heartbeat_at": nil, "updated_at": now,
 			}).Error
 	}); err != nil {
 		s.log.Error("could not mark an export failed", "export", e.ID, "error", err)
@@ -499,7 +499,7 @@ func (s *Service) failMaking(ctx context.Context, heard, asked *time.Time, ours 
 	// be.
 	mark := func(q *gorm.DB) error {
 		res := stale(q).Where("id IN ?", ids).Updates(map[string]any{
-			"status": models.ExportFailed, "problem": lost, "heartbeat_at": nil, "updated_at": s.now(),
+			"status": models.ExportFailed, "problem": string(lost), "heartbeat_at": nil, "updated_at": s.now(),
 		})
 		if res.Error != nil {
 			return fmt.Errorf("mark the stopped exports failed: %w", res.Error)

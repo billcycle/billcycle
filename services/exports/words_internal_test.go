@@ -14,12 +14,11 @@
 package exports
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Each word the CSV files share with the interface is the interface's own,
@@ -27,11 +26,7 @@ import (
 // status said, as the list's Export says it; a word changed on one side
 // fails here until the other follows.
 func TestTheWordsAreTheInterfaces(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "content", "locales", "en.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	theirs := testsupport.Words(src)
+	theirs := testsupport.InterfaceWords(t)
 	shared := 0
 	for key, words := range english {
 		if strings.HasPrefix(key, "exports.") {
@@ -53,53 +48,44 @@ func TestTheWordsAreTheInterfaces(t *testing.T) {
 	}
 }
 
+// Every language BillCycle writes in has the CSV files' words, which say what
+// English's say.
+func TestEveryLanguagesWords(t *testing.T) {
+	for _, lang := range utils.Languages()[1:] {
+		t.Run(lang, func(t *testing.T) {
+			if translated[lang] == nil {
+				t.Fatalf("there is no words/%s.json", lang)
+			}
+			testsupport.Translated(t, lang, english, translated[lang])
+		})
+	}
+}
+
 // Words are said with what goes into them, and chosen by a number as the
 // interface chooses them; a key without words is said as itself.
 func TestSayAndChoose(t *testing.T) {
+	var in wording
 	for _, tt := range []struct {
 		name, got, want string
 	}{
-		{"words put in", say("payments.recordedBy", "who", "Sam Ortiz"), "Recorded by Sam Ortiz"},
-		{"two put in", say("payments.cardEnding", "name", "Visa", "last4", "4242"), "Visa ••4242"},
-		{"no words", say("exports.nothing"), "exports.nothing"},
-		{"none of three", choose("subscriptions.per.months", 0), "every 0 months"},
-		{"one of three", choose("subscriptions.per.months", 1), "a month"},
-		{"more of three", choose("subscriptions.per.weeks", 2), "every 2 weeks"},
-		{"no choice", choose("subscriptions.per.quarter", 3), "a quarter"},
-		{"no words to choose", choose("exports.nothing", 2), "exports.nothing"},
-		{"a status", status("invoices.statuses", "partial"), "Part paid"},
-		{"a status without words", status("invoices.statuses", "lost"), "lost"},
-		{"yes", yes(true), "Yes"},
-		{"no", yes(false), "No"},
+		{"words put in", in.say("payments.recordedBy", "who", "Sam Ortiz"), "Recorded by Sam Ortiz"},
+		{"two put in", in.say("payments.cardEnding", "name", "Visa", "last4", "4242"), "Visa ••4242"},
+		{"no words", in.say("exports.nothing"), "exports.nothing"},
+		{"none of three", in.choose("subscriptions.per.months", 0), "every 0 months"},
+		{"one of three", in.choose("subscriptions.per.months", 1), "a month"},
+		{"more of three", in.choose("subscriptions.per.weeks", 2), "every 2 weeks"},
+		{"no choice", in.choose("subscriptions.per.quarter", 3), "a quarter"},
+		{"no words to choose", in.choose("exports.nothing", 2), "exports.nothing"},
+		{"a status", in.status("invoices.statuses", "partial"), "Part paid"},
+		{"a status without words", in.status("invoices.statuses", "lost"), "lost"},
+		{"yes", in.yes(true), "Yes"},
+		{"no", in.yes(false), "No"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.got != tt.want {
 				t.Errorf("got %q, want %q", tt.got, tt.want)
 			}
 		})
-	}
-}
-
-// Of two forms, as the interface has them, the first is for one and the
-// second for any other number; of three, the first is for none.
-func TestPick(t *testing.T) {
-	for _, tt := range []struct {
-		words string
-		n     int
-		want  string
-	}{
-		{"{n} item | {n} items", 0, "{n} items"},
-		{"{n} item | {n} items", 1, "{n} item"},
-		{"{n} item | {n} items", 2, "{n} items"},
-		{"none | one | {n}", -1, "none"},
-		{"none | one | {n}", 0, "none"},
-		{"none | one | {n}", 1, "one"},
-		{"none | one | {n}", 7, "{n}"},
-		{"always", 7, "always"},
-	} {
-		if got := pick(tt.words, tt.n); got != tt.want {
-			t.Errorf("pick(%q, %d) = %q, want %q", tt.words, tt.n, got, tt.want)
-		}
 	}
 }
 
@@ -132,7 +118,7 @@ func TestHow(t *testing.T) {
 		{"a way without words", "crypto", "", "", "", "", "crypto"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := how(tt.method, tt.reference, tt.card, tt.bank, tt.l4); got != tt.want {
+			if got := (wording{}).how(tt.method, tt.reference, tt.card, tt.bank, tt.l4); got != tt.want {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})

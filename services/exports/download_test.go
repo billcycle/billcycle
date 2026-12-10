@@ -22,6 +22,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/exports"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // A made export's file is downloaded whole, as often as it is asked for,
@@ -30,11 +31,11 @@ import (
 func TestDownload(t *testing.T) {
 	w := newWorld(t, 0)
 	w.running(t)
-	everything, err := w.svc.Everything(ctx, alex)
+	everything, err := w.svc.Everything(ctx, alex, utils.English)
 	if err != nil {
 		t.Fatal(err)
 	}
-	period, err := w.svc.Accountant(ctx, alex, "2026-11-01", "2026-11-30")
+	period, err := w.svc.Accountant(ctx, alex, utils.English, "2026-11-01", "2026-11-30")
 	if err != nil {
 		t.Fatal(err)
 	}

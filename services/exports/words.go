@@ -14,17 +14,26 @@
 package exports
 
 import (
+	"cmp"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"path"
 	"strconv"
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // english are the words the CSV files are written in, by the keys the
-// interface keeps the same words under (frontend/src/content/locales/en.ts),
+// interface keeps the same words under (frontend/src/content/locales/en),
 // so that a file the server makes says what the list's own Export says of
 // the same records; a test holds each to the interface's words. Those under
-// "exports." are the CSV files' own, for the columns no list exports.
+// "exports." are the CSV files' own, for the columns no list exports. An
+// export is written in the language of whoever asks for it (wording), and in
+// these words where that language has none.
 var english = map[string]string{ //nolint:gosec // words, a credit note's among them, not credentials
 	"customers.csv.name":             "Customer",
 	"customers.csv.contact":          "Contact",
@@ -236,12 +245,58 @@ var english = map[string]string{ //nolint:gosec // words, a credit note's among 
 	"exports.csv.time.note":    "Note",
 }
 
+// wordFiles are the same words in every other language, a file each, kept by
+// the keys above.
+//
+//go:embed words/*.json
+var wordFiles embed.FS
+
+// translated are the words of wordFiles, by language.
+var translated = mustLoad(wordFiles)
+
+// mustLoad reads every language's words in files. They are embedded, so one
+// that does not read is a broken build, which every test here stops at.
+func mustLoad(files fs.FS) map[string]map[string]string {
+	// Glob fails only on a malformed pattern, which this is not.
+	names, _ := fs.Glob(files, "words/*.json")
+	out := make(map[string]map[string]string, len(names))
+	for _, name := range names {
+		b, err := fs.ReadFile(files, name)
+		if err != nil {
+			panic(fmt.Sprintf("read %s: %v", name, err))
+		}
+		var said map[string]string
+		if err := json.Unmarshal(b, &said); err != nil {
+			panic(fmt.Sprintf("read %s: %v", name, err))
+		}
+		out[strings.TrimSuffix(path.Base(name), ".json")] = said
+	}
+	return out
+}
+
+// wording is the language an export is written in, that of whoever asked for
+// it. The zero wording is English.
+type wording struct{ l utils.Locale }
+
+// locale is the wording's language.
+func (w wording) locale() utils.Locale { return cmp.Or(w.l, utils.English) }
+
+// words are those under key in the wording's language, or in English when
+// the language has none, and whether there are any.
+func (w wording) words(key string) (string, bool) {
+	if said, ok := translated[w.locale().Language()][key]; ok {
+		return said, true
+	}
+	said, ok := english[key]
+	return said, ok
+}
+
 // say is the words under key with each {name} in them put in by args,
-// given in pairs: say("payments.recordedBy", "who", "Sam Ortiz") is
+// given in pairs: w.say("payments.recordedBy", "who", "Sam Ortiz") is
 // "Recorded by Sam Ortiz". A key without words is said as itself, as the
 // interface says one.
-func say(key string, args ...string) string {
-	words, ok := english[key]
+func (w wording) say(key string, args ...string) string {
+	words, ok := w.words(key)
 	if !ok {
 		return key
 	}
@@ -250,31 +305,13 @@ func say(key string, args ...string) string {
 
 // choose is the words under key for n, those of a key with a choice in
 // them ("every {n} days | a day | every {n} days") chosen as the interface
-// chooses them (pick), with {n} put in as n.
-func choose(key string, n int) string {
-	words, ok := english[key]
+// chooses them (utils.Locale.Form), with {n} put in as n.
+func (w wording) choose(key string, n int) string {
+	words, ok := w.words(key)
 	if !ok {
 		return key
 	}
-	return fill(pick(words, n), []string{"n", strconv.Itoa(n)})
-}
-
-// pick is the form of words for n, as the interface picks one: of three,
-// the first for none, the second for one and the third for more; of two,
-// the first for one and the second for any other number.
-func pick(words string, n int) string {
-	forms := strings.Split(words, "|")
-	i := 0
-	switch len(forms) {
-	case 1:
-	case 2:
-		if n != 1 {
-			i = 1
-		}
-	default:
-		i = min(max(n, 0), 2)
-	}
-	return strings.TrimSpace(forms[i])
+	return fill(w.locale().Form(int64(n), words), []string{"n", strconv.Itoa(n)})
 }
 
 // fill is words with each {name} in them put in by args, in pairs.
@@ -288,27 +325,27 @@ func fill(words string, args []string) string {
 // status is a record's status in a word, under the family its kind keeps
 // its statuses in ("invoices.statuses"); a status without words is said by
 // its name, as the interface says one.
-func status(family, s string) string {
-	if words, ok := english[family+"."+s]; ok {
+func (w wording) status(family, s string) string {
+	if words, ok := w.words(family + "." + s); ok {
 		return words
 	}
 	return s
 }
 
 // methodName is a way a payment came, by its name: "Bank transfer".
-func methodName(method string) string { return status("payments.methods", method) }
+func (w wording) methodName(method string) string { return w.status("payments.methods", method) }
 
 // method is how a payment came as a list names it: a check by its number,
 // "Check 3134" (its reference alone when that says check already); a bank
 // transfer or cash by the way's name; and some other way by what staff
 // wrote with it, or "Other" when they wrote nothing.
-func method(m, reference string) string {
-	name := methodName(m)
+func (w wording) method(m, reference string) string {
+	name := w.methodName(m)
 	if m == models.MethodCheck && reference != "" {
 		if strings.HasPrefix(strings.ToLower(reference), strings.ToLower(name)) {
 			return reference
 		}
-		return say("payments.checkNumbered", "reference", reference)
+		return w.say("payments.checkNumbered", "reference", reference)
 	}
 	if m == models.MethodOther && reference != "" {
 		return reference
@@ -320,37 +357,37 @@ func method(m, reference string) string {
 // with by the card ("Visa ••4242"), a bank account by its bank ("Ledyard
 // Bank ••3307"), and any other way as method says it. card is the card's
 // brand in the payment provider's word, and bank the name of the bank.
-func how(m, reference, card, bank, last4 string) string {
+func (w wording) how(m, reference, card, bank, last4 string) string {
 	switch {
 	case m == models.MethodCard && (card != "" || last4 != ""):
-		name, ok := english["payments.cards."+card]
+		name, ok := w.words("payments.cards." + card)
 		if !ok {
 			name = card
 		}
 		if name == "" {
-			name = methodName(models.MethodCard)
+			name = w.methodName(models.MethodCard)
 		}
 		if last4 == "" {
 			return name
 		}
-		return say("payments.cardEnding", "name", name, "last4", last4)
+		return w.say("payments.cardEnding", "name", name, "last4", last4)
 	case m == models.MethodBankAccount && (bank != "" || last4 != ""):
 		name := bank
 		if name == "" {
-			name = methodName(models.MethodBankAccount)
+			name = w.methodName(models.MethodBankAccount)
 		}
 		if last4 == "" {
 			return name
 		}
-		return say("payments.bankEnding", "name", name, "last4", last4)
+		return w.say("payments.bankEnding", "name", name, "last4", last4)
 	}
-	return method(m, reference)
+	return w.method(m, reference)
 }
 
 // yes is a yes or a no in words.
-func yes(b bool) string {
+func (w wording) yes(b bool) string {
 	if b {
-		return say("exports.csv.yes")
+		return w.say("exports.csv.yes")
 	}
-	return say("exports.csv.no")
+	return w.say("exports.csv.no")
 }

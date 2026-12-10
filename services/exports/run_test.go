@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/exports"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // An export of everything is made in the background: kept as being made
@@ -32,7 +33,7 @@ import (
 // kept for a day, and the trail's entry written.
 func TestAnExportIsMadeInTheBackground(t *testing.T) {
 	w := newWorld(t, 0)
-	e, err := w.svc.Everything(ctx, alex)
+	e, err := w.svc.Everything(ctx, alex, utils.English)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,18 +75,18 @@ func TestAnExportIsMadeInTheBackground(t *testing.T) {
 // another may be.
 func TestOneExportOfAKindAtATime(t *testing.T) {
 	w := newWorld(t, 0)
-	first, err := w.svc.Everything(ctx, alex)
+	first, err := w.svc.Everything(ctx, alex, utils.English)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.svc.Everything(ctx, alex)
+	_, err = w.svc.Everything(ctx, alex, utils.English)
 	e := wantCode(t, err, apierr.CodeConflict)
 	if e.Message != "Alex Rivera is making an export of everything already. Download it once it is made." {
 		t.Errorf("refused: %q", e.Message)
 	}
 	w.running(t)
 	w.waitFor(t, first.ID)
-	second, err := w.svc.Everything(ctx, alex)
+	second, err := w.svc.Everything(ctx, alex, utils.English)
 	if err != nil {
 		t.Fatalf("another once the first is made: %v", err)
 	}
@@ -137,7 +138,7 @@ func TestOfTwoAtOnceTheFirstGoesAhead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mine, err := w.svc.Everything(ctx, alex)
+			mine, err := w.svc.Everything(ctx, alex, utils.English)
 			var left []models.Export
 			if err := w.db.Order("id").Find(&left).Error; err != nil {
 				t.Fatal(err)

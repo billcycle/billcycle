@@ -401,7 +401,7 @@ func (c *carrier) tax(x models.InvoiceTax, base, taxed int64, currency string) i
 // it by the name and rate it was charged at: the first tax that names it
 // adds it to the file's rates.
 func (c *carrier) rateOf(x models.InvoiceTax) string {
-	k := rateKey{c.words.TaxName("en", x), x.Rate}
+	k := rateKey{c.words.TaxName(c.r.locale().Language(), x), x.Rate}
 	id, ok := c.rates[k]
 	if !ok {
 		id = "tax-" + strconv.Itoa(len(c.rates)+1)
@@ -596,9 +596,9 @@ func (c *carrier) sum(f *importfile.Invoice, inv *models.Invoice) {
 		}
 	}
 	if inv.Deposit > 0 {
-		words := say("exports.file.deposit")
+		words := c.r.say("exports.file.deposit")
 		if n := c.deposits[deref64(inv.QuoteID)]; n != "" {
-			words = say("exports.file.depositOn", "number", n)
+			words = c.r.say("exports.file.depositOn", "number", n)
 		}
 		f.Lines = append(f.Lines, importfile.Line{
 			Kind: models.LineDiscount, Description: words, DiscountAmount: amount(inv.Deposit, cur),

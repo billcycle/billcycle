@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // clock is the internal tests' clock: the afternoon of Dec 8, 2026, in New
@@ -216,8 +217,8 @@ func TestSettle(t *testing.T) {
 		parts   int64
 	}{
 		{"made", models.ExportMaking, nil, false, models.ExportMade, "", 1},
-		{"failed", models.ExportMaking, errors.New("broken"), false, models.ExportFailed, failed, 0},
-		{"stopped", models.ExportMaking, context.Canceled, true, models.ExportFailed, stopped, 0},
+		{"failed", models.ExportMaking, errors.New("broken"), false, models.ExportFailed, string(failed), 0},
+		{"stopped", models.ExportMaking, context.Canceled, true, models.ExportFailed, string(stopped), 0},
 		{"found stopped meanwhile", models.ExportFailed, nil, false, models.ExportFailed, "Stopped.", 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -256,7 +257,7 @@ func TestSettleThatCannotKeep(t *testing.T) {
 	e := keep(t, s, models.Export{Status: models.ExportMaking, StartedBy: "Alex Rivera"})
 	testsupport.Fail(t, s.db, testsupport.Fault{Op: testsupport.Create, Table: "activity"})
 	s.settle(t.Context(), &e, made{}, time.Second, nil)
-	if got := reread(t, s, e.ID); got.Status != models.ExportFailed || got.Problem != failed {
+	if got := reread(t, s, e.ID); got.Status != models.ExportFailed || got.Problem != string(failed) {
 		t.Errorf("settled as %s %q", got.Status, got.Problem)
 	}
 	other := keep(t, s, models.Export{Status: models.ExportMaking, StartedBy: "Alex Rivera"})
@@ -362,7 +363,7 @@ func TestStoppedMakingsFail(t *testing.T) {
 		t.Helper()
 		for _, tt := range want {
 			got := reread(t, s, tt.e.ID)
-			if got.Status != tt.want || (tt.want == models.ExportFailed && got.Problem != lost) {
+			if got.Status != tt.want || (tt.want == models.ExportFailed && got.Problem != string(lost)) {
 				t.Errorf("%s, the export %s is %s %q, want %s", when, tt.name, got.Status, got.Problem, tt.want)
 			}
 		}
@@ -579,7 +580,7 @@ func TestAskingThatFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			s := service(t, 0)
 			testsupport.Fail(t, s.db, testsupport.Fault{Op: tt.op, Table: tt.table, After: tt.after})
-			if _, err := s.Everything(t.Context(), staffActor()); !errors.Is(err, testsupport.ErrInjected) {
+			if _, err := s.Everything(t.Context(), staffActor(), utils.English); !errors.Is(err, testsupport.ErrInjected) {
 				t.Errorf("Everything = %v", err)
 			}
 		})

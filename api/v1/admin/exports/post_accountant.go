@@ -29,10 +29,10 @@ func (h *Handler) postAccountant(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	e, err := h.exports.Accountant(c.Request.Context(), p.Actor(), req.From, req.Until)
+	e, err := h.exports.Accountant(c.Request.Context(), p.Actor(), response.Locale(c), req.From, req.Until)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newExportResponse(e))
+	response.Created(c, newExportResponse(response.Locale(c), e))
 }
