@@ -21,6 +21,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
@@ -31,7 +32,7 @@ import (
 // invitedReason is why undo is refused once the import has invited the
 // people who had a login: they have an email in their inbox that opens
 // the portal of a customer undo would take away.
-const invitedReason = "the people who had a login have been invited to the portal"
+const invitedReason apierr.Phrase = "the people who had a login have been invited to the portal"
 
 // login is where in a file one of the people the import invites is: the
 // customer's place in its customers, and theirs among its people, the

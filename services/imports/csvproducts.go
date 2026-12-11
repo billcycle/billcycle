@@ -121,8 +121,8 @@ func (w *work) readProducts(ctx context.Context) error {
 		}
 	}
 	if !w.batch.CSV.goesTo("name") && added > 0 {
-		w.problem("products", 0, "", "the file adds %s, and a new product needs a name: match a column to Name.",
-			counted(added, "product"))
+		w.problem("products", 0, "", "a new product needs a name, and the file adds %d: match a column to Name.",
+			added)
 	}
 	// A row's SKU that a product BillCycle holds has matched that product,
 	// so that only a name can be another's.

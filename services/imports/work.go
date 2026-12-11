@@ -52,11 +52,14 @@ const (
 	WarnUsers = "users"
 	// WarnOptOuts are reminder opt-outs, which come across as they are.
 	WarnOptOuts = "opt_outs"
-	// WarnEnglish says each customer is in English, as all are.
-	WarnEnglish = "english"
-	// WarnNotEnglish are customers in another language, who come across in
-	// English. Each example is a customer's name and language.
-	WarnNotEnglish = "not_english"
+	// WarnLanguages says that the customers' languages come across, for
+	// those the file gives one.
+	WarnLanguages = "languages"
+	// WarnOtherLanguage are customers in a language BillCycle does not write
+	// in. A new one is written to in the language new customers start with,
+	// and one BillCycle holds as before. Each example is a customer's name
+	// and language.
+	WarnOtherLanguage = "other_language"
 	// WarnPersonNames are people named otherwise under another customer,
 	// who keep their first name. Each example is their email, the name
 	// kept and the other.

@@ -25,6 +25,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/utils"
@@ -138,7 +139,7 @@ type namedAt struct {
 // once notes the value of r's cell at key, folded as fold, as given to the
 // record with id, 0 for one added, among given; and reports whether no
 // other row gave it already, which it refuses, as the record's own (whose).
-func (r *row) once(given map[string]namedAt, key, fold string, id uint64, whose string) bool {
+func (r *row) once(given map[string]namedAt, key, fold string, id uint64, whose apierr.Phrase) bool {
 	c := r.cells[key]
 	if first, ok := given[fold]; ok {
 		r.bad("%s is %s, as on line %d: %s.", c.column, c.value, first.line, whose)
@@ -151,7 +152,8 @@ func (r *row) once(given map[string]namedAt, key, fold string, id uint64, whose 
 // taken refuses each value of given that a row of table BillCycle holds
 // has in column, but for the record it is given to, saying so as format
 // does with its column and the value.
-func (w *work) taken(ctx context.Context, table, column string, given map[string]namedAt, format string) error {
+func (w *work) taken(ctx context.Context, table, column string, given map[string]namedAt,
+	format apierr.Phrase) error {
 	for part := range slices.Chunk(slices.Sorted(maps.Keys(given)), chunk) {
 		var held []struct {
 			ID     uint64
@@ -163,7 +165,7 @@ func (w *work) taken(ctx context.Context, table, column string, given map[string
 		}
 		for _, h := range held {
 			if n := given[h.Folded]; n.id != h.ID {
-				w.problem(w.batch.CSV.Holds, n.line, "", format, n.column, n.value)
+				w.problem(w.batch.CSV.Holds, n.line, "", string(format), n.column, n.value)
 			}
 		}
 	}

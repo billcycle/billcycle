@@ -14,7 +14,6 @@
 package imports
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -29,6 +28,9 @@ import (
 // reader saying what it read, or why it read nothing, as the end of a
 // sentence that names the column and what it holds ("Issued on is
 // "13/25/2026", which is not a date with the month first, …").
+
+// unreadable is why a value could not be read, as that sentence ends.
+func unreadable(format string, args ...any) error { return fmt.Errorf(format, args...) }
 
 // months are the months by their English names, in full and short.
 var months = map[string]time.Month{
@@ -53,7 +55,7 @@ var (
 )
 
 // errNotDay is a value that is no day in any way a day is written.
-var errNotDay = errors.New("which is not a date: write it as 2026-12-07, or as Settings › General writes dates")
+var errNotDay = unreadable("which is not a date: write it as 2026-12-07, or as Settings › General writes dates")
 
 // readDay is the day typed, kept as 2026-12-07: written so, or with the
 // month named, in either order (Dec 7, 2026; 7 December 2026); or in
@@ -76,7 +78,7 @@ func readDay(typed, format string) (day string, twoWays bool, err error) {
 	dayFirst := format == "day_month_year"
 	if m := numericDay.FindStringSubmatch(t); m != nil {
 		if len(m[3]) == 2 {
-			return "", false, errors.New("which does not give the year in full, as 2026")
+			return "", false, unreadable("which does not give the year in full, as 2026")
 		}
 		month, ofMonth := m[1], m[2]
 		if dayFirst {
@@ -84,12 +86,12 @@ func readDay(typed, format string) (day string, twoWays bool, err error) {
 		}
 		day, ok := dayOf(m[3], month, ofMonth)
 		if !ok {
-			first := "month"
 			if dayFirst {
-				first = "day"
+				return "", false, unreadable("which is not a date with the day first, as Settings › General's date " +
+					"format has it")
 			}
-			return "", false, fmt.Errorf("which is not a date with the %s first, as Settings › General's date "+
-				"format has it", first)
+			return "", false, unreadable("which is not a date with the month first, as Settings › General's date " +
+				"format has it")
 		}
 		a, _ := strconv.Atoi(m[1])
 		b, _ := strconv.Atoi(m[2])
@@ -143,8 +145,8 @@ func dayOf(year, month, day string) (string, bool) {
 
 // The ways an amount can fail to be one.
 var (
-	errNotAmount = errors.New("which is not an amount")
-	errTooMuch   = errors.New("which is more than BillCycle takes")
+	errNotAmount = unreadable("which is not an amount")
+	errTooMuch   = unreadable("which is more than BillCycle takes")
 )
 
 // readMoney is the amount typed, in minor units of currency: as a
@@ -185,7 +187,7 @@ func readMoney(typed, currency string) (int64, error) {
 	}
 	places := utils.CurrencyPlaces(currency)
 	if extra := strings.TrimRight(fraction, "0"); len(extra) > places {
-		return 0, fmt.Errorf("which has more decimal places than %s has", currency)
+		return 0, unreadable("which has more decimal places than %s has", currency)
 	}
 	fraction = strings.TrimRight(fraction, "0")
 	fraction += strings.Repeat("0", places-len(fraction))
@@ -247,24 +249,30 @@ func readQuantity(typed string) (int64, error) {
 	}, typed)
 	whole, fraction, ok := splitNumber(digits)
 	if !ok {
-		return 0, errors.New("which is not a quantity")
+		return 0, unreadable("which is not a quantity")
 	}
 	if fraction = strings.TrimRight(fraction, "0"); len(fraction) > 3 {
-		return 0, errors.New("which has more than three decimal places")
+		return 0, unreadable("which has more than three decimal places")
 	}
 	whole = strings.TrimLeft(whole, "0")
 	n, _ := strconv.ParseInt("0"+whole+fraction+strings.Repeat("0", 3-len(fraction)), 10, 64)
 	if len(whole) > 7 || n == 0 || n > maxQuantity {
-		return 0, errors.New("which is not above 0 and a million at most")
+		return 0, unreadable("which is not above 0 and a million at most")
 	}
 	return n, nil
 }
 
 var (
-	// netTerms are terms in days, as Net 30, 30 days or 30.
-	netTerms = regexp.MustCompile(`^(?:net\s*)?(\d{1,3})(?:\s*days?)?$`)
+	// netTerms are terms in days, as Net 30, 30 days or 30, in each language
+	// BillCycle writes in: "30 Tage netto", "net 30 jours", "30日以内".
+	netTerms = regexp.MustCompile(`^(?:net(?:to)?\s*)?(\d{1,3})(?:\s*(?:days?|tagen?|d[ií]as?|jours?|giorn[io]|dag(?:en)?|` +
+		`dni|dzień|일(?:\s*이내)?|日(?:以内)?|天(?:内)?))?(?:\s*net(?:to)?)?$`)
 	// onReceipt are terms of no days, as invoices due on receipt have.
-	onReceipt = []string{"due on receipt", "on receipt", "upon receipt", "due upon receipt", "receipt", "immediately"}
+	onReceipt = []string{
+		"due on receipt", "on receipt", "upon receipt", "due upon receipt", "receipt", "immediately",
+		"sofort fällig", "sofort", "al recibirla", "al recibir", "à réception", "a réception", "alla ricezione",
+		"direct te betalen", "bij ontvangst", "płatne od razu", "od razu", "à vista", "수령 즉시", "受領時払い", "收到即付",
+	}
 )
 
 // readTerms are the days the terms typed give to pay: Net 30, 30 days, 30,
@@ -279,34 +287,43 @@ func readTerms(typed string) (int, error) {
 	}
 	m := netTerms.FindStringSubmatch(t)
 	if m == nil {
-		return 0, errors.New("which is not payment terms: write Net 30, 30 days, 30, or Due on receipt")
+		return 0, unreadable("which is not payment terms: write Net 30, 30 days, 30, or Due on receipt")
 	}
 	days, _ := strconv.Atoi(m[1])
 	return days, nil
 }
 
-// yesNo are the ways a spreadsheet writes yes and no, a box ticked as x,
-// and an empty cell as no.
-var yesNo = map[string]bool{
-	"yes": true, "y": true, "true": true, "1": true, "x": true, "no": false, "n": false, "false": false, "0": false,
-	"": false,
-}
+// yesNo are the ways a spreadsheet writes yes and no, in each language
+// BillCycle writes in, a box ticked as x, and an empty cell as no.
+var yesNo = func() map[string]bool {
+	out := map[string]bool{"": false}
+	for said, words := range map[bool]string{
+		true: "yes y true 1 x ja j wahr waar sí si s verdadero oui o vrai sì vero tak t prawda sim verdadeiro 예 네 참 " +
+			"はい 真 是",
+		false: "no n false 0 nein falsch falso non faux nee onwaar nie fałsz falsz não nao 아니요 아니오 거짓 いいえ 偽 否 假",
+	} {
+		for word := range strings.FieldsSeq(words) {
+			out[word] = said
+		}
+	}
+	return out
+}()
 
 // readYesNo is yes or no, as typed.
 func readYesNo(typed string) (bool, error) {
 	yes, ok := yesNo[strings.ToLower(strings.TrimSpace(typed))]
 	if !ok {
-		return false, errors.New("which is not yes or no")
+		return false, unreadable("which is not yes or no")
 	}
 	return yes, nil
 }
 
-// readCountry is the code of the country typed, by its code or its name
-// (utils.CountryCode).
+// readCountry is the code of the country typed, by its code or its name in
+// any language BillCycle writes in (utils.CountryCode).
 func readCountry(typed string) (string, error) {
 	code, ok := utils.CountryCode(typed)
 	if !ok {
-		return "", errors.New("which is not a country BillCycle knows, by its name or its two-letter code")
+		return "", unreadable("which is not a country BillCycle knows, by its name or its two-letter code")
 	}
 	return code, nil
 }

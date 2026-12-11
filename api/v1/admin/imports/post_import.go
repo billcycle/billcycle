@@ -68,5 +68,5 @@ func (h *Handler) postImport(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newImportResponse(o))
+	response.Created(c, newImportResponse(response.Locale(c), o))
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // CSVKinds are the kinds of record a CSV file may hold, one kind to a file
@@ -46,7 +47,7 @@ const (
 // asUTF8 says how a file is saved again as UTF-8, which every spreadsheet
 // can do. BillCycle reads no other encoding, and guesses none: a file read
 // as the wrong one would bring every name with an accent in it wrong.
-const asUTF8 = "BillCycle reads CSV files saved as UTF-8, and guesses no other encoding. Save the file again as " +
+const asUTF8 apierr.Phrase = "BillCycle reads CSV files saved as UTF-8, and guesses no other encoding. Save the file again as " +
 	"UTF-8, and upload that: in Excel, Save As › CSV UTF-8 (Comma delimited); in Numbers, Export To › CSV, with " +
 	"Unicode (UTF-8) as the text encoding; in LibreOffice, Save As › Text CSV, with Unicode (UTF-8) as the " +
 	"character set. Google Sheets downloads CSV files as UTF-8 already."
@@ -202,7 +203,7 @@ func separator(data []byte) rune {
 }
 
 // unquoted is why a CSV file could not be read, in words: a value's quotes.
-func unquoted(pe *csv.ParseError) string {
+func unquoted(pe *csv.ParseError) apierr.Phrase {
 	if errors.Is(pe.Err, csv.ErrBareQuote) {
 		return "a quote mark stands inside a value that does not start with one. Put the whole value in quotes, " +
 			"with each quote mark inside it written twice, as spreadsheets save one."
@@ -220,14 +221,18 @@ func blank(values []string) bool {
 // key, which the page words; its name, as a refusal says it; and the names
 // a column matches it by, its own among them, as squash writes them.
 type column struct {
-	key, label string
-	names      []string
+	key   string
+	label apierr.Phrase
+	names []string
 }
 
 // col is the column with key and label that a column of any of names
-// matches, the label among them.
-func col(key, label string, names ...string) column {
-	c := column{key: key, label: label, names: []string{squash(label)}}
+// matches, the label among them, in every language BillCycle has.
+func col(key string, label apierr.Phrase, names ...string) column {
+	c := column{key: key, label: label}
+	for _, language := range utils.Languages() {
+		c.names = append(c.names, squash(label.In(utils.LocaleOf(language, ""))))
+	}
 	for _, n := range names {
 		c.names = append(c.names, squash(n))
 	}
@@ -314,7 +319,7 @@ func CSVTargets(kind string) []string {
 // column going to, each as a set of fields one of which will do, with why.
 var csvNeeds = map[string][]struct {
 	any []string
-	why string
+	why apierr.Phrase
 }{
 	"customers": {{[]string{"email"}, "Match a column to Email: each customer is matched by it."}},
 	"invoices": {
@@ -487,7 +492,7 @@ func csvChoices(kind string, found Found, choices Choices) (Choices, error) {
 
 // labelOf is the name of the field key names among those a column of a
 // CSV file of kind can go to, fields among them, and whether there is one.
-func labelOf(kind string, fields []FoundField, key string) (string, bool) {
+func labelOf(kind string, fields []FoundField, key string) (apierr.Phrase, bool) {
 	for _, c := range csvColumns[kind] {
 		if c.key == key {
 			return c.label, true
@@ -495,7 +500,7 @@ func labelOf(kind string, fields []FoundField, key string) (string, bool) {
 	}
 	for _, f := range fields {
 		if f.Key == key {
-			return f.Name, true
+			return apierr.Phrase(f.Name), true
 		}
 	}
 	return "", false

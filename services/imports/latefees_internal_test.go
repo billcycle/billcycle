@@ -394,7 +394,7 @@ func TestUndoAndLateFees(t *testing.T) {
 			}
 			tc.since(t, l, imp)
 			reason, err := l.svc.Refusal(context.Background(), &imp)
-			if err != nil || reason != tc.says {
+			if err != nil || string(reason) != tc.says {
 				t.Fatalf("Refusal = %q, %v, want %q", reason, err, tc.says)
 			}
 			if tc.says != "" {

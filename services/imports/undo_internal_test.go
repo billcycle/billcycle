@@ -223,7 +223,7 @@ func TestUndoRefuses(t *testing.T) {
 				OccurredAt: later, ActorKind: models.ActorStaff, ActorName: "Alex Rivera", Action: "invoices.sent_again",
 				CustomerID: &id, Details: "{}",
 			})
-		}, worked},
+		}, string(worked)},
 		{"a product changed", func(t *testing.T, l *lab, imp models.Import) {
 			l.change(t, "products", l.idOf(t, imp, "products", "prd-web-care"), "name", "Website care plus")
 		}, "a product has changed since"},
@@ -307,7 +307,7 @@ func TestUndoRefuses(t *testing.T) {
 				OccurredAt: later, ActorKind: models.ActorStaff, ActorName: "Alex Rivera", Action: "projects.changed",
 				SubjectKind: models.SubjectProject, SubjectID: &project, Details: "{}",
 			})
-		}, worked},
+		}, string(worked)},
 		{"a quote's answer changed", func(t *testing.T, l *lab, imp models.Import) {
 			var d models.QuoteDecision
 			if err := l.db.Where("quote_id = ?", l.idOf(t, imp, "quotes", "q-juniper-cabling")).Take(&d).
@@ -470,7 +470,7 @@ func TestUndoRefuses(t *testing.T) {
 			imp := l.imported(t)
 			tc.since(t, l, imp)
 			reason, err := l.svc.Refusal(context.Background(), &imp)
-			if err != nil || reason != tc.says {
+			if err != nil || string(reason) != tc.says {
 				t.Fatalf("Refusal = %q, %v, want %q", reason, err, tc.says)
 			}
 			_, err = l.svc.Undo(context.Background(), l.alex, imp.ID)
@@ -647,7 +647,7 @@ func TestAnUndoThatFails(t *testing.T) {
 				}
 				return
 			}
-			if got.Status != models.ImportImported || got.Problem != undoFailed || got.RunningKey != nil {
+			if got.Status != models.ImportImported || got.Problem != string(undoFailed) || got.RunningKey != nil {
 				t.Errorf("the import is %s (%q), running %v", got.Status, got.Problem, got.RunningKey)
 			}
 			if n := l.rows(t, "invoices"); n != 20 {
@@ -674,7 +674,7 @@ func TestAnUndoTheServerStopped(t *testing.T) {
 	}
 	l.drain(ctx)
 	got := l.want(t, imp.ID, models.ImportImported)
-	if got.Problem != undoStopped || got.RunningKey != nil {
+	if got.Problem != string(undoStopped) || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
 	if n := l.rows(t, "invoices"); n != 20 {
@@ -697,7 +697,7 @@ func TestAStoppedUndoIsImportedAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := l.want(t, imp.ID, models.ImportImported)
-	if got.Problem != undoStopped || got.RunningKey != nil {
+	if got.Problem != string(undoStopped) || got.RunningKey != nil {
 		t.Errorf("problem %q, running %v", got.Problem, got.RunningKey)
 	}
 }

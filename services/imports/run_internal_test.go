@@ -474,25 +474,6 @@ func TestTheSQLiteBound(t *testing.T) {
 	}
 }
 
-func TestSpoken(t *testing.T) {
-	for _, tc := range []struct {
-		d    time.Duration
-		want string
-	}{
-		{0, "less than a second"},
-		{400 * time.Millisecond, "less than a second"},
-		{time.Second, "1 second"},
-		{20*time.Second + 400*time.Millisecond, "20 seconds"},
-		{time.Minute, "1 minute"},
-		{72 * time.Second, "1 minute 12 seconds"},
-		{125 * time.Second, "2 minutes 5 seconds"},
-	} {
-		if got := Spoken(tc.d); got != tc.want {
-			t.Errorf("Spoken(%v) = %q, want %q", tc.d, got, tc.want)
-		}
-	}
-}
-
 func TestADryRunWithProblems(t *testing.T) {
 	l := newLab(t)
 	f := sample(t)
@@ -629,7 +610,7 @@ func TestAStaleRunIsFailed(t *testing.T) {
 			}
 			continue
 		}
-		if got.Status != models.ImportFailed || got.Problem != stopped || got.RunningKey != nil {
+		if got.Status != models.ImportFailed || got.Problem != string(stopped) || got.RunningKey != nil {
 			t.Errorf("a stale run is %s (%q), running %v", got.Status, got.Problem, got.RunningKey)
 		}
 	}
@@ -705,7 +686,7 @@ func TestStartTakesUpWhatTheServerLeft(t *testing.T) {
 	}
 	l.svc.start(context.Background())
 	got := l.row(t, left.ID)
-	if db.SingleWriter(l.db) != (got.Status == models.ImportFailed && got.Problem == stopped) {
+	if db.SingleWriter(l.db) != (got.Status == models.ImportFailed && got.Problem == string(stopped)) {
 		t.Errorf("a run the server left is %s (%q)", got.Status, got.Problem)
 	}
 	if j, ok := l.svc.next(); !ok || j.kind != runCount || j.id != unread.ID {
@@ -761,7 +742,7 @@ func TestARunThatFails(t *testing.T) {
 			l.svc.next()
 			failingWhile(t, l.db, func() { l.svc.do(context.Background(), j) }, tc.fault)
 			got := l.want(t, imp.ID, models.ImportFailed)
-			if got.Problem != failed || got.RunningKey != nil || got.DryRunKey != "" {
+			if got.Problem != string(failed) || got.RunningKey != nil || got.DryRunKey != "" {
 				t.Errorf("failed with %q, running %v, key %q", got.Problem, got.RunningKey, got.DryRunKey)
 			}
 			if n := l.rows(t, "customers"); n != 0 {
@@ -800,7 +781,7 @@ func TestARunTheServerStopped(t *testing.T) {
 	}
 	l.drain(ctx)
 	got := l.want(t, imp.ID, models.ImportFailed)
-	if got.Problem != stopped || got.RunningKey != nil {
+	if got.Problem != string(stopped) || got.RunningKey != nil {
 		t.Errorf("failed with %q, running %v", got.Problem, got.RunningKey)
 	}
 	if n := l.rows(t, "customers"); n != 0 {
@@ -852,7 +833,7 @@ func TestReadingAFileThatFails(t *testing.T) {
 			l.svc.count(ctx, imp.ID)
 			cancel()
 			got := l.row(t, imp.ID)
-			if got.Status != tc.want || (tc.want == models.ImportFailed && got.Problem != unread) {
+			if got.Status != tc.want || (tc.want == models.ImportFailed && got.Problem != string(unread)) {
 				t.Errorf("the import is %s (%q)", got.Status, got.Problem)
 			}
 			if _, ok := l.svc.Progress(imp.ID); ok {
@@ -1092,7 +1073,7 @@ func TestARunOfASourceThatFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.drain(context.Background())
-	if got := l.want(t, imp.ID, models.ImportFailed); got.Problem != failed {
+	if got := l.want(t, imp.ID, models.ImportFailed); got.Problem != string(failed) {
 		t.Errorf("failed with %q", got.Problem)
 	}
 }

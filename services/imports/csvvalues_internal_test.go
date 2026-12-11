@@ -126,6 +126,9 @@ func TestReadTerms(t *testing.T) {
 	}{
 		{"Net 30", 30, true}, {"net30", 30, true}, {"30 days", 30, true}, {"1 day", 1, true}, {" 45 ", 45, true},
 		{"Due on receipt", 0, true}, {"UPON RECEIPT", 0, true}, {"0", 0, true}, {"Net", 0, false},
+		{"30 Tage netto", 30, true}, {"Net 45 jours", 45, true}, {"15 días", 15, true}, {"60 giorni", 60, true},
+		{"14 dagen", 14, true}, {"7 dni", 7, true}, {"30日以内", 30, true}, {"30 天内", 30, true}, {"30일 이내", 30, true},
+		{"Sofort fällig", 0, true}, {"À réception", 0, true}, {"受領時払い", 0, true},
 		{"30 business days", 0, false}, {"1000", 0, false},
 	} {
 		got, err := readTerms(tt.typed)
@@ -143,6 +146,8 @@ func TestReadYesNo(t *testing.T) {
 	}{
 		{"yes", true, true}, {"Y", true, true}, {"TRUE", true, true}, {"1", true, true}, {"x", true, true},
 		{"no", false, true}, {"n", false, true}, {"False", false, true}, {"0", false, true}, {" ", false, true},
+		{"Ja", true, true}, {"SÍ", true, true}, {"oui", true, true}, {"tak", true, true}, {"はい", true, true},
+		{"Nein", false, true}, {"não", false, true}, {"FAŁSZ", false, true}, {"否", false, true},
 		{"maybe", false, false},
 	} {
 		got, err := readYesNo(tt.typed)
@@ -153,8 +158,10 @@ func TestReadYesNo(t *testing.T) {
 }
 
 func TestReadCountry(t *testing.T) {
-	if got, err := readCountry("United States of America"); got != "US" || err != nil {
-		t.Errorf("got %q, %v", got, err)
+	for typed, want := range map[string]string{"United States of America": "US", "Deutschland": "DE", "日本": "JP"} {
+		if got, err := readCountry(typed); got != want || err != nil {
+			t.Errorf("readCountry(%q) = %q, %v; want %q", typed, got, err, want)
+		}
 	}
 	if _, err := readCountry("Atlantis"); err == nil || !strings.HasPrefix(err.Error(), "which is not a country") {
 		t.Errorf("got %v", err)

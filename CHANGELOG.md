@@ -402,3 +402,4 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] `.env.example` in each release's archive, which is `.deploy/.env.example` in the source, is a server's settings to start from. Fill in `PUBLIC_URL` and `SECRET_KEY` and it is ready; every other setting is there, switched off, with its default and what it is for.
 * [BUGFIX] Amounts in Hungarian forints read the same in every browser. Chrome, which gives the forint no places where BillCycle gives it two, showed HUF 1,000.00 as HUF 100,000, and took an amount typed for a hundredth of itself. PDFs and emails were right.
 * [FEATURE] The South Korean won is a currency to bill in. It has no decimals, and PayPal, which does not take it, is not offered for it.
+* [ENHANCEMENT] A CSV import reads languages, countries, payment terms, and yes and no in any of the eleven languages.
