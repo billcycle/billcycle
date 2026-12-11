@@ -37,5 +37,5 @@ export function feeTerms(percent: number, fixed: number, currency: string, local
     return share;
   }
   const amount = money(fixed, currency, locale);
-  return percent > 0 ? i18n.global.t("portalPay.feeBoth", { percent: share, fixed: amount }) : amount;
+  return percent > 0 ? i18n.global.t("portalPay.feeBoth", { percent: share, fixed: amount }, { locale }) : amount;
 }

@@ -91,7 +91,7 @@ export function useSubscriptionWords() {
 
   // amountPer is an amount with what it is billed for: "$950.00 a month".
   const amountPer = (minor: number, currency: string, s: Schedule): string =>
-    `${money(minor, currency, locale.value)} ${per(s)}`;
+    t("subscriptions.amountPer", { amount: money(minor, currency, locale.value), per: per(s) });
 
   const amount = (minor: number, currency: string): string => money(minor, currency, locale.value);
 

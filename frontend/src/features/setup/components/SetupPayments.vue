@@ -7,6 +7,7 @@ import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
 import { checkPayPal, checkStripe, type PayPalCheck, type StripeCheck } from "@/features/settings/api";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
+import { numberTyped, readPercent } from "@/utils/numbers";
 
 // Setup's third step: the payment providers, Stripe and PayPal, each optional, and the fee a payment through each
 // carries. Each one's keys are saved to Settings › Payments as its own Save would save them: the provider is asked
@@ -122,23 +123,18 @@ async function checkWithPayPal(): Promise<void> {
   }
 }
 
-// ---- the fees, each a percent typed with the reader's decimal mark
+// ---- the fees, each a percent typed as the reader writes one
 const fee = ref("");
 const feeWrong = ref(false);
 const paypalFee = ref("");
 const paypalFeeWrong = ref(false);
-const decimalMark = computed(
-  () => new Intl.NumberFormat(locale.value).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".",
-);
 function feeRead(s: string): number | null {
-  const plain = s.trim().replace(decimalMark.value, ".");
-  return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : null;
+  const plain = readPercent(s);
+  return plain === null ? null : Number(plain);
 }
 // feeShown is a fee as its box starts: its percent while it is on, and 0 while it is off.
 function feeShown(on: string, percent: string): string {
-  return new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2, useGrouping: false }).format(
-    payments.values[on] === true ? Number(payments.values[percent] ?? 0) : 0,
-  );
+  return numberTyped(payments.values[on] === true ? Number(payments.values[percent] ?? 0) : 0, 2, locale.value);
 }
 watch(fee, () => (feeWrong.value = false));
 watch(paypalFee, () => (paypalFeeWrong.value = false));

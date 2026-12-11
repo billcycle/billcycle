@@ -28,7 +28,22 @@ describe("the hours typed", () => {
     ["-1", undefined],
     ["1.5h", undefined],
   ])("reads %j as %j minutes", (typed, minutes) => {
-    expect(typedTime(typed)).toBe(minutes);
+    expect(typedTime(typed, "en-US")).toBe(minutes);
+  });
+
+  // A half is one with either mark in every language, and a keyboard for Japanese or Korean types its own digits,
+  // colon, dash and wave.
+  it.each<[string, string, number]>([
+    ["1.5", "de-DE", 90],
+    ["1,5", "de-DE", 90],
+    ["１．５", "ja-JP", 90],
+    ["１：３０", "ja-JP", 90],
+    ["9:00〜17:30", "ja-JP", 510],
+    ["９：００～１７：３０", "ja-JP", 510],
+    ["9:00 ~ 17:30", "ko-KR", 510],
+    ["９：００－１７：３０", "zh-CN", 510],
+  ])("reads %j in %s as %j minutes", (typed, locale, minutes) => {
+    expect(typedTime(typed, locale)).toBe(minutes);
   });
 });
 

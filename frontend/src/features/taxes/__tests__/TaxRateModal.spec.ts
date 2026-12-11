@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { readIn } from "@/__tests__/language";
 import { json } from "@/__tests__/staff";
 import type { Rate, TaxPage } from "@/features/taxes/api";
 import TaxRateModal from "@/features/taxes/components/TaxRateModal.vue";
@@ -99,6 +100,15 @@ describe("Add a rate", () => {
 });
 
 describe("Edit of a rate", () => {
+  it("shows its rate as the reader's language writes one, and saves it unchanged", async () => {
+    readIn("fr");
+    await open(reduced, [salesTax, reduced], { "PUT /admin/taxes/rates/2": answered });
+    expect(field("Rate").element.value).toBe("2,5");
+    expect(field("Rate").attributes("placeholder")).toBe("0,000");
+    await submit();
+    expect(sent(fetchMock, "PUT /admin/taxes/rates/2")).toEqual({ name: "Reduced", rate: "2.5", default: false });
+  });
+
   it("saves the default, which stays it and cannot be taken off while others are listed", async () => {
     const w = await open(salesTax, [salesTax, reduced], { "PUT /admin/taxes/rates/1": answered });
     expect(win().get(".modal-title").text()).toBe("Edit Sales tax");

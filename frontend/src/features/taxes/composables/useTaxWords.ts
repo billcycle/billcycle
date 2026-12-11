@@ -4,6 +4,7 @@ import { useI18n } from "vue-i18n";
 import { caProvinces, usStates } from "@/content/places";
 import type { Applied, RegionTax, Tax } from "@/features/taxes/api";
 import { businessToday, calendarDay } from "@/utils/dates";
+import { plainTyped, readPercent } from "@/utils/numbers";
 
 // useTaxWords says tax as the pages write it: a state, a province or a country by its name, a rate as a percentage in
 // the interface's language ("6.5%"), each rate a customer pays by its name and rate ("Vermont sales tax 6%",
@@ -84,6 +85,12 @@ export function useTaxWords() {
   const percent = (rate: string): string =>
     new Intl.NumberFormat(locale.value, { style: "percent", maximumFractionDigits: 3 }).format(Number(rate) / 100);
 
+  // rateTyped is a rate as a field shows it to be changed, every digit as it is and the reader's decimal mark: "6,5" in
+  // German. rateRead is one typed as the API takes it, in either way of writing it and with the % a person may add, or
+  // as it was typed where it is none, for the server to refuse.
+  const rateTyped = (rate: string): string => plainTyped(rate, locale.value);
+  const rateRead = (typed: string): string => readPercent(typed) ?? typed.trim();
+
   // name is what a rate is called on documents: "Vermont sales tax", "Burlington local tax", or another country's tax
   // or a rate of the one-rate way by its own name.
   const name = (a: Applied): string => {
@@ -156,6 +163,8 @@ export function useTaxWords() {
     label,
     few,
     percent,
+    rateTyped,
+    rateRead,
     name,
     inPlace,
     applied,

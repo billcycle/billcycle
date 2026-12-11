@@ -16,6 +16,7 @@ import { useAutopayWords } from "@/features/payments/composables/useAutopayWords
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { longDay, timeOfDay } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { typedPlain } from "@/utils/numbers";
 
 // Turning a customer's autopay on with a support code, as the drawing's two windows have it, in one. The first, Turn on
 // autopay with a support code, says what the code is for and where it goes, and what autopay would then charge: the
@@ -88,7 +89,7 @@ const enter = useAction(
   async () => {
     wrong.value = "";
     try {
-      handOn(await enterCode(props.customer.slug, typed.value));
+      handOn(await enterCode(props.customer.slug, typedPlain(typed.value)));
     } catch (e) {
       if (isRefusal(e, "support_code_wrong")) {
         wrong.value = whyNot(e);

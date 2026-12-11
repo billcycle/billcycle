@@ -787,7 +787,8 @@ describe("turning a customer's autopay on with a support code", () => {
 
     answer(fetchMock, answers({ [`PUT ${AUTOPAY}`]: on }));
     fetchMock.mockClear();
-    await dialog().get("input").setValue("481 207");
+    // Typed in the wide digits a Japanese keyboard gives, and sent as any other types them.
+    await dialog().get("input").setValue("４８１\u3000２０７");
     const hidden = once("hidden.bs.modal");
     await dialog().get("form").trigger("submit");
     await flushPromises();

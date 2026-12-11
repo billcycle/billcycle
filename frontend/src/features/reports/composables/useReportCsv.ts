@@ -2,7 +2,7 @@
 import { useI18n } from "vue-i18n";
 
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { hoursTyped } from "@/features/projects/composables/useProjectWords";
+import { hoursOf } from "@/features/projects/composables/useProjectWords";
 import { AGES } from "@/features/reports/ages";
 import type {
   Aging,
@@ -39,6 +39,8 @@ export function useReportCsv() {
   const standing = useSubscriptionWords();
 
   const count = (n: number): string => String(n);
+  // hours is a time kept to the minute as a spreadsheet reads it.
+  const hours = (minutes: number | null): string => (minutes === null ? "" : String(hoursOf(minutes)));
   const month = (m: string): string => monthAndYear(`${m}-01`);
 
   // section is a table: its title, its columns, its rows and its total row, then a line left empty.
@@ -347,12 +349,12 @@ export function useReportCsv() {
     const n = (minor: number): string => moneyNumber(minor, r.currency);
     const or = (v: number | null, say: (v: number) => string): string => (v === null ? "" : say(v));
     return [
-      [t("reports.time.logged"), hoursTyped(r.minutes)],
-      [t("reports.time.billable"), hoursTyped(r.billable)],
+      [t("reports.time.logged"), hours(r.minutes)],
+      [t("reports.time.billable"), hours(r.billable)],
       [t("reports.time.notInvoiced"), n(r.not_invoiced)],
-      [t("reports.time.unbilledHours"), hoursTyped(r.unbilled)],
+      [t("reports.time.unbilledHours"), hours(r.unbilled)],
       [t("reports.time.fromTime"), n(r.from_time)],
-      [t("reports.time.fromTimeHours"), hoursTyped(r.from_time_minutes)],
+      [t("reports.time.fromTimeHours"), hours(r.from_time_minutes)],
       [t("reports.time.milestones"), n(r.milestones)],
       [],
       ...section(
@@ -368,8 +370,8 @@ export function useReportCsv() {
         r.projects.map((p) => [
           p.name,
           p.customer || t("reports.time.internal"),
-          hoursTyped(p.logged),
-          hoursTyped(p.budget),
+          hours(p.logged),
+          hours(p.budget),
           or(p.not_invoiced, n),
           or(p.invoiced, n),
         ]),
@@ -377,12 +379,7 @@ export function useReportCsv() {
       ...section(
         t("reports.time.share"),
         [t("reports.time.person"), t("reports.time.loggedHead"), t("reports.time.billable"), t("reports.share")],
-        r.people.map((p) => [
-          p.name,
-          hoursTyped(p.minutes),
-          hoursTyped(p.billable),
-          words.share(p.billable, p.minutes),
-        ]),
+        r.people.map((p) => [p.name, hours(p.minutes), hours(p.billable), words.share(p.billable, p.minutes)]),
       ),
     ];
   }

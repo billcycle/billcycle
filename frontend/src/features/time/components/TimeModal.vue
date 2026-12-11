@@ -161,7 +161,7 @@ function reset(): void {
       day: e.worked_on,
       project: e.project_id,
       part: e.milestone_id ?? e.task_id,
-      hours: hoursTyped(e.minutes),
+      hours: hoursTyped(e.minutes, locale.value),
       note: e.note,
       billable: e.billable,
     });
@@ -248,7 +248,7 @@ async function save(another = false): Promise<void> {
       );
       return;
     }
-    const minutes = typedTime(form.hours);
+    const minutes = typedTime(form.hours, locale.value);
     if (minutes === undefined) {
       Object.assign(error, { field: "minutes", message: t("time.window.hoursUnread") });
       return;

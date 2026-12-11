@@ -28,7 +28,9 @@ describe("numbers to three places", () => {
   it("read the reader's own marks, a comma for the decimal and a space for the thousands in French", () => {
     expect(parseThousandths("2,5", "fr-FR")).toBe(2500);
     expect(parseThousandths("1 250,75", "fr-FR")).toBe(1_250_750);
-    expect(parseThousandths("2.5", "de-DE")).toBe(25_000);
+    // A point in German parts thousands, and only where three digits follow it.
+    expect(parseThousandths("2.500", "de-DE")).toBe(2_500_000);
+    expect(parseThousandths("2.5", "de-DE")).toBe(2500);
   });
 
   it("write them to be changed with the places they need and the thousands unmarked, and printed marked", () => {

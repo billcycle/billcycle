@@ -20,6 +20,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { shortDay } from "@/utils/dates";
 import { fileName } from "@/utils/fileNames";
 import { formatNumber } from "@/utils/numbering";
+import { percentUnits, readUnits } from "@/utils/numbers";
 import { namedZone } from "@/utils/zones";
 
 // Settings › Invoices & quotes: how documents are numbered, the terms a new customer starts on, the note at the foot of
@@ -114,12 +115,12 @@ const quoteDigits = whole("quote_digits");
 // server to refuse under the row.
 const quoteDays = computed({
   get: () => String(values.quote_days ?? ""),
-  set: (s: string) => (values.quote_days = /^\d+$/.test(s.trim()) ? Number(s.trim()) : s),
+  set: (s: string) => (values.quote_days = readUnits(s, 0, locale.value) ?? s),
 });
 // The deposit a new quote asks for, as typed, as the days are.
 const quoteDeposit = computed({
   get: () => String(values.quote_deposit ?? ""),
-  set: (s: string) => (values.quote_deposit = /^\d+$/.test(s.trim()) ? Number(s.trim()) : s),
+  set: (s: string) => (values.quote_deposit = percentUnits(s, 0) ?? s),
 });
 const terms = whole("payment_terms");
 const note = text("invoice_note");

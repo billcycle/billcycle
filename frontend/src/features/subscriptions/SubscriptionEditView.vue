@@ -40,6 +40,7 @@ import { useSubscriptionWords } from "@/features/subscriptions/composables/useSu
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndYear, longDay, monthName } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { readUnits } from "@/utils/numbers";
 import { keepTyped } from "@/utils/typed";
 import { every } from "@/utils/ways";
 
@@ -140,8 +141,8 @@ const currency = computed(
 
 // whole is a number typed, or 0, which the server refuses with words saying what it takes, for anything else.
 function whole(typed: string): number {
-  const s = typed.trim();
-  return /^\d{1,6}$/.test(s) ? Number(s) : 0;
+  const n = readUnits(typed, 0, locale.value) ?? 0;
+  return n < 1_000_000 ? n : 0;
 }
 
 // ---- the day of the month, which follows the day it starts until one is typed

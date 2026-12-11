@@ -18,7 +18,7 @@ const plain = (s: string): string => s.replace(/[\u202f\u00a0]/g, " ");
 
 describe("a currency's places", () => {
   it("are two, and none for the yen, as the server has them", () => {
-    expect(["USD", "EUR", "HUF", "TWD", "JPY"].map(currencyPlaces)).toEqual([2, 2, 2, 2, 0]);
+    expect(["USD", "EUR", "HUF", "TWD", "JPY", "KRW"].map(currencyPlaces)).toEqual([2, 2, 2, 2, 0, 0]);
   });
 });
 
@@ -82,6 +82,8 @@ describe("money written short, on a chart's axis", () => {
     ["forints, which have two places", 200000, "HUF", "en-US", "HUF 2k"],
     ["Canadian dollars, to an American reader", 1950000, "CAD", "en-US", "CA$20k"],
     ["thousands taken off, with the minus sign", -200000, "USD", "en-US", "\u2212$2k"],
+    ["thousands in Spanish, in its own way", 125000, "USD", "es", "1,3 mil US$"],
+    ["thousands in Dutch, whose K is a capital", 125000, "USD", "nl", "US$ 1,3K"],
   ])("writes %s", (_, minor, currency, locale, want) => {
     expect(plain(moneyShort(minor, currency, locale))).toBe(want);
   });

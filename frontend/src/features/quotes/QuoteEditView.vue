@@ -57,6 +57,7 @@ import { addDays, longDay } from "@/utils/dates";
 import { savedName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 import { callName } from "@/utils/names";
+import { percentUnits } from "@/utils/numbers";
 import { keepTyped, type Take } from "@/utils/typed";
 
 // Writing a quote, at /quotes/new, or changing a draft, at /quotes/{number}/edit, as the drawing's editor: who it is
@@ -377,7 +378,10 @@ const takers = computed<Taker[]>(() => {
 
 // The percent typed, as a whole number, or 0 while none can be read; and what the deposit comes to, a share of the
 // one-time total rounded half up, as the server works it out.
-const percent = computed(() => (/^\d{1,2}$/.test(form.depositPercent.trim()) ? Number(form.depositPercent.trim()) : 0));
+const percent = computed(() => {
+  const n = percentUnits(form.depositPercent, 0) ?? 0;
+  return n < 100 ? n : 0;
+});
 const askingDeposit = computed(() => form.oneTimeAs === "deposit");
 const depositAmount = computed(() => {
   const total = worked.value?.total ?? 0;
@@ -1395,6 +1399,7 @@ void start();
             :quote="sheet"
             :business="choices.data.value.business"
             :customer="chosen"
+            :language="chosen.language"
             :show-rates="choices.data.value.show_rates"
             :fields="sheetFields.own"
             :customer-fields="sheetFields.customer"

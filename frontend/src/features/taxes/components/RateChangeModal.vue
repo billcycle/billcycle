@@ -62,7 +62,8 @@ const place = computed<Region | null>(() => {
 // The tax being changed, and the form as it starts for it.
 const tax = computed(() => place.value?.taxes.find((x) => x.id === form.tax) ?? null);
 function start(x: RegionTax | undefined): void {
-  Object.assign(form, { tax: x?.id ?? 0, rate: x?.next?.rate ?? "", from: x?.next?.from ?? newYear() });
+  const rate = words.rateTyped(x?.next?.rate ?? "");
+  Object.assign(form, { tax: x?.id ?? 0, rate, from: x?.next?.from ?? newYear() });
   Object.assign(error, { field: "", message: "" });
 }
 watch(open, (now) => {
@@ -91,8 +92,8 @@ const quotes = computed(() => {
   const named = each.length > 3 ? [...each.slice(0, 2), t("taxes.moreQuotes", { n: each.length - 2 })] : each;
   return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(named);
 });
-// typed is the rate as typed, without the % a person may add: "6.5%" is 6.5, as the server reads it.
-const typed = (): string => form.rate.trim().replace(/%$/, "").trim();
+// typed is the rate as typed, as the server takes it: "6.5%" is 6.5, and so is a German's 6,5.
+const typed = (): string => words.rateRead(form.rate);
 
 // said is what to tell the person once the change is made: when the new rate starts, or, for the tax's own rate typed
 // for the day a change was set for, that the change is taken back.
@@ -170,7 +171,7 @@ async function send(ask: () => Promise<TaxPage>, [message, detail]: [string, str
               class="form-control text-end"
               :class="{ 'is-invalid': fieldError('rate') }"
               inputmode="decimal"
-              placeholder="0.000"
+              :placeholder="words.rateTyped('0.000')"
               autocomplete="off"
               :aria-describedby="ids.rateHelp"
               required

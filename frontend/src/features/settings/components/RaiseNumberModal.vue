@@ -10,6 +10,7 @@ import { useLateEmit } from "@/composables/useLateEmit";
 import { useWhyNot } from "@/composables/useWhyNot";
 import { raiseCounter, type Count } from "@/features/settings/api";
 import { around, formatNumber, padded } from "@/utils/numbering";
+import { typedPlain } from "@/utils/numbers";
 
 // The raise of the next invoice number: the place in the count the next invoice takes, typed between what the number
 // says either side of it (INV-2026- and the place), as the form saved writes it. A number goes up, never down, so that
@@ -39,8 +40,12 @@ watch(open, (now) => {
 
 const next = computed(() => formatNumber(props.form, props.digits, props.count.year, props.count.next));
 const sides = computed(() => around(props.form, props.count.year));
-// to is the place typed, or null when what is typed is not one: digits alone, at most nine of them.
-const to = computed<number | null>(() => (/^\d{1,9}$/.test(typed.value.trim()) ? Number(typed.value.trim()) : null));
+// to is the place typed, or null when what is typed is not one: digits alone, at most nine of them, as the number has
+// them, from any keyboard.
+const to = computed<number | null>(() => {
+  const digits = typedPlain(typed.value).trim();
+  return /^\d{1,9}$/.test(digits) ? Number(digits) : null;
+});
 const higher = computed(() => to.value !== null && to.value > props.count.next);
 
 // The help says which numbers the raise skips, once a higher one is typed: "0436 to 0499 are skipped".

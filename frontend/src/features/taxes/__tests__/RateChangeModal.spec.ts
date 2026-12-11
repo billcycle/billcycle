@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
+import { readIn } from "@/__tests__/language";
 import { json } from "@/__tests__/staff";
 import type { EUCountry, Region, TaxPage } from "@/features/taxes/api";
 import RateChangeModal from "@/features/taxes/components/RateChangeModal.vue";
@@ -70,6 +71,20 @@ describe("Change of a state's sales tax", () => {
     await submit();
     expect(sent(fetchMock, CHANGE)).toEqual({ rate: "6.5", from: "2027-01-01" });
     expect(w.emitted("saved")).toEqual([[answered, "Vermont sales tax changes to 6.5% on Jan 1, 2027.", ""]]);
+  });
+
+  it.each([
+    ["6,25 %", "6.25", "6,25\u00a0%"],
+    ["9.975", "9.975", "9,975\u00a0%"],
+  ])("takes %j in German as %j, and says it as German writes it", async (typed, rate, said) => {
+    readIn("de");
+    const w = await open(changing);
+    expect(field("New rate").element.value).toBe("6,5");
+    expect(field("New rate").attributes("placeholder")).toBe("0,000");
+    await field("New rate").setValue(typed);
+    await submit();
+    expect(sent(fetchMock, CHANGE)).toEqual({ rate, from: "2027-07-01" });
+    expect(w.emitted("saved")![0]![1]).toContain(` to ${said} on `);
   });
 
   it("tells of a change saved after the window was closed while it was being saved", async () => {
