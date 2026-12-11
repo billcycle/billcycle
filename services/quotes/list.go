@@ -17,9 +17,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -145,7 +143,7 @@ func (s *Service) matching(text string) *gorm.DB {
 	// narrows the list rather than widening it.
 	match := db.Search(s.db.Session(&gorm.Session{NewDB: true}), text,
 		"quotes.number", "quotes.title", "customers.name")
-	whole, cents, ok := amountOf(text)
+	whole, cents, ok := utils.AmountTyped(text)
 	if !ok {
 		return match
 	}
@@ -163,32 +161,6 @@ func (s *Service) matching(text string) *gorm.DB {
 		match = match.Or(amount, none, whole, whole)
 	}
 	return match
-}
-
-// typedAmount is an amount as an English reader types one: digits, with
-// commas between the thousands or none, and up to two places after a point,
-// after the currency's sign or not. Invoices and payments read the same, each
-// in their own package, as their searches are their own.
-var typedAmount = regexp.MustCompile(`^[$€£¥]?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$`)
-
-// maxAmount is the most a quote comes to, in minor units, as it is for an
-// invoice: an amount past it is not one a search could find.
-const maxAmount int64 = 1_000_000_000_000
-
-// amountOf reads text as an amount: its whole units and its hundredths.
-func amountOf(text string) (whole, cents int64, ok bool) {
-	m := typedAmount.FindStringSubmatch(strings.ReplaceAll(text, " ", ""))
-	if m == nil {
-		return 0, 0, false
-	}
-	whole, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
-	if err != nil || whole > maxAmount/100 {
-		return 0, 0, false
-	}
-	if m[2] != "" {
-		cents, _ = strconv.ParseInt((m[2] + "0")[:2], 10, 64)
-	}
-	return whole, cents, true
 }
 
 // period is the first and last day, as 2006-01-02, of the period when names;

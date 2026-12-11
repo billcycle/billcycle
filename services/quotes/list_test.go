@@ -108,6 +108,7 @@ func TestListingQuotes(t *testing.T) {
 		}},
 		{"found by customer", quotes.ListOptions{Query: "sakura"}, []string{"0007 draft Sakura Studio"}},
 		{"found by total", quotes.ListOptions{Query: "$3,863.70"}, []string{"0002 pending Kestrel Law"}},
+		{"found by total as French writes it", quotes.ListOptions{Query: "3 863,70"}, []string{"0002 pending Kestrel Law"}},
 		{"found by total in yen", quotes.ListOptions{Query: "386,370"}, []string{"0007 draft Sakura Studio"}},
 		{"found by what it bills every month", quotes.ListOptions{Query: "15000", Status: quotes.StatusDraft},
 			[]string{"0007 draft Sakura Studio"}},
