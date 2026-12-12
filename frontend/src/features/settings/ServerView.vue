@@ -25,6 +25,7 @@ import { useSettingsForm } from "@/features/settings/composables/useSettingsForm
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndTime, daysAgo, shortDay, timeOfDay, wallHour } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
+import { sentences } from "@/utils/lists";
 
 // Settings › Server: whether BillCycle is well, the jobs that run on their own, the log level, and what the server's
 // environment set. Whoever may see settings reads it; only an Admin changes the log level (settings.server).
@@ -177,7 +178,7 @@ function eventsSaid(e: ServerEvents): string {
   if (e.catch_up_failing_since) {
     said.push(problemSince(e.catch_up_problem, e.catch_up_failing_since));
   }
-  return said.join(" ");
+  return sentences(said);
 }
 // directorySaid is the directory's row, as the drawing words it ("dc1.example.com answered in 84 ms."): each server
 // that did not answer, by its name and what it said, before the one that did; and, after one refused the bind account,
@@ -196,7 +197,7 @@ function directorySaid(d: ServerDirectory): string {
   if (d.failed.some((step) => step.name === "bind" && step.why === "refused")) {
     said.push(t("server.directoryLeftAlone", { when: moment(d.next_at) }));
   }
-  return said.join(" ");
+  return sentences(said);
 }
 // failedKey is the words for a step that failed: a server not answering as it should, by why; one that answered, by
 // the step.

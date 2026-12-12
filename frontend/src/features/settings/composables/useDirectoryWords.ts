@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
+import { inRow } from "@/utils/lists";
+
 // serverName is what a directory's server goes by: the first part of its name, "dc1" of ldaps://dc1.example.com:636,
 // and its whole address when it is given as one.
 export function serverName(address: string): string {
@@ -48,7 +50,7 @@ export function useDirectoryWords() {
     const names = addresses.map(serverName);
     return names.length < 2
       ? (names[0] ?? "")
-      : t("signinSettings.directory.and", { a: names.slice(0, -1).join(", "), b: names[names.length - 1] });
+      : t("signinSettings.directory.and", { a: inRow(names.slice(0, -1)), b: names[names.length - 1] });
   }
   return { serversSaid, serversNamed };
 }

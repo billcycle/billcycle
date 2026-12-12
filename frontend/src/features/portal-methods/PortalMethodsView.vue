@@ -33,6 +33,7 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, longDay, monthAndYear } from "@/utils/dates";
 import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { money } from "@/utils/money";
+import { sentences } from "@/utils/lists";
 
 // The cards, bank accounts and PayPal account the customer saved, as the drawing's portal-methods has them: the Saved
 // card, each card and bank account with Replace and Remove and a PayPal account with Remove alone, the one autopay
@@ -428,7 +429,7 @@ const savingPal = useSavePayPal({
     await load.load();
     const said = t("portalMethods.savedToast", { method: toastName(m) });
     if (charges(m)) {
-      toasts.success(`${said} ${t("portalMethods.autopayToast")}`);
+      toasts.success(sentences([said, t("portalMethods.autopayToast")]));
       void account.loadAutopay();
     } else {
       toasts.success(said);

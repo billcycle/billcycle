@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { sentences } from "@/utils/lists";
 
 // Under the switch that lets autopay charge bank accounts (Settings › Autopay & retries), or saved PayPal accounts
 // (Settings › Payments): how many customers' autopay charges one now, as the server counts them; nothing until it has.
@@ -16,7 +17,7 @@ const warns = computed(() => props.stops && !!props.n);
 const said = computed(() => {
   const n = props.n ?? 0;
   const now = t(`autopaySettings.now.${props.kind}`, { n: new Intl.NumberFormat(locale.value).format(n) }, n);
-  return warns.value ? `${now} ${t("autopaySettings.nowStops")}` : now;
+  return warns.value ? sentences([now, t("autopaySettings.nowStops")]) : now;
 });
 </script>
 

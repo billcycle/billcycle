@@ -40,6 +40,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { addDays, calendarDay, dayAndTime, dayAndYear, fromToday, localDay, longDay, monthName } from "@/utils/dates";
 import { callName } from "@/utils/names";
 import { startSentence, upperFirst } from "@/utils/words";
+import { sentences } from "@/utils/lists";
 
 // One subscription, at /subscriptions/{id}: what happens next, the invoices it issued, its details, and its history,
 // the latest first, its runs among it. What happens next is its next run, the day and what it does, with the two after;
@@ -128,7 +129,10 @@ const startsLine = computed(() => {
       ? t(emailed)
       : t("subscriptions.view.startsDraft");
   return s.made
-    ? `${t("subscriptions.view.madeWhen", { by: s.made.by, number: s.made.number, day: calendarDay(s.made.on) })} ${first}`
+    ? sentences([
+        t("subscriptions.view.madeWhen", { by: s.made.by, number: s.made.number, day: calendarDay(s.made.on) }),
+        first,
+      ])
     : first;
 });
 // How each invoice goes, as the head says it; for one cancelled, the day it ends.
@@ -300,11 +304,11 @@ const cancelledNotice = computed(() => {
     : /[.!?…]$/.test(x.reason)
       ? t("subscriptions.view.cancelledInStopped", { date, reason: x.reason })
       : t("subscriptions.view.cancelledIn", { date, reason: x.reason });
-  return [
+  return sentences([
     said,
     t("subscriptions.view.cancelledRuns", { ends: longDay(x.ends_on), period: words.period(s) }),
     staffTold.value.length > 0 ? t("subscriptions.view.cancelledNoMore") : t("subscriptions.view.cancelledNoMoreQuiet"),
-  ].join(" ");
+  ]);
 });
 const endsHow = computed(() => {
   const s = sub.value;
@@ -424,7 +428,7 @@ const failingNotice = computed(() => {
       : t("autopayTries.nextIs", { next: longDay(r.next) });
   return {
     lead: t("autopayTries.the", { issued: calendarDay(r.issued_on), times: triesWords.times(r.tries) }),
-    rest: [last ? triesWords.reason(last) : "", comes].filter(Boolean).join(" "),
+    rest: sentences([last ? triesWords.reason(last) : "", comes]),
   };
 });
 

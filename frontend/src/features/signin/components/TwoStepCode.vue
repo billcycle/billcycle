@@ -9,6 +9,8 @@ import { useLengthWords } from "@/composables/useLengthWords";
 import { usePageToasts } from "@/composables/usePageToasts";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { shortDay, timeOfDay } from "@/utils/dates";
+import { sentences } from "@/utils/lists";
+import { typedPlain } from "@/utils/numbers";
 
 // The second step of signing in while two-step sign-in is on, as the drawing has it: who the password said is signing
 // in, the code their authenticator app shows, and Verify. The field takes the code with the space the app shows in it,
@@ -52,7 +54,7 @@ const lockWords = computed(() => {
 const lockedRest = computed(() => {
   const a = answer.value;
   const time = a?.kind === "locked" ? timeOfDay(a.until) : "";
-  return [lockWords.value, t("signIn.lockedRest", { time })].filter(Boolean).join(" ");
+  return sentences([lockWords.value, t("signIn.lockedRest", { time })]);
 });
 const fieldError = computed(() => (answer.value?.kind === "field" ? answer.value.message : ""));
 
@@ -60,7 +62,7 @@ const fieldError = computed(() => (answer.value?.kind === "field" ? answer.value
 const footnote = computed(() => {
   const since = me.two_step.since;
   const on = since ? t("twoStep.code.since", { day: shortDay(since) }) : t("twoStep.code.on");
-  return `${on} ${t("twoStep.code.lost")}`;
+  return sentences([on, t("twoStep.code.lost")]);
 });
 
 // A lock lifts by itself at its time, and the form opens again then.
@@ -88,7 +90,7 @@ async function verify(): Promise<void> {
   busy.value = true;
   answer.value = null;
   try {
-    const typed = code.value.trim();
+    const typed = typedPlain(code.value).trim();
     const now = backup.value ? await session.typeBackupCode(typed) : await session.typeCode(typed);
     if (backup.value) {
       const left = now.two_step.backup_codes_left;

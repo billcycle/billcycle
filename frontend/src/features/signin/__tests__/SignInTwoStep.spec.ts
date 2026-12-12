@@ -111,10 +111,10 @@ describe("the code at staff sign-in", () => {
     expect(wrapper.find("p.d-flex .bi-shield-lock").exists()).toBe(true);
   });
 
-  it("takes the code with its space, and goes where the link asked", async () => {
+  it("takes the code with its space, or in the wide digits of a Japanese keyboard, and goes where the link asked", async () => {
     const { wrapper, router } = await atTheCode("/settings/team");
     fetchMock.mockResolvedValueOnce(json({ staff: signedIn }, 201));
-    await type(wrapper, " 482 913 ");
+    await type(wrapper, " ４８２\u3000９１３ ");
     expect(sent(1)).toEqual(["/api/v1/admin/sessions/current/codes", "POST", { code: "482 913" }]);
     expect(router.currentRoute.value.fullPath).toBe("/settings/team");
     expect(useAdminSessionStore().me?.two_step.needs).toBe("");

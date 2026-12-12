@@ -6,6 +6,7 @@ import { sam } from "@/__tests__/staff";
 import type { Result, Warning } from "@/features/data/api";
 import DryRunResult from "@/features/data/components/DryRunResult.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { firstStart, useBusinessStore } from "@/stores/business";
 
 import { ready } from "./imports";
 
@@ -44,7 +45,7 @@ describe("a dry run's result", () => {
     expect(w.get("h3").text()).toBe("Worth knowing before you import");
     expect(w.findAll("[data-test=worth] li").map((li) => li.text().replace(/\s+/g, " "))).toEqual([
       "Reminder opt-outs, per customer, per person and per invoice, come across as they are.",
-      "Each customer's language comes across: all 8 are in English.",
+      "8 customers' languages come across.",
       "Invoices keep the tax they were issued with. New ones are taxed by where the customer is, as Taxes sets.",
       "The next invoice number goes on from INV-2026-0015: INV-2026-0016.",
     ]);
@@ -96,19 +97,19 @@ describe("a dry run's result", () => {
   // Each thing worth knowing, by its code, in the import command's words.
   const cases: { name: string; warning: Partial<Warning>; want: string[] }[] = [
     {
-      name: "one customer in English",
-      warning: { code: "english", count: 1 },
-      want: ["Each customer's language comes across: the one there is is in English."],
+      name: "one customer's language",
+      warning: { code: "languages", count: 1 },
+      want: ["1 customer's language comes across."],
     },
     {
-      name: "a customer not in English",
-      warning: { code: "not_english", count: 1 },
-      want: ["1 customer's language is not English, which BillCycle does not write yet: they come across in English."],
+      name: "a customer in a language BillCycle does not write in",
+      warning: { code: "other_language", count: 1 },
+      want: ["1 customer's language is not one BillCycle writes in: new customers are written to in English."],
     },
     {
-      name: "customers not in English",
-      warning: { code: "not_english", count: 3 },
-      want: ["3 customers' language is not English, which BillCycle does not write yet: they come across in English."],
+      name: "customers in one",
+      warning: { code: "other_language", count: 3 },
+      want: ["3 customers' language is not one BillCycle writes in: new customers are written to in English."],
     },
     {
       name: "people named twice",
@@ -615,6 +616,25 @@ describe("a dry run's result", () => {
       expect(lines([warned(c.warning)])).toEqual(c.want);
     });
   }
+
+  it("names the language new customers are written in as the one the others are written to in", () => {
+    useBusinessStore().facts = {
+      name: "Harbor & Pine",
+      email: "billing@harborpine.example",
+      phone: "",
+      version: "1.0.0",
+      site: "billing.harborpine.example",
+      time_zone: "",
+      brand: null,
+      portal: firstStart,
+      notice: "",
+      can_pay: false,
+      language: "de",
+    };
+    expect(lines([warned({ code: "other_language", count: 3 })])).toEqual([
+      "3 customers' language is not one BillCycle writes in: new customers are written to in Deutsch.",
+    ]);
+  });
 
   it("says a CSV file is ready without totals, and counts what it adds and what it does to what is there", () => {
     const customers = show(

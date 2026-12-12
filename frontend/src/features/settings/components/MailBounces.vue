@@ -10,6 +10,8 @@ import SecretField from "@/features/settings/components/SecretField.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { problemSaid, useMailServer, type Row } from "@/features/settings/composables/useMailServer";
 import type { SettingsForm } from "@/features/settings/composables/useSettingsForm";
+import { readUnits } from "@/utils/numbers";
+import { sentences } from "@/utils/lists";
 
 // Bounced email, on Settings › Sending mail: where other mail servers write when they cannot deliver an email they
 // took, and the mailbox those notices come to, which BillCycle reads so that an email that came back is marked failed,
@@ -38,6 +40,11 @@ const security = (choice: string): string => t(`mail.bounces.securities.${choice
 const on = computed({
   get: () => values.bounces === true,
   set: (v: boolean) => (values.bounces = v),
+});
+// The mailbox's port: a whole number, or else what was typed, for the server to refuse in words.
+const port = computed({
+  get: () => text("imap_port"),
+  set: (typed: string) => (values.imap_port = readUnits(typed, 0, locale.value) ?? typed),
 });
 const addressHelp = computed(() => {
   const at = props.from.lastIndexOf("@");
@@ -248,7 +255,7 @@ function row(name: string): Row {
           </div>
           <div class="col-4">
             <input
-              v-model.number="values.imap_port"
+              v-model="port"
               class="form-control text-end"
               :class="{ 'is-invalid': !!errorFor('imap_port') }"
               inputmode="numeric"
@@ -371,7 +378,7 @@ function row(name: string): Row {
           <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
           <div class="flex-grow-1 min-w-0">
             <b>{{ failure.lead }}</b>
-            {{ [failure.rest, failure.hint, t("mail.test.nothingSaved")].filter(Boolean).join(" ") }}
+            {{ sentences([failure.rest, failure.hint, t("mail.test.nothingSaved")]) }}
           </div>
         </div>
         <div v-else-if="unplaced" class="alert alert-danger mt-3 mb-0" role="alert">{{ unplaced }}</div>

@@ -5,6 +5,7 @@
 import { i18n } from "@/i18n";
 import type { PayWay } from "@/features/portal-pay/api";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
+import { sentences } from "@/utils/lists";
 
 // Declined is the declined alert's words: its title, said in bold, then what the bank said and what to try instead.
 export interface Declined {
@@ -35,7 +36,7 @@ export function declined(code: string, method: PayWay, offered: PayWay[], feeOn:
     const others = card && bank ? "both" : card ? "card" : bank ? "bank_account" : "none";
     return {
       title: t("portalPay.declined.payPalTitle"),
-      rest: `${t("portalPay.declined.said.card_declined")} ${t(`portalPay.declined.payPalAgain.${others}`)}`,
+      rest: sentences([t("portalPay.declined.said.card_declined"), t(`portalPay.declined.payPalAgain.${others}`)]),
     };
   }
   if (method === "bank_account") {
@@ -43,12 +44,18 @@ export function declined(code: string, method: PayWay, offered: PayWay[], feeOn:
     if (code === "card_details") {
       return {
         title: t("portalPay.declined.bankDetailsTitle"),
-        rest: `${t("portalPay.declined.said.card_details")} ${t(card ? "portalPay.declined.bankAgainOrCard" : "portalPay.declined.bankAgain")}`,
+        rest: sentences([
+          t("portalPay.declined.said.card_details"),
+          t(card ? "portalPay.declined.bankAgainOrCard" : "portalPay.declined.bankAgain"),
+        ]),
       };
     }
     return {
       title: t("portalPay.declined.bankTitle"),
-      rest: `${t("portalPay.declined.said.card_declined")} ${t(card ? "portalPay.declined.tryAccountOrCard" : "portalPay.declined.tryAccount")}`,
+      rest: sentences([
+        t("portalPay.declined.said.card_declined"),
+        t(card ? "portalPay.declined.tryAccountOrCard" : "portalPay.declined.tryAccount"),
+      ]),
     };
   }
   const said = te(`portalPay.declined.said.${code}`)

@@ -10,6 +10,7 @@ import { useEventWords } from "@/features/payment-events/composables/useEventWor
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { dayAndTime, daysAgo, shortDay, timeOfDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
+import { sentences } from "@/utils/lists";
 
 // A payment event as its panel shows it, as the drawing has it. One that ran out of tries, which nobody has dealt with,
 // opens with what can be done about it: Replay, once what made it fail is put right, and Mark as handled, for one dealt
@@ -117,7 +118,7 @@ const lines = computed<Line[]>(() => {
   // The last line of an event out of tries says there are no more, in red, until somebody deals with it.
   if (r.status === "failed" && !r.handled_at && r.tries.length > 0) {
     const last = out[out.length - 1]!;
-    out[out.length - 1] = { ...last, says: `${last.says} ${t("paymentEvents.happened.noMore")}`, tone: "danger" };
+    out[out.length - 1] = { ...last, says: sentences([last.says, t("paymentEvents.happened.noMore")]), tone: "danger" };
   }
   if (r.status === "pending") {
     out.push(

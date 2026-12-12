@@ -10,6 +10,7 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import type { Methods, Span } from "@/features/reports/api";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
 import { useWayWords } from "@/features/reports/composables/useWayWords";
+import { sentences } from "@/utils/lists";
 
 // By method, as drawn: what came in over the period, as Revenue's Collected counts it; what of it came online, what
 // autopay charged and what staff recorded; each method as a bar, card payments by brand; and each way money came, a
@@ -87,12 +88,10 @@ const kept = computed(() => props.report.ways.reduce((s, w) => s + w.kept, 0));
 const keptLine = computed(() => ways.keptLine(props.report.ways));
 // The line under the table: what each provider kept, when any has said, and for disputes, when any did.
 const footLine = computed(() =>
-  [
+  sentences([
     keptLine.value ? t("reports.methods.keptBefore", { kept: keptLine.value }) : "",
     ways.disputesLine(props.report.ways, props.report.currency),
-  ]
-    .filter(Boolean)
-    .join(" "),
+  ]),
 );
 </script>
 

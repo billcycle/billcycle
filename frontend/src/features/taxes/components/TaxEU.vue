@@ -9,6 +9,7 @@ import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { calendarDay } from "@/utils/dates";
+import { sentences } from "@/utils/lists";
 
 // Settings › Taxes' VAT in the European Union, as drawn: whether it is charged, the number it is charged under, and the
 // rate of each country, of which the likeliest are shown until all are asked for. What it charges are settings, saved
@@ -62,7 +63,7 @@ const changed = computed(() => countries.value.filter((c) => c.own).map((c) => c
 
 const sub = computed(() => {
   const n = props.page.eu.customers;
-  return `${t("taxes.euAbout")} ${charge.value ? t("taxes.euOn", { n }, n) : t("taxes.euOff", { n }, n)}`;
+  return sentences([t("taxes.euAbout"), charge.value ? t("taxes.euOn", { n }, n) : t("taxes.euOff", { n }, n)]);
 });
 const consumerOptions = computed(() => [
   { value: "their_rate", label: t("taxes.euTheirs") },

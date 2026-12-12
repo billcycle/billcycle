@@ -12,6 +12,7 @@ import { APPROVE } from "@/features/payments/composables/useTriesWords";
 import { units, type Unit } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import { languageName } from "@/i18n/languages";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { SIGNAL_BLUE } from "@/utils/contrast";
 import { writeDate } from "@/utils/dateFormats";
@@ -20,6 +21,7 @@ import { seconds } from "@/utils/durations";
 import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
 import { namedZone } from "@/utils/zones";
+import { inRow } from "@/utils/lists";
 
 // A value an entry's change table shows: what changed, and what it was before and after. A secret is never shown, so
 // for one the row says only that a new one was typed or that it was removed, across both columns.
@@ -406,7 +408,7 @@ export function useEntryWords() {
       day: subscriptionDay(e),
       // An email template's email, as the list names it, and the language of the version changed.
       template: known(`emailTemplates.kinds.${text(e.details.template)}.name`, text(e.details.template)),
-      language: known(`languages.${text(e.details.language)}`, text(e.details.language)),
+      language: languageName(text(e.details.language)),
       hours: hours(e.details.minutes),
       // An import's file, by the name it was uploaded with, what it brought, and the day an undone import came.
       file: text(e.details.file),
@@ -427,7 +429,7 @@ export function useEntryWords() {
       const n = typeof b.count === "number" ? b.count : 0;
       return te(`activity.brought.${kind}`) ? t(`activity.brought.${kind}`, n) : `${n} ${kind}`;
     });
-    return counts.length > 2 ? t("activity.brought.rest", { counts: counts.slice(0, 2).join(", ") }) : and(counts);
+    return counts.length > 2 ? t("activity.brought.rest", { counts: inRow(counts.slice(0, 2)) }) : and(counts);
   }
 
   // hours is how long time logged was, in hours to the minute: "3 hours", "1.5 hours", "1 hour".
@@ -1037,7 +1039,7 @@ export function useEntryWords() {
         if (count(d.drafts) > 0) {
           said.push(t("activity.detail.ranDrafts", count(d.drafts)));
         }
-        parts.push(said.join(", "));
+        parts.push(inRow(said));
         break;
       }
       case "counters.raised": {
@@ -1159,7 +1161,7 @@ export function useEntryWords() {
       return t("activity.panel.blank");
     }
     if (Array.isArray(v)) {
-      return v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ");
+      return inRow(v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))));
     }
     return typeof v === "object" ? JSON.stringify(v) : String(v);
   }
@@ -1177,7 +1179,7 @@ export function useEntryWords() {
     time_zone: (zone) => (namedZone(zone) ? known(`zones.${namedZone(zone)}`, zone) : zone),
     date_format: (format) => writeDate(format, businessToday()),
     week_start: (day) => known(`weekdays.${day}`, day),
-    language: (language) => known(`languages.${language}`, language),
+    language: languageName,
     currency,
     smtp_security: (security) => known(`mail.securities.${security}`, security),
     log_level: (level) => known(`server.levels.${level}`, level),
@@ -1229,10 +1231,19 @@ export function useEntryWords() {
       : t("autopaySettings.retriesSaid", { list: dayList(days) }, days.length === 1 ? Number(days[0]) : 2);
   }
 
+  // The codes of a setting that is a list of them, which the server records as text with commas between.
+  const codes = (v: unknown): string[] =>
+    (Array.isArray(v) ? v.map(text) : text(v).split(",")).map((c) => c.trim()).filter(Boolean);
+  const listed: Record<string, (code: string) => string> = {
+    currencies_offered: currency,
+    languages_offered: languageName,
+  };
+
   // settingValue is a setting's value as its settings page says it, and any other as it is.
   function settingValue(name: string, v: unknown): string {
-    if (name === "currencies_offered" && Array.isArray(v) && v.length > 0) {
-      return v.map((code) => currency(text(code))).join(", ");
+    const item = listed[name];
+    if (item && codes(v).length > 0) {
+      return inRow(codes(v).map(item));
     }
     if (name === "retry_days" && typeof v === "string") {
       return retriesSaid(v);
@@ -1246,9 +1257,16 @@ export function useEntryWords() {
   }
 
   // profileValue is something about somebody as Your profile says it: the time zone they see times in by its name, and
-  // the business's while they have chosen none.
+  // the business's while they have chosen none; the language they read admin in by its own name, and their browser's
+  // while they have chosen none.
   function profileValue(field: string, v: unknown): string {
-    return field === "time_zone" && v === "" ? t("profile.businessZone") : settingValue(field, v);
+    if (v === "" && field === "time_zone") {
+      return t("profile.businessZone");
+    }
+    if (v === "" && field === "language") {
+      return t("activity.theirBrowsers");
+    }
+    return settingValue(field, v);
   }
 
   // changes are each value an entry changed, before and after, for an entry that changed settings, a profile, a role

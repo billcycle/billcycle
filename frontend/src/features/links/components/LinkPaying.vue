@@ -14,6 +14,7 @@ import { declined } from "@/features/portal-pay/declined";
 import { useBusinessStore } from "@/stores/business";
 import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
+import { sentences } from "@/utils/lists";
 
 // Paying the invoice a link opens, as the drawing's doc-link-invoice:paying has it, in place of the box that says what
 // is owed: the amount, all that is owed to start, which can be changed to a part of it while Settings › Payments allows
@@ -110,7 +111,7 @@ const feeNote = computed(() => {
   } else if (pal) {
     adds = t("links.paying.payPalAdds", { fee: palFeeSaid.value });
   }
-  return adds ? [adds, bank.value ? t("links.paying.bankNoFee") : ""].filter(Boolean).join(" ") : "";
+  return adds ? sentences([adds, bank.value ? t("links.paying.bankNoFee") : ""]) : "";
 });
 // Between PayPal's button and the form: "or pay by card or bank account".
 const orWords = computed(() =>

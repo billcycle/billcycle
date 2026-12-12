@@ -5,6 +5,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
 import { errorMessage } from "@/api/http";
+import BaseFigure from "@/components/BaseFigure.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
@@ -39,6 +40,7 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, daysAgo, fromToday, longDay, monthAndYear, monthName, shortDay, timeOfDay } from "@/utils/dates";
+import { sentences } from "@/utils/lists";
 
 // One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
 // the subscriptions; its name with where it stands, and what it bills before tax and how often, since when; the
@@ -188,10 +190,10 @@ const cancelledNotice = computed(() => {
   const told = owed.value ? "portalSubscriptions.toldOwed" : "portalSubscriptions.told";
   return {
     head,
-    body: [
+    body: sentences([
       paid.value ? t("portalSubscriptions.runsPaid", runs) : t("portalSubscriptions.runsBilled", runs),
       businessName.value ? t(told, { business: businessName.value }) : t(`${told}NoName`),
-    ].join(" "),
+    ]),
   };
 });
 // cancelAny is what Cancel at any time says cancelling now does.
@@ -368,7 +370,7 @@ const standing = (inv: SubscriptionInvoice): string =>
                     })
                   }}
                 </div>
-                <div class="bc-figure-plain">{{ amount(sub.next.total) }}</div>
+                <BaseFigure :said="amount(sub.next.total)" plain />
                 <div class="mt-3">
                   <div v-for="(l, i) in sub.next.lines" :key="`line-${i}`" class="bc-row-line">
                     <span class="text-body-secondary">{{

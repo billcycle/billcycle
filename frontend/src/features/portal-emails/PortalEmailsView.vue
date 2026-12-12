@@ -21,6 +21,7 @@ import {
 import PortalSentTable from "@/features/portal-emails/components/PortalSentTable.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
+import { sentences } from "@/utils/lists";
 
 // What the customer's contact gets by email, and what has been sent, as the drawing's portal-emails has it. What you
 // get: a switch for each kind of email, in the drawing's order. Invoices come to the contact's address while it is
@@ -77,7 +78,7 @@ const kinds = computed((): Kind[] => {
     {
       key: "invoices",
       title: t("portalEmails.invoices"),
-      sub: p.only ? `${invoices} ${t("portalEmails.invoicesOnly")}` : invoices,
+      sub: p.only ? sentences([invoices, t("portalEmails.invoicesOnly")]) : invoices,
       on: p.invoices,
       turn: p.only ? undefined : chooseInvoices,
     },
@@ -107,7 +108,7 @@ const kinds = computed((): Kind[] => {
     {
       key: "signin",
       title: t("portalEmails.signIn"),
-      sub: `${t("portalEmails.signInSub")} ${t("portalEmails.always")}`,
+      sub: sentences([t("portalEmails.signInSub"), t("portalEmails.always")]),
       on: true,
     },
   ];

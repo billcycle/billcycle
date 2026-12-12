@@ -8,6 +8,7 @@ import KpiTile from "@/components/KpiTile.vue";
 import type { Span, Tax, TaxRate } from "@/features/reports/api";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import { inRow } from "@/utils/lists";
 
 // Tax collected, as drawn: the tax on the invoices paid over the period, less the credit notes' issued in it, from each
 // invoice's own tax lines; what it was on, of all the sales; what is still to collect on the invoices not yet paid; and
@@ -59,7 +60,7 @@ const tiles = computed(() => {
     {
       label: t("reports.tax.exempt"),
       value: words.count(r.exempt.length),
-      sub: r.exempt.length > 0 ? r.exempt.map((e) => e.name).join(", ") : t("reports.tax.noneExempt"),
+      sub: r.exempt.length > 0 ? inRow(r.exempt.map((e) => e.name)) : t("reports.tax.noneExempt"),
     },
   ];
 });

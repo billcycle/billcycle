@@ -20,6 +20,8 @@ import { problemSaid, useMailServer, type Row } from "@/features/settings/compos
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { duration, seconds } from "@/utils/durations";
+import { readUnits } from "@/utils/numbers";
+import { sentences } from "@/utils/lists";
 
 // Settings › Sending mail: who BillCycle's email is from, the server it goes through, and how long an email the server
 // will not take is tried again. Admins change it (settings.providers): where mail goes decides where a password reset
@@ -109,8 +111,15 @@ const timeout = computed({
     return Number.isNaN(seconds(v)) ? v : String(seconds(v));
   },
   set: (typed: string) => {
-    values.smtp_timeout = /^\d+$/.test(typed.trim()) ? duration(Number(typed.trim())) : typed;
+    const n = readUnits(typed, 0, locale.value);
+    values.smtp_timeout = n === null ? typed : duration(n);
   },
+});
+
+// The server's port: a whole number, or else what was typed, likewise.
+const port = computed({
+  get: () => String(values.smtp_port ?? ""),
+  set: (typed: string) => (values.smtp_port = readUnits(typed, 0, locale.value) ?? typed),
 });
 
 // ---- Send a test
@@ -415,7 +424,7 @@ async function submit(): Promise<void> {
               <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
               <div class="flex-grow-1 min-w-0">
                 <b>{{ failure.lead }}</b>
-                {{ [failure.rest, failure.hint, t("mail.test.nothingSaved")].filter(Boolean).join(" ") }}
+                {{ sentences([failure.rest, failure.hint, t("mail.test.nothingSaved")]) }}
               </div>
             </div>
           </div>
@@ -443,7 +452,7 @@ async function submit(): Promise<void> {
               </div>
               <div class="col-4">
                 <input
-                  v-model.number="values.smtp_port"
+                  v-model="port"
                   class="form-control text-end"
                   :class="{ 'is-invalid': c.invalid && !!errorFor('smtp_port') }"
                   inputmode="numeric"

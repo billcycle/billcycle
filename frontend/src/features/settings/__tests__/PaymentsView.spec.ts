@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
+import { readIn } from "@/__tests__/language";
 import { json, sam } from "@/__tests__/staff";
 import type { Setting, Settings, Value, Wallets } from "@/features/settings/api";
 import PaymentsView from "@/features/settings/PaymentsView.vue";
@@ -404,6 +405,22 @@ describe("Settings › Payments", () => {
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ card_fee: true, card_fee_percent: 2.9, card_fee_fixed: 30 });
     expect([percent.element.value, fixed.element.value]).toEqual(["2.9", "0.30"]);
+  });
+
+  it("shows and reads a fee as the reader's language writes numbers, or with a point", async () => {
+    readIn("en-DE");
+    const w = await open({ [SAVE]: () => saved({ card_fee: true, card_fee_percent: 2.9, card_fee_fixed: 3000 }) });
+    await flip(w, "Processing fee", true);
+    const percent = box(w, "Fee on card payments, percent");
+    const fixed = box(w, "Fee on card payments, fixed amount");
+    expect(fixed.element.value).toBe("0,00");
+    expect(await press(percent, "2,9")).toEqual(["", "2", "2,", "2,9"]);
+    // Neither is ever read a thousand times over.
+    await percent.setValue("2.9");
+    await fixed.setValue("30.00");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ card_fee: true, card_fee_percent: 2.9, card_fee_fixed: 3000 });
+    expect([percent.element.value, fixed.element.value]).toEqual(["2,9", "30,00"]);
   });
 
   it("keeps words of the business's own, and BillCycle's again when they are written back", async () => {

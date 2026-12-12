@@ -4,6 +4,7 @@ import { computed, onMounted, ref, useId, useTemplateRef, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
@@ -25,8 +26,9 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay } from "@/utils/dates";
 import { cardFee, feeTerms, payPalFee } from "@/utils/fees";
-import { currencySymbol, money, parseMoney } from "@/utils/money";
+import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 import { either, every, wayNames } from "@/utils/ways";
+import { sentences } from "@/utils/lists";
 
 // Paying invoices online, as the drawing's portal-pay has it: what the customer is paying (their open invoices, all
 // ticked to start, and all of it or a part), how (a card, PayPal or a US bank account, as Settings › Payments offers
@@ -95,6 +97,7 @@ const words = usePaymentWords();
 const sum = (amounts: number[]) => amounts.reduce((n, a) => n + a, 0);
 const say = (minor: number) => money(minor, pay.value?.currency ?? "USD", locale.value);
 const symbol = computed(() => currencySymbol(pay.value?.currency ?? "USD", locale.value));
+const zero = computed(() => moneyTyped(0, pay.value?.currency ?? "USD", locale.value));
 
 // The ways that can be paid by now: a card and a bank account while their provider takes payments, and PayPal, which
 // the server lists only while PayPal does.
@@ -255,7 +258,7 @@ const notBy = computed(() => {
       numbers.set(by, [...(numbers.get(by) ?? []), i.number]);
     }
   }
-  return [...numbers].map(([by, of]) => t("portalPay.notBy", { numbers: every(of), ways: by })).join(" ");
+  return sentences([...numbers].map(([by, of]) => t("portalPay.notBy", { numbers: every(of), ways: by })));
 });
 const notInPart = computed(() =>
   ticked.value.some((i) => i.parts) ? every(ticked.value.filter((i) => !i.parts).map((i) => i.number)) : "",
@@ -394,7 +397,7 @@ const payNote = computed(() => {
   } else if (bankSaves.value) {
     said.push(t("portalPay.bankSaves", { amount: say(fee.value) }));
   }
-  return said.join(" ");
+  return sentences(said);
 });
 // Under the summary, paying with one saved, or with PayPal, as no field says where the details go: through whom it
 // is paid, and what the business never sees.
@@ -515,7 +518,7 @@ const sub = computed(() => {
                       v-model="part"
                       class="form-control text-end"
                       :class="{ 'is-invalid': partWrong }"
-                      :placeholder="t('portalPay.partPlaceholder')"
+                      :placeholder="zero"
                       inputmode="decimal"
                       :disabled="whole"
                       :aria-label="t('portalPay.partAmount')"
@@ -683,7 +686,7 @@ const sub = computed(() => {
           </div>
           <div class="card-body">
             <div class="bc-label">{{ t("portalPay.youPay") }}</div>
-            <div class="bc-figure-plain">{{ say(total) }}</div>
+            <BaseFigure :said="say(total)" plain />
             <div class="mt-3">
               <div v-for="s in shares" :key="s.number" class="bc-row-line">
                 <span class="text-body-secondary">{{ s.number }}</span>
