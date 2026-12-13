@@ -15,6 +15,7 @@ import { useCustomerWords } from "@/features/customers/composables/useCustomerWo
 import {
   addAddress,
   chooseCurrency,
+  chooseLanguage,
   getAccount,
   removeAddress,
   saveCompany,
@@ -29,6 +30,7 @@ import { type FieldValue, type FieldValues, heldAlike, shownValue } from "@/util
 import { longDay, timeOfDay } from "@/utils/dates";
 import { keepTyped } from "@/utils/typed";
 import { inSentence } from "@/utils/words";
+import { sentences } from "@/utils/lists";
 
 // The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
 // as an invoice prints it, as it is typed, and saves with the card's foot, which counts what is not saved yet. Under it,
@@ -39,14 +41,14 @@ import { inSentence } from "@/utils/words";
 // by the customer's bank or PayPal, as drawn, naming each only while the customer can pay with it online now, as the
 // frame's account card has it (the Pay page's answer), and saying nothing of either while they can pay with neither.
 //
-// The language offers the one BillCycle writes in, as the customer form does, so there is nothing to save until there
-// are more. The currency is chosen here only when the business lets customers choose, and only before their first
-// invoice, whose day it names, as drawn, once a subscription's is coming, as the frame's subscriptions have it; with
-// one for everyone it says so. Each address names the person it belongs to, with their title there, as drawn, and the
-// card's line leads to People, which sets what else each person gets: an address taken off here takes that person's
-// invoices with it, and one added that is a person's sends them theirs. The box prints the address as invoices do: its
-// second line under the street, and the country. Staff viewing the portal as the contact sees it find every control off,
-// as the server would refuse the change.
+// The language is one of those the business offers, and the portal is in it from the moment it is saved, whatever was
+// chosen at the foot of its pages before. The currency is chosen here only when the business lets customers choose, and
+// only before their first invoice, whose day it names, as drawn, once a subscription's is coming, as the frame's
+// subscriptions have it; with one for everyone it says so. Each address names the person it belongs to, with their
+// title there, as drawn, and the card's line leads to People, which sets what else each person gets: an address taken
+// off here takes that person's invoices with it, and one added that is a person's sends them theirs. The box prints the
+// address as invoices do: its second line under the street, and the country. Staff viewing the portal as the contact
+// sees it find every control off, as the server would refuse the change.
 //
 // While Settings › Customer portal has changing the company's details turned off, the Company card is the box alone, as
 // invoices print it, and the addresses have no Remove and no Add: each says whom to write to instead. The language and
@@ -264,11 +266,12 @@ function whose(email: string): string {
   return w.title ? t("portalAccount.whose", { name: w.name, title: inSentence(w.title) }) : w.name;
 }
 
-// Adding and taking off an address, and choosing the currency: each saved as it is made, with what went wrong said
-// beside it. One at a time, so that two quick clicks make one change.
+// Adding and taking off an address, and choosing the language or the currency: each saved as it is made, with what went
+// wrong said beside it. One at a time, so that two quick clicks make one change.
 const adding = ref("");
 const addError = ref("");
 const listError = ref("");
+const languageError = ref("");
 const currencyError = ref("");
 const changing = ref(false);
 
@@ -281,7 +284,7 @@ async function change(
     return;
   }
   changing.value = true;
-  addError.value = listError.value = currencyError.value = "";
+  addError.value = listError.value = languageError.value = currencyError.value = "";
   try {
     const a = await make();
     load.data.value = a;
@@ -311,6 +314,21 @@ function remove(email: string): void {
     listError,
     () => toasts.success(t("portalAccount.removed", { email })),
   );
+}
+
+// pickLanguage saves the language picked, which the portal is then in, and says so once it is, so that the notice reads
+// in it. The select is put back to the one that stands afterwards, as the currency's is.
+async function pickLanguage(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  await change(
+    () => chooseLanguage(select.value),
+    languageError,
+    (a) =>
+      void session
+        .written(a.language)
+        .then(() => toasts.success(t("portalAccount.languageChosen", { language: words.language(a.language) }))),
+  );
+  select.value = account.value!.language;
 }
 
 // choose saves the currency picked. The select is put back to the one that stands afterwards, so that a refusal does
@@ -345,7 +363,7 @@ const first = computed(() => standing.coming?.next?.on ?? "");
 const currencyHelp = computed(() => {
   const a = account.value!;
   if (!a.choose) {
-    return [said("currencyOne", { currency: inPlural(a.currency) }), converts.value].filter(Boolean).join(" ");
+    return sentences([said("currencyOne", { currency: inPlural(a.currency) }), converts.value]);
   }
   if (a.billed) {
     return t("portalAccount.currencyFixed");
@@ -588,10 +606,21 @@ const currencyHelp = computed(() => {
         <div class="row g-3">
           <div class="col-sm-6">
             <label class="form-label" for="pa-language">{{ t("portalAccount.language") }}</label>
-            <select id="pa-language" class="form-select" aria-describedby="pa-language-help">
-              <option>{{ words.language(account.language) }}</option>
+            <select
+              id="pa-language"
+              class="form-select"
+              :class="{ 'is-invalid': languageError }"
+              :value="account.language"
+              :disabled="changing"
+              aria-describedby="pa-language-help"
+              @change="pickLanguage"
+            >
+              <option v-for="code in account.languages" :key="code" :value="code" :lang="code">
+                {{ words.language(code) }}
+              </option>
             </select>
-            <div id="pa-language-help" class="form-text">{{ t("portalAccount.languageHelp") }}</div>
+            <div id="pa-language-help" class="form-text">{{ t("portalAccount.languageAbout") }}</div>
+            <div v-if="languageError" class="invalid-feedback d-block">{{ languageError }}</div>
           </div>
           <div class="col-sm-6">
             <label class="form-label" for="pa-currency">{{ t("portalAccount.currency") }}</label>

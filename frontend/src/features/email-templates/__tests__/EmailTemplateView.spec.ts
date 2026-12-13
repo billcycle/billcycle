@@ -6,12 +6,24 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { answer, asked, held, sent, type Answers } from "@/__tests__/answer";
 import { notices } from "@/__tests__/notices";
 import { json, sam } from "@/__tests__/staff";
-import type { Template } from "@/features/email-templates/api";
+import type { Template, Templates } from "@/features/email-templates/api";
 import EmailTemplateView from "@/features/email-templates/EmailTemplateView.vue";
+import { LANGUAGES } from "@/i18n/languages";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
-import { DRAWN_HTML, DRAWN_SUBJECT, NOW, PREVIEWED, at, copperline, osprey, overdue } from "./templates";
+import {
+  DRAWN_HTML,
+  DRAWN_SUBJECT,
+  NOW,
+  PREVIEWED,
+  at,
+  copperline,
+  drawn,
+  osprey,
+  overdue,
+  samEdited,
+} from "./templates";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
@@ -31,10 +43,9 @@ afterEach(() => {
 const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["settings.read"] };
 
-// settings are those the editor reads, as first start leaves them: English alone; reminders 3 days before the due
-// date and 3, 7 and 14 days after it; autopay's email 3 days before a charge, and a card's customer asked 30 days
-// before it runs out.
-function settings(values: Record<string, unknown> = {}, languages = ["en"]): unknown {
+// settings are those the editor reads, as first start leaves them: reminders 3 days before the due date and 3, 7 and 14
+// days after it; autopay's email 3 days before a charge, and a card's customer asked 30 days before it runs out.
+function settings(values: Record<string, unknown> = {}): unknown {
   const setting = (name: string, value: unknown, choices: string[] | null = null) => ({
     name,
     kind: "text",
@@ -50,7 +61,6 @@ function settings(values: Record<string, unknown> = {}, languages = ["en"]): unk
   });
   return {
     sections: [
-      { name: "general", settings: [setting("language", "en", languages)] },
       {
         name: "late_fees",
         settings: [setting("remind_before", true), setting("remind_before_days", 3), setting("remind_after", "3,7,14")],
@@ -68,6 +78,7 @@ const KIND = "/admin/email-templates/overdue";
 const PREVIEW = `POST ${KIND}/previews`;
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/settings": settings(),
+  "GET /admin/email-templates": drawn(),
   [`GET ${KIND}`]: overdue(),
   [`GET ${KIND}/samples`]: { items: [copperline, osprey] },
   [PREVIEW]: PREVIEWED,
@@ -137,7 +148,7 @@ describe("Settings › Email templates, one template", () => {
     expect(languages.attributes("aria-label")).toBe("Language");
     expect(
       languages.findAll("button").map((b) => [b.text(), b.classes("active"), b.attributes("aria-pressed")]),
-    ).toEqual([["English", true, "true"]]);
+    ).toEqual([["English (edited)", true, "true"]]);
     expect(said(w, ".bc-set-pad .form-text")).toBe("English: edited by Sam Ortiz, Nov 19.");
     expect(w.findAll("label").map((l) => l.text())).toEqual(["Subject", "HTML"]);
     expect(subject(w).element.value).toBe(DRAWN_SUBJECT);
@@ -592,42 +603,109 @@ describe("Settings › Email templates, one template", () => {
     expect(said(w, ".bc-set-pad.py-4 .alert-danger")).toBe("There is no overdue email 358.");
   });
 
-  it("names another language's template, and opens it, once there are languages beside English", async () => {
-    const w = await open({ "GET /admin/settings": settings({}, ["en", "fr"]) });
-    expect(
-      w
-        .get(".btn-group")
-        .findAll("button")
-        .map((b) => b.text()),
-    ).toEqual(["English", "fr"]);
+  // written is the list where staff write the overdue reminder in these languages, having changed these of them.
+  const written = (languages: string[], changed: string[] = ["en"]): Templates => ({
+    items: [
+      { kind: "overdue", customer: true, last_sent: null, edited: changed.map((l) => ({ ...samEdited, language: l })) },
+    ],
+    languages,
+  });
+  const buttons = (w: VueWrapper) => w.get(".btn-group").findAll("button");
+
+  it("opens each language's template by its name, once there are languages beside English", async () => {
+    const two = { "GET /admin/email-templates": written(["en", "fr"]) };
+    const w = await open(two);
+    expect(buttons(w).map((b) => [b.text(), b.classes("active")])).toEqual([
+      ["English (edited)", true],
+      ["Français", false],
+    ]);
     expect(said(w, ".bc-set-pad .form-text")).toBe(
       "English: edited by Sam Ortiz, Nov 19. The other languages send BillCycle's own until they are changed.",
     );
-    await w.get(".btn-group").findAll("button")[0]!.trigger("click");
+    await buttons(w)[0]!.trigger("click");
     expect(asked(fetchMock).filter((a) => a.startsWith(`GET ${KIND}?`))).toHaveLength(1);
-    answer(
-      fetchMock,
-      answers({
-        "GET /admin/settings": settings({}, ["en", "fr"]),
-        [`GET ${KIND}?language=fr`]: overdue({ language: "fr", html: "<p>Bonjour</p>", edited: null }),
-      }),
-    );
-    await w.get(".btn-group").findAll("button")[1]!.trigger("click");
+    const french = overdue({ language: "fr", html: "<p>Bonjour</p>", edited: null });
+    answer(fetchMock, answers({ ...two, [`GET ${KIND}?language=fr`]: french }));
+    await buttons(w)[1]!.trigger("click");
     await flushPromises();
     expect(html(w).element.value).toBe("<p>Bonjour</p>");
-    expect(w.get(".btn-group .active").text()).toBe("fr");
+    expect(w.get(".btn-group .active").text()).toBe("Français");
     expect(sent(fetchMock, PREVIEW)).toMatchObject({ language: "fr" });
-    // One that cannot be opened says why above the bar.
+    // One that cannot be opened says why above the bar, and goes once one can.
     answer(
       fetchMock,
-      answers({
-        "GET /admin/settings": settings({}, ["en", "fr"]),
-        [`GET ${KIND}?language=en`]: () => json({ error: "The database is not answering." }, 503),
-      }),
+      answers({ ...two, [`GET ${KIND}?language=en`]: () => json({ error: "The database is not answering." }, 503) }),
     );
-    await w.get(".btn-group").findAll("button")[0]!.trigger("click");
+    await buttons(w)[0]!.trigger("click");
     await flushPromises();
     expect(said(w, ".bc-set-pad .alert-danger")).toBe("The database is not answering.");
+    answer(fetchMock, answers({ ...two, [`GET ${KIND}?language=en`]: overdue() }));
+    await buttons(w)[0]!.trigger("click");
+    await flushPromises();
+    expect(w.find(".bc-set-pad .alert-danger").exists()).toBe(false);
+  });
+
+  it("opens no other language while something typed waits to be saved, and marks one saved or reset", async () => {
+    const french = overdue({ language: "fr", html: "<p>Bonjour</p>", edited: null });
+    const changed = overdue({ language: "fr", html: "<p>Salut</p>", edited: { ...samEdited, language: "fr" } });
+    const w = await open({
+      "GET /admin/email-templates": written(["en", "fr"]),
+      [`GET ${KIND}`]: french,
+      [`PUT ${KIND}/fr`]: changed,
+      [`DELETE ${KIND}/fr`]: french,
+    });
+    expect(buttons(w).map((b) => b.text())).toEqual(["English (edited)", "Français"]);
+    await html(w).setValue("<p>Salut</p>");
+    expect(buttons(w).every((b) => b.attributes("disabled") !== undefined)).toBe(true);
+    expect(said(w, ".bc-set-pad .form-text")).toBe(
+      "Français: BillCycle's own, until it is changed. The other languages send BillCycle's own until they are changed. " +
+        "Save or discard your changes to open another language.",
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(buttons(w).map((b) => [b.text(), b.attributes("disabled")])).toEqual([
+      ["English (edited)", undefined],
+      ["Français (edited)", undefined],
+    ]);
+    await button(w, "Reset to BillCycle's").trigger("click");
+    await flushPromises();
+    expect(buttons(w).map((b) => b.text())).toEqual(["English (edited)", "Français"]);
+  });
+
+  it("offers more than five languages in a list, each marked once changed", async () => {
+    const all = Object.keys(LANGUAGES);
+    const list = { "GET /admin/email-templates": written(all, ["en", "de"]) };
+    const w = await open(list);
+    const select = () => w.get<HTMLSelectElement>(".bc-set-pad select[aria-label='Language']");
+    expect(w.find(".btn-group").exists()).toBe(false);
+    expect(select().element.value).toBe("en");
+    expect(
+      select()
+        .findAll("option")
+        .map((o) => [o.text(), o.attributes("lang")]),
+    ).toEqual(
+      all.map((code) => {
+        const name = LANGUAGES[code as keyof typeof LANGUAGES];
+        return code === "en" || code === "de" ? [`${name} (edited)`, undefined] : [name, code];
+      }),
+    );
+    const spanish = overdue({ language: "es", html: "<p>Hola</p>", edited: null });
+    answer(fetchMock, answers({ ...list, [`GET ${KIND}?language=es`]: spanish }));
+    await select().setValue("es");
+    await flushPromises();
+    expect([select().element.value, html(w).element.value]).toEqual(["es", "<p>Hola</p>"]);
+    // One that cannot be opened leaves the list at the one open.
+    answer(
+      fetchMock,
+      answers({ ...list, [`GET ${KIND}?language=ko`]: () => json({ error: "The database is not answering." }, 503) }),
+    );
+    await select().setValue("ko");
+    await flushPromises();
+    expect(select().element.value).toBe("es");
+    expect(said(w, ".bc-set-pad .alert-danger")).toBe("The database is not answering.");
+    // Nothing typed is lost to another.
+    await html(w).setValue("<p>Buenas</p>");
+    expect(select().attributes("disabled")).toBeDefined();
   });
 });
 

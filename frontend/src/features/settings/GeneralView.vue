@@ -1,21 +1,25 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { usePageToasts } from "@/composables/usePageToasts";
 import type { Setting, Value } from "@/features/settings/api";
 import CurrencyChoice from "@/features/settings/components/CurrencyChoice.vue";
+import LanguageChoice from "@/features/settings/components/LanguageChoice.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import TimeZoneModal from "@/features/settings/components/TimeZoneModal.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
+import { languageName, LANGUAGES } from "@/i18n/languages";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { writeDate } from "@/utils/dateFormats";
 import { businessToday } from "@/utils/dates";
 import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
+import { inRow } from "@/utils/lists";
 
 // Settings › General: the business's own details, how customers reach it, its time zone and how it writes dates, and
 // the currency and language customers are billed and written to in. Every row is one setting but the currency, whose
@@ -23,7 +27,8 @@ import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 // the person has read what moves with it. Admins and Billing change it; the other roles see it.
 //
 // Under the currency and the language, how many customers are billed and written to in each, once there are customers.
-// Languages offered joins with the second language.
+// Languages offered are those customers are written to in, by their own choice or staff's, which the language for new
+// customers is always one of. Admin is in each staff member's own language, which this has no say in.
 const { t, te, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = usePageToasts();
@@ -63,10 +68,21 @@ function said(name: string, value: Value | null | undefined): string {
     case "week_start":
       return t(`weekdays.${value}`);
     case "language":
-      return t(`languages.${value}`);
+      return languageName(value);
+    case "languages_offered":
+      return languagesSaid(value);
     default:
       return value.split("\n").join(", ") || t("general.none");
   }
+}
+
+// languagesSaid is the languages offered in words: all of them, "all 11", or each by its own name.
+function languagesSaid(codes: string): string {
+  const offered = codes.split(",").filter(Boolean);
+  const every = Object.keys(LANGUAGES);
+  return every.every((code) => offered.includes(code))
+    ? t("general.allLanguages", { n: every.length })
+    : inRow(offered.map(languageName));
 }
 
 // inUse says what the customers on the lists are billed or written to in, counted from them, in the order the choices
@@ -82,18 +98,14 @@ function inUse(counts: Record<string, number> | undefined, order: string[], name
     return "";
   }
   const each = codes.map((code) => t("general.inUseOne", { name: name(code), n: n(code) }, n(code)));
-  return t("general.inUse", { list: each.join(", ") });
+  return t("general.inUse", { list: inRow(each) });
 }
 const currencyInUse = computed(() =>
   inUse(form.inUse.value?.currencies, choicesOf("currency"), (code) =>
     te(`currencies.${code}`) ? t(`currencies.${code}`, 1) : code,
   ),
 );
-const languageInUse = computed(() =>
-  inUse(form.inUse.value?.languages, choicesOf("language"), (code) =>
-    te(`languages.${code}`) ? t(`languages.${code}`) : code,
-  ),
-);
+const languageInUse = computed(() => inUse(form.inUse.value?.languages, choicesOf("language"), languageName));
 
 // row is what a row shows of its setting: where its value came from, whether it is changed and not saved, and what the
 // server refused in it.
@@ -107,6 +119,11 @@ function row(name: string) {
     error: refused.setting === name ? refused.message : "",
   };
 }
+
+const languagesOffered = computed({
+  get: () => text("languages_offered"),
+  set: (codes: string) => (values.languages_offered = codes),
+});
 
 // The currency's row stands for its three settings: changed when any is, set by whoever last changed one of them.
 const CURRENCY = ["customers_choose_currency", "currency", "currencies_offered"];
@@ -182,6 +199,7 @@ const ROWS = [
   "date_format",
   "week_start",
   "language",
+  "languages_offered",
   ...CURRENCY,
 ];
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
@@ -411,10 +429,32 @@ async function save(): Promise<void> {
                 :aria-label="t('general.languageLabel')"
                 :aria-describedby="c.describedby"
               >
-                <option v-for="l in choicesOf('language')" :key="l" :value="l">{{ t(`languages.${l}`) }}</option>
+                <option v-for="l in choicesOf('language')" :key="l" :value="l" :lang="l">{{ languageName(l) }}</option>
               </select>
             </div>
             <div v-if="languageInUse" class="small text-body-secondary mt-2">{{ languageInUse }}</div>
+          </SettingRow>
+          <SettingRow
+            v-bind="row('languages_offered')"
+            :title="t('general.languagesOffered')"
+            @reset="form.reset('languages_offered')"
+          >
+            <template #default="c">
+              <LanguageChoice
+                v-model="languagesOffered"
+                :starting="text('language')"
+                :labelledby="c.labelledby"
+                :describedby="c.describedby"
+                :invalid="c.invalid"
+              />
+            </template>
+            <template #help>
+              <I18nT keypath="general.languagesOfferedHelp" scope="global">
+                <template #profile>
+                  <RouterLink :to="{ name: 'admin-profile' }">{{ t("profile.title") }}</RouterLink>
+                </template>
+              </I18nT>
+            </template>
           </SettingRow>
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>

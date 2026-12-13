@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import BrandLogo from "@/components/BrandLogo.vue";
+import LanguageSelect from "@/components/LanguageSelect.vue";
 import NoticeBand from "@/components/NoticeBand.vue";
 import PoweredBy from "@/components/PoweredBy.vue";
 import ThemeMenu from "@/components/ThemeMenu.vue";
@@ -23,8 +24,9 @@ import { useBusinessStore } from "@/stores/business";
 //   version   which BillCycle this is; setup, which comes before there is a business to name
 //   business  the business and which BillCycle it runs, which is what staff are asked when they ask for help; staff's
 //             own ways in
-// Until the business has a name, every foot says which BillCycle this is. The colour mode follows the line as a single
-// button (ThemeMenu), since every page keeps it within reach.
+// Until the business has a name, every foot says which BillCycle this is. The site's page offers the language to read
+// it in after the line (LanguageSelect), and the colour mode follows as a single button (ThemeMenu), since every page
+// keeps them within reach.
 //
 // On the site's page the logo is the business's own once it has one (BrandLogo), and the foot then says it is powered by
 // BillCycle; admin's keeps BillCycle's. The site's page shows the portal's notice too while it is in force, across the
@@ -79,6 +81,7 @@ const brandName = computed(() => (business.own && business.facts?.name) || app.n
     <main id="main" class="bc-bare-main" tabindex="-1"><slot /></main>
     <footer class="bc-bare-foot">
       <span v-if="line">{{ line }}</span>
+      <LanguageSelect quiet />
       <ThemeMenu />
       <PoweredBy v-if="business.own" />
     </footer>

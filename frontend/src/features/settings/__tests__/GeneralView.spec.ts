@@ -6,7 +6,6 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { json, sam } from "@/__tests__/staff";
 import type { Setting, Settings, Value } from "@/features/settings/api";
 import GeneralView from "@/features/settings/GeneralView.vue";
-import { i18n } from "@/i18n";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { type Business, firstStart, useBusinessStore } from "@/stores/business";
 
@@ -41,6 +40,7 @@ const text = (name: string, value: string, more: Partial<Setting> = {}): Setting
   ...more,
 });
 const currencies = ["USD", "CAD", "EUR", "GBP", "AUD", "MXN", "BRL", "CHF", "JPY"];
+const languages = ["en", "de", "es", "fr", "it", "nl", "pl", "pt-BR", "ko", "ja", "zh-CN"];
 
 // Settings › General as first start leaves it for a business, as the server sends it (api/v1/admin/settings).
 function view(change: Record<string, Partial<Setting>> = {}): Settings {
@@ -62,7 +62,8 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
     { ...text("customers_choose_currency", ""), kind: "boolean" as const, value: false, default: false, changed: null },
     text("currency", "USD", { default: "USD", required: true, choices: currencies }),
     text("currencies_offered", "USD,CAD,EUR"),
-    text("language", "en", { default: "en", changed: null, choices: ["en"] }),
+    text("language", "en", { default: "en", changed: null, choices: languages }),
+    text("languages_offered", languages.join(","), { default: languages.join(","), changed: null }),
   ].map((s) => ({ ...s, ...change[s.name] }));
   return {
     sections: [
@@ -111,6 +112,7 @@ async function open(
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: Blank },
+      { path: "/profile", name: "admin-profile", component: Blank },
     ],
   });
   await router.push("/settings/general");
@@ -244,16 +246,32 @@ describe("Settings › General", () => {
     expect(row(w, "Dates").get<HTMLSelectElement>("select").element.value).toBe("month_day_year");
   });
 
-  it("writes to new customers in another language, once there is one, and in English again with Reset", async () => {
-    i18n.global.mergeLocaleMessage("en", { languages: { fr: "French" } });
-    const w = await open(undefined, view({ language: { choices: ["en", "fr"] } }));
+  it("writes to new customers in another language, each by its own name, and in English again with Reset", async () => {
+    const w = await open();
+    expect(
+      row(w, "Language")
+        .findAll("option")
+        .map((o) => [o.text(), o.attributes("lang")]),
+    ).toEqual([
+      ["English", "en"],
+      ["Deutsch", "de"],
+      ["Español", "es"],
+      ["Français", "fr"],
+      ["Italiano", "it"],
+      ["Nederlands", "nl"],
+      ["Polski", "pl"],
+      ["Português (Brasil)", "pt-BR"],
+      ["한국어", "ko"],
+      ["日本語", "ja"],
+      ["简体中文", "zh-CN"],
+    ]);
     await row(w, "Language").get("select").setValue("fr");
     expect(source(w, "Language")).toBe("Not saved yet · was English");
     fetchMock.mockResolvedValueOnce(
       json({
         changed: ["language"],
         cleared: [],
-        settings: view({ language: { choices: ["en", "fr"], value: "fr", changed: stamp } }),
+        settings: view({ language: { value: "fr", changed: stamp } }),
       }),
     );
     await w.get("form").trigger("submit");
@@ -262,6 +280,94 @@ describe("Settings › General", () => {
     expect(source(w, "Language")).toBe("Changed by Sam Ortiz, Nov 2 · default English Reset");
     await row(w, "Language").get(".src button").trigger("click");
     expect(row(w, "Language").get<HTMLSelectElement>("select").element.value).toBe("en");
+  });
+
+  // offered are the checks of Languages offered, each language by its name, ticked or not, and disabled or not.
+  const offered = (w: VueWrapper) =>
+    row(w, "Languages offered")
+      .findAll<HTMLInputElement>("input[type=checkbox]")
+      .map((c) => [c.element.labels![0]!.textContent, c.element.checked, c.element.disabled]);
+  const check = (w: VueWrapper, name: string) =>
+    row(w, "Languages offered")
+      .findAll<HTMLInputElement>("input[type=checkbox]")
+      .find((c) => c.element.labels![0]!.textContent === name)!;
+
+  it("offers every language until some are taken off, with the one new customers start in always among them", async () => {
+    const w = await open();
+    const languagesRow = row(w, "Languages offered");
+    expect(languagesRow.get("p").text()).toBe(
+      "Customers choose from these in the portal, and staff on the customer. Admin is in each staff member's own language, set on Your profile.",
+    );
+    expect(languagesRow.get("p a").attributes("href")).toBe("/profile");
+    expect(source(w, "Languages offered")).toBe("Default: all 11");
+    expect(offered(w)).toEqual([
+      ["English", true, true],
+      ["Deutsch", true, false],
+      ["Español", true, false],
+      ["Français", true, false],
+      ["Italiano", true, false],
+      ["Nederlands", true, false],
+      ["Polski", true, false],
+      ["Português (Brasil)", true, false],
+      ["한국어", true, false],
+      ["日本語", true, false],
+      ["简体中文", true, false],
+    ]);
+    const english = check(w, "English");
+    expect(languagesRow.get(`[id="${english.attributes("aria-describedby")}"]`).text()).toBe(
+      "The language for new customers",
+    );
+    expect(check(w, "Deutsch").attributes("aria-describedby")).toBeUndefined();
+
+    // The one a new customer starts in is offered whatever is ticked, and English can then be taken off.
+    await row(w, "Language").get("select").setValue("de");
+    expect(offered(w).slice(0, 2)).toEqual([
+      ["English", true, false],
+      ["Deutsch", true, true],
+    ]);
+    await check(w, "English").setValue(false);
+    expect(offered(w).slice(0, 2)).toEqual([
+      ["English", false, false],
+      ["Deutsch", true, true],
+    ]);
+    expect(source(w, "Languages offered")).toBe("Not saved yet · was all 11");
+  });
+
+  it("saves the languages offered, in the order BillCycle lists them, and counts them as one change", async () => {
+    const w = await open();
+    for (const name of ["简体中文", "日本語", "한국어", "Português (Brasil)", "Polski", "Nederlands", "Italiano"]) {
+      await check(w, name).setValue(false);
+    }
+    expect(w.get(".bc-savebar .grow").text()).toBe("1 unsaved change");
+    // Taken off and put back is no change.
+    await check(w, "Italiano").setValue(true);
+    await check(w, "Italiano").setValue(false);
+    fetchMock.mockResolvedValueOnce(saved({ languages_offered: "en,de,es,fr" }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent().body).toEqual({ languages_offered: "en,de,es,fr" });
+    expect(source(w, "Languages offered")).toBe("Changed by Sam Ortiz, Dec 7 · default all 11 Reset");
+
+    // One more taken off is said by what was saved, and Reset puts every language back.
+    await check(w, "Français").setValue(false);
+    expect(source(w, "Languages offered")).toBe("Not saved yet · was English, Deutsch, Español, Français");
+    await check(w, "Français").setValue(true);
+    expect(row(w, "Languages offered").classes()).not.toContain("dirty");
+    await row(w, "Languages offered").get(".src button").trigger("click");
+    expect(source(w, "Languages offered")).toBe("Not saved yet · was English, Deutsch, Español, Français");
+    expect(offered(w).every(([, checked]) => checked)).toBe(true);
+  });
+
+  it("says under the languages what the server refused of them", async () => {
+    const w = await open();
+    await check(w, "Deutsch").setValue(false);
+    const why = 'The languages offered include "tlh", which BillCycle does not write in.';
+    fetchMock.mockResolvedValueOnce(refused(why, "languages_offered"));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(row(w, "Languages offered").get(".invalid-feedback").text()).toBe(why);
+    expect(check(w, "Deutsch").classes()).toContain("is-invalid");
+    expect(w.findAll(".bc-set-pad.py-3 .alert")).toHaveLength(0);
   });
 
   it("puts a default back as a change, and discards changes", async () => {
@@ -522,12 +628,12 @@ describe("Settings › General", () => {
   it("says how many customers are billed and written to in each, in the choices' order and then any other", async () => {
     const w = await open(undefined, {
       ...view(),
-      in_use: { currencies: { XTS: 1, CAD: 2, USD: 40, EUR: 0 }, languages: { en: 43 }, terms: {} },
+      in_use: { currencies: { XTS: 1, CAD: 2, USD: 40, EUR: 0 }, languages: { de: 2, en: 43 }, terms: {} },
     });
     expect(row(w, "Currency").text()).toContain(
       "In use: US dollar · 40 customers, Canadian dollar · 2 customers, XTS · 1 customer",
     );
-    expect(row(w, "Language").text()).toContain("In use: English · 43 customers");
+    expect(row(w, "Language").text()).toContain("In use: English · 43 customers, Deutsch · 2 customers");
   });
 
   it("keeps what is in use and how the sections stand when a save that stands could not read them back", async () => {

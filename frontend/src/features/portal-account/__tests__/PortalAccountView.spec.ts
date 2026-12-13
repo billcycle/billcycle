@@ -8,7 +8,10 @@ import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Account, AccountField } from "@/features/portal-account/api";
 import PortalAccountView from "@/features/portal-account/PortalAccountView.vue";
+import { app } from "@/content/app";
+import { i18n } from "@/i18n";
 import { firstStart, useBusinessStore } from "@/stores/business";
+import { useLanguageStore } from "@/stores/language";
 import { usePortalAccountStore, type Billing, type PayOffer } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -24,6 +27,9 @@ afterEach(() => {
   wrapper = null;
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  localStorage.clear();
+  i18n.global.locale.value = "en";
+  document.documentElement.lang = "";
 });
 
 // harbor is Harbor & Pine Dental's company as the drawing has it, its one currency the business's, its invoices going to
@@ -42,6 +48,7 @@ const harbor: Account = {
   email: "office@harborpine.example",
   send_to: ["office@harborpine.example"],
   language: "en",
+  languages: ["en", "de", "fr"],
   currency: "USD",
   currencies: ["USD"],
   choose: false,
@@ -737,8 +744,13 @@ describe("language and currency", () => {
     const w = await open();
     const language = w.get<HTMLSelectElement>("#pa-language");
     expect(language.attributes("disabled")).toBeUndefined();
-    expect(language.findAll("option").map((o) => o.text())).toEqual(["English"]);
-    expect(w.get("#pa-language-help").text()).toBe("Your invoices, quotes, receipts and emails are written in it.");
+    expect(language.findAll("option").map((o) => [o.text(), o.attributes("lang")])).toEqual([
+      ["English", "en"],
+      ["Deutsch", "de"],
+      ["Français", "fr"],
+    ]);
+    expect(language.element.value).toBe("en");
+    expect(w.get("#pa-language-help").text()).toBe("Your documents, emails and this portal are written in it.");
     const currency = w.get<HTMLSelectElement>("#pa-currency");
     expect(currency.attributes("disabled")).toBeDefined();
     expect(currency.findAll("option").map((o) => o.text())).toEqual(["US dollar (USD)"]);
@@ -782,6 +794,37 @@ describe("language and currency", () => {
   it("says a currency it has no name for by its code, and no business by name before it has one", async () => {
     const w = await open({ ...harbor, currency: "XTS", currencies: ["XTS"] }, {}, "");
     expect(w.get("#pa-currency-help").text()).toBe("Everyone is billed in XTS.");
+  });
+
+  it("saves the language chosen, which the portal is then in, over what was chosen at the foot of its pages", async () => {
+    const w = await open(harbor, { "PUT /portal/account/language": { ...harbor, language: "de" } });
+    const reading = useLanguageStore();
+    await reading.choose("fr");
+    await w.get("#pa-language").setValue("de");
+    await flushPromises();
+    await reading.settled();
+    await flushPromises();
+    expect(sent(fetchMock, "PUT /portal/account/language")).toEqual({ language: "de" });
+    expect(w.get<HTMLSelectElement>("#pa-language").element.value).toBe("de");
+    expect(usePortalSessionStore().me!.customer.language).toBe("de");
+    expect([reading.language, reading.chosen, localStorage.getItem(app.languageKey)]).toEqual(["de", "", null]);
+    // Said in the language it is about.
+    const chosen = i18n.global.t("portalAccount.languageChosen", { language: "Deutsch" }, { locale: "de" });
+    expect(toasts()).toEqual([chosen]);
+    expect(chosen).not.toBe("Your documents, emails and this portal are written in Deutsch from now on.");
+  });
+
+  it("puts the language back when the choice is refused, and says why under it", async () => {
+    const w = await open(harbor, {
+      "PUT /portal/account/language": refused("Fjord Works does not write in that language.", "language"),
+    });
+    const language = w.get<HTMLSelectElement>("#pa-language");
+    await language.setValue("fr");
+    await flushPromises();
+    expect(language.element.value).toBe("en");
+    expect(language.classes()).toContain("is-invalid");
+    expect(w.get("#pa-language ~ .invalid-feedback").text()).toBe("Fjord Works does not write in that language.");
+    expect(toasts()).toEqual([]);
   });
 
   it("chooses the currency from those offered, before the first invoice", async () => {

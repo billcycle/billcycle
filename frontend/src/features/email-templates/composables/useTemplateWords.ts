@@ -2,6 +2,7 @@
 import { useI18n } from "vue-i18n";
 
 import type { Edited } from "@/features/email-templates/api";
+import { languageName } from "@/i18n/languages";
 import { shortDay } from "@/utils/dates";
 
 export interface TemplateWords {
@@ -11,7 +12,7 @@ export interface TemplateWords {
   when: (kind: string) => string;
   // next is what a template saved for it goes out with next: "the next overdue reminder".
   next: (kind: string) => string;
-  // language is a language by its name: "English".
+  // language is a language by its own name: "Deutsch".
   language: (code: string) => string;
   // editedBy is who changed a language's template, and when: "English edited by Sam Ortiz, Nov 19".
   editedBy: (e: Edited) => string;
@@ -22,7 +23,7 @@ export interface TemplateWords {
 export function useTemplateWords(): TemplateWords {
   const { t, te } = useI18n();
   const known = (key: string, otherwise: string): string => (te(key) ? t(key) : otherwise);
-  const language = (code: string): string => known(`languages.${code}`, code);
+  const language = languageName;
   return {
     name: (kind) => known(`emailTemplates.kinds.${kind}.name`, kind),
     when: (kind) => known(`emailTemplates.kinds.${kind}.when`, ""),
