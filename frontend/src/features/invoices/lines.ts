@@ -6,7 +6,7 @@
 import type { Line, LineKind } from "@/features/invoices/api";
 import type { Product } from "@/features/products/api";
 import { moneyTyped, parseMoney } from "@/utils/money";
-import { parseThousandths, thousandthsTyped } from "@/utils/thousandths";
+import { parsePercent, parseThousandths, thousandthsTyped } from "@/utils/thousandths";
 
 // Row is a line as typed. key tells the rows apart while they are moved, and never changes. A discount takes off a
 // percent (by "percent") or an amount (by "amount"), typed in off. monthly is whether a quote's line is billed every
@@ -82,8 +82,10 @@ export function discountRow(description: string): Row {
   };
 }
 
-// A unit that names a year: "year", "1 year", "years".
-const YEARLY = /\byears?\b/i;
+// A unit that names a year, as a business writes it in any of the interface's languages: "year", "1 year", "Jahr", "1 an",
+// "年".
+const YEARLY =
+  /(?<!\p{L})(years?|jahre?|años?|années?|ann[oi]|jaar|jaren|roku?|lata?|anos?)(?!\p{L})|^\d*\s*ans?$|년|年/iu;
 
 // productRow is a line filled in from a product: its name, the description it prints under the line, one of it, its
 // price, and whether it is taxed. On a quote, a recurring product is billed every month, unless it is priced by the
@@ -157,7 +159,7 @@ export function readRow(r: Row, currency: string, locale: string): Read {
   };
   if (r.kind === "discount") {
     if (r.by === "percent") {
-      line.discount_percent = typedOr0(r.off, thousandths, "discount");
+      line.discount_percent = typedOr0(r.off, parsePercent, "discount");
     } else {
       line.discount_amount = typedOr0(r.off, money, "discount");
     }

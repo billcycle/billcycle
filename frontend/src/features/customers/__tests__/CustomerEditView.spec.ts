@@ -12,6 +12,7 @@ import type { Account, Clash, Customer, ListedSubscription, Saving } from "@/fea
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
+import { LANGUAGES } from "@/i18n/languages";
 import type { StaffAutopay } from "@/features/payments/api";
 import type { Tax } from "@/features/taxes/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -189,6 +190,21 @@ describe("the form for a new customer", () => {
     });
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Added Harbor & Pine Dental."]);
+  });
+
+  it("offers every language the business does by its own name, starting with the one for new customers", async () => {
+    await open("/customers/new", admin, {
+      "GET /admin/customers/choices": { ...choices, languages: Object.keys(LANGUAGES), language: "de" },
+      "POST /admin/customers": () => json(harbor, 201),
+    });
+    expect(options("Language")).toEqual(Object.values(LANGUAGES));
+    expect(field("Language").element.value).toBe("de");
+    await field("Company name").setValue("Maple Leaf Cafe");
+    await field("Email").setValue("hello@mapleleaf.example");
+    await field("Language").setValue("zh-CN");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect((sent(fetchMock, "POST /admin/customers") as { language: string }).language).toBe("zh-CN");
   });
 
   it("lets staff choose the currency when customers choose, and sends it", async () => {
@@ -742,7 +758,7 @@ describe("the form for a customer being changed", () => {
     });
     expect(options("Currency")).toEqual(["Canadian dollar (CAD)", "US dollar (USD)"]);
     expect(field("Currency").element.value).toBe("CAD");
-    expect(options("Language")).toEqual(["English", "fr"]);
+    expect(options("Language")).toEqual(["English", "Français"]);
     expect(field("Language").element.value).toBe("fr");
   });
 

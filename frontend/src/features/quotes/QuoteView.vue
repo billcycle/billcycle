@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
@@ -592,6 +593,7 @@ const startedItems = computed(() => {
           :quote="q"
           :business="q.sent_as.business"
           :customer="q.sent_as.customer"
+          :language="q.sent_as.language"
           :show-rates="q.sent_as.show_rates"
           :billed="q.started ? { ...q.started.billed_from, first: q.started.made } : null"
           :fields="q.sent_as.fields"
@@ -603,7 +605,7 @@ const startedItems = computed(() => {
         <div class="card">
           <div class="card-body">
             <div class="bc-label">{{ t("quotes.view.onceTotal") }}</div>
-            <div class="bc-figure">{{ amount(q.total) }}</div>
+            <BaseFigure :said="amount(q.total)" />
             <p
               class="small text-body-secondary mt-1"
               :class="

@@ -43,6 +43,12 @@ describe("a draft's lines as the editor holds them", () => {
     expect(productRow(product({ kind: "recurring", unit: "year" }), EN).monthly).toBe(false);
     expect(productRow(product({ kind: "recurring", unit: "2 Years" }), EN).monthly).toBe(false);
     expect(productRow(product({ kind: "service", unit: "month" }), EN).monthly).toBe(false);
+    for (const unit of ["Jahr", "2 Jahre", "año", "1 an", "année", "anno", "jaar", "rok", "ano", "1년", "年"]) {
+      expect(productRow(product({ kind: "recurring", unit }), EN).monthly, unit).toBe(false);
+    }
+    for (const unit of ["Monat", "mes", "mois", "licence", "canon", "월", "月"]) {
+      expect(productRow(product({ kind: "recurring", unit }), EN).monthly, unit).toBe(true);
+    }
   });
 
   it("put a kept line back as it would be typed: an item, a percent off, and an amount off", () => {
@@ -119,6 +125,15 @@ describe("reading a line to send it", () => {
     expect(read.ready).toBe(false);
     // A price that cannot be read is something typed, so the line is not blank.
     expect(readRow(row({ price: "lots" }), "USD", EN)).toMatchObject({ blank: false, unread: ["unit_price"] });
+  });
+
+  it("reads each number as the reader's language writes it, and a percent the same in all of them", () => {
+    const typed = row({ description: "Cabling", quantity: "2,5", price: "1.200,50" });
+    expect(readRow(typed, "EUR", "de").line).toMatchObject({ quantity: 2500, unit_price: 120_050 });
+    const kept = rowOf({ ...draft.lines[2]!, discount_percent: 9975 }, "EUR", "de");
+    expect(kept.off).toBe("9,975");
+    expect(readRow(kept, "EUR", "de").line.discount_percent).toBe(9975);
+    expect(readRow({ ...kept, off: "9.975" }, "EUR", "de").line.discount_percent).toBe(9975);
   });
 
   it("reads a discount as a percent or an amount, ready once it takes something off, and never blank", () => {

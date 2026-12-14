@@ -6,6 +6,7 @@ import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
+import BaseFigure from "@/components/BaseFigure.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
@@ -31,6 +32,7 @@ import type { PayWay } from "@/features/portal-pay/api";
 import { useBusinessStore } from "@/stores/business";
 import { daysApart, localDay, longDay, monthDay, weekdayAndDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
+import { inRow, sentences } from "@/utils/lists";
 
 // What View invoice in an email opens, at /i/{token}, without signing in, as the drawing's: under the bar, the invoice
 // as it was sent, stamped with where it stands, and beside it what is owed and by when, Pay while it can be paid online,
@@ -204,7 +206,7 @@ const ways = computed(() => {
   const all =
     list.length < 2
       ? list.join("")
-      : t("invoices.sheet.or", { first: list.slice(0, -1).join(", "), last: list[list.length - 1] });
+      : t("invoices.sheet.or", { first: inRow(list.slice(0, -1)), last: list[list.length - 1] });
   return t("links.ways", { ways: all });
 });
 // The payment the paid box names: the one made on the page, or the one that paid it.
@@ -259,12 +261,10 @@ const partPaid = computed(() => {
   if (!p || opened.value?.status === "paid") {
     return "";
   }
-  return [
+  return sentences([
     t("links.partPaid", { amount: amount(p.amount), card: payWords.how({ ...p, reference: "" }) }),
     receiptTo.value,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  ]);
 });
 
 // Sign in to pay opens the invoice in the portal once whoever holds the link has signed in. While the portal does not
@@ -295,6 +295,7 @@ const renewing = useAction(async () => {
             :invoice="opened"
             :business="opened.sent_as.business"
             :customer="opened.sent_as.customer"
+            :language="opened.sent_as.language"
             :show-rates="opened.sent_as.show_rates"
             :tax-heading="opened.sent_as.tax_heading"
             :foot-note="opened.sent_as.foot_note"
@@ -322,7 +323,7 @@ const renewing = useAction(async () => {
                 <div v-if="opened.status === 'paid'" class="text-center py-2">
                   <span class="bc-stamp" data-status="paid" style="font-size: 1.5rem">{{ t("links.paidStamp") }}</span>
                   <h2 class="h5 mt-3">{{ t("links.paidThanks") }}</h2>
-                  <p class="text-body-secondary small">{{ [paidLine, receiptTo].filter(Boolean).join(" ") }}</p>
+                  <p class="text-body-secondary small">{{ sentences([paidLine, receiptTo]) }}</p>
                   <div class="d-grid gap-2">
                     <a
                       v-if="paidBy"
@@ -348,7 +349,7 @@ const renewing = useAction(async () => {
                     </div>
                   </div>
                   <div class="bc-label">{{ label }}</div>
-                  <div class="bc-figure">{{ amount(opened.balance) }}</div>
+                  <BaseFigure :said="amount(opened.balance)" />
                   <p class="small mt-1" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">{{ line }}</p>
                   <p v-if="clearing" class="small text-body-secondary d-flex gap-2">
                     <i class="bi bi-hourglass-split text-primary flex-none" aria-hidden="true"></i>

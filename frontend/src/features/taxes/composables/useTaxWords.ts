@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
+import type { Speech } from "@/composables/useDocumentLanguage";
 import { caProvinces, usStates } from "@/content/places";
 import type { Applied, RegionTax, Tax } from "@/features/taxes/api";
 import { businessToday, calendarDay } from "@/utils/dates";
@@ -10,9 +11,7 @@ import { plainTyped, readPercent } from "@/utils/numbers";
 // the interface's language ("6.5%"), each rate a customer pays by its name and rate ("Vermont sales tax 6%",
 // "Burlington local tax 1%", "VAT 20%"), or that they account for it themselves ("VAT reverse charge"), when they pay
 // none, why ("None in New Hampshire"), and what is on file of an exempt customer's certificate.
-export function useTaxWords() {
-  const { t, te, locale } = useI18n();
-
+export function useTaxWords({ t, te, locale }: Speech = useI18n()) {
   // state is a US state, district or territory by its name, or by its code when the words have none for it.
   const state = (code: string): string => (te(`usStates.${code}`) ? t(`usStates.${code}`) : code);
 

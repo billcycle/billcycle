@@ -4,6 +4,7 @@ import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
@@ -60,6 +61,7 @@ import { expired, kindsOf, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { calendarDay, daysApart, fromToday, longDay, shortDay } from "@/utils/dates";
+import { sentences } from "@/utils/lists";
 
 // An invoice sent, at /invoices/{number}, as the drawing's: on the left the sheet the customer sees, stamped with where
 // it stands and printed as it was sent; on the right staff's side of it: what is owed and when, the link that opens it
@@ -473,7 +475,7 @@ const autopayNotice = computed(() => {
   }
   return {
     lead: t("autopayTries.invoice", { times: triesWords.times(declined.length) }),
-    rest: [triesWords.reason(last), comes].filter(Boolean).join(" "),
+    rest: sentences([triesWords.reason(last), comes]),
     retrying: a.state === "retrying",
   };
 });
@@ -508,13 +510,13 @@ const wentBack = computed(() => {
       const payment = typeof e.details.number === "string" ? e.details.number : "";
       return {
         lead: t("invoices.wentBack.lead"),
-        rest: [
+        rest: sentences([
           t(e.details.reason === "dispute_lost" ? "invoices.wentBack.disputeLost" : "invoices.wentBack.refund", {
             amount: payWords.amount(mine.amount, currency),
             payment,
           }),
           t("invoices.wentBack.rest", { customer: x.customer.name }),
-        ].join(" "),
+        ]),
       };
     }
   }
@@ -562,7 +564,7 @@ const feeNotice = computed(() => {
         : t("invoices.lateFee.reminders", { list: dayList(after.map(String)) });
   return {
     lead: t("invoices.lateFee.late", { n: late.value }, late.value),
-    rest: [fee, reminders].filter(Boolean).join(" "),
+    rest: sentences([fee, reminders]),
   };
 });
 function feeRemoved(s: Sent): void {
@@ -851,6 +853,7 @@ function wasVoided(s: Sent): void {
           :invoice="inv"
           :business="inv.sent_as.business"
           :customer="inv.sent_as.customer"
+          :language="inv.sent_as.language"
           :show-rates="inv.sent_as.show_rates"
           :tax-heading="inv.sent_as.tax_heading"
           :foot-note="inv.sent_as.foot_note"
@@ -871,7 +874,7 @@ function wasVoided(s: Sent): void {
                     : t("invoices.view.balanceDue")
               }}
             </div>
-            <div class="bc-figure">{{ amount(paid ? inv.total : inv.balance) }}</div>
+            <BaseFigure :said="amount(paid ? inv.total : inv.balance)" />
             <p class="small mt-1 mb-3" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">
               {{ dueLine }}
             </p>
