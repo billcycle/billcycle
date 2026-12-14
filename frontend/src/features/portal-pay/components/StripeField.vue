@@ -2,6 +2,8 @@
 <script setup lang="ts">
 import inter400 from "@fontsource/inter/files/inter-latin-400-normal.woff2?url";
 import inter600 from "@fontsource/inter/files/inter-latin-600-normal.woff2?url";
+import more400 from "@fontsource/inter/files/inter-latin-ext-400-normal.woff2?url";
+import more600 from "@fontsource/inter/files/inter-latin-ext-600-normal.woff2?url";
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -15,6 +17,7 @@ import {
   type Stripe,
   type StripeElements,
 } from "@/features/portal-pay/stripe";
+import { stripeLocale } from "@/features/portal-pay/stripeLocale";
 
 // A way to pay under Stripe (method): Stripe's Payment Element, which draws a card's number, expiry, security code,
 // country and postcode, or has the customer sign in to their bank and choose a US bank account, in frames of Stripe's,
@@ -145,11 +148,19 @@ function appearance(): Appearance {
 // fonts are the page's own Inter, in the weights the field draws in (what is typed at 400, the labels at 600), as the
 // files the page's styles load (styles/_fonts.scss). A frame of Stripe's cannot use a typeface the page has loaded, so
 // without them the field drew in Inter only on a computer with Inter installed, and in another face everywhere else.
-// The server lets other origins read these files (api/ui).
+// Polish needs the letters past the latin ones, which a frame fetches once it has a word with one. The server lets other
+// origins read these files (api/ui).
 function fonts(): FontSource[] {
+  const inter = (file: string, weight: string): FontSource => ({
+    family: "Inter",
+    src: `url(${new URL(file, window.location.href).href})`,
+    weight,
+  });
   return [
-    { family: "Inter", src: `url(${new URL(inter400, window.location.href).href})`, weight: "400" },
-    { family: "Inter", src: `url(${new URL(inter600, window.location.href).href})`, weight: "600" },
+    inter(inter400, "400"),
+    inter(inter600, "600"),
+    { ...inter(more400, "400"), unicodeRange: "U+0100-02BA" },
+    { ...inter(more600, "600"), unicodeRange: "U+0100-02BA" },
   ];
 }
 
@@ -184,7 +195,7 @@ async function open(): Promise<void> {
         allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
         appearance: appearance(),
         fonts: fonts(),
-        locale: locale.value,
+        locale: stripeLocale(locale.value),
       }
     : {
         mode: "payment",
@@ -194,7 +205,7 @@ async function open(): Promise<void> {
         allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
         appearance: appearance(),
         fonts: fonts(),
-        locale: locale.value,
+        locale: stripeLocale(locale.value),
       };
   if (props.method === "bank_account") {
     // As the server makes the payment or saves the account, which Stripe checks against what the field was opened with.
