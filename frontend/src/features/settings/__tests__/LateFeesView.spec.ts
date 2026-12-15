@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
+import { readIn } from "@/__tests__/language";
 import { json, sam } from "@/__tests__/staff";
 import type { LateFeeFigures, Setting, Settings, Value } from "@/features/settings/api";
 import LateFeesView from "@/features/settings/LateFeesView.vue";
@@ -369,6 +370,28 @@ describe("Settings › Late fees", () => {
     );
     expect(box(w, "Most fees on one invoice").classes()).toContain("is-invalid");
     expect(box(w, "Days after the due date").classes()).not.toContain("is-invalid");
+  });
+
+  it("reads each figure in the reader's own way, or in another that can be read only one way", async () => {
+    readIn("en-DE");
+    const w = await open({ "GET /admin/settings": settings(on), [SAVE]: () => saved({ remind_after: "5,7,14" }) });
+    expect(box(w, "Percent of the overdue balance").element.value).toBe("1,5");
+    expect(box(w, "Smallest late fee").element.value).toBe("25,00");
+    await box(w, "Percent of the overdue balance").setValue("2.25");
+    await box(w, "Smallest late fee").setValue("30.00");
+    await box(w, "Days after the due date").setValue("１０");
+    await boxes(w)[0]!.setValue("５");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({
+      remind_after: "5,7,14",
+      fee_percent: 2.25,
+      fee_least: 3000,
+      fee_after: 10,
+    });
+    // A part of a day in one box is not two days once the boxes are one setting.
+    await boxes(w)[0]!.setValue("1,5");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toMatchObject({ remind_after: "1.5,7,14" });
   });
 
   it("works the rule out on the invoice as it is typed, as the drawing's unsaved changes do", async () => {

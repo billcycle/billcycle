@@ -50,7 +50,9 @@ const percent = computed(() => (props.steps.length ? Math.round((props.done / pr
                 <div :id="`${id}-${step.key}`" class="fw-semibold">{{ step.title }}</div>
                 <div class="small text-body-secondary">{{ step.detail }}</div>
               </div>
-              <span v-if="step.done" class="small text-success fw-semibold">{{ t("home.setup.doneStep") }}</span>
+              <span v-if="step.done" class="bc-whole small text-success fw-semibold">{{
+                t("home.setup.doneStep")
+              }}</span>
               <RouterLink
                 v-else
                 :to="step.to"

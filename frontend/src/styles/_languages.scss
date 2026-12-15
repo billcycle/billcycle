@@ -64,3 +64,57 @@ $own-fonts: (
 .bc-sheet:lang(ja) {
   line-break: strict;
 }
+
+// Japanese and Chinese break a line between any two characters, which is right in a sentence and leaves a button of
+// two characters one above the other. What names a thing keeps its words whole while they fit, and so does a month's
+// name in a table and whatever else has no more to say than a word or two (.bc-whole).
+:root:lang(ja),
+:root:lang(zh) {
+  .btn,
+  .badge,
+  .nav-link,
+  .dropdown-item,
+  .table > thead th,
+  .bc-kpi .lbl,
+  .bc-whole {
+    overflow-wrap: break-word;
+    word-break: keep-all;
+  }
+}
+
+// The drawing leaves the room English needs, and most languages need more: for a tile's figure, as "1 de jan. de 2027"
+// is, which is made smaller with every other tile's; for the name of a row of bars, which has a line of its own on a
+// phone; for the choices of a line being written, and an amount with "USD" after it; and for a choice of how to send
+// mail.
+:root:not(:lang(en)) {
+  .bc-kpi {
+    container-type: inline-size;
+  }
+  .bc-kpi .val {
+    font-size: min(1.5rem, 11.4cqi);
+  }
+  :not(.bc-work-bars) > .bc-bars .bc-bar-row {
+    grid-template-columns: minmax(90px, 190px) minmax(0, 1fr) max-content;
+  }
+  .bc-admin-lines > :not(caption) > tr > * {
+    &:not(:first-child) {
+      padding-left: 0.5rem;
+    }
+    &:not(:last-child) {
+      padding-right: 0.5rem;
+    }
+  }
+  .bc-mail-choice {
+    max-width: 20rem;
+  }
+}
+@media (max-width: 575.98px) {
+  :root:not(:lang(en)) :not(.bc-work-bars) > .bc-bars .bc-bar-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 4px;
+
+    > span:first-child {
+      grid-column: 1 / -1;
+    }
+  }
+}

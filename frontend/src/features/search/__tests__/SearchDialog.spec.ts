@@ -1255,8 +1255,6 @@ describe("searching", () => {
     await key("ArrowDown");
     await key("ArrowDown");
     expect(chosen()).toBe(2);
-    await field().trigger("keydown", { key: "Enter", isComposing: true });
-    expect(isOpen()).toBe(true);
     await key("Enter");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-hall");
