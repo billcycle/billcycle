@@ -61,7 +61,7 @@ const keys = apple
 // ⌘K or Ctrl K opens the box from anywhere, and / from anywhere but a field being typed in, as / is typed there. Neither
 // opens it over another window, which has the keyboard until it closes, nor over the rail's panel.
 function searchKey(event: KeyboardEvent): void {
-  if (!searchable.value || event.defaultPrevented || event.isComposing || event.altKey) {
+  if (!searchable.value || event.defaultPrevented || event.altKey) {
     return;
   }
   const target = event.target instanceof HTMLElement ? event.target : null;

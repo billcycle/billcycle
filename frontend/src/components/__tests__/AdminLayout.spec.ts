@@ -440,7 +440,6 @@ describe("admin's bar", () => {
       [{ key: "k", ctrlKey: true, shiftKey: true }, document.body],
       [{ key: "k", ctrlKey: true, altKey: true }, document.body],
       [{ key: "/", ctrlKey: true }, document.body],
-      [{ key: "k", ctrlKey: true, isComposing: true }, document.body],
     ] as [KeyboardEventInit, EventTarget][]) {
       expect((await press(init, target)).defaultPrevented, JSON.stringify(init)).toBe(false);
       expect(shown(), JSON.stringify(init)).toBe(false);

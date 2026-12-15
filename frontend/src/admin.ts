@@ -12,6 +12,7 @@ import router from "@/router/admin";
 import { useBusinessStore } from "@/stores/business";
 import { useLanguageStore } from "@/stores/language";
 import { useThemeStore } from "@/stores/theme";
+import { keepComposing } from "@/utils/composing";
 import { reloadForANewBuild } from "@/utils/newBuild";
 
 // Admin's page (admin.html): an application of its own beside the site's (main.ts), started the same way, with admin's
@@ -28,6 +29,7 @@ const business = useBusinessStore();
 business.init("/admin/business");
 void business.load();
 reloadForANewBuild();
+keepComposing();
 
 app.use(i18n).use(router).use(unexpectedErrors);
 

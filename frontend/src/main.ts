@@ -13,6 +13,7 @@ import { useBusinessStore } from "@/stores/business";
 import { useLanguageStore } from "@/stores/language";
 import { useThemeStore } from "@/stores/theme";
 import { showBrand } from "@/utils/brand";
+import { keepComposing } from "@/utils/composing";
 import { reloadForANewBuild } from "@/utils/newBuild";
 
 // Pinia is installed before anything uses a store: the colour mode is applied from its store before the page is
@@ -35,6 +36,7 @@ void business.load().then(() => {
   }
 });
 reloadForANewBuild();
+keepComposing();
 
 app.use(i18n).use(router).use(unexpectedErrors);
 

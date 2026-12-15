@@ -409,3 +409,4 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] A CSV import reads languages, countries, payment terms, and yes and no in any of the eleven languages.
 * [ENHANCEMENT] A search by amount finds it as any of the languages writes it: 1,250.00, 1.250,00 or 1 250 €.
 * [BUGFIX] A price in the line editor is shown whole beside a longer currency sign, such as CA$ or CHF, where its last digit was cut off. A large amount at the head of a page no longer runs past its card.
+* [BUGFIX] The keys that choose a character while Japanese, Chinese or Korean is being typed no longer do anything else on the page: Escape could close the window being typed in, and Enter could add an address before it was finished.
