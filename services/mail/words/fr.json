@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first} ou {last}",
+    "and": " et ",
+    "comma": ", "
+  },
+  "greeting": {
+    "named": "Bonjour {first},",
+    "unnamed": "Bonjour,"
+  },
+  "attached": {
+    "page": "PDF, 1 page",
+    "pages": "PDF, {n} pages"
+  },
+  "length": {
+    "minute": "1 minute",
+    "minutes": "{n} minutes",
+    "hour": "une heure",
+    "hours": "{n} heures"
+  },
+  "fields": {
+    "yes": "Oui",
+    "no": "Non"
+  },
+  "ways": {
+    "pay": "Payez {ways}.",
+    "card": "par carte",
+    "card_fee": "par carte (des frais de {fee} s’ajoutent)",
+    "paypal": "avec PayPal",
+    "paypal_fee": "avec PayPal (frais de {fee})",
+    "bank": "depuis un compte bancaire",
+    "bank_no_fee": "depuis un compte bancaire (sans frais)",
+    "autopay": "Votre abonnement est réglé par paiement automatique avec {method}. Ce n’est pas le cas de cette facture, qui se paie ici : par {ways}.",
+    "here": {
+      "card": "carte",
+      "card_fee": "carte (des frais de {fee} s’ajoutent)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal (frais de {fee})",
+      "bank": "compte bancaire",
+      "bank_no_fee": "compte bancaire (sans frais)"
+    }
+  },
+  "methods": {
+    "a": "{methods}",
+    "a_card": "une carte",
+    "a_bank": "un compte bancaire",
+    "a_paypal": "un compte PayPal",
+    "card": "carte",
+    "bank": "compte bancaire",
+    "paypal": "compte PayPal"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nVoici la facture {number}.",
+    "message_titled": "{greeting}\n\nVoici la facture {number}, pour {title}.",
+    "run_subject": "Votre facture pour {month}"
+  },
+  "reminder": {
+    "today": "à payer aujourd’hui",
+    "tomorrow": "à payer demain",
+    "in_days": "à payer dans {days} jours",
+    "due_today": "est à payer aujourd’hui, {due}",
+    "due_on": "est à payer avant le {due}",
+    "next_fee": "Si elle reste impayée le {on}, des frais de retard de {fee} s’ajouteront."
+  },
+  "overdue": {
+    "since_yesterday": "était à payer hier, {due}",
+    "since": "était à payer avant le {due}, il y a {days} jours",
+    "fees": "Cela comprend {n} frais de retard, {total} au total, les derniers ajoutés le {on}.",
+    "fee": "Cela comprend des frais de retard de {total}, ajoutés le {on}.",
+    "fees_added": "{total}, les derniers ajoutés le {on}",
+    "fee_added": "{total}, ajoutés le {on}",
+    "next_fee": "Des frais de retard de {fee} s’ajouteront le {on} si elle reste impayée.",
+    "another_fee": "De nouveaux frais de retard de {fee} s’ajouteront le {on} si elle reste impayée."
+  },
+  "late_fee": {
+    "next_fee": "Si elle reste impayée le {on}, de nouveaux frais de retard de {fee} s’ajouteront."
+  },
+  "statement": {
+    "message": "{greeting}\n\nVoici votre relevé de compte."
+  },
+  "credit_note": {
+    "to": " sur {to}",
+    "on": ", le {on}",
+    "refunded_all": "Le montant a été remboursé{to}.",
+    "refunded_part": "{refunded} de ce montant",
+    "applied_and": "Une partie a été imputée sur {applied}, et {refunded}",
+    "kept_after": " ; le solde de {kept} reste sur votre compte et sera automatiquement déduit de votre prochaine facture",
+    "refunded": "{what} ont été remboursés{to}{kept}.",
+    "applied_kept": "Une partie a été imputée sur {applied}, et le solde de {kept} reste sur votre compte et sera automatiquement déduit de votre prochaine facture{next}.",
+    "paid": ", désormais payée en totalité",
+    "owes": ", sur laquelle il reste {owes} à payer",
+    "applied": "Il a été imputé sur {applied}{after}.",
+    "kept": "Il reste sur votre compte et sera automatiquement déduit de votre prochaine facture{next}."
+  },
+  "autopay": {
+    "approve": "Votre banque vous demande d’approuver vous-même ce paiement.",
+    "approve_paypal": "PayPal vous demande d’approuver vous-même ce paiement."
+  },
+  "autopay_paused": {
+    "bank_account": "{business} ne débite plus les comptes bancaires par paiement automatique et ne débitera donc pas {method}.",
+    "paypal": "{business} ne débite plus les comptes PayPal par paiement automatique et ne débitera donc pas {method}.",
+    "currency": "{method} ne peut pas régler de factures en {currency}, la devise dans laquelle {business} vous facture désormais : le paiement automatique ne l’utilisera donc pas."
+  },
+  "left_to_pay": {
+    "one": "D’ici là, cette facture attend que vous la payiez :",
+    "several": "D’ici là, ces factures attendent que vous les payiez :"
+  },
+  "quote": {
+    "message": "{greeting}\n\nVoici notre devis {number}.",
+    "message_titled": "{greeting}\n\nVoici notre devis {number}, pour {title}."
+  },
+  "why": {
+    "invoice": "Envoyé parce que {business} a envoyé une facture à {customer}.",
+    "billing_contact": "Vous recevez ce message parce que vous êtes un contact de facturation de {customer}.",
+    "credit_note": "Vous recevez ce message parce que vous êtes un contact de facturation de {customer}, à qui {business} a accordé un avoir, sur {host}.",
+    "statement": "Envoyé parce que {business} a envoyé un relevé de compte à {customer}.",
+    "bank": "Vous recevez ce message parce que vous êtes un contact de facturation de {customer} et qu’un paiement bancaire a été lancé pour ce compte sur {host}.",
+    "autopay_code": "Vous recevez ce message parce que vous êtes titulaire du compte de {customer} chez {business}, sur {host}, et que vous avez communiqué un code d’assistance à {staff} pour activer le paiement automatique.",
+    "autopay_portal": "Vous recevez ce message parce que vous êtes titulaire du compte de {customer} chez {business}, sur {host}, et que le paiement automatique a été modifié dans l’espace client.",
+    "support_code": "Envoyé parce que le personnel de {business} a demandé un code d’assistance pour ce compte, sur {host}.",
+    "autopay_link": "Envoyé parce que {by}, de {business}, vous a envoyé un lien pour activer le paiement automatique.",
+    "card_expiring": "Vous recevez ce message parce que vous êtes titulaire du compte de {customer} chez {business}, sur {host}, et que la carte est enregistrée dans votre compte de facturation.",
+    "autopay": "Vous recevez ce message parce que vous êtes titulaire du compte de {customer} chez {business}, sur {host}, et que le paiement automatique règle ses factures d’abonnement.",
+    "account_owner": "Vous recevez ce message parce que vous êtes titulaire du compte de {customer} chez {business}, sur {host}.",
+    "autopay_removed": "Vous recevez ce message parce que vous êtes titulaire du compte de {customer} chez {business}, sur {host}, et que le paiement automatique réglait ses factures d’abonnement avec ce compte PayPal.",
+    "autopay_paused": "Vous recevez ce message parce que vous êtes titulaire du compte de {customer} chez {business}, sur {host}, et que le paiement automatique réglait ses factures d’abonnement.",
+    "subscription": "Vous recevez ce message parce que vous êtes un contact de facturation de {customer}, qui a un abonnement chez {business}, sur {host}.",
+    "subscription_ended": "Vous recevez ce message parce que vous êtes un contact de facturation de {customer}, qui avait un abonnement chez {business}, sur {host}.",
+    "subscription_cancelled": "Vous recevez ce message parce que vous êtes un contact de facturation de {customer}, dont l’abonnement chez {business}, sur {host}, a été résilié.",
+    "quote": "Envoyé parce que {business} a envoyé un devis à {customer}.",
+    "quote_approved": "Envoyé parce que {customer} a accepté un devis de {business}, sur {host}.",
+    "signin_sent": "Envoyé parce que {by}, de {business}, vous a envoyé un lien de connexion.",
+    "signin_asked": "Envoyé parce qu’un lien de connexion a été demandé sur {host}.",
+    "invite_added": "Envoyé parce que {by}, de {customer}, vous a ajouté à son compte de facturation chez {business}, sur {host}.",
+    "invite_by": "Envoyé parce que {by}, de {business}, vous a invité à son espace client, sur {host}.",
+    "invite": "Envoyé parce que {business} vous a invité à son espace client, sur {host}.",
+    "password_reset": "Envoyé parce qu’un nouveau mot de passe a été demandé sur {host}.",
+    "subscription_cancelled_staff": "Envoyé parce que {business}, sur {host}, prévient le personnel quand un client résilie un abonnement ; Paramètres › Espace client indique à quelle adresse.",
+    "subscription_cancelled_at": "Envoyé à {address}, l’adresse indiquée dans Paramètres › Espace client pour les résiliations.",
+    "subscription_change": "Vous recevez ce message parce que vous avez le rôle Administrateur ou Facturation chez {business}, sur {host}, et que le personnel est prévenu quand un client demande une modification d’abonnement.",
+    "autopay_stopped": "Vous recevez ce message parce que vous avez le rôle Administrateur ou Facturation chez {business}, sur {host}, et que Paramètres › Paiement automatique et relances prévoit un e-mail au personnel quand le paiement automatique s’arrête. Vous pouvez le désactiver pour vous dans votre profil BillCycle, sous « E-mails qui vous sont envoyés ».",
+    "quote_decided": "Vous recevez ce message parce que vous avez le rôle Administrateur ou Facturation chez {business}, sur {host}, et que le personnel est prévenu quand un client accepte ou refuse un devis. Vous pouvez le désactiver dans votre profil BillCycle, sous « E-mails qui vous sont envoyés ».",
+    "project_budget": "Vous recevez ce message parce que vous dirigez le projet {project} chez {business}, sur {host}, et que le responsable d’un projet est prévenu quand ses heures dépassent 80 % du budget.",
+    "test": "Envoyé parce qu’un test a été demandé sur {host}."
+  },
+  "per": {
+    "amount": "{amount} {per}",
+    "days": "tous les {n} jours | par jour | tous les {n} jours",
+    "weeks": "toutes les {n} semaines | par semaine | toutes les {n} semaines",
+    "months": "tous les {n} mois | par mois | tous les {n} mois",
+    "years": "tous les {n} ans | par an | tous les {n} ans"
+  },
+  "change": {
+    "add": "Ajouter des licences ou des services",
+    "remove": "Retirer des licences ou des services",
+    "pause": "Le mettre en pause un moment",
+    "other": "Autre chose"
+  }
+}

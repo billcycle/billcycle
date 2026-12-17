@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Votre paiement automatique n’a pas abouti</h1>
+<p style="margin:0 0 16px 0;">{{#contact.first_name}}Bonjour {{contact.first_name}},{{/contact.first_name}}{{^contact.first_name}}Bonjour,{{/contact.first_name}}</p>
+<p style="margin:0 0 16px 0;">Nous avons essayé de débiter {{autopay.method}} pour la facture {{invoice.number}} le {{autopay.tried_on}}, et {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}la banque{{/autopay.paypal}} a refusé le débit{{#autopay.reason}} : {{autopay.reason}}{{/autopay.reason}}{{^autopay.reason}}.{{/autopay.reason}}</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{autopay.amount}}</div>
+{{#autopay.fee}}<p style="margin:0 0 16px 0;">{{invoice.amount}}, plus {{autopay.fee}} de frais {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}de carte{{/autopay.paypal}}{{#autopay.fee_terms}} ({{autopay.fee_terms}}){{/autopay.fee_terms}}.</p>{{/autopay.fee}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Facture</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.number}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Tentative</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.tried}}</td></tr>{{^autopay.approve}}{{^autopay.last}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Prochaine tentative</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.next}}</td></tr>{{/autopay.last}}{{/autopay.approve}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Échéance</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.due_date}}</td></tr></table>
+{{#autopay.approve}}<p style="margin:16px 0 16px 0;">Le paiement automatique ne peut pas approuver le paiement à votre place : il ne retentera donc pas cette facture. Veuillez la payer maintenant et approuver le paiement quand {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}votre banque{{/autopay.paypal}} vous le demande.</p>{{/autopay.approve}}{{^autopay.approve}}{{#autopay.last}}<p style="margin:16px 0 16px 0;">C’était la dernière tentative : le paiement automatique est en pause jusqu’à ce que vous choisissiez une autre carte ou un autre compte bancaire. Veuillez payer la facture maintenant.</p>{{/autopay.last}}{{^autopay.last}}<p style="margin:16px 0 16px 0;">Rien à faire si le moyen de paiement fonctionne désormais : nous réessaierons le {{autopay.next}}. Pour payer tout de suite{{#autopay.fee}}, ou depuis un compte bancaire sans frais{{/autopay.fee}}, ouvrez la facture.</p>{{/autopay.last}}{{/autopay.approve}}
+{{#invoice.pay_url}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.pay_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Payer maintenant</a></td></tr></table>{{/invoice.pay_url}}
+{{^autopay.approve}}<p style="margin:16px 0 0 0;">{{#autopay.paypal}}Ou <a href="{{customer.methods_url}}" style="color:{{brand.accent}};">faites débiter une carte ou un compte bancaire</a> à la place.{{/autopay.paypal}}{{^autopay.paypal}}Ou <a href="{{customer.methods_url}}" style="color:{{brand.accent}};">utilisez un autre moyen de paiement</a> pour le paiement automatique.{{/autopay.paypal}}{{^autopay.last}} {{#autopay.last_of}}La tentative du {{autopay.next}} sera la dernière sur {{autopay.tries}}{{/autopay.last_of}}{{^autopay.last_of}}Nous essayons {{autopay.tries}} fois au total, la dernière le {{autopay.last_on}}{{/autopay.last_of}} : si elle est aussi refusée, le paiement automatique sera mis en pause jusqu’à ce que {{#autopay.paypal}}vous choisissiez un autre moyen de paiement{{/autopay.paypal}}{{^autopay.paypal}}vous ajoutiez un nouveau moyen de paiement{{/autopay.paypal}}.{{/autopay.last}}</p>{{/autopay.approve}}
+<p style="margin:16px 0 0 0;">Merci,<br>{{business.name}}</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}} <a href="{{email.settings_url}}" style="color:#596074;text-decoration:underline;">Préférences e-mail</a>
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>
