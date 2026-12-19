@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Betaling ontvangen. Dank u wel.</h1>
+<p style="margin:0 0 16px 0;">{{#contact.first_name}}Beste {{contact.first_name}},{{/contact.first_name}}{{^contact.first_name}}Hallo,{{/contact.first_name}}</p>
+<p style="margin:0 0 16px 0;">Uw {{#payment.cleared_on}}bank{{/payment.cleared_on}}betaling{{#payment.numbers}} voor {{#payment.several}}facturen{{/payment.several}}{{^payment.several}}factuur{{/payment.several}} {{payment.numbers}}{{/payment.numbers}} is {{#payment.cleared_on}}verwerkt{{/payment.cleared_on}}{{^payment.cleared_on}}ontvangen{{/payment.cleared_on}}.</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{payment.amount}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Betalingsbewijs</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.receipt}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Betaald</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.paid_on}}{{#payment.cleared_on}}, verwerkt op {{payment.cleared_on}}{{/payment.cleared_on}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Betaalmethode</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.method}}{{#payment.autopay}} · automatisch betalen{{/payment.autopay}}</td></tr>{{#payment.invoice}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">{{#payment.several}}Facturen{{/payment.several}}{{^payment.several}}Factuur{{/payment.several}}</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.invoice}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Nog te betalen</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.left}}</td></tr>{{/payment.invoice}}{{#payment.kept}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">{{#payment.give_back}}Terug te betalen{{/payment.give_back}}{{^payment.give_back}}Tegoed{{/payment.give_back}}</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.kept}}</td></tr>{{/payment.kept}}</table>
+{{#payment.credit}}<p style="margin:16px 0 0 0;">{{#payment.invoice}}{{payment.credit}} ervan blijft als tegoed op uw account staan{{/payment.invoice}}{{^payment.invoice}}Het blijft als tegoed op uw account staan{{/payment.invoice}} en wordt vanzelf verrekend met uw volgende factuur.</p>
+{{/payment.credit}}{{#payment.give_back}}<p style="margin:16px 0 0 0;">{{#payment.invoice}}{{payment.give_back}} ervan is meer dan verschuldigd was en wordt aan u terugbetaald.{{/payment.invoice}}{{^payment.invoice}}Het wordt aan u terugbetaald.{{/payment.invoice}}</p>
+{{/payment.give_back}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{payment.receipt_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Betalingsbewijs bekijken</a></td></tr></table>{{#payment.no_fee}}
+<p style="margin:8px 0 0 0;">Aan bankbetalingen zijn geen kosten verbonden.{{#payment.autopay_next}} Uw volgende factuur wordt op {{payment.autopay_next}} op dezelfde manier automatisch betaald.{{/payment.autopay_next}}</p>{{/payment.no_fee}}{{^payment.no_fee}}{{#payment.autopay_next}}
+<p style="margin:8px 0 0 0;">Uw volgende factuur wordt op {{payment.autopay_next}} op dezelfde manier automatisch betaald.</p>{{/payment.autopay_next}}{{/payment.no_fee}}
+<p style="margin:16px 0 0 0;">Dank u wel,<br>{{business.name}}</p>
+{{email.attached}}
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}} <a href="{{email.settings_url}}" style="color:#596074;text-decoration:underline;">E-mailinstellingen</a>
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

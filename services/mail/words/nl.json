@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first} of {last}",
+    "and": " en",
+    "comma": ", "
+  },
+  "greeting": {
+    "named": "Beste {first},",
+    "unnamed": "Hallo,"
+  },
+  "attached": {
+    "page": "PDF, 1 pagina",
+    "pages": "PDF, {n} pagina’s"
+  },
+  "length": {
+    "minute": "1 minuut",
+    "minutes": "{n} minuten",
+    "hour": "een uur",
+    "hours": "{n} uur"
+  },
+  "fields": {
+    "yes": "Ja",
+    "no": "Nee"
+  },
+  "ways": {
+    "pay": "Betaal {ways}.",
+    "card": "met kaart",
+    "card_fee": "met kaart (er komen {fee} kosten bij)",
+    "paypal": "via PayPal",
+    "paypal_fee": "via PayPal ({fee} kosten)",
+    "bank": "vanaf een bankrekening",
+    "bank_no_fee": "vanaf een bankrekening (zonder kosten)",
+    "autopay": "Uw abonnement wordt automatisch betaald met {method}. Dat geldt niet voor deze factuur; die betaalt u hier: met {ways}.",
+    "here": {
+      "card": "kaart",
+      "card_fee": "kaart (er komen {fee} kosten bij)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal (met {fee} kosten)",
+      "bank": "bankrekening",
+      "bank_no_fee": "bankrekening (zonder kosten)"
+    }
+  },
+  "methods": {
+    "a": "een {methods}",
+    "a_card": "kaart",
+    "a_bank": "bankrekening",
+    "a_paypal": "PayPal-account",
+    "card": "kaart",
+    "bank": "bankrekening",
+    "paypal": "PayPal-account"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nHierbij ontvangt u factuur {number}.",
+    "message_titled": "{greeting}\n\nHierbij ontvangt u factuur {number}, voor {title}.",
+    "run_subject": "Uw factuur voor {month}"
+  },
+  "reminder": {
+    "today": "vandaag te betalen",
+    "tomorrow": "morgen te betalen",
+    "in_days": "over {days} dagen te betalen",
+    "due_today": "moet vandaag, {due}, worden betaald",
+    "due_on": "moet vóór {due} worden betaald",
+    "next_fee": "Is de factuur op {on} nog niet betaald, dan komt er {fee} aan kosten voor te late betaling bij."
+  },
+  "overdue": {
+    "since_yesterday": "moest gisteren, {due}, betaald zijn",
+    "since": "moest vóór {due} betaald zijn, {days} dagen geleden",
+    "fees": "Dit is inclusief {n} keer kosten voor te late betaling, samen {total}, voor het laatst toegevoegd op {on}.",
+    "fee": "Dit is inclusief {total} aan kosten voor te late betaling, toegevoegd op {on}.",
+    "fees_added": "{total}, laatst toegevoegd op {on}",
+    "fee_added": "{total}, toegevoegd op {on}",
+    "next_fee": "Is de factuur op {on} nog niet betaald, dan komt er {fee} aan kosten voor te late betaling bij.",
+    "another_fee": "Is de factuur op {on} nog niet betaald, dan komt er nog eens {fee} aan kosten voor te late betaling bij."
+  },
+  "late_fee": {
+    "next_fee": "Is de factuur op {on} nog niet betaald, dan komt er nog eens {fee} aan kosten voor te late betaling bij."
+  },
+  "statement": {
+    "message": "{greeting}\n\nHierbij ontvangt u uw rekeningoverzicht."
+  },
+  "credit_note": {
+    "to": " naar {to}",
+    "on": ", op {on}",
+    "refunded_all": "Het is terugbetaald{to}.",
+    "refunded_part": "{refunded} ervan",
+    "applied_and": "Een deel ervan is verrekend met {applied}, en {refunded}",
+    "kept_after": "; het restant van {kept} blijft op uw account staan en wordt vanzelf verrekend met uw volgende factuur",
+    "refunded": "{what} is terugbetaald{to}{kept}.",
+    "applied_kept": "Een deel ervan is verrekend met {applied}; het restant van {kept} blijft op uw account staan en wordt vanzelf verrekend met uw volgende factuur{next}.",
+    "paid": ", die nu volledig is betaald",
+    "owes": ", waarvoor nu nog {owes} openstaat",
+    "applied": "Het is verrekend met {applied}{after}.",
+    "kept": "Het blijft op uw account staan en wordt vanzelf verrekend met uw volgende factuur{next}."
+  },
+  "autopay": {
+    "approve": "Uw bank wil dat u deze betaling zelf goedkeurt.",
+    "approve_paypal": "PayPal wil dat u deze betaling zelf goedkeurt."
+  },
+  "autopay_paused": {
+    "bank_account": "{business} schrijft niet meer automatisch af van bankrekeningen, dus van {method} wordt niet afgeschreven.",
+    "paypal": "{business} schrijft niet meer automatisch af van PayPal-accounts, dus van {method} wordt niet afgeschreven.",
+    "currency": "{method} kan geen facturen in {currency} betalen, de valuta waarin {business} u nu factureert, dus automatisch betalen schrijft daar niet van af."
+  },
+  "left_to_pay": {
+    "one": "Tot dan wacht deze factuur tot u die betaalt:",
+    "several": "Tot dan wachten deze facturen tot u ze betaalt:"
+  },
+  "quote": {
+    "message": "{greeting}\n\nHierbij ontvangt u onze offerte {number}.",
+    "message_titled": "{greeting}\n\nHierbij ontvangt u onze offerte {number}, voor {title}."
+  },
+  "why": {
+    "invoice": "Verstuurd omdat {business} een factuur naar {customer} heeft gestuurd.",
+    "billing_contact": "U ontvangt dit omdat u factuurcontact bent van {customer}.",
+    "credit_note": "U ontvangt dit omdat u factuurcontact bent van {customer}, dat door {business} ({host}) is gecrediteerd.",
+    "statement": "Verstuurd omdat {business} een rekeningoverzicht naar {customer} heeft gestuurd.",
+    "bank": "U ontvangt dit omdat u factuurcontact bent van {customer} en er op {host} een bankbetaling voor deze klant is gestart.",
+    "autopay_code": "U ontvangt dit omdat u accounthouder bent van {customer} bij {business} ({host}) en u een supportcode aan {staff} heeft doorgegeven om automatisch betalen aan te zetten.",
+    "autopay_portal": "U ontvangt dit omdat u accounthouder bent van {customer} bij {business} ({host}) en automatisch betalen in het portaal is gewijzigd.",
+    "support_code": "Verstuurd omdat medewerkers van {business} op {host} een supportcode voor dit account hebben aangevraagd.",
+    "autopay_link": "Verstuurd omdat {by} van {business} u een link heeft gestuurd om automatisch betalen aan te zetten.",
+    "card_expiring": "U ontvangt dit omdat u accounthouder bent van {customer} bij {business} ({host}) en de kaart in uw factuuraccount is opgeslagen.",
+    "autopay": "U ontvangt dit omdat u accounthouder bent van {customer} bij {business} ({host}) en de abonnementsfacturen ervan automatisch worden betaald.",
+    "account_owner": "U ontvangt dit omdat u accounthouder bent van {customer} bij {business} ({host}).",
+    "autopay_removed": "U ontvangt dit omdat u accounthouder bent van {customer} bij {business} ({host}) en de abonnementsfacturen ervan automatisch met dat PayPal-account werden betaald.",
+    "autopay_paused": "U ontvangt dit omdat u accounthouder bent van {customer} bij {business} ({host}) en de abonnementsfacturen ervan automatisch werden betaald.",
+    "subscription": "U ontvangt dit omdat u factuurcontact bent van {customer}, dat een abonnement heeft bij {business} ({host}).",
+    "subscription_ended": "U ontvangt dit omdat u factuurcontact bent van {customer}, dat een abonnement had bij {business} ({host}).",
+    "subscription_cancelled": "U ontvangt dit omdat u factuurcontact bent van {customer}, waarvan het abonnement bij {business} ({host}) is opgezegd.",
+    "quote": "Verstuurd omdat {business} een offerte naar {customer} heeft gestuurd.",
+    "quote_approved": "Verstuurd omdat {customer} een offerte van {business} ({host}) heeft goedgekeurd.",
+    "signin_sent": "Verstuurd omdat {by} van {business} u een inloglink heeft gestuurd.",
+    "signin_asked": "Verstuurd omdat er op {host} een inloglink is aangevraagd.",
+    "invite_added": "Verstuurd omdat {by} van {customer} u heeft toegevoegd aan het factuuraccount bij {business} ({host}).",
+    "invite_by": "Verstuurd omdat {by} van {business} u heeft uitgenodigd voor het klantenportaal ({host}).",
+    "invite": "Verstuurd omdat {business} u heeft uitgenodigd voor het klantenportaal ({host}).",
+    "password_reset": "Verstuurd omdat er op {host} een nieuw wachtwoord is aangevraagd.",
+    "subscription_cancelled_staff": "Verstuurd omdat {business} ({host}) medewerkers een bericht stuurt wanneer een klant een abonnement opzegt; waar dat heen gaat, staat bij Instellingen › Klantenportaal.",
+    "subscription_cancelled_at": "Verstuurd naar {address}, het adres dat bij Instellingen › Klantenportaal voor opzeggingen is ingevuld.",
+    "subscription_change": "U ontvangt dit omdat u bij {business} ({host}) de rol Beheerder of Facturatie heeft en medewerkers bericht krijgen wanneer een klant om een wijziging van een abonnement vraagt.",
+    "autopay_stopped": "U ontvangt dit omdat u bij {business} ({host}) de rol Beheerder of Facturatie heeft en Instellingen › Automatisch betalen en nieuwe pogingen medewerkers mailt wanneer automatisch betalen stopt. U zet dit uit in uw profiel in BillCycle, onder E-mails aan u.",
+    "quote_decided": "U ontvangt dit omdat u bij {business} ({host}) de rol Beheerder of Facturatie heeft en medewerkers bericht krijgen wanneer een klant een offerte goedkeurt of afwijst. U zet dit uit in uw profiel in BillCycle, onder E-mails aan u.",
+    "project_budget": "U ontvangt dit omdat u {project} leidt bij {business} ({host}) en de projectleider bericht krijgt zodra de uren 80% van het budget passeren.",
+    "test": "Verstuurd omdat er op {host} een test is aangevraagd."
+  },
+  "per": {
+    "amount": "{amount} {per}",
+    "days": "elke {n} dagen | per dag | elke {n} dagen",
+    "weeks": "elke {n} weken | per week | elke {n} weken",
+    "months": "elke {n} maanden | per maand | elke {n} maanden",
+    "years": "elke {n} jaar | per jaar | elke {n} jaar"
+  },
+  "change": {
+    "add": "Licenties of diensten toevoegen",
+    "remove": "Licenties of diensten verwijderen",
+    "pause": "Tijdelijk pauzeren",
+    "other": "Iets anders"
+  }
+}
