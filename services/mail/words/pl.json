@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first} lub {last}",
+    "and": " i ",
+    "comma": ", "
+  },
+  "greeting": {
+    "named": "Dzień dobry, {first},",
+    "unnamed": "Dzień dobry,"
+  },
+  "attached": {
+    "page": "PDF, 1 strona",
+    "pages": "PDF, {n} strony | PDF, {n} stron"
+  },
+  "length": {
+    "minute": "1 minutę",
+    "minutes": "{n} minuty | {n} minut",
+    "hour": "godzinę",
+    "hours": "{n} godziny | {n} godzin"
+  },
+  "fields": {
+    "yes": "Tak",
+    "no": "Nie"
+  },
+  "ways": {
+    "pay": "Można zapłacić {ways}.",
+    "card": "kartą",
+    "card_fee": "kartą (doliczana opłata {fee})",
+    "paypal": "przez PayPal",
+    "paypal_fee": "przez PayPal (opłata {fee})",
+    "bank": "z konta bankowego",
+    "bank_no_fee": "z konta bankowego (bez opłat)",
+    "autopay": "Płatność automatyczna opłaca Państwa subskrypcję metodą {method}. Nie obejmuje ona tej faktury, więc należy ją opłacić tutaj. Dostępne metody: {ways}.",
+    "here": {
+      "card": "karta",
+      "card_fee": "karta (doliczana opłata {fee})",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal (opłata {fee})",
+      "bank": "konto bankowe",
+      "bank_no_fee": "konto bankowe (bez opłat)"
+    }
+  },
+  "methods": {
+    "a": "{methods}",
+    "a_card": "kartę",
+    "a_bank": "konto bankowe",
+    "a_paypal": "konto PayPal",
+    "card": "karta",
+    "bank": "konto bankowe",
+    "paypal": "konto PayPal"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nPrzesyłamy fakturę {number}.",
+    "message_titled": "{greeting}\n\nPrzesyłamy fakturę {number}: {title}.",
+    "run_subject": "Państwa faktura za {month}"
+  },
+  "reminder": {
+    "today": "termin mija dzisiaj",
+    "tomorrow": "termin mija jutro",
+    "in_days": "termin mija za {days} dni",
+    "due_today": "ma termin płatności dzisiaj, {due}",
+    "due_on": "jest płatna do {due}",
+    "next_fee": "Jeśli faktura nadal nie będzie opłacona {on}, doliczona zostanie opłata za opóźnienie w wysokości {fee}."
+  },
+  "overdue": {
+    "since_yesterday": "miała termin płatności wczoraj, {due}",
+    "since": "miała termin płatności {due}, {days} dni temu",
+    "fees": "Kwota obejmuje {n} opłaty za opóźnienie, łącznie {total}; ostatnią doliczono {on}. | Kwota obejmuje {n} opłat za opóźnienie, łącznie {total}; ostatnią doliczono {on}.",
+    "fee": "Kwota obejmuje opłatę za opóźnienie w wysokości {total}, doliczoną {on}.",
+    "fees_added": "{total}, ostatnia doliczona {on}",
+    "fee_added": "{total}, doliczona {on}",
+    "next_fee": "Jeśli faktura nadal nie będzie opłacona {on}, doliczona zostanie opłata za opóźnienie w wysokości {fee}.",
+    "another_fee": "Jeśli faktura nadal nie będzie opłacona {on}, doliczona zostanie kolejna opłata za opóźnienie w wysokości {fee}."
+  },
+  "late_fee": {
+    "next_fee": "Jeśli faktura nadal nie będzie opłacona {on}, doliczona zostanie kolejna opłata za opóźnienie w wysokości {fee}."
+  },
+  "statement": {
+    "message": "{greeting}\n\nPrzesyłamy zestawienie konta."
+  },
+  "credit_note": {
+    "to": " na {to}",
+    "on": ", wystawianej {on}",
+    "refunded_all": "Środki zwrócono{to}.",
+    "refunded_part": "Z tej kwoty zwrócono {refunded}",
+    "applied_and": "Część tej kwoty zaliczono na {applied} i zwrócono {refunded}",
+    "kept_after": "; pozostała kwota {kept} zostaje na koncie i zostanie automatycznie odliczona od następnej faktury",
+    "refunded": "{what}{to}{kept}.",
+    "applied_kept": "Część tej kwoty zaliczono na {applied}, a pozostała kwota {kept} zostaje na koncie i zostanie automatycznie odliczona od następnej faktury{next}.",
+    "paid": ", więc ta faktura jest już w pełni opłacona",
+    "owes": ", więc na tej fakturze pozostaje teraz do zapłaty {owes}",
+    "applied": "Środki zaliczono na {applied}{after}.",
+    "kept": "Środki zostają na koncie i zostaną automatycznie odliczone od następnej faktury{next}."
+  },
+  "autopay": {
+    "approve": "Państwa bank prosi o samodzielne zatwierdzenie tej płatności.",
+    "approve_paypal": "PayPal prosi o samodzielne zatwierdzenie tej płatności."
+  },
+  "autopay_paused": {
+    "bank_account": "{business} nie obciąża już kont bankowych w ramach płatności automatycznej, więc metoda {method} nie będzie obciążana.",
+    "paypal": "{business} nie obciąża już kont PayPal w ramach płatności automatycznej, więc metoda {method} nie będzie obciążana.",
+    "currency": "Metoda {method} nie pozwala płacić faktur w {currency}, a w tej walucie firma {business} wystawia teraz Państwu faktury, więc płatność automatyczna nie będzie jej obciążać."
+  },
+  "left_to_pay": {
+    "one": "Do tego czasu ta faktura czeka na Państwa płatność:",
+    "several": "Do tego czasu te faktury czekają na Państwa płatność:"
+  },
+  "quote": {
+    "message": "{greeting}\n\nPrzesyłamy naszą ofertę {number}.",
+    "message_titled": "{greeting}\n\nPrzesyłamy naszą ofertę {number}: {title}."
+  },
+  "why": {
+    "invoice": "Wiadomość wysłana, ponieważ firma {business} przesłała fakturę klientowi {customer}.",
+    "billing_contact": "Otrzymują Państwo tę wiadomość jako osoba do kontaktu w sprawach rozliczeń klienta {customer}.",
+    "credit_note": "Otrzymują Państwo tę wiadomość jako osoba do kontaktu w sprawach rozliczeń klienta {customer}, któremu firma {business} wystawiła notę kredytową ({host}).",
+    "statement": "Wiadomość wysłana, ponieważ firma {business} przesłała zestawienie konta klientowi {customer}.",
+    "bank": "Otrzymują Państwo tę wiadomość jako osoba do kontaktu w sprawach rozliczeń klienta {customer}, dla którego w serwisie {host} rozpoczęto płatność bankową.",
+    "autopay_code": "Otrzymują Państwo tę wiadomość jako właściciel konta klienta {customer} w firmie {business} ({host}), ponieważ w celu włączenia płatności automatycznej odczytano kod pomocy pracownikowi ({staff}).",
+    "autopay_portal": "Otrzymują Państwo tę wiadomość jako właściciel konta klienta {customer} w firmie {business} ({host}), ponieważ w portalu zmieniono ustawienia płatności automatycznej.",
+    "support_code": "Wiadomość wysłana, ponieważ pracownicy firmy {business} poprosili o kod pomocy dla tego konta ({host}).",
+    "autopay_link": "Wiadomość wysłana, ponieważ {by} z firmy {business} przesyła Państwu link do włączenia płatności automatycznej.",
+    "card_expiring": "Otrzymują Państwo tę wiadomość jako właściciel konta klienta {customer} w firmie {business} ({host}), a ta karta jest zapisana na Państwa koncie rozliczeniowym.",
+    "autopay": "Otrzymują Państwo tę wiadomość jako właściciel konta klienta {customer} w firmie {business} ({host}), a płatność automatyczna opłaca faktury z subskrypcji tego klienta.",
+    "account_owner": "Otrzymują Państwo tę wiadomość jako właściciel konta klienta {customer} w firmie {business} ({host}).",
+    "autopay_removed": "Otrzymują Państwo tę wiadomość jako właściciel konta klienta {customer} w firmie {business} ({host}), a płatność automatyczna opłacała z tego konta PayPal faktury z subskrypcji tego klienta.",
+    "autopay_paused": "Otrzymują Państwo tę wiadomość jako właściciel konta klienta {customer} w firmie {business} ({host}), a płatność automatyczna opłacała faktury z subskrypcji tego klienta.",
+    "subscription": "Otrzymują Państwo tę wiadomość jako osoba do kontaktu w sprawach rozliczeń klienta {customer}, który ma subskrypcję w firmie {business} ({host}).",
+    "subscription_ended": "Otrzymują Państwo tę wiadomość jako osoba do kontaktu w sprawach rozliczeń klienta {customer}, którego subskrypcja w firmie {business} ({host}) się zakończyła.",
+    "subscription_cancelled": "Otrzymują Państwo tę wiadomość jako osoba do kontaktu w sprawach rozliczeń klienta {customer}, którego subskrypcja w firmie {business} ({host}) została anulowana.",
+    "quote": "Wiadomość wysłana, ponieważ firma {business} przesłała ofertę klientowi {customer}.",
+    "quote_approved": "Wiadomość wysłana, ponieważ zatwierdzono ofertę firmy {business} dla klienta {customer} ({host}).",
+    "signin_sent": "Wiadomość wysłana, ponieważ {by} z firmy {business} przesyła Państwu link do logowania.",
+    "signin_asked": "Wiadomość wysłana, ponieważ w serwisie {host} poproszono o link do logowania.",
+    "invite_added": "Wiadomość wysłana, ponieważ {by} dodaje Państwa do konta rozliczeniowego klienta {customer} w firmie {business} ({host}).",
+    "invite_by": "Wiadomość wysłana, ponieważ {by} z firmy {business} zaprasza Państwa do portalu rozliczeniowego tej firmy ({host}).",
+    "invite": "Wiadomość wysłana, ponieważ firma {business} zaprasza Państwa do swojego portalu rozliczeniowego ({host}).",
+    "password_reset": "Wiadomość wysłana, ponieważ w serwisie {host} poproszono o nowe hasło.",
+    "subscription_cancelled_staff": "Wiadomość wysłana, ponieważ firma {business} ({host}) informuje pracowników, gdy klient anuluje subskrypcję; adresata określają Ustawienia › Portal klienta.",
+    "subscription_cancelled_at": "Wysłano na adres {address}, który w sekcji Ustawienia › Portal klienta jest wskazany dla anulowanych subskrypcji.",
+    "subscription_change": "Otrzymujesz tę wiadomość, ponieważ masz rolę Administrator lub Rozliczenia w firmie {business} ({host}), a pracownicy dostają informację, gdy klient prosi o zmianę w subskrypcji.",
+    "autopay_stopped": "Otrzymujesz tę wiadomość, ponieważ masz rolę Administrator lub Rozliczenia w firmie {business} ({host}), a w sekcji Ustawienia › Płatności automatyczne i ponowienia włączone są e-maile do pracowników o zatrzymaniu płatności automatycznej. Wyłączysz to dla siebie w BillCycle: Twój profil, sekcja „E-maile do Ciebie”.",
+    "quote_decided": "Otrzymujesz tę wiadomość, ponieważ masz rolę Administrator lub Rozliczenia w firmie {business} ({host}), a pracownicy dostają informację, gdy klient zatwierdza lub odrzuca ofertę. Wyłączysz to w BillCycle: Twój profil, sekcja „E-maile do Ciebie”.",
+    "project_budget": "Otrzymujesz tę wiadomość, ponieważ prowadzisz projekt {project} w firmie {business} ({host}), a osoba prowadząca projekt dostaje informację, gdy godziny przekroczą 80% jego budżetu.",
+    "test": "Wiadomość wysłana, ponieważ w serwisie {host} poproszono o test."
+  },
+  "per": {
+    "amount": "{amount} {per}",
+    "days": "co {n} dni | dziennie | co {n} dni | co {n} dni",
+    "weeks": "co {n} tygodni | tygodniowo | co {n} tygodnie | co {n} tygodni",
+    "months": "co {n} miesięcy | miesięcznie | co {n} miesiące | co {n} miesięcy",
+    "years": "co {n} lat | rocznie | co {n} lata | co {n} lat"
+  },
+  "change": {
+    "add": "Dodanie stanowisk lub usług",
+    "remove": "Usunięcie stanowisk lub usług",
+    "pause": "Wstrzymanie na jakiś czas",
+    "other": "Coś innego"
+  }
+}
