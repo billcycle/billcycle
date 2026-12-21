@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Pagamento devolvido.</h1>
+<p style="margin:0 0 16px 0;">{{#contact.first_name}}Olá, {{contact.first_name}},{{/contact.first_name}}{{^contact.first_name}}Olá,{{/contact.first_name}}</p>
+<p style="margin:0 0 16px 0;">Seu banco devolveu o pagamento {{#payment.several}}das faturas{{/payment.several}}{{^payment.several}}da fatura{{/payment.several}} {{payment.numbers}}, por isso {{#payment.several}}as faturas não foram pagas{{/payment.several}}{{^payment.several}}a fatura não foi paga{{/payment.several}} e {{#payment.several}}voltaram{{/payment.several}}{{^payment.several}}voltou{{/payment.several}} a ficar em aberto.</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{payment.amount}}</div>
+{{#invoice.pay_url}}{{#invoice.payable}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.pay_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Ver e pagar fatura</a></td></tr></table>{{/invoice.payable}}{{^invoice.payable}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.pay_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Ver fatura</a></td></tr></table>{{/invoice.payable}}{{/invoice.pay_url}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Pagamento</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.number}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Iniciado em</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.started}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">De</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.method}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">{{#payment.several}}Faturas{{/payment.several}}{{^payment.several}}Fatura{{/payment.several}}</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.invoice}}</td></tr>{{#payment.reason}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Motivo</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{payment.reason}}</td></tr>{{/payment.reason}}</table>
+<p style="margin:16px 0 16px 0;">Se você acha que o banco não deveria ter devolvido o pagamento, fale primeiro com o banco. Se tiver alguma dúvida para nós, responda a este e-mail.</p>
+<p style="margin:0;">Obrigado,<br>{{business.name}}</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}} <a href="{{email.settings_url}}" style="color:#596074;text-decoration:underline;">Configurações de e-mail</a>
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>
