@@ -1053,7 +1053,8 @@ Before the first invoice goes out:
    customers' replies go; and **the time zone**, which decides the date an
    invoice is dated, when a due date ends, and when the morning's runs
    and reminders go ([Time zones](#time-zones)). Then the currency, one
-   for everyone or one each customer chooses, and the language.
+   for everyone or one each customer chooses; the language new customers
+   are written to in; and the languages customers can choose from.
 2. **Settings › Invoices & quotes.** How invoices, quotes, credit notes
    and payments are numbered (`INV-{year}-{number}`, four digits, starting
    again each year, unless changed), and the next invoice number, which

@@ -199,7 +199,7 @@ and left out, it is none.
 | `address` | object | no | where they are, below |
 | `terms_days` | int | yes | how many days they have to pay, from 0 (due on receipt) to 365 |
 | `currency` | text 3 | yes | what they are billed in, by its ISO code: the currency Settings › General bills every customer in, or, where customers choose theirs, one of those it offers. The import never changes those settings |
-| `language` | text 16 | no | what they are written to in. BillCycle writes in English, `en`, and a customer in any other language comes across in English, which the dry run says |
+| `language` | text 16 | no | what they are written to in, by its tag: `en`, `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt-BR`, `ko`, `ja` or `zh-CN`. A customer without one, or in a language BillCycle has no words in, which the dry run says, gets the language for new customers, set under Settings › General |
 | `since` | day | no | the day they became a customer; the day of the import if left out |
 | `tax_exempt` | bool | no | they pay no tax on documents made from now on. The documents in the file keep the taxes they hold |
 | `exemption_number` | text 64 | no | an exempt customer's certificate number |
