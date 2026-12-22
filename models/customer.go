@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/billcycle/billcycle/utils"
 )
 
 // MaxSendTo is the most addresses a customer's invoices, or one invoice, go
@@ -174,6 +176,10 @@ const (
 // TableName is the customers table.
 func (Customer) TableName() string { return "customers" }
 
+// Locale is the language they are written to in, with the country they are
+// in: how an email or a page writes their amounts and days.
+func (c *Customer) Locale() utils.Locale { return utils.LocaleOf(c.Language, c.Country) }
+
 // AutopayCharges reports whether the customer's autopay may charge their
 // subscriptions' invoices: it is on, or paused waiting for another method,
 // which charges again once they choose one. Only then may a subscription of
@@ -259,15 +265,7 @@ func latest(a, b *time.Time) *time.Time {
 
 // Place is where the customer is, in a few words, as a list of customers
 // shows it under the contact: "Portland, ME", or as much of it as is known.
-func (c *Customer) Place() string {
-	var parts []string
-	for _, p := range []string{c.City, c.Region} {
-		if p != "" {
-			parts = append(parts, p)
-		}
-	}
-	return strings.Join(parts, ", ")
-}
+func (c *Customer) Place() string { return utils.Town(c.City, c.Region, c.Country) }
 
 // Sent is the customer as a document to them prints them, today: what an
 // invoice keeps of them when it is sent (SentAs), and what a statement or a

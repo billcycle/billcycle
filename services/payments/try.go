@@ -166,7 +166,7 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 
 // waySaid is how a refusal says an invoice is not paid by method, a way to pay
 // online.
-func waySaid(method string) string {
+func waySaid(method string) apierr.Phrase {
 	switch method {
 	case models.MethodBankAccount:
 		return "from a bank account"
@@ -214,11 +214,11 @@ func partOf(amount, owed, least int64, parts bool, currency string) (int64, erro
 	case amount < 0:
 		return 0, invalid("amount", "Type the amount you're paying.")
 	case amount > owed:
-		return 0, invalid("amount", "That is more than the %s owed.", utils.Money(owed, currency))
+		return 0, invalid("amount", "That is more than the %s owed.", utils.Amount(owed, currency))
 	case !parts:
-		return 0, invalid("amount", "Pay all of the %s owed.", utils.Money(owed, currency))
+		return 0, invalid("amount", "Pay all of the %s owed.", utils.Amount(owed, currency))
 	case amount < least:
-		return 0, invalid("amount", "Pay at least %s.", utils.Money(least, currency))
+		return 0, invalid("amount", "Pay at least %s.", utils.Amount(least, currency))
 	}
 	return amount, nil
 }

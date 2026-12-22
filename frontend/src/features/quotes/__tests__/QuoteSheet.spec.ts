@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { harbor } from "@/features/customers/__tests__/customers";
 import { choices } from "@/features/invoices/__tests__/invoices";
 import QuoteSheet from "@/features/quotes/components/QuoteSheet.vue";
 import type { SheetQuote, SheetQuoteLine } from "@/features/quotes/sheet";
+import { i18n } from "@/i18n";
 import { firstStart, useBusinessStore, type Portal } from "@/stores/business";
+import { money } from "@/utils/money";
 
 const line = (more: Partial<SheetQuoteLine>): SheetQuoteLine => ({
   kind: "item",
@@ -67,7 +69,7 @@ const quote: SheetQuote = {
 
 function sheet(more: Partial<SheetQuote> = {}, showRates = false) {
   return mount(QuoteSheet, {
-    props: { quote: { ...quote, ...more }, business: choices.business, customer: harbor, showRates },
+    props: { quote: { ...quote, ...more }, business: choices.business, customer: harbor, language: "en", showRates },
   });
 }
 const texts = (w: ReturnType<typeof sheet>, selector: string): string[] => w.findAll(selector).map((e) => e.text());
@@ -75,6 +77,26 @@ const cells = (w: ReturnType<typeof sheet>): string[][] =>
   w.findAll(".bc-lines tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()));
 
 describe("a quote as the customer reads it", () => {
+  it("is in the language it was written in, whatever language the page is in, as its PDF is", async () => {
+    const w = mount(QuoteSheet, {
+      props: {
+        quote: { ...quote, status: "approved", decision: { by: "Dana", given_on: "2026-12-14" } },
+        business: choices.business,
+        customer: { ...harbor, country: "JP" },
+        language: "ja",
+        showRates: true,
+        billed: { monthly: "2027-01-01", once: "2026-12-20", first: true },
+      },
+    });
+    await vi.waitFor(() => expect(w.get("article").attributes("lang")).toBe("ja-JP"));
+    const ja = (key: string, named = {}) => i18n.global.t(key, named, { locale: "ja" });
+    const all = w.text();
+    expect(all).toContain(ja("quotes.sheet.monthlyFrom", { date: "2027年1月1日" }));
+    expect(all).toContain(ja("quotes.sheet.approvedBy", { by: "Dana", day: "2026年12月14日" }));
+    expect(all).toContain(money(quote.total, quote.currency, "ja-JP"));
+    expect(w.get(".bc-sheet-facts dt").text()).toBe(ja("quotes.sheet.number"));
+  });
+
   it("says who it is from, with its number, its day and the last day it is valid", () => {
     const w = sheet();
     expect(w.get("article").attributes("aria-label")).toBe("Quote QUO-2026-0093");
@@ -142,6 +164,7 @@ describe("a quote as the customer reads it", () => {
           quote: { ...quote, status: "approved", one_time_as, lines: [network, care] },
           business: choices.business,
           customer: harbor,
+          language: "en",
           showRates: false,
           billed: { monthly: "2027-01-01", once, first },
         },
@@ -168,6 +191,7 @@ describe("a quote as the customer reads it", () => {
         quote: { ...quote, status: "approved", lines: [care] },
         business: choices.business,
         customer: harbor,
+        language: "en",
         showRates: false,
         billed: { monthly: "", once: "", first: true },
       },
@@ -229,6 +253,7 @@ describe("a quote as the customer reads it", () => {
         quote: { ...quote, status: "approved", note: "", lines: [{ ...tenOff, discount_percent: 0, amount: -5000 }] },
         business: { ...choices.business, legal_name: "", tax_number: "", email: "", phone: "", address: "" },
         customer: { ...harbor, contact: "", email: "" },
+        language: "en",
         showRates: false,
       },
     });
@@ -241,7 +266,7 @@ describe("a quote as the customer reads it", () => {
 
   it("starts its foot with the quote before the business has a name", () => {
     const w = mount(QuoteSheet, {
-      props: { quote, business: { ...choices.business, name: "" }, customer: harbor, showRates: false },
+      props: { quote, business: { ...choices.business, name: "" }, customer: harbor, language: "en", showRates: false },
     });
     expect(w.get(".bc-sheet-foot").text()).toBe("Quote QUO-2026-0093 · Page 1 of 1");
   });
@@ -257,6 +282,7 @@ describe("a quote as the customer reads it", () => {
         quote: { ...quote, status: "expired", valid_until: "2026-12-03" },
         business: { ...choices.business, email: "", phone: "" },
         customer: harbor,
+        language: "en",
         showRates: false,
       },
     });
@@ -274,6 +300,7 @@ describe("a quote as the customer reads it", () => {
         quote: { ...quote, status: "approved", decision: yes },
         business: { ...choices.business, email: "", phone: "" },
         customer: harbor,
+        language: "en",
         showRates: false,
       },
     });
@@ -332,7 +359,13 @@ describe("a quote as the customer reads it", () => {
         can_pay: false,
       };
       const pending = { ...quote, status: "pending", one_time_as: "later" } as const;
-      const props = { quote: pending, business: { ...choices.business, email }, customer: harbor, showRates: false };
+      const props = {
+        quote: pending,
+        business: { ...choices.business, email },
+        customer: harbor,
+        language: "en",
+        showRates: false,
+      };
       return texts(mount(QuoteSheet, { props }), ".bc-sheet-notes > div")[0];
     };
     expect(noted({ approve: false })).toBe(
@@ -367,6 +400,7 @@ describe("a quote as the customer reads it", () => {
           quote: { ...quote, ...more },
           business: choices.business,
           customer: harbor,
+          language: "en",
           showRates: false,
           unstamped,
         },
@@ -385,7 +419,7 @@ describe("a quote as the customer reads it", () => {
 describe("the logo a quote heads with", () => {
   const drawn = (logo: string) =>
     mount(QuoteSheet, {
-      props: { quote, business: { ...choices.business, logo }, customer: harbor, showRates: false },
+      props: { quote, business: { ...choices.business, logo }, customer: harbor, language: "en", showRates: false },
     });
 
   it("is BillCycle's while it was sent with none", () => {

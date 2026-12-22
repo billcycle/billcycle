@@ -30,6 +30,7 @@ import { owedMonth, useSubscriptionWords } from "@/features/subscriptions/compos
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, longDay, shortDay } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { sentences } from "@/utils/lists";
 
 // Subscriptions: every subscription, the next to run first, a page at a time. All is every one; Active, those that run;
 // Scheduled, those whose first run is still to come; Paused and Ended, those that do not run for now, or for good. A
@@ -223,9 +224,7 @@ const failingNotice = computed(() => {
       issued: calendarDay(s.issued_on),
       times: tries.times(s.tries),
     }),
-    rest: [reason, tries.comesNext(s.next, s.then, a.contact || s.customer, a.asked, tries.failed(a))]
-      .filter(Boolean)
-      .join(" "),
+    rest: sentences([reason, tries.comesNext(s.next, s.then, a.contact || s.customer, a.asked, tries.failed(a))]),
     to: of
       ? { name: "admin-subscription", params: { id: String(of.id) } }
       : { name: "admin-invoice", params: { number: s.invoice } },

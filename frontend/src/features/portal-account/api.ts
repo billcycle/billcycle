@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Company details in the portal (api/v1/portal/account): the signed-in customer's company, its card saved, the addresses
-// their invoices go to, and the currency they are billed in. Each call answers with the company as it then stands.
+// their invoices go to, and the language and currency they are written to and billed in. Each call answers with the
+// company as it then stands.
 
 import { call } from "@/api/http";
 import type { FieldShape, FieldValue, FieldValues } from "@/utils/customFields";
 
 // Account is the customer's company (accountResponse): the Company card, with the country staff set, which the card
 // does not change; the contact invoices name under the company; the addresses invoices go to; and what they are written
-// to and billed in. currencies are those offered, the business's one or those customers choose from (choose), and
-// billed is whether they have been sent an invoice, after which the currency stays. fields are the business's own fields
-// on customers that the portal shows them, and whose the people at the addresses invoices go to.
+// to and billed in. languages are those the business offers, theirs among them even when it offers it no longer.
+// currencies are those offered, the business's one or those customers choose from (choose), and billed is whether they
+// have been sent an invoice, after which the currency stays. fields are the business's own fields on customers that the
+// portal shows them, and whose the people at the addresses invoices go to.
 export interface Account {
   name: string;
   address_line1: string;
@@ -24,6 +26,7 @@ export interface Account {
   email: string;
   send_to: string[];
   language: string;
+  languages: string[];
   currency: string;
   currencies: string[];
   choose: boolean;
@@ -77,6 +80,10 @@ export function addAddress(email: string): Promise<Account> {
 
 export function removeAddress(email: string): Promise<Account> {
   return call<Account>("DELETE", `/portal/account/addresses/${encodeURIComponent(email)}`);
+}
+
+export function chooseLanguage(language: string): Promise<Account> {
+  return call<Account>("PUT", "/portal/account/language", { language });
 }
 
 export function chooseCurrency(currency: string): Promise<Account> {

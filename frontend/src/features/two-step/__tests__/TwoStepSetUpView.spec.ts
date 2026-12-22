@@ -157,10 +157,12 @@ describe("setting two-step sign-in up at sign-in", () => {
     const { wrapper, router } = await open();
     let done: (r: Response) => void = () => {};
     fetchMock.mockReturnValueOnce(new Promise<Response>((resolve) => (done = resolve)));
-    await wrapper.get(".bc-work-code").setValue("482913");
+    // Typed in the wide digits a Japanese keyboard gives.
+    await wrapper.get(".bc-work-code").setValue("４８２９１３");
     await wrapper.get("form").trigger("submit");
     await wrapper.get("form").trigger("submit");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sent(1)).toEqual(["/api/v1/admin/two-step", "PUT", { set_up: "sealed-set-up", code: "482913" }]);
     done(json({ staff: { ...sam, two_step: two({ set_up: true, backup_codes_left: 10, needs: "" }) } }));
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-home");

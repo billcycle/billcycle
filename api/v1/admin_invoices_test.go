@@ -208,7 +208,7 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 		choices.Business.DateFormat != "month_day_year" || choices.Currency != "USD" ||
 		len(choices.Customers) != 1 || choices.Customers[0] != (namedBody{"kestrel-law", "Kestrel Law"}) ||
 		choices.Paying != nil || choices.BankCurrency != "USD" ||
-		!slices.Equal(choices.PayPalRefuses, []string{"HUF", "TWD", "BRL", "MYR", "CNY"}) {
+		!slices.Equal(choices.PayPalRefuses, []string{"HUF", "TWD", "KRW", "BRL", "MYR", "CNY"}) {
 		t.Fatalf("choices: %s", rec.Body)
 	}
 

@@ -11,6 +11,7 @@ import { usePageToasts } from "@/composables/usePageToasts";
 import type { Customer } from "@/features/customers/api";
 import { type StaffAutopay, turnOffAutopay } from "@/features/payments/api";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
+import { sentences } from "@/utils/lists";
 
 // Turning a customer's autopay off, which staff do with the customer or on their word, asked first in a window, as
 // nothing undoes it but the customer: what it does (each invoice emailed to pay from then on, nobody emailed that it
@@ -34,7 +35,10 @@ const turning = useAction(async () => handOn(await turnOffAutopay(props.customer
 const body = computed(() => {
   const m = props.autopay.method;
   const first = m ? t("customers.autopay.offBody", { method: words.method(m) }) : t("customers.autopay.offBodyWaiting");
-  return `${first} ${t("customers.autopay.offAgain", { who: words.who(props.customer.contact, props.customer.name) })}`;
+  return sentences([
+    first,
+    t("customers.autopay.offAgain", { who: words.who(props.customer.contact, props.customer.name) }),
+  ]);
 });
 
 // Each time it opens, it starts afresh.

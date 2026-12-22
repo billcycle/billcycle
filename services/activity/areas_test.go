@@ -18,7 +18,6 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -64,13 +63,9 @@ func TestAboutRecords(t *testing.T) {
 // name (activity.entries.staff.signed_in), rather than being said as "did"
 // and its name.
 func TestEveryActionHasWords(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "content", "locales", "en.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	words := testsupport.WordKeys(src)
+	words := testsupport.InterfaceWords(t)
 	for action, where := range recorded(t) {
-		if !words["activity.entries."+action] {
+		if _, ok := words["activity.entries."+action]; !ok {
 			t.Errorf("%s (%s) has no words: give it activity.entries.%s in the interface's words", action, where, action)
 		}
 	}

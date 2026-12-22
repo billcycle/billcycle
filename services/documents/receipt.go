@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // A receipt is the proof of a payment, as the drawing's doc-receipt prints
@@ -103,18 +104,15 @@ func (s *Service) Receipt(r Receipt, opt Options) (*File, error) {
 
 // receiptLayout is the sheet r is laid out as, and the paper it goes on.
 func (s *Service) receiptLayout(r Receipt, opt Options) (*receiptSheet, paper) {
-	lang := r.Language
-	w, ok := s.words[lang]
-	if !ok {
-		lang, w = fallback, s.words[fallback]
-	}
+	w := s.wordsIn(utils.LocaleOf(r.Language, r.Customer.Country))
+	lang := w.locale.Language()
 	pp, ok := papers[opt.Paper]
 	if !ok {
 		pp = papers[PaperLetter]
 	}
 	return &receiptSheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: r.Business, currency: r.Payment.Currency, opt: opt, stamps: s.stamps,
+			tf: s.faces.in(lang), w: w, lang: lang, business: r.Business, currency: r.Payment.Currency, opt: opt, stamps: s.stamps,
 			width: pp.w - 2*marginX,
 		},
 		r: r, num: r.Payment.Receipt(),
@@ -178,7 +176,7 @@ func (s *receiptSheet) parties() block {
 	body, bold := s.text(400, sizeText, inkText), s.text(700, sizeText, inkText)
 	c, p := s.r.Customer, s.r.Payment
 	who := column{line(c.Name, bold)}
-	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
+	for _, l := range nonEmpty(c.Contact, utils.Town(c.City, c.Region, c.Country), c.Email) {
 		who = append(who, line(l, body))
 	}
 	with := column{line(s.how(), bold)}
@@ -213,7 +211,7 @@ func (s *receiptSheet) parties() block {
 		with = append(with, line(s.w.t("receipt.received", "date", s.day(p.ReceivedOn)), body))
 	}
 	boxes := []box{s.labelled(s.w.t("receipt.from"), who), s.labelled(s.w.t("receipt.with"), with)}
-	if st, ok := s.stamp(models.InvoicePaid); ok {
+	if st, ok := s.stampSaying(models.InvoicePaid, "receipt.stamp"); ok {
 		boxes = append(boxes, stampBox(st))
 	}
 	return s.partyRow(boxes)
@@ -367,17 +365,17 @@ func (s *receiptSheet) notes() block {
 // would.
 func (s *receiptSheet) paid() note {
 	p := s.r.Payment
-	on, head := longDay(p.ReceivedOn), s.w.t("receipt.paymentNote")
+	on, head := s.longDay(p.ReceivedOn), s.w.t("receipt.paymentNote")
 	switch {
 	case p.Autopay && s.bank():
 		said := []string{s.w.t("receipt.autopayTaken", "date", on)}
 		if p.ClearedOn != "" {
-			said[0] = s.w.t("receipt.autopayCleared", "date", on, "cleared", longDay(p.ClearedOn))
+			said[0] = s.w.t("receipt.autopayCleared", "date", on, "cleared", s.longDay(p.ClearedOn))
 		}
 		if !s.r.FeesOff {
 			said = append(said, s.w.t("receipt.bankNoFee"))
 		}
-		return note{s.w.t("receipt.autopayNote"), strings.Join(said, " ")}
+		return note{s.w.t("receipt.autopayNote"), utils.Sentences(said...)}
 	case p.Autopay:
 		said := []string{s.w.t("receipt.autopayCharged", "date", on)}
 		if s.r.Site != "" {
@@ -387,7 +385,7 @@ func (s *receiptSheet) paid() note {
 			}
 			said = append(said, s.w.t(change, "site", s.r.Site))
 		}
-		return note{s.w.t("receipt.autopayNote"), strings.Join(said, " ")}
+		return note{s.w.t("receipt.autopayNote"), utils.Sentences(said...)}
 	case s.paypal() && p.PayerEmail != "":
 		return note{head, s.w.t("receipt.paidFromAccount", "date", on, "payer", p.PayerEmail)}
 	case p.Provider != "" && !s.paypal():
@@ -397,7 +395,7 @@ func (s *receiptSheet) paid() note {
 		if s.r.FeesOff {
 			cleared = "receipt.clearedFromPlain"
 		}
-		return note{head, s.w.t(cleared, "date", on, "how", s.how(), "cleared", longDay(p.ClearedOn))}
+		return note{head, s.w.t(cleared, "date", on, "how", s.how(), "cleared", s.longDay(p.ClearedOn))}
 	}
 	return note{head, s.w.t("receipt.paidBy."+p.Method, "date", on, "how", s.how())}
 }
@@ -409,7 +407,7 @@ func (s *receiptSheet) paid() note {
 func (s *receiptSheet) providerReference() string {
 	p := s.r.Payment
 	key := "receipt.provider." + p.Provider
-	if _, ok := s.w[key]; !ok {
+	if _, ok := s.w.said[key]; !ok {
 		key = "receipt.provider.other"
 	}
 	id := p.ProviderPayment

@@ -296,7 +296,7 @@ func sayImport(w io.Writer, name string, dry bool, run *imports.DirectRun) {
 	if dry {
 		printf(w, "Ready, and nothing written yet. %s\n", totalsMatch(run.Result.Open))
 	} else {
-		printf(w, "Imported in %s: %s. %s\n", imports.Spoken(run.Took), brought(run.Result.Brought),
+		printf(w, "Imported in %s: %s. %s\n", utils.Taking(run.Took), brought(run.Result.Brought),
 			totalsMatch(run.Result.Open))
 	}
 	if len(run.Result.Warnings) > 0 {
@@ -422,14 +422,11 @@ func worthKnowing(x *imports.Warning) []string {
 	switch x.Code {
 	case imports.WarnOptOuts:
 		return []string{"Reminder opt-outs, per customer, per person and per invoice, come across as they are."}
-	case imports.WarnEnglish:
-		if x.Count == 1 {
-			return []string{"Each customer's language comes across: the one there is is in English."}
-		}
-		return []string{fmt.Sprintf("Each customer's language comes across: all %s are in English.", utils.Whole(x.Count))}
-	case imports.WarnNotEnglish:
-		return []string{fmt.Sprintf("%s not English, which BillCycle does not write yet: they come across in English.",
-			counted(x.Count, "customer's language is", "customers' language is"))}
+	case imports.WarnLanguages:
+		return []string{counted(x.Count, "customer's language comes", "customers' languages come") + " across."}
+	case imports.WarnOtherLanguage:
+		return []string{fmt.Sprintf("%s not one BillCycle writes in: new customers are written to in the language "+
+			"Settings › General sets.", counted(x.Count, "customer's language is", "customers' language is"))}
 	case imports.WarnPersonNames:
 		return each(func(e map[string]string) string {
 			return fmt.Sprintf("%s is %s under one customer and %s under another, and comes across as %s.",

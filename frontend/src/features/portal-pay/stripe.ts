@@ -50,11 +50,12 @@ export interface ElementsOptions {
 }
 
 // FontSource is a typeface the field may draw in, as a file for Stripe's frames to load: a CSS src naming its address
-// in full, since the frames are Stripe's and read an address as theirs, and the weight it is.
+// in full, since the frames are Stripe's and read an address as theirs, the weight it is, and the characters it has.
 export interface FontSource {
   family: string;
   src: string;
   weight: string;
+  unicodeRange?: string;
 }
 
 // PaymentElementOptions are the field's own: how it lays out the ways to pay it offers, and the wallets it offers

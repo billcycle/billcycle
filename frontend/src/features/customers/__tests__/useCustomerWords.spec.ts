@@ -27,7 +27,7 @@ describe("a customer's facts in words", () => {
   it("say where they are, and their address as it prints", () => {
     const w = words();
     expect(w.place(harbor)).toBe("Portland, ME");
-    expect(w.place({ city: "", region: "ME" })).toBe("ME");
+    expect(w.place({ city: "", region: "ME", country: "US" })).toBe("ME");
     expect(w.place(juniper)).toBe("");
     expect(w.addressLines(harbor)).toEqual(["88 Commercial Street", "Suite 2", "Portland, ME 04101", "United States"]);
     expect(w.addressLines({ ...juniper, postcode: "SW1A 1AA", country: "GB" })).toEqual(["SW1A 1AA", "United Kingdom"]);
@@ -48,6 +48,7 @@ describe("a customer's facts in words", () => {
     expect(w.currency("CAD")).toBe("Canadian dollar (CAD)");
     expect(w.currency("XTS")).toBe("XTS");
     expect(w.language("en")).toBe("English");
+    expect(w.language("zh-CN")).toBe("简体中文");
     expect(w.language("tlh")).toBe("tlh");
   });
 });

@@ -180,7 +180,7 @@ func TestOnlyAnOpenInvoiceIsReminded(t *testing.T) {
 	before := w.snapshot(t)
 
 	_, err := w.svc.Remind(t.Context(), sam, number)
-	if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || e.Message != number+" is void, so it is sent no reminder." {
+	if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || e.Message != number+" is not waiting to be paid, so it is sent no reminder." {
 		t.Fatalf("Remind of a void invoice = %v", err)
 	}
 	if _, err := w.svc.Remind(t.Context(), sam, "INV-2026-9999"); !coded(err, apierr.CodeNotFound) {

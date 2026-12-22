@@ -56,10 +56,12 @@ export const printed = (fields: SentField[]): SentField[] => fields.filter((f) =
 // staffOnly are the fields a document kept for staff alone, which its page lists beside the sheet.
 export const staffOnly = (fields: SentField[]): SentField[] => fields.filter((f) => !f.on_pdf && !f.in_portal);
 
-// fieldWords is what a field holds as a sheet prints it: a date as the sheet writes its own days (day), yes or no in
-// words, and several choices joined by commas.
-export function fieldWords(f: SentField, day: (d: string) => string): string {
-  return f.kind === "date" && typeof f.value === "string" && f.value !== "" ? day(f.value) : shownValue(f, f.value);
+// fieldWords is what a field holds as a sheet prints it in the document's language: a date as the sheet writes its own
+// days (day), and the rest as a page shows them in that language (shownValue).
+export function fieldWords(f: SentField, day: (d: string) => string, locale: string): string {
+  return f.kind === "date" && typeof f.value === "string" && f.value !== ""
+    ? day(f.value)
+    : shownValue(f, f.value, locale);
 }
 
 // draftFields is what a draft of kind on, holding values in the business's own fields, would keep of them were it sent

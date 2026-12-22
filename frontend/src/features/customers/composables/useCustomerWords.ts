@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
-import type { Customer, ListedSubscription, PortalUse } from "@/features/customers/api";
+import type { Speech } from "@/composables/useDocumentLanguage";
+import type { ListedSubscription, PortalUse } from "@/features/customers/api";
 import { standing } from "@/features/subscriptions/composables/useSubscriptionWords";
+import { languageName } from "@/i18n/languages";
+import { addressLines as writtenAddress, town, type Address } from "@/utils/addresses";
 import { calendarDay, shortDay } from "@/utils/dates";
 
 // useCustomerWords says a customer's facts as the pages write them: where they are, their address as invoices print it,
-// their terms, the names of their currency, language and country, how far their contact has come into the portal, and
-// how their subscription stands, in the interface's language.
-export function useCustomerWords() {
-  const { t, te, locale } = useI18n();
-
+// their terms, the names of their currency and country, their language by its own name, how far their contact has come
+// into the portal, and how their subscription stands, in the interface's language.
+export function useCustomerWords({ t, te, locale }: Speech = useI18n()) {
   // place is the town and state, as a list says where a customer is: "Portland, ME".
-  const place = (c: Pick<Customer, "city" | "region">): string => [c.city, c.region].filter(Boolean).join(", ");
+  const place = (c: Pick<Address, "city" | "region" | "country">): string => town(c);
 
   // country is a country's name, from its code; a code the browser has no name for is said as it is.
   const country = (code: string): string => {
@@ -26,14 +27,8 @@ export function useCustomerWords() {
     }
   };
 
-  // addressLines are the address as it prints, a line at a time: the street, its second line, the town with its state
-  // and code, then the country.
-  const addressLines = (
-    c: Pick<Customer, "address_line1" | "address_line2" | "city" | "region" | "postcode" | "country">,
-  ): string[] =>
-    [c.address_line1, c.address_line2, [place(c), c.postcode].filter(Boolean).join(" "), country(c.country)].filter(
-      Boolean,
-    );
+  // addressLines are the address as it prints, a line at a time: as its country writes one, then the country.
+  const addressLines = (c: Address): string[] => [...writtenAddress(c), country(c.country)].filter(Boolean);
 
   // terms are a customer's terms in a word: "Due on receipt", or "Net 30".
   const terms = (days: number): string => (days === 0 ? t("customers.dueOnReceipt") : t("customers.net", { n: days }));
@@ -43,8 +38,8 @@ export function useCustomerWords() {
   const currency = (code: string): string =>
     te(`currencies.${code}`) ? t("customers.currencyNamed", { name: t(`currencies.${code}`, 1), code }) : code;
 
-  // language is a language by its name in the interface's words, or its code when they have none.
-  const language = (code: string): string => (te(`languages.${code}`) ? t(`languages.${code}`) : code);
+  // language is a language by its own name, or its code when the interface does not know it.
+  const language = languageName;
 
   // portal is how far a customer's contact has come into the portal, as their page says it: "Last visit Dec 4",
   // "Invited Dec 1, not signed in yet" or "Never signed in".

@@ -132,8 +132,8 @@ func TestANewPriceChangesTheSubscriptionsThatBillIt(t *testing.T) {
 	}) {
 		t.Fatalf("emails %q", got)
 	}
-	if got := w.toldOf(t, 0); got["first"] != "Dana" || got["amount"] != "$997.50 a month" ||
-		got["before"] != "$950.00 a month" || got["next"] != "Jan 1, 2027" {
+	if got := w.toldOf(t, 0); got["first"] != "Dana" || billedAs(got, "amount") != "$997.50, 1 months" ||
+		billedAs(got, "before") != "$950.00, 1 months" || got["next"] != "Jan 1, 2027" {
 		t.Errorf("told Harbor & Pine %v", got)
 	}
 	if got := w.toldOf(t, 2); got["next"] != "Apr 1, 2027" {
@@ -184,7 +184,7 @@ func TestANewPriceChangesOneAutopayPaused(t *testing.T) {
 	if got := w.billed(t, id); got[0] != 99750 {
 		t.Errorf("it bills %v, want the new price", got)
 	}
-	if got := w.toldOf(t, 0); got["amount"] != "$997.50 a month" || got["next"] != "Jan 1, 2027" {
+	if got := w.toldOf(t, 0); billedAs(got, "amount") != "$997.50, 1 months" || got["next"] != "Jan 1, 2027" {
 		t.Errorf("told %v", got)
 	}
 	if got := w.mailed(t, 1); len(got) != 0 {

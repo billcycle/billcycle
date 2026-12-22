@@ -32,5 +32,5 @@ func (h *Handler) getImport(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newImportResponse(o))
+	response.OK(c, newImportResponse(response.Locale(c), o))
 }

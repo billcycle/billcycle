@@ -64,6 +64,16 @@ func TestGeneralIsTidied(t *testing.T) {
 			func(g General) bool { return g.Currency == "CAD" }},
 		{"words in capitals", func(g *General) { g.DateFormat, g.WeekStart, g.Language = "ISO", " Sunday", "EN" },
 			func(g General) bool { return g.DateFormat == "iso" && g.WeekStart == "sunday" && g.Language == "en" }},
+		{"a language that names its country", func(g *General) { g.Language = " PT-br " },
+			func(g General) bool { return g.Language == "pt-BR" }},
+		{"a language it has no words in, left for the check to refuse", func(g *General) { g.Language = " SV " },
+			func(g General) bool { return g.Language == "SV" }},
+		// The languages offered are kept in the order BillCycle lists them,
+		// each once, with a new customer's always among them.
+		{"languages offered", func(g *General) { g.Language, g.LanguagesOffered = "fr", "zh-cn, en,EN,,de" },
+			func(g General) bool { return g.LanguagesOffered == "en,de,fr,zh-CN" }},
+		{"no language offered", func(g *General) { g.LanguagesOffered = "" },
+			func(g General) bool { return g.LanguagesOffered == "en" }},
 		// What is offered is kept as given, each once, with the starting
 		// currency first while customers choose.
 		{"currencies offered", func(g *General) {
@@ -109,7 +119,9 @@ func TestGeneralIsChecked(t *testing.T) {
 		{"a week that starts on Wednesday", func(g *General) { g.WeekStart = "wednesday" }, "week_start"},
 		{"a currency BillCycle bills in", func(g *General) { g.Currency = "JPY" }, ""},
 		{"a currency it does not", func(g *General) { g.Currency = "XXX" }, "currency"},
-		{"a language it does not write in", func(g *General) { g.Language = "fr" }, "language"},
+		{"a language it writes in", func(g *General) { g.Language = "fr" }, ""},
+		{"a language it does not write in", func(g *General) { g.Language = "sv" }, "language"},
+		{"a language offered it does not write in", func(g *General) { g.LanguagesOffered = "en,sv" }, "languages_offered"},
 		{"customers choosing", func(g *General) { g.CustomersChoose, g.CurrenciesOffered = true, "USD,CAD" }, ""},
 		{"customers choosing from one", func(g *General) { g.CustomersChoose, g.CurrenciesOffered = true, "USD" },
 			"currencies_offered"},

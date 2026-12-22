@@ -548,7 +548,7 @@ describe("Settings › Invoices & quotes", () => {
     expect(row(w, "Deposit on a new quote").get<HTMLInputElement>("input").element.value).toBe("0");
     expect(row(w, "Deposit on a new quote").get(".input-group-text").text()).toBe("%");
     expect(source(w, "Deposit on a new quote")).toBe("Default: none");
-    await row(w, "Deposit on a new quote").get("input").setValue("25");
+    await row(w, "Deposit on a new quote").get("input").setValue("25 %");
     expect(source(w, "Deposit on a new quote")).toBe("Not saved yet · was none");
     await save(w);
     expect(sent(fetchMock, SAVE)).toEqual({ quote_deposit: 25 });

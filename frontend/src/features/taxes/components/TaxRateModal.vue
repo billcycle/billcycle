@@ -9,6 +9,7 @@ import { useHandOn } from "@/composables/useHandOn";
 import { useLateEmit } from "@/composables/useLateEmit";
 import { useWhyNot } from "@/composables/useWhyNot";
 import { addRate, editRate, removeRate, type Rate, type TaxPage } from "@/features/taxes/api";
+import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 
 // Add a rate, and Edit of one: its name, its rate, and whether it is the default, the rate every customer's taxable
 // lines take when tax is one rate everywhere. The first rate is the default, and the default stays it until another is
@@ -21,6 +22,7 @@ const emit = defineEmits<{ saved: [page: TaxPage, said: string, detail: string] 
 const { handOn, closed } = useHandOn(open, useLateEmit(emit));
 const whyNot = useWhyNot(open);
 const { t } = useI18n();
+const words = useTaxWords();
 const ids = { name: useId(), rate: useId(), byDefault: useId(), byDefaultHelp: useId() };
 const nameField = useTemplateRef<HTMLInputElement>("nameField");
 
@@ -41,7 +43,8 @@ watch(open, (now) => {
     return;
   }
   const r = props.rate;
-  Object.assign(form, { name: r?.name ?? "", rate: r?.rate ?? "", byDefault: r ? r.default : first.value });
+  const rate = words.rateTyped(r?.rate ?? "");
+  Object.assign(form, { name: r?.name ?? "", rate, byDefault: r ? r.default : first.value });
   Object.assign(error, { field: "", message: "" });
   removing.value = false;
 });
@@ -79,7 +82,7 @@ function save(): void {
     );
     return;
   }
-  const sent = { name: form.name.trim(), rate: form.rate.trim().replace(/%$/, "").trim(), default: form.byDefault };
+  const sent = { name: form.name.trim(), rate: words.rateRead(form.rate), default: form.byDefault };
   if (r) {
     void send(() => editRate(r.id, sent), t("taxes.rateSaved", { name: sent.name }));
     return;
@@ -129,7 +132,7 @@ function save(): void {
               class="form-control text-end"
               :class="{ 'is-invalid': fieldError('rate') }"
               inputmode="decimal"
-              placeholder="0.000"
+              :placeholder="words.rateTyped('0.000')"
               autocomplete="off"
               required
             />

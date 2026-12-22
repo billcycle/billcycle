@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{customer.name}} 고객이 구독을 취소했습니다</h1>
+<p style="margin:0 0 16px 0;">{{subscription.cancelled_by}}님이 {{subscription.when}}에 포털에서 {{subscription.name}} 구독을 취소했습니다. {{subscription.ends_full}}까지 유지된 뒤 종료되며, {{subscription.next_month}}분 청구서는 발행되지 않습니다.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">고객</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{customer.name}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">구독</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{subscription.name}}, {{subscription.amount}}</td></tr>{{#subscription.reason}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">거절 사유</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">“{{subscription.reason}}”</td></tr>{{/subscription.reason}}{{#subscription.ends}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">종료일</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{subscription.ends}}</td></tr>{{/subscription.ends}}{{#subscription.owed}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">미결제</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{subscription.owed_number}}, {{subscription.owed_amount}}, 기한 {{subscription.owed_due}}</td></tr>{{/subscription.owed}}</table>
+{{#subscription.admin_url}}<div style="margin:20px 0 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{subscription.admin_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">구독 열기</a></td></tr></table></div>{{/subscription.admin_url}}
+<p style="margin:16px 0 0 0;">따로 하실 일은 없습니다. {{subscription.ends_short}}까지는 고객이 포털에서 구독을 유지할 수 있으며, 고객이 요청하면 구독 페이지의 “계속 유지”로 되돌릴 수 있습니다.</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}}의 BillCycle · {{email.why}}
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

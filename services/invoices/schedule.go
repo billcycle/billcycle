@@ -106,7 +106,7 @@ func (s *Service) Schedule(ctx context.Context, by audit.Actor, id uint64, in Sc
 		}
 		if at.In(loc).Format(time.DateOnly) > inv.DueOn {
 			return invalid("at", "That is after the invoice is due, on %s: choose an earlier day, or give it longer to pay.",
-				utils.LongDay(inv.DueOn))
+				utils.OnLongDay(inv.DueOn))
 		}
 		c, err := billed(ctx, tx, inv.CustomerID)
 		if err != nil {

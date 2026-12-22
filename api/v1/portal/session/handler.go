@@ -129,7 +129,11 @@ type CustomerResponse struct {
 	// since Apr 2023".
 	Since    string `json:"since"`
 	Currency string `json:"currency"`
+	// Language is what the portal is in for them, as their documents and
+	// emails are, and Country where they are, "" where nobody said: its
+	// numbers and days are written as they are there.
 	Language string `json:"language"`
+	Country  string `json:"country"`
 }
 
 // viewingResponse is staff viewing the portal as one of the customer's
@@ -177,9 +181,11 @@ type signedInResponse struct {
 func (h *Handler) newSessionResponse(p *portal.Principal, a *portal.About) sessionResponse {
 	c := p.Customer
 	out := sessionResponse{
-		Person:   newPersonResponse(p.Person),
-		Customer: CustomerResponse{Slug: c.Slug, Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language},
-		Role:     p.Member.Role, Can: p.Capabilities(), Accounts: a.Accounts,
+		Person: newPersonResponse(p.Person),
+		Customer: CustomerResponse{
+			Slug: c.Slug, Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language, Country: c.Country,
+		},
+		Role: p.Member.Role, Can: p.Capabilities(), Accounts: a.Accounts,
 	}
 	if a.Contact != nil {
 		contact := newPersonResponse(*a.Contact)

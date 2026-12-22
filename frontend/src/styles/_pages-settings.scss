@@ -89,6 +89,26 @@
   max-width: 20rem;
 }
 
+// Short numbers, each with its words beside it, two to a line: half the line each, as drawn, while there is room for the
+// number, and a line of its own where a language's words, or a phone, leave too little.
+.bc-set-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  > .input-group {
+    flex: 0 1 calc(50% - 0.25rem);
+    flex-wrap: nowrap;
+    width: auto;
+  }
+  .form-control {
+    min-width: 2.75rem;
+  }
+  .form-control.bc-set-amount {
+    min-width: 4.75rem;
+  }
+}
+
 // Sending mail: the security and keep-trying selects, as wide as their longest choice; the seconds to wait; the
 // address a test goes to, which takes the room beside its button; the DKIM selector, room for a long one beside
 // Check again; and Your domain's lines, each dot level with the first line of its words, which a long one wraps past.

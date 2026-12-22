@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useTemplateRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useId, useTemplateRef } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
@@ -15,6 +15,7 @@ import { useRecent } from "@/composables/useRecent";
 import { useWhyNot } from "@/composables/useWhyNot";
 import {
   getEmailTemplate,
+  getEmailTemplates,
   getSamples,
   previewTemplate,
   resetTemplate,
@@ -24,6 +25,7 @@ import {
   type Preview,
   type Sample,
   type Template,
+  type Templates,
   type Variable,
 } from "@/features/email-templates/api";
 import { useTemplateWords } from "@/features/email-templates/composables/useTemplateWords";
@@ -32,6 +34,7 @@ import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { dayAndTime, shortDay } from "@/utils/dates";
+import { sentences } from "@/utils/lists";
 
 // A kind of email's template, in a language, as drawn: the subject and the whole HTML, typed in full, with the
 // variables it can write as buttons that put one where the cursor is; beside it a live preview, filled in from one of
@@ -45,8 +48,9 @@ import { dayAndTime, shortDay } from "@/utils/dates";
 // Somebody with no address of their own is told where to add one. Reset to BillCycle's takes the saved template away,
 // so that BillCycle's own goes out again; while BillCycle's own is what goes, there is nothing to reset.
 //
-// The language group lists the languages a customer can be offered, which today are English alone. Admins and Billing
-// change templates; the other roles that may see settings read them and preview them. The password reset's takes more,
+// Each language has a version of its own, opened by name from a row of buttons, or from a list once there are more
+// than five of them, and marked once staff have changed it. Another is opened only with nothing typed waiting to be
+// saved, which opening it would lose. Admins and Billing change templates; the other roles that may see settings read them and preview them. The password reset's takes more,
 // as its link lets whoever has it in to a staff account: an Admin alone changes it or tests it, and types their password
 // again first unless they lately have.
 const { t } = useI18n();
@@ -74,6 +78,10 @@ const html = ref("");
 const samples = ref<Sample[]>([]);
 const sample = ref(0);
 const settings = ref<Settings | null>(null);
+const listed = ref<Templates | null>(null);
+// The versions opened or saved here, and whether each was one staff changed, which says more than the list, read once,
+// after a save or a reset.
+const opened = reactive<Record<string, boolean>>({});
 
 // A save, a reset or a language that failed for any reason but the template's own is said above the bar.
 const failure = ref("");
@@ -99,6 +107,7 @@ const ids = { subject: useId(), html: useId(), subjectError: useId(), htmlError:
 function show(got: Template): void {
   template.value = got;
   language.value = got.language;
+  opened[got.language] = got.edited !== null;
   subject.value = got.subject;
   html.value = got.html;
   refused.value = null;
@@ -117,10 +126,15 @@ async function open(): Promise<void> {
 }
 onMounted(() => {
   void open();
-  // The settings say the days a reminder goes on, which languages there are, and how the side nav's sections stand.
-  // Without them the page still works, and says when the email goes as the list does.
+  // The settings say the days a reminder goes on, and how the side nav's sections stand; the list, which languages there
+  // are and which of them have been changed. Without them the page still works, says when the email goes as the list
+  // does, and offers the language open.
   getSettings().then(
     (got) => (settings.value = got),
+    () => undefined,
+  );
+  getEmailTemplates().then(
+    (got) => (listed.value = got),
     () => undefined,
   );
 });
@@ -131,10 +145,18 @@ async function choose(code: string): Promise<void> {
   }
   try {
     show(await getEmailTemplate(kind, code));
+    failure.value = "";
     void refresh();
   } catch (e) {
     failure.value = errorMessage(e);
   }
+}
+
+// pick opens the language chosen in the list, which is put back to the one open when the other cannot be.
+async function pick(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  await choose(select.value);
+  select.value = language.value;
 }
 
 // The preview: the answer that counts is the one to the last asked for, as the typing goes on.
@@ -257,13 +279,13 @@ const setBy = computed(() => {
   return null;
 });
 
-// The languages a customer can be offered, as General offers them, the one open first until they are read.
-const languages = computed(() => {
-  const offered = settings.value?.sections
-    .find((s) => s.name === "general")
-    ?.settings.find((s) => s.name === "language")?.choices;
-  return offered && offered.length > 0 ? offered : [language.value];
-});
+// The languages there are, the one open alone until they are read. Above five they are a list, which does not wrap over
+// lines as buttons would.
+const languages = computed(() => (listed.value?.languages.length ? listed.value.languages : [language.value]));
+const isEdited = (code: string): boolean =>
+  opened[code] ?? listed.value?.items.find((l) => l.kind === kind)?.edited.some((e) => e.language === code) ?? false;
+const versionName = (code: string): string =>
+  isEdited(code) ? t("emailTemplates.editedOption", { language: words.language(code) }) : words.language(code);
 
 // What the HTML must hold, as Save refuses it without: the kind's link, or its support code. Powered by, which every
 // customer's email must hold, is BillCycle's own block, and the refusal names it should it go.
@@ -288,14 +310,13 @@ const help = computed(() => {
 const languageHelp = computed(() => {
   const e = template.value?.edited;
   const which = words.language(language.value);
-  return [
+  return sentences([
     e
       ? t("emailTemplates.languageEdited", { language: which, who: e.by, when: shortDay(e.at) })
       : t("emailTemplates.languageOwn", { language: which }),
     languages.value.length > 1 ? t("emailTemplates.otherLanguages") : "",
-  ]
-    .filter((p) => p !== "")
-    .join(" ");
+    languages.value.length > 1 && changes.value > 0 ? t("emailTemplates.saveToSwitch") : "",
+  ]);
 });
 
 // The head's line ends with who saved the template that goes now, and when.
@@ -395,7 +416,19 @@ async function test(): Promise<void> {
         </template>
         <div class="bc-set-pad pt-4">
           <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-            <div class="btn-group btn-group-sm" role="group" :aria-label="t('emailTemplates.language')">
+            <select
+              v-if="languages.length > 5"
+              class="form-select form-select-sm w-auto"
+              :aria-label="t('emailTemplates.language')"
+              :value="language"
+              :disabled="changes > 0"
+              @change="pick"
+            >
+              <option v-for="code in languages" :key="code" :value="code" :lang="isEdited(code) ? undefined : code">
+                {{ versionName(code) }}
+              </option>
+            </select>
+            <div v-else class="btn-group btn-group-sm" role="group" :aria-label="t('emailTemplates.language')">
               <button
                 v-for="code in languages"
                 :key="code"
@@ -403,9 +436,10 @@ async function test(): Promise<void> {
                 class="btn btn-outline-secondary"
                 :class="{ active: code === language }"
                 :aria-pressed="code === language"
+                :disabled="changes > 0"
                 @click="choose(code)"
               >
-                {{ words.language(code) }}
+                {{ versionName(code) }}
               </button>
             </div>
           </div>

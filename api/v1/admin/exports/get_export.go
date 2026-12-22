@@ -30,5 +30,5 @@ func (h *Handler) getExport(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newExportResponse(e))
+	response.OK(c, newExportResponse(response.Locale(c), e))
 }

@@ -37,6 +37,10 @@ export interface Business {
   site: string;
   // The business's time zone, by its IANA name: UTC until it has chosen one.
   time_zone: string;
+  // The language a new customer starts in, and those customers are offered, that one among them (Settings › General),
+  // which the site's pages can be read in. A server that sends neither, as a test's may not, offers no choice.
+  language?: string;
+  languages?: string[];
   // How the business looks; null when the server could not say, and the page is BillCycle's.
   brand: Brand | null;
   // What customers can do in the portal, and how long their sign-in and links last.

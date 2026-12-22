@@ -46,6 +46,9 @@ const timeChip = (r: Row): string =>
     : "";
 
 const symbol = computed(() => currencySymbol(props.currency, locale.value));
+// How much wider a rate's column is than "$" needs, for a sign as long as "CA$" or "USD": a price is never cut short.
+// The item gives the room.
+const wider = computed(() => 9 * (symbol.value.length - 1));
 // A rate not typed yet shows nothing in the currency's places, as the drawing's new line does, without anything to
 // clear before the rate is typed.
 const zero = computed(() => moneyTyped(0, props.currency, locale.value));
@@ -211,7 +214,7 @@ defineExpose({ focus });
               <i class="bi bi-grip-vertical" aria-hidden="true"></i>
             </button>
           </td>
-          <td style="min-width: 240px">
+          <td :style="{ minWidth: `${240 - wider}px` }">
             <input
               v-model="r.description"
               class="form-control"
@@ -258,7 +261,7 @@ defineExpose({ focus });
               <div v-if="problem(i, 'quantity')" class="invalid-feedback">{{ problem(i, "quantity") }}</div>
             </template>
           </td>
-          <td style="width: 132px">
+          <td :style="{ width: `${132 + wider}px`, minWidth: `${132 + wider}px` }">
             <template v-if="r.kind === 'item'">
               <div class="input-group" :class="{ 'has-validation': problem(i, 'unit_price') }">
                 <span class="input-group-text">{{ symbol }}</span>

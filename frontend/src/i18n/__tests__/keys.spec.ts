@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
+import { keysIn, said, sources } from "@/__tests__/source";
 import { en } from "@/content/locales/en";
 import { usStates } from "@/content/places";
 import type { ComingUp } from "@/features/emails/api";
@@ -75,14 +73,6 @@ const everyName: [
 // with nothing but a console warning to say so. This finds such a key before anybody sees it: every key written in the
 // source, and every key a route gives as its title, must name words in English, the language every other falls back
 // to. The words themselves, in content/locales, are what is looked in, not where keys are used.
-//
-// The source is read from the disk, not imported as text (?raw). V8 names a file imported so by the file itself, and
-// the measure of what the tests reach would take one that no other test loads for a file with nothing in it to reach.
-const src = join(import.meta.dirname, "../..");
-const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
-  .filter((file) => /\.(ts|vue)$/.test(file) && !/(^|\/)__tests__\/|^content\/locales\//.test(file))
-  .map((file) => ({ file, text: readFileSync(join(src, file), "utf8") }));
-
 function words(key: string): unknown {
   return key.split(".").reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], en);
 }
@@ -382,31 +372,14 @@ describe("the words", () => {
   // that is, by a key with parts put in it (`payments.methods.${m}`), whatever the parts, or by a key written whole with
   // more put after it (`${key}NoName`).
   it("are each reached by the source", () => {
-    const whole = new Set<string>();
-    const built = new Set<string>();
-    const endings = new Set<string>();
-    for (const { text } of sources) {
-      for (const match of text.matchAll(/["'`]([A-Za-z]\w*(?:\.\w+)+)["'`]/g)) {
-        whole.add(match[1]!);
-      }
-      for (const match of text.matchAll(/`((?:[\w.]|\$\{(?:[^{}`]|`[^`]*`|\{[^{}]*\})*\})+)`/g)) {
-        const [first, ...rest] = match[1]!.split(/\$\{(?:[^{}`]|`[^`]*`|\{[^{}]*\})*\}/);
-        if (first!.includes(".") && rest.length > 0) {
-          built.add([first!, ...rest].map((part) => part.replaceAll(".", "\\.")).join("[\\w.-]*"));
-        } else if (first === "" && rest.length === 1 && rest[0]) {
-          endings.add(rest[0]);
-        }
-      }
-    }
-    const shape = new RegExp(`^(?:${[...built].join("|")})$`);
+    const keys = sources.map(({ text }) => keysIn(text));
+    const whole = new Set(keys.flatMap((of) => of.whole));
+    const built = keys.flatMap((of) => of.built);
+    const endings = new Set(keys.flatMap((of) => of.endings));
     const reached = (key: string): boolean =>
       whole.has(key) ||
-      shape.test(key) ||
+      built.some((shape) => shape.test(key)) ||
       [...endings].some((end) => key.endsWith(end) && whole.has(key.slice(0, -end.length)));
-    const leaves = (at: object, before: string): string[] =>
-      Object.entries(at).flatMap(([name, said]: [string, unknown]) =>
-        typeof said === "object" && said !== null ? leaves(said, `${before}${name}.`) : [`${before}${name}`],
-      );
-    expect(leaves(en, "").filter((key) => !reached(key))).toEqual([]);
+    expect([...said(en).keys()].filter((key) => !reached(key))).toEqual([]);
   });
 });

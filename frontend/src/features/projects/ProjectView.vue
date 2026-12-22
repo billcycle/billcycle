@@ -38,6 +38,7 @@ import TaskModal from "@/features/projects/components/TaskModal.vue";
 import { useProjectWords } from "@/features/projects/composables/useProjectWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndYear, fromToday, shortWeekday } from "@/utils/dates";
+import { inRow } from "@/utils/lists";
 
 // One project, as drawn for each way of billing one. The head says who it is for, how it is billed and who leads it,
 // with where it stands beside its name; an internal project says it is the business's own, and a notice says its time
@@ -167,7 +168,7 @@ const tiles = computed(() => {
         sub: t("projects.page.thisWeek", { hours: words.hours(weekMinutes.value) }),
         icon: "stopwatch",
       },
-      { label: t("projects.page.people"), value: String(people.length), sub: people.join(", "), icon: "people" },
+      { label: t("projects.page.people"), value: String(people.length), sub: inRow(people), icon: "people" },
       ...due,
     ];
   }

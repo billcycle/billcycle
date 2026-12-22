@@ -5,6 +5,7 @@ import { watch } from "vue";
 import { call } from "@/api/http";
 import { json, lee, sam } from "@/__tests__/staff";
 import { FIRST_RULES, stepFor, useAdminSessionStore, type Staff, type TwoStep } from "@/stores/adminSession";
+import { useLanguageStore } from "@/stores/language";
 import { setBusinessZone, timeOfDay } from "@/utils/dates";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -58,6 +59,16 @@ describe("who is signed in to admin", () => {
       ["/api/v1/admin/session", "GET"],
     ]);
     expect([session.me?.name, session.rules, session.known]).toEqual(["Sam O.", rules, true]);
+  });
+
+  it("has admin in the language they chose, and leaves it so once they sign out", async () => {
+    const read = vi.spyOn(useLanguageStore(), "read").mockImplementation(() => undefined);
+    fetchMock.mockImplementation(() => Promise.resolve(json({ staff: { ...sam, language: "pl" } })));
+    const session = useAdminSessionStore();
+    await session.whoami();
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await session.signOut();
+    expect(read.mock.calls).toEqual([[{ language: "pl", country: "" }]]);
   });
 
   it("is nobody when the server says nobody is, and the server is not asked again", async () => {

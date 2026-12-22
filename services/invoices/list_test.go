@@ -117,6 +117,7 @@ func TestList(t *testing.T) {
 		{"found by what it is for", invoices.ListOptions{Query: "HOSTING"}, []string{extra, hosting}, 2},
 		{"found by the customer's name", invoices.ListOptions{Query: " birch "}, []string{extra, hosting}, 2},
 		{"found by its total", invoices.ListOptions{Query: "$2,274.12"}, []string{redesign}, 1},
+		{"found by its total as Spanish writes it", invoices.ListOptions{Query: "2.274,12"}, []string{redesign}, 1},
 		{"found by its total, without the thousands marked", invoices.ListOptions{Query: "2274.12"}, []string{redesign}, 1},
 		{"found by its total in cents and in yen", invoices.ListOptions{Query: "1,500", When: invoices.WhenAnyTime}, []string{catering, spring}, 2},
 		{"found by its total, with half a dollar", invoices.ListOptions{Query: "10.5"}, []string{extra}, 1},

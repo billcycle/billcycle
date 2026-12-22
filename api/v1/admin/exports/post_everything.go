@@ -25,10 +25,10 @@ import (
 // the export, being made.
 func (h *Handler) postEverything(c *gin.Context) {
 	p, _ := middlewares.Staff(c)
-	e, err := h.exports.Everything(c.Request.Context(), p.Actor())
+	e, err := h.exports.Everything(c.Request.Context(), p.Actor(), response.Locale(c))
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newExportResponse(e))
+	response.Created(c, newExportResponse(response.Locale(c), e))
 }

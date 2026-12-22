@@ -29,6 +29,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -36,6 +37,7 @@ import (
 	paysvc "github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the payments. Its subscriptions are a customer's, which
@@ -143,10 +145,10 @@ type chargedResponse struct {
 	Payment   *paymentResponse `json:"payment"`
 }
 
-func newChargedResponse(o *paysvc.Outcome) chargedResponse {
+func newChargedResponse(l utils.Locale, o *paysvc.Outcome) chargedResponse {
 	out := chargedResponse{Reference: o.Try.Reference, Status: o.Try.Status}
 	if o.Payment != nil {
-		p := newPaymentResponse(o.Payment)
+		p := newPaymentResponse(l, o.Payment)
 		out.Payment = &p
 	}
 	return out
@@ -194,12 +196,13 @@ type listedResponse struct {
 	Autopay    bool             `json:"autopay"`
 }
 
-func newListedResponse(p *models.Payment, c *models.Customer, failure string) listedResponse {
+func newListedResponse(l utils.Locale, p *models.Payment, c *models.Customer, failure string) listedResponse {
 	return listedResponse{
 		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
 		ReceivedOn: p.ReceivedOn, Method: p.Method, Reference: p.Reference, RecordedBy: p.RecordedBy,
 		Provider: p.Provider, Card: p.CardBrand, Bank: p.BankName, Last4: p.Last4, Currency: p.Currency,
-		Amount: p.Amount, Fee: p.Fee, ClearsOn: paysvc.ClearsOn(*p), Failure: failure, Autopay: p.Autopay,
+		Amount: p.Amount, Fee: p.Fee, ClearsOn: paysvc.ClearsOn(*p), Failure: apierr.Retold(l, failure),
+		Autopay: p.Autopay,
 	}
 }
 
@@ -510,9 +513,9 @@ type trailResponse struct {
 // newPaymentResponse is f as its page shows it. Its times are written in UTC,
 // as each engine hands them back in a zone of its own (PostgreSQL in the
 // session's), so that the same moment always reads the same.
-func newPaymentResponse(f *paysvc.Found) paymentResponse {
+func newPaymentResponse(l utils.Locale, f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
-		listedResponse: newListedResponse(&f.Payment, &f.Customer, f.Failure), ProviderPayment: f.Payment.ProviderPayment,
+		listedResponse: newListedResponse(l, &f.Payment, &f.Customer, f.Failure), ProviderPayment: f.Payment.ProviderPayment,
 		ProviderCharge: f.Payment.ProviderCharge, PayerEmail: f.Payment.PayerEmail,
 		ProviderFee: f.Payment.ProviderFee, ProviderFeeCurrency: f.Payment.ProviderFeeCurrency,
 		DisputeFee: f.Payment.DisputeFee, DisputeFeeCurrency: f.Payment.DisputeFeeCurrency,

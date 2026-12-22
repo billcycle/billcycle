@@ -12,6 +12,7 @@ import { groupName, useDirectoryWords } from "@/features/settings/composables/us
 import type { SettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { roles, type Role } from "@/stores/adminSession";
 import { shortDay } from "@/utils/dates";
+import { inRow } from "@/utils/lists";
 
 // Settings › Staff sign-in's Directory section: Active Directory, or another LDAP directory, that staff sign in with,
 // their directory groups giving their role. Turned off it is one row, the switch; turned on, its settings follow, as
@@ -272,7 +273,7 @@ async function addGroup(): Promise<void> {
 }
 const isRole = (role: string): boolean => roles.includes(role as Role);
 // signedIn are those who signed in with the role a group gives, by name.
-const signedIn = (r: GroupRow): string => (props.facts?.signed_in[r.dn.trim()] ?? []).join(", ");
+const signedIn = (r: GroupRow): string => inRow(props.facts?.signed_in[r.dn.trim()] ?? []);
 // groupRefused says whether the server refused a row: the line it named, counted among the rows that hold a DN.
 function groupRefused(row: GroupRow): boolean {
   return refused.setting === "directory_groups" && counted(groupRows.value)[refused.line - 1]?.key === row.key;
@@ -292,7 +293,7 @@ const adminsSaid = computed(() => {
   const listed =
     names.length < 2
       ? (names[0] ?? "")
-      : t("signinSettings.directory.and", { a: names.slice(0, -1).join(", "), b: names[names.length - 1] });
+      : t("signinSettings.directory.and", { a: inRow(names.slice(0, -1)), b: names[names.length - 1] });
   return t("signinSettings.directory.adminsWarning", { groups: listed }, names.length);
 });
 

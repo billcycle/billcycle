@@ -60,7 +60,7 @@ func (h *Handler) getInvoices(c *gin.Context) {
 	today := h.invoices.Today()
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
-		items = append(items, newListedResponse(&list[i], today, h.invoices.Local))
+		items = append(items, newListedResponse(response.Locale(c), &list[i], today, h.invoices.Local))
 	}
 	response.OK(c, invoicesResponse{
 		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},

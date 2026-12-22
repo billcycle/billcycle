@@ -11,6 +11,7 @@
 import { computed, ref } from "vue";
 
 import { i18n } from "@/i18n";
+import { languageOf } from "@/i18n/languages";
 import { upperFirst } from "@/utils/words";
 import { knowsZone, momentIn, todayIn, wallIn } from "@/utils/zones";
 
@@ -67,9 +68,30 @@ export function shortDay(iso: string, now = new Date()): string {
   return written(iso, { month: "short", day: "numeric", year: otherYear(localDay(iso), dayOf(now)) });
 }
 
+// withTime is a day in words with the time of a moment after it, and between them what the language puts there: a comma
+// in English, a space in Japanese. It is asked of a day and a time written together, once for each language.
+const gaps = new Map<string, string>();
+function withTime(day: string, iso: string): string {
+  let gap = gaps.get(locale());
+  if (gap === undefined) {
+    const parts = new Intl.DateTimeFormat(locale(), {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).formatToParts();
+    // A language that writes the hour's half of the day first, as Korean does, has the gap before that. Japanese,
+    // Chinese and Korean write a letter for the day there too (30日 9:12), which is the day's.
+    const time = parts.findIndex((p) => p.type === "hour" || p.type === "dayPeriod");
+    gap = parts[time - 1]!.value.replace(/^\p{L}+/u, "");
+    gaps.set(locale(), gap);
+  }
+  return `${day}${gap}${timeOfDay(iso)}`;
+}
+
 // dayAndTime is a moment as a person says it: "today, 9:12 AM", "yesterday, 4:05 PM", "Nov 2, 9:12 AM".
 export function dayAndTime(iso: string, now = new Date()): string {
-  return `${relativeDay(iso, now)}, ${timeOfDay(iso)}`;
+  return withTime(relativeDay(iso, now), iso);
 }
 
 // relativeDay is the day a moment falls on as a person says it: "today", "yesterday", "Nov 2". Today and yesterday are
@@ -88,12 +110,14 @@ export function dayHeading(iso: string, now = new Date()): string {
   if (days === 0 || days === 1) {
     return upperFirst(new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-days, "day"));
   }
-  return written(iso, {
+  const day = written(iso, {
     weekday: "long",
     month: "short",
     day: "numeric",
     year: otherYear(localDay(iso), dayOf(now)),
   });
+  // A heading starts with a capital in every language, and a weekday, in most, does not.
+  return upperFirst(day);
 }
 
 // fullDay is a day written out in full: "Monday, December 7, 2026".
@@ -115,12 +139,12 @@ export function mailDate(iso: string): string {
 
 // dayYearAndTime is a moment as a record's details say when it happened: "Dec 6, 2026, 10:21 AM".
 export function dayYearAndTime(iso: string): string {
-  return `${written(iso, { month: "short", day: "numeric", year: "numeric" })}, ${timeOfDay(iso)}`;
+  return withTime(written(iso, { month: "short", day: "numeric", year: "numeric" }), iso);
 }
 
 // longDayAndTime is a moment written out as a receipt says when something was paid: "December 6, 2026, 10:21 AM".
 export function longDayAndTime(iso: string): string {
-  return `${written(iso, { month: "long", day: "numeric", year: "numeric" })}, ${timeOfDay(iso)}`;
+  return withTime(written(iso, { month: "long", day: "numeric", year: "numeric" }), iso);
 }
 
 // localDay and localTime are a moment as a spreadsheet reads it, in the zone shown: "2026-12-07" and "14:05". The day is
@@ -189,18 +213,18 @@ export function calendarDay(day: string, today = businessToday()): string {
 
 // dayAndYear is a day the server sends as a date alone ("2026-11-18") as a short date with its year, this year's too:
 // "Nov 18, 2026". It is how the portal says when an invoice was sent, which the year makes plain at a glance.
-export function dayAndYear(day: string): string {
+export function dayAndYear(day: string, inLocale = locale()): string {
   const [year, month, date] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric", year: "numeric" }).format(
+  return new Intl.DateTimeFormat(inLocale, { month: "short", day: "numeric", year: "numeric" }).format(
     new Date(year!, month! - 1, date!),
   );
 }
 
 // monthDay is a day the server sends as a date alone ("2026-11-28"), short and without its year, as a document prints the
 // day a late fee was added beside it: "Nov 28", as the PDF does. Like calendarDay, it is read as it is written.
-export function monthDay(day: string): string {
+export function monthDay(day: string, inLocale = locale()): string {
   const [year, month, date] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric" }).format(
+  return new Intl.DateTimeFormat(inLocale, { month: "short", day: "numeric" }).format(
     new Date(year!, month! - 1, date!),
   );
 }
@@ -215,9 +239,9 @@ export function addDays(day: string, n: number): string {
 
 // longDay is a day the server sends as a date alone, written out as a document says when something is due: "December
 // 23, 2026". Like calendarDay, it is read as it is written.
-export function longDay(day: string): string {
+export function longDay(day: string, inLocale = locale()): string {
   const [year, month, date] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat(locale(), { month: "long", day: "numeric", year: "numeric" }).format(
+  return new Intl.DateTimeFormat(inLocale, { month: "long", day: "numeric", year: "numeric" }).format(
     new Date(year!, month! - 1, date!),
   );
 }
@@ -257,13 +281,15 @@ export function shortWeekday(day: string, today = businessToday()): string {
 }
 
 // weekColumn is a day the server sends as a date alone, as a week's column heads it: its weekday and the day of the
-// month, "Mon 30". Like longDay, it is read as it is written.
+// month, "Mon 30", or as the language writes the two together: "30日(月)". English itself would write "30 Mon", which
+// nobody says. Like longDay, it is read as it is written.
 export function weekColumn(day: string): string {
   const [year, month, date] = day.split("-").map(Number);
-  const weekdayName = new Intl.DateTimeFormat(locale(), { weekday: "short" }).format(
-    new Date(year!, month! - 1, date!),
-  );
-  return `${weekdayName} ${date}`;
+  const at = new Date(year!, month! - 1, date!);
+  if (languageOf(locale()) !== "en") {
+    return new Intl.DateTimeFormat(locale(), { weekday: "short", day: "numeric" }).format(at);
+  }
+  return `${new Intl.DateTimeFormat(locale(), { weekday: "short" }).format(at)} ${date}`;
 }
 
 // wallTime is a day and a time the server sends as they read where the business is ("2026-12-09T08:00"), as the drawing

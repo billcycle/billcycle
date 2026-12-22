@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -36,6 +37,7 @@ import (
 	"github.com/billcycle/billcycle/services/customfields"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	projsvc "github.com/billcycle/billcycle/services/projects"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the invoices.
@@ -285,19 +287,19 @@ type scheduleResponse struct {
 	Problem     string     `json:"problem"`
 }
 
-func newScheduleResponse(send *models.ScheduledSend, local func(time.Time) string) *scheduleResponse {
+func newScheduleResponse(l utils.Locale, send *models.ScheduledSend, local func(time.Time) string) *scheduleResponse {
 	if send == nil {
 		return nil
 	}
 	return &scheduleResponse{
 		SendAt: send.SendAt, Local: local(send.SendAt), ScheduledBy: send.ScheduledBy, To: send.SendTo,
-		FailedAt: send.FailedAt, Problem: send.Problem,
+		FailedAt: send.FailedAt, Problem: apierr.Retold(l, send.Problem),
 	}
 }
 
 // newDraftResponse is d as the editor opens it, local writing when its send
 // goes where the business is.
-func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftResponse {
+func newDraftResponse(l utils.Locale, d *invsvc.Draft, local func(time.Time) string) draftResponse {
 	inv := d.Invoice
 	return draftResponse{
 		ID: inv.ID, Status: inv.Status, Customer: customerResponse{Slug: d.Customer.Slug, Name: d.Customer.Name},
@@ -305,7 +307,7 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: draftLines(d),
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
-		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
+		Schedule: newScheduleResponse(l, d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
 		Subscription: inv.SubscriptionID, LateFees: !inv.LateFeesOff, WaysOff: inv.TurnedOff(), Parts: !inv.PartsOff,
 		HeldBy:  d.HeldBy,
 		Deposit: sheet.NewDeposit(inv, d.DepositNumber), Fields: d.Fields, Project: newWorkResponse(d),
@@ -342,9 +344,9 @@ type listedResponse struct {
 	HeldBy string `json:"held_by"`
 }
 
-// newListedResponse is l as the list shows it on today, local writing when a
-// send goes where the business is.
-func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) string) listedResponse {
+// newListedResponse is l as the list shows it on today to a reader of loc,
+// local writing when a send goes where the business is.
+func newListedResponse(loc utils.Locale, l *invsvc.Listed, today string, local func(time.Time) string) listedResponse {
 	inv := l.Invoice
 	number := ""
 	if inv.Number != nil {
@@ -354,8 +356,8 @@ func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) str
 		ID: inv.ID, Number: number, Status: inv.Standing(today), Title: inv.Title,
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
 		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), Clearing: inv.AmountClearing,
-		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(l.Schedule, local), Autopay: inv.AutopayState,
-		HeldBy: l.HeldBy,
+		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(loc, l.Schedule, local),
+		Autopay: inv.AutopayState, HeldBy: l.HeldBy,
 	}
 }
 

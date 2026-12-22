@@ -60,8 +60,9 @@ type person struct {
 // a currency or an address the form would refuse.
 func (w *work) checkCustomers() {
 	names, emails := map[string]*importfile.Customer{}, map[string]*importfile.Customer{}
-	// named is the name each person was first given, by their address.
-	named := map[string]string{}
+	// named is the name each person was first given, by their address, and
+	// spoken how many customers' languages come across.
+	named, spoken := map[string]string{}, 0
 	for i := range w.file.Customers {
 		f := &w.file.Customers[i]
 		bad := func(format string, args ...any) { w.problem("customers", f.At, f.ID, format, args...) }
@@ -69,7 +70,7 @@ func (w *work) checkCustomers() {
 		c := &customer{file: f, row: models.Customer{
 			Name: oneLine(f.Name), Contact: oneLine(f.Contact.Name), Email: strings.TrimSpace(f.Contact.Email),
 			Phone: oneLine(f.Phone), TaxID: oneLine(f.TaxID), TermsDays: f.TermsDays, Currency: f.Currency,
-			Language: "en", Since: f.Since, AddedBy: added.name, ArchivedAt: instantOrNil(f.ArchivedAt),
+			Language: w.v.General.Language, Since: f.Since, AddedBy: added.name, ArchivedAt: instantOrNil(f.ArchivedAt),
 			CreatedAt: created, UpdatedAt: w.now, RemindersOff: f.RemindersOff, LateFeesOff: f.LateFeesOff,
 			FeesOff: f.FeesOff, Autopay: models.AutopayOff, AutopayChargeOn: models.ChargeOnIssued,
 		}}
@@ -109,8 +110,11 @@ func (w *work) checkCustomers() {
 			bad("terms_days is %d, and terms are from 0 days to %d.", f.TermsDays, maxTermsDays)
 		}
 		w.allows("customers", f.At, f.ID, f.Currency)
-		if f.Language != "" && f.Language != "en" {
-			w.warn(WarnNotEnglish).example(map[string]string{"name": r.Name, "language": f.Language})
+		if f.Language != "" {
+			if lang := w.language(r.Name, f.Language); lang != "" {
+				r.Language = lang
+				spoken++
+			}
 		}
 		if f.TaxExempt {
 			r.TaxExempt, r.ExemptionCertificate, r.ExemptionExpires = true, oneLine(f.ExemptionNumber), f.ExemptionExpires
@@ -142,12 +146,23 @@ func (w *work) checkCustomers() {
 		w.customerByID[f.ID] = c
 		w.customers = append(w.customers, c)
 	}
-	if english := len(w.file.Customers); english > 0 && !w.has(WarnNotEnglish) {
-		w.warn(WarnEnglish).Count = english
+	if spoken > 0 {
+		w.warn(WarnLanguages).Count = spoken
 	}
 	if len(w.customers) > 0 {
 		w.warn(WarnAutopayOff).Count = len(w.customers)
 	}
+}
+
+// language is the language BillCycle writes in that the customer called name
+// is written to in as given, by its tag or its name; or "" for one BillCycle
+// has no words in, which is worth knowing.
+func (w *work) language(name, given string) string {
+	lang := utils.LanguageNamed(given)
+	if lang == "" {
+		w.warn(WarnOtherLanguage).example(map[string]string{"name": name, "language": strings.TrimSpace(given)})
+	}
+	return lang
 }
 
 // person is one of a customer's people as the file gives them, in role,

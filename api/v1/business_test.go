@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -27,22 +28,26 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 type businessBody struct {
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Phone    string `json:"phone"`
-	Version  string `json:"version"`
-	Site     string `json:"site"`
-	TimeZone string `json:"time_zone"`
+	Name      string   `json:"name"`
+	Email     string   `json:"email"`
+	Phone     string   `json:"phone"`
+	Version   string   `json:"version"`
+	Site      string   `json:"site"`
+	TimeZone  string   `json:"time_zone"`
+	Language  string   `json:"language"`
+	Languages []string `json:"languages"`
 }
 
 // Every page asks for the business's name and how to reach it, the time zone
-// it writes its times in, and the version running, with no credential: the
-// site's pages ask the site's API and admin's pages admin's, and both say the
-// same. Before setup names the business there is only the version to show, and
-// the address customers sign in at, and the zone is UTC.
+// it writes its times in, the languages it can be read in, and the version
+// running, with no credential: the site's pages ask the site's API and
+// admin's pages admin's, and both say the same. Before setup names the
+// business there is only the version to show, and the address customers sign
+// in at; the zone is UTC, and the languages all of BillCycle's.
 func TestBusiness(t *testing.T) {
 	a := newAPIFor(t, config.Config{App: config.AppConfig{
 		PublicURL: "http://localhost:8080", MailSender: config.MailLog, Version: "0.1.0",
@@ -55,8 +60,10 @@ func TestBusiness(t *testing.T) {
 	}
 
 	for _, path := range []string{"/api/v1/business", "/api/v1/admin/business"} {
-		want := businessBody{Version: "0.1.0", Site: "localhost:8080", TimeZone: "UTC"}
-		if got := facts(path); got != want {
+		want := businessBody{
+			Version: "0.1.0", Site: "localhost:8080", TimeZone: "UTC", Language: "en", Languages: utils.Languages(),
+		}
+		if got := facts(path); !reflect.DeepEqual(got, want) {
 			t.Fatalf("GET %s before setup = %+v, want %+v", path, got, want)
 		}
 	}
@@ -66,14 +73,14 @@ func TestBusiness(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/general", cookie: sam,
 		body: map[string]any{
 			"business_name": "Larkspur Studio", "billing_email": "accounts@larkspur.example",
-			"phone": "(802) 555-0188", "time_zone": "America/New_York",
+			"phone": "(802) 555-0188", "time_zone": "America/New_York", "language": "es", "languages_offered": "en",
 		}}), http.StatusOK, "")
 	want := businessBody{
 		Name: "Larkspur Studio", Email: "accounts@larkspur.example", Phone: "(802) 555-0188", Version: "0.1.0",
-		Site: "localhost:8080", TimeZone: "America/New_York",
+		Site: "localhost:8080", TimeZone: "America/New_York", Language: "es", Languages: []string{"en", "es"},
 	}
 	for _, path := range []string{"/api/v1/business", "/api/v1/admin/business"} {
-		if got := facts(path); got != want {
+		if got := facts(path); !reflect.DeepEqual(got, want) {
 			t.Fatalf("GET %s once named = %+v, want %+v", path, got, want)
 		}
 	}

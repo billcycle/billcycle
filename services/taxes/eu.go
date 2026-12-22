@@ -175,7 +175,7 @@ func (s *Service) ScheduleEURate(ctx context.Context, by audit.Actor, country, t
 		}
 		before := euRateOn(country, own, starts)
 		if before == rate {
-			return invalid("rate", "That is %s's rate on that day already.", utils.CountryName(country))
+			return invalid("rate", "That is %s's rate on that day already.", utils.InCountry(country))
 		}
 		if t == nil {
 			now := s.now()
@@ -183,7 +183,7 @@ func (s *Service) ScheduleEURate(ctx context.Context, by audit.Actor, country, t
 			if err := tx.WithContext(db.ExpectDuplicate(ctx)).Create(t).Error; err != nil {
 				if db.IsDuplicateKey(err) {
 					return apierr.Conflict("Somebody else has just changed %s's rate. Look at it again first.",
-						utils.CountryName(country))
+						utils.InCountry(country))
 				}
 				return fmt.Errorf("keep the country's own rate: %w", err)
 			}
@@ -205,7 +205,7 @@ func (s *Service) ResetEURate(ctx context.Context, by audit.Actor, country strin
 			return err
 		}
 		if t == nil {
-			return apierr.NotFound("%s is charged its standard rate already.", utils.CountryName(country))
+			return apierr.NotFound("%s is charged its standard rate already.", utils.InCountry(country))
 		}
 		if err := dropTax(ctx, tx, t); err != nil {
 			return err

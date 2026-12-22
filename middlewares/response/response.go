@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // ErrorBody is the body of every non-2xx response.
@@ -90,6 +92,17 @@ func Paginated[T any](c *gin.Context, items []T, total int64, limit, offset int)
 		items = []T{}
 	}
 	c.JSON(http.StatusOK, Page[T]{Items: items, Total: total, Limit: limit, Offset: offset})
+}
+
+// Locale is the language, and the country's ways of writing it, that whoever
+// asked reads: what the request's Accept-Language says, which the interface
+// sends as the language it is shown in, and a browser on its own as those its
+// owner reads. It is English when that names none BillCycle has.
+func Locale(c *gin.Context) utils.Locale {
+	if c == nil || c.Request == nil {
+		return utils.AcceptedLocale("")
+	}
+	return utils.AcceptedLocale(c.GetHeader("Accept-Language"))
 }
 
 // File writes 200 with data as a file of contentType named name: one the
@@ -189,12 +202,12 @@ func Fail(c *gin.Context, err error) {
 }
 
 func translate(c *gin.Context, err error) (int, ErrorBody) {
-	body := ErrorBody{RequestID: RequestID(c)}
+	body, l := ErrorBody{RequestID: RequestID(c)}, Locale(c)
 
 	if apiErr, ok := apierr.As(err); ok {
-		body.Error = apiErr.Message
+		body.Error = apiErr.In(l)
 		body.Code = string(apiErr.Code)
-		body.Details = apiErr.Details
+		body.Details = told(l, apiErr.Details)
 		return apiErr.Status, body
 	}
 
@@ -203,17 +216,17 @@ func translate(c *gin.Context, err error) (int, ErrorBody) {
 	// Mapping them here rather than at each call site means a repository method
 	// that forgets to wrap still produces a sensible status.
 	case db.IsNotFound(err):
-		body.Error = "not found"
+		body.Error = apierr.Phrase("not found").In(l)
 		body.Code = string(apierr.CodeNotFound)
 		return http.StatusNotFound, body
 
 	case db.IsDuplicateKey(err):
-		body.Error = "already exists"
+		body.Error = apierr.Phrase("already exists").In(l)
 		body.Code = string(apierr.CodeConflict)
 		return http.StatusConflict, body
 
 	case db.IsForeignKeyViolation(err):
-		body.Error = "still referenced by another record"
+		body.Error = apierr.Phrase("still referenced by another record").In(l)
 		body.Code = string(apierr.CodeInUse)
 		return http.StatusConflict, body
 
@@ -226,14 +239,26 @@ func translate(c *gin.Context, err error) (int, ErrorBody) {
 		return 499, body
 
 	case errors.Is(err, context.DeadlineExceeded):
-		body.Error = "request timed out"
+		body.Error = apierr.Phrase("request timed out").In(l)
 		body.Code = string(apierr.CodeUnavailable)
 		return http.StatusGatewayTimeout, body
 	}
 
-	body.Error = "internal error"
+	body.Error = apierr.Phrase("internal error").In(l)
 	body.Code = string(apierr.CodeInternal)
 	return http.StatusInternalServerError, body
+}
+
+// told is details with every value each language writes in its own way
+// written as a reader of l has it.
+func told(l utils.Locale, details map[string]any) map[string]any {
+	out := maps.Clone(details)
+	for name, v := range out {
+		if worded, ok := v.(interface{ In(l utils.Locale) string }); ok {
+			out[name] = worded.In(l)
+		}
+	}
+	return out
 }
 
 // loggerFrom returns the per-request logger, or the default if none was

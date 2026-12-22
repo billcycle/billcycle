@@ -5,8 +5,10 @@
 // CustomFieldInputs.vue, components/CustomFieldList.vue) say a field as Settings does. A field itself, as the API
 // answers it, is written beside its call (features/custom-fields/api.ts); what is here takes the parts of it it needs.
 
-import { t } from "@/i18n";
+import { i18n, t } from "@/i18n";
 import { dayAndYear } from "@/utils/dates";
+import { inRow, sentences } from "@/utils/lists";
+import { plainTyped, readPlain, typedPlain } from "@/utils/numbers";
 
 // The records a field can be on, in the order the list groups them and the window offers them; and the types, in the
 // window's order (services/customfields.Records and Kinds).
@@ -60,7 +62,7 @@ export const listed = (kind: string): boolean => kind === "one_of" || kind === "
 // kindWords is a field's type as the list says it under its name: "Yes or no", "Date", and a list with its choices,
 // "One of: Alex Rivera, Sam Ortiz, Priya Nair".
 export function kindWords(f: { kind: string; choices: string[] }): string {
-  const choices = f.choices.join(", ");
+  const choices = inRow(f.choices);
   switch (f.kind) {
     case "one_of":
       return t("customFields.oneOf", { choices });
@@ -95,20 +97,36 @@ export function showsWords(f: { on_pdf: boolean; in_portal: boolean; in_emails: 
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
+// numberKept is a number typed in a field as the server keeps one, in digits with a point and a minus before one below
+// zero: "-3.5" for the −3,5 a German types. What is no number is sent as it was typed, for the server to refuse.
+export function numberKept(typed: string, locale: string): string {
+  const [, minus, rest] = /^ ?([-\u2212]?)(.*)$/.exec(typedPlain(typed))!;
+  const plain = readPlain(rest!, 8, locale);
+  return plain === null ? typed : `${minus && "-"}${plain}`;
+}
+
 // shownValue is what a record holds in a field as a page shows it: yes or no in words, no until it is yes; a date as the
-// pages write one with its year, "Apr 11, 2027"; several choices joined by commas; and a field that holds nothing,
-// "Not set".
-export function shownValue(f: { kind: string }, value: FieldValue | undefined): string {
+// pages write one with its year, "Apr 11, 2027"; a number as it was typed, every digit of it, with the reader's decimal
+// mark; several choices joined by commas; and a field that holds nothing, "Not set". It is said in the page's language,
+// or in a document's.
+export function shownValue(
+  f: { kind: string },
+  value: FieldValue | undefined,
+  locale = i18n.global.locale.value,
+): string {
   if (f.kind === "yes_no") {
-    return value === "yes" ? t("customFields.yes") : t("customFields.no");
+    return t(value === "yes" ? "customFields.yes" : "customFields.no", {}, { locale });
   }
   if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {
-    return t("customFields.notSet");
+    return t("customFields.notSet", {}, { locale });
   }
   if (Array.isArray(value)) {
-    return value.join(", ");
+    return inRow(value, locale);
   }
-  return f.kind === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? dayAndYear(value) : value;
+  if (f.kind === "number") {
+    return plainTyped(value, locale);
+  }
+  return f.kind === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? dayAndYear(value, locale) : value;
 }
 
 // needsWords is what a customer's yes-or-no field f makes required while it is yes, as their form says under it: a
@@ -119,10 +137,11 @@ export function needsWords(
   all: { on: FieldOn; name: string; required: boolean; required_when: string }[],
 ): string {
   const article = (name: string): string => (/^[aeiou]/i.test(name) ? t("customFields.an") : t("customFields.a"));
-  return all
-    .filter((d) => d.required && d.required_when === f.var)
-    .map((d) => t(`customFields.needs.${d.on}`, { a: article(d.name), name: d.name }))
-    .join(" ");
+  return sentences(
+    all
+      .filter((d) => d.required && d.required_when === f.var)
+      .map((d) => t(`customFields.needs.${d.on}`, { a: article(d.name), name: d.name })),
+  );
 }
 
 // heldAlike says whether a and b are the same value of a field of kind, as the server keeps a value: text with its runs

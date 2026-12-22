@@ -73,6 +73,7 @@ var theRoleTable = []portalRoute{
 	{"POST /api/v1/portal/account/addresses", portal.ManageAccount, "owner"},
 	{"DELETE /api/v1/portal/account/addresses/:email", portal.ManageAccount, "owner"},
 	{"PUT /api/v1/portal/account/currency", portal.ManageAccount, "owner"},
+	{"PUT /api/v1/portal/account/language", portal.ManageAccount, "owner"},
 	{"GET /api/v1/portal/people", portal.ManageAccount, "owner"},
 	{"POST /api/v1/portal/people", portal.ManageAccount, "owner"},
 	{"PUT /api/v1/portal/people/:id", portal.ManageAccount, "owner"},

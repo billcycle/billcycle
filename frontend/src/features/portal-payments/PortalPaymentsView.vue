@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
+import BaseFigure from "@/components/BaseFigure.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -236,7 +237,7 @@ async function use(): Promise<void> {
           <div class="row g-4 align-items-center">
             <div class="col-md-5">
               <div class="bc-label">{{ t("portalPayments.creditLabel") }}</div>
-              <div class="bc-figure-plain">{{ amount(credit.amount) }}</div>
+              <BaseFigure :said="amount(credit.amount)" plain />
               <p class="small text-body-secondary mt-1 mb-0">{{ from }}</p>
             </div>
             <div class="col-md-7">

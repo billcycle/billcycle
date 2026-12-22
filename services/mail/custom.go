@@ -17,13 +17,11 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customfields"
-	"github.com/billcycle/billcycle/utils"
 )
 
 // The business's own fields join an email's variables where Settings ›
@@ -73,19 +71,21 @@ func (r *Renderer) custom(ctx context.Context, tx *gorm.DB, m Message) (map[stri
 }
 
 // customValue is what a field holds as a document prints it: a date as the
-// business writes its days, yes or no in words, several choices joined by
-// commas, and anything else as it was typed.
+// business writes its days, a number with every digit typed, yes or no in
+// words, several choices joined by commas, and anything else as it was typed.
 func customValue(c catalog, dateFormat string, h customfields.Held) string {
 	switch h.Kind {
+	case models.FieldNumber:
+		return c.locale.Typed(h.Value)
 	case models.FieldDate:
-		return utils.WriteDay(dateFormat, h.Value)
+		return c.locale.Day(dateFormat, h.Value)
 	case models.FieldYesNo:
 		if h.Value == models.FieldYes {
 			return c.t("fields.yes")
 		}
 		return c.t("fields.no")
 	case models.FieldSeveralOf:
-		return strings.Join(models.FieldChoices(h.Kind, h.Value), ", ")
+		return c.commas(models.FieldChoices(h.Kind, h.Value))
 	}
 	return h.Value
 }

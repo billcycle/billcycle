@@ -123,7 +123,7 @@ func tidy(in Input) (plan, error) {
 		return plan{}, invalid("every_unit", "A subscription runs every so many days, weeks, months or years.")
 	}
 	if in.EveryCount < 1 || in.EveryCount > maxCount {
-		return plan{}, invalid("every_count", "A subscription runs every 1 to %d %s.", maxCount, in.EveryUnit)
+		return plan{}, invalid("every_count", "A subscription runs every 1 to %d days, weeks, months or years.", maxCount)
 	}
 	sub.EveryCount, sub.EveryUnit = in.EveryCount, in.EveryUnit
 	starts, err := date("starts_on", in.StartsOn, "Say when its first invoice is made.")
@@ -165,7 +165,7 @@ func tidy(in Input) (plan, error) {
 }
 
 // date is a day typed as 2006-01-02; empty is refused with needed.
-func date(field, typed, needed string) (time.Time, error) {
+func date(field, typed string, needed apierr.Phrase) (time.Time, error) {
 	t := strings.TrimSpace(typed)
 	if t == "" {
 		return time.Time{}, invalid(field, "%s", needed)

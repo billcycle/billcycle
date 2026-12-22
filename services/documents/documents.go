@@ -129,11 +129,13 @@ type File struct {
 	Pages int
 }
 
-// Service draws documents. It reads its typefaces, catalogs and stamps when
-// it is made, and draws any number of documents at once.
+// Service draws documents. It reads its catalogs, its stamps and the
+// typefaces every document needs when it is made, the rest of its typefaces
+// when a document first needs them, and draws any number of documents at
+// once.
 type Service struct {
 	faces  *typefaces
-	words  map[string]words
+	words  map[string]map[string]string
 	stamps map[string]art
 }
 
@@ -186,11 +188,8 @@ func (s *Service) layout(inv Invoice, opt Options) (*sheet, paper, error) {
 	if inv.Invoice.SentAs == nil || inv.Invoice.Number == nil {
 		return nil, paper{}, errors.New("draw an invoice: only a sent invoice is drawn")
 	}
-	lang := inv.Invoice.SentAs.Language
-	w, ok := s.words[lang]
-	if !ok {
-		lang, w = fallback, s.words[fallback]
-	}
+	w := s.wordsIn(inv.Invoice.SentAs.Locale())
+	lang := w.locale.Language()
 	pp, ok := papers[opt.Paper]
 	if !ok {
 		pp = papers[PaperLetter]
@@ -198,7 +197,7 @@ func (s *Service) layout(inv Invoice, opt Options) (*sheet, paper, error) {
 	as := *inv.Invoice.SentAs
 	return &sheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: as.Business, online: as.Paying, currency: inv.Invoice.Currency, opt: opt,
+			tf: s.faces.in(lang), w: w, lang: lang, business: as.Business, online: as.Paying, currency: inv.Invoice.Currency, opt: opt,
 			stamps: s.stamps, width: pp.w - 2*marginX, taxes: inv.Taxes,
 		},
 		inv: inv, as: as, num: *inv.Invoice.Number,

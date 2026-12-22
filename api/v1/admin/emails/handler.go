@@ -21,6 +21,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -28,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/quotes"
 	"github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // comingUpWithin is how far ahead Coming up looks, as the drawing has it:
@@ -338,11 +340,13 @@ type emailResponse struct {
 	Resendable bool `json:"resendable"`
 }
 
-func newEmailResponse(l *mail.Listed) emailResponse {
+// newEmailResponse is l as whoever reads loc is told it: what went wrong is
+// kept in English, or as the mail server said it.
+func newEmailResponse(loc utils.Locale, l *mail.Listed) emailResponse {
 	out := emailResponse{
 		ID: l.ID, Template: l.Template, Language: l.Language, ToName: l.ToName, ToAddress: l.ToAddress,
 		StaffID: l.StaffID, Subject: l.Subject, Status: l.Status, Attempts: l.Attempts,
-		NextAttemptAt: l.NextAttemptAt, ExpiresAt: l.ExpiresAt, LastError: l.LastError,
+		NextAttemptAt: l.NextAttemptAt, ExpiresAt: l.ExpiresAt, LastError: apierr.Retold(loc, l.LastError),
 		SentAt: l.SentAt, BouncedAt: l.BouncedAt, CreatedAt: l.CreatedAt, Handled: l.HandledAt != nil, Resendable: l.Resendable(),
 	}
 	if l.CustomerSlug != "" {
@@ -456,16 +460,16 @@ type emailDetailResponse struct {
 	Billing bool `json:"billing"`
 }
 
-func newEmailDetailResponse(r *mail.Record) emailDetailResponse {
+func newEmailDetailResponse(loc utils.Locale, r *mail.Record) emailDetailResponse {
 	out := emailDetailResponse{
-		emailResponse: newEmailResponse(&r.Listed), MessageID: r.MessageID, Tries: make([]tryResponse, 0, len(r.Tries)),
+		emailResponse: newEmailResponse(loc, &r.Listed), MessageID: r.MessageID, Tries: make([]tryResponse, 0, len(r.Tries)),
 		Invoice: newInvoiceResponse(r.About), CreditNote: newCreditNoteResponse(r.About),
 		Quote: newQuoteAbout(r.About), FromName: r.FromName,
 		FromAddress: r.FromAddress, HandledAt: r.HandledAt, HandledBy: r.HandledBy, ResentAs: r.ResentAs,
 		Kept: r.Kept != nil, Billing: r.Billing,
 	}
 	for _, t := range r.Tries {
-		out.Tries = append(out.Tries, tryResponse{At: t.AttemptedAt, Result: t.Result, Reply: t.Reply})
+		out.Tries = append(out.Tries, tryResponse{At: t.AttemptedAt, Result: t.Result, Reply: apierr.Retold(loc, t.Reply)})
 	}
 	return out
 }

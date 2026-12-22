@@ -729,13 +729,9 @@ async function readFailing(): Promise<void> {
   }
 }
 
-// The keys the field keeps for the list. A key pressed while a word is being composed (an accent, a character of a
-// script typed in parts) is the composing's.
+// The keys the field keeps for the list.
 const field = useTemplateRef<HTMLInputElement>("field");
 function keyed(event: KeyboardEvent): void {
-  if (event.isComposing) {
-    return;
-  }
   const n = options.value.length;
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();

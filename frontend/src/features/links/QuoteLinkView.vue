@@ -6,6 +6,7 @@ import { RouterLink, useRoute } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
+import BaseFigure from "@/components/BaseFigure.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import { useAction } from "@/composables/useAction";
@@ -225,6 +226,7 @@ const renewing = useAction(async () => {
             :quote="opened"
             :business="opened.sent_as.business"
             :customer="opened.sent_as.customer"
+            :language="opened.sent_as.language"
             :show-rates="opened.sent_as.show_rates"
             :billed="{ ...opened.billed_from, first: opened.subscription?.made ?? false }"
             :fields="opened.sent_as.fields"
@@ -238,7 +240,7 @@ const renewing = useAction(async () => {
               <div class="card-body">
                 <template v-if="opened.status === 'expired'">
                   <div class="bc-label">{{ t("links.quote.expired") }}</div>
-                  <div class="bc-figure">{{ amount(opened.total) }}</div>
+                  <BaseFigure :said="amount(opened.total)" />
                   <p class="small text-danger fw-semibold mt-1">
                     {{ t("links.quote.ranOut", { date: longDay(opened.valid_until), when }) }}
                   </p>
@@ -340,7 +342,7 @@ const renewing = useAction(async () => {
                 <template v-else>
                   <div v-if="notice" class="alert alert-warning small" role="alert">{{ notice }}</div>
                   <div class="bc-label">{{ t("links.quote.onceTotal") }}</div>
-                  <div class="bc-figure">{{ amount(opened.total) }}</div>
+                  <BaseFigure :said="amount(opened.total)" />
                   <p class="small text-body-secondary mt-1 mb-3">{{ monthlyLine }}</p>
                   <div v-if="deposit" class="bc-row-line">
                     <span class="text-body-secondary">{{

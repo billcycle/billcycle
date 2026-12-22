@@ -60,7 +60,7 @@ func TestGet(t *testing.T) {
 	o := l.get(t, counted.ID)
 	if o.Import.ID != counted.ID || o.Import.Status != models.ImportCounted || o.Result != nil ||
 		!reflect.DeepEqual(o.Found.Kinds, sampleFound) || len(o.Choices.Leave) != 0 || o.Refusal != "" ||
-		o.Bound != "" || o.Progress != (Progress{}) {
+		o.Bound != nil || o.Progress != (Progress{}) {
 		t.Fatalf("counted: %+v", o)
 	}
 
@@ -83,7 +83,7 @@ func TestGet(t *testing.T) {
 	l.drain(context.Background())
 	o = l.get(t, counted.ID)
 	if o.Import.Status != models.ImportReady || o.Result == nil || o.Result.Problems.Count() != 0 ||
-		!reflect.DeepEqual(o.Choices.Leave, []string{"payments"}) || o.Bound != "" {
+		!reflect.DeepEqual(o.Choices.Leave, []string{"payments"}) || o.Bound != nil {
 		t.Fatalf("ready: %+v", o)
 	}
 
@@ -95,7 +95,11 @@ func TestGet(t *testing.T) {
 		want = "This file takes 1 minute 12 seconds to write, and BillCycle on SQLite holds every other change " +
 			"meanwhile. Import it with the command, with BillCycle stopped, or move to PostgreSQL first."
 	}
-	if got := l.get(t, counted.ID).Bound; got != want {
+	got := ""
+	if bound := l.get(t, counted.ID).Bound; bound != nil {
+		got = bound.String()
+	}
+	if got != want {
 		t.Errorf("bound %q, want %q", got, want)
 	}
 

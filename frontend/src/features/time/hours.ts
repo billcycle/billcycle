@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { readNumber, typedPlain } from "@/utils/numbers";
+
 // A clock's time as typed: "9", "9:30", "14:05".
 const CLOCK = /^(\d{1,2})(?::(\d{2}))?$/;
 
@@ -15,16 +17,16 @@ function clock(typed: string): number | undefined {
 }
 
 // typedTime is the minutes an Hours field says, as Add time takes them: hours, "1.5" or "1,5"; hours and minutes,
-// "1:30"; or a start and an end, "1:00–2:30", with a dash of any length and spaces or none, which is the time between
-// them. An end that is not after its start is that time the next half of the day ("11:00–1:00" is two hours), as
-// somebody typing a clock's times reads them. Empty is null; undefined is what is none of these, which the field
-// refuses. How long time may be is the server's to say.
-export function typedTime(typed: string): number | null | undefined {
-  const text = typed.trim().replace(",", ".");
+// "1:30"; or a start and an end, "1:00–2:30", with a dash of any length or the wave that Japanese and Korean write for
+// one, and spaces or none, which is the time between them. An end that is not after its start is that time the next half
+// of the day ("11:00–1:00" is two hours), as somebody typing a clock's times reads them. Empty is null; undefined is
+// what is none of these, which the field refuses. How long time may be is the server's to say.
+export function typedTime(typed: string, locale: string): number | null | undefined {
+  const text = typedPlain(typed).trim();
   if (text === "") {
     return null;
   }
-  const span = text.split(/\s*[-–—]\s*/);
+  const span = text.split(/\s*[-–—~〜]\s*/);
   if (span.length === 2) {
     const from = clock(span[0]!);
     const to = clock(span[1]!);
@@ -42,7 +44,8 @@ export function typedTime(typed: string): number | null | undefined {
     const minutes = Number(hm[2]);
     return minutes < 60 ? Number(hm[1]) * 60 + minutes : undefined;
   }
-  return /^\d+(\.\d+)?$|^\.\d+$/.test(text) ? Math.round(Number(text) * 60) : undefined;
+  const hours = readNumber(text, locale);
+  return hours === null ? undefined : Math.round(hours * 60);
 }
 
 // elapsed is how long a timer has run, from when it started to now, as its clock shows it: "1:42:16", or to the minute

@@ -11,6 +11,7 @@ import type { Fees, Span, Way } from "@/features/reports/api";
 import { useReportWords } from "@/features/reports/composables/useReportWords";
 import { useWayWords } from "@/features/reports/composables/useWayWords";
 import { feeWays } from "@/features/reports/feeWays";
+import { inRow, sentences } from "@/utils/lists";
 
 // Fees collected, as drawn: the processing fees customers paid over the period against what the payment providers
 // kept of their payments; by month, as bars and as figures; and by provider, each way it takes payments with what
@@ -61,7 +62,7 @@ const tiles = computed(() => {
     {
       label: t("reports.feesCollected"),
       value: say(r.fees),
-      sub: charged.length > 0 ? charged.join(", ") : t("reports.fees.noneCharged"),
+      sub: charged.length > 0 ? inRow(charged) : t("reports.fees.noneCharged"),
       icon: "credit-card",
     },
     {
@@ -113,13 +114,11 @@ const customersPay = computed(() => {
 // The line under the table: what each provider kept, when any has said, and for disputes, when any did, then what
 // customers pay now.
 const footLine = computed(() =>
-  [
+  sentences([
     keptLine.value ? t("reports.methods.keptBefore", { kept: keptLine.value }) : "",
     ways.disputesLine(rows.value, props.report.currency),
     t("reports.fees.customersPayLine", { parts: customersPay.value }),
-  ]
-    .filter(Boolean)
-    .join(" "),
+  ]),
 );
 const difference = (w: Way): number => w.fees - w.kept;
 </script>
@@ -183,7 +182,7 @@ const difference = (w: Way): number => w.fees - w.kept;
                     >
                   </td>
                   <td class="bc-money d-none d-sm-table-cell">{{ words.count(w.payments) }}</td>
-                  <td class="d-none d-md-table-cell">{{ pays(w) }}</td>
+                  <td class="bc-whole d-none d-md-table-cell">{{ pays(w) }}</td>
                   <td class="bc-money">
                     <template v-if="w.fees">{{ say(w.fees) }}</template>
                     <span v-else class="text-body-secondary">{{ t("reports.none") }}</span>
@@ -237,7 +236,7 @@ const difference = (w: Way): number => w.fees - w.kept;
             </thead>
             <tbody>
               <tr v-for="m in report.months" :key="m.month">
-                <td>{{ words.month(m.month) }}</td>
+                <td class="bc-whole">{{ words.month(m.month) }}</td>
                 <td class="bc-money">{{ say(m.fees) }}</td>
                 <td class="bc-money">{{ say(m.kept) }}</td>
               </tr>

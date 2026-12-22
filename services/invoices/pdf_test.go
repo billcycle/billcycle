@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // drawer is the documents service as the invoices service sees it: it keeps
@@ -46,8 +47,8 @@ func (d *drawer) Invoice(inv documents.Invoice, opt documents.Options) (*documen
 	return d.real.Invoice(inv, opt)
 }
 
-func (d *drawer) LateFeeTerms(lang string, days int, r models.SentLateFee, currency string) string {
-	return d.real.LateFeeTerms(lang, days, r, currency)
+func (d *drawer) LateFeeTerms(l utils.Locale, days int, r models.SentLateFee, currency string) string {
+	return d.real.LateFeeTerms(l, days, r, currency)
 }
 
 func (d *drawer) DepositLine(lang, title string, percent int, number string) (string, string) {

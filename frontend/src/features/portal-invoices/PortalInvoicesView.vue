@@ -15,7 +15,8 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { longDay } from "@/utils/dates";
-import { currencySymbol, money, moneyTyped } from "@/utils/money";
+import { money, moneyNumber, moneyTyped, unsigned } from "@/utils/money";
+import { readPlain } from "@/utils/numbers";
 
 // The customer's invoices in the portal, as the drawing's portal-invoices lists them: under the head, what they owe and
 // when the next is due, or since when they are late, with the statement of their account a click away; a search, Show
@@ -129,23 +130,23 @@ const count = computed(() => {
   return t("portalInvoices.count", { n, amount: owed.value }, n);
 });
 
-// The reader's decimal mark, which a figure typed into the search keeps; every other mark in it is taken away.
-const decimal = computed(
-  () => new Intl.NumberFormat(locale.value).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".",
-);
-
 // What the search finds: an invoice whose number or title has what was typed in it, or whose amount, as its list shows
 // it (what is left to pay, or what a paid one came to), begins with the figure typed, with or without its sign and its
-// thousands marked ("2,337", "$2337.30").
+// thousands marked ("2,337", "$2337.30"), as the page writes amounts or in another language's way that can be read only
+// one way ("2337,30").
 function finds(inv: { number: string; title: string; currency: string }, amount: number, typed: string): boolean {
   const words = typed.trim().toLowerCase();
   if (inv.number.toLowerCase().includes(words) || inv.title.toLowerCase().includes(words)) {
     return true;
   }
-  const figure = [...words.replace(currencySymbol(inv.currency, locale.value).toLowerCase(), "")]
-    .filter((ch) => /\d/.test(ch) || ch === decimal.value)
-    .join("");
-  return /\d/.test(figure) && moneyTyped(amount, inv.currency, locale.value).startsWith(figure);
+  const bare = (s: string): string => unsigned(s, inv.currency, locale.value).trim();
+  const figure = bare(typed);
+  const read = readPlain(figure, 2, locale.value);
+  return (
+    /^\d/.test(figure) &&
+    ([money, moneyTyped].some((write) => bare(write(amount, inv.currency, locale.value)).startsWith(figure)) ||
+      (read !== null && moneyNumber(amount, inv.currency).startsWith(read)))
+  );
 }
 
 const found = computed(() => (overview.value?.open ?? []).filter((inv) => finds(inv, inv.balance, query.value)));

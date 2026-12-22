@@ -327,7 +327,7 @@ async function undo(): Promise<void> {
                   </div>
                 </template>
                 <template v-else>
-                  <div class="fw-semibold text-truncate">{{ t("imports.csv.none") }}</div>
+                  <div class="fw-semibold">{{ t("imports.csv.none") }}</div>
                   <div class="small text-body-secondary">{{ t("imports.csv.noneAbout") }}</div>
                 </template>
               </div>

@@ -19,6 +19,7 @@ export const sam: Staff = {
   source: "local",
   directory_group: null,
   time_zone: "",
+  language: "",
   must_choose_password: false,
   two_step: off,
 };
@@ -36,6 +37,7 @@ export const lee: Staff = {
   source: "local",
   directory_group: null,
   time_zone: "",
+  language: "",
   must_choose_password: true,
   temporary_set_by: "Sam Ortiz",
   two_step: off,

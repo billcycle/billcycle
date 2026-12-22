@@ -31,5 +31,5 @@ func (h *Handler) putPaymentEventHandled(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newEventDetailResponse(found))
+	response.OK(c, newEventDetailResponse(response.Locale(c), found))
 }

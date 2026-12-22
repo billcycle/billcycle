@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import BaseModal from "@/components/BaseModal.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -208,7 +209,7 @@ const answeredWhen = computed(() => {
             <template v-if="q.status === 'expired'">
               <div class="col-md-4">
                 <div class="bc-label">{{ t("portalQuote.expired") }}</div>
-                <div class="bc-figure-plain">{{ amount(q.total) }}</div>
+                <BaseFigure :said="amount(q.total)" plain />
                 <p class="small text-danger fw-semibold mt-1 mb-0">
                   {{ t("portalQuote.ranOut", { date: longDay(q.valid_until), when }) }}
                 </p>
@@ -257,7 +258,7 @@ const answeredWhen = computed(() => {
             <template v-else>
               <div class="col-md-4">
                 <div class="bc-label">{{ t("portalQuote.onceTotal") }}</div>
-                <div class="bc-figure-plain">{{ amount(q.total) }}</div>
+                <BaseFigure :said="amount(q.total)" plain />
                 <p class="small text-body-secondary mt-1 mb-0">{{ monthlyLine }}</p>
               </div>
               <div class="col-md-5 order-2 order-md-1">
@@ -329,6 +330,7 @@ const answeredWhen = computed(() => {
         :quote="q"
         :business="q.sent_as.business"
         :customer="q.sent_as.customer"
+        :language="q.sent_as.language"
         :show-rates="q.sent_as.show_rates"
         :billed="{ ...q.billed_from, first: q.subscription?.made ?? false }"
         :fields="q.sent_as.fields"

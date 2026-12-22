@@ -3,6 +3,7 @@ import { useI18n } from "vue-i18n";
 
 import type { Project, Status } from "@/features/projects/api";
 import { money } from "@/utils/money";
+import { numberTyped, readNumber } from "@/utils/numbers";
 
 // useProjectWords says a project as the pages do: how it is billed, its hours, and where it stands, in the badge's
 // tone: under way in green, done in the kit's muted colour, as drawn.
@@ -43,18 +44,17 @@ export function useProjectWords() {
 
 // typedHours is an hours field's minutes: "24" is 1440, "7.5" or "7,5" is 450, and empty is null; undefined is what is
 // not a number of hours, which the field refuses. How many hours a budget may be is the server's to say.
-export function typedHours(typed: string): number | null | undefined {
-  const text = typed.trim().replace(",", ".");
-  if (text === "") {
+export function typedHours(typed: string, locale: string): number | null | undefined {
+  if (typed.trim() === "") {
     return null;
   }
-  return /^\d+(\.\d+)?$/.test(text) ? Math.round(Number(text) * 60) : undefined;
+  const hours = readNumber(typed, locale);
+  return hours === null ? undefined : Math.round(hours * 60);
 }
 
-// hoursTyped is minutes as an hours field shows them to be changed: "24", "7.5".
-export function hoursTyped(minutes: number | null): string {
-  if (minutes === null) {
-    return "";
-  }
-  return String(Math.round((minutes / 60) * 100) / 100);
-}
+// hoursOf is minutes as a number of hours, to the hundredth: 80 is 1.33.
+export const hoursOf = (minutes: number): number => Math.round((minutes / 60) * 100) / 100;
+
+// hoursTyped is minutes as an hours field shows them to be changed, with the reader's decimal mark: "24", "7.5".
+export const hoursTyped = (minutes: number | null, locale: string): string =>
+  minutes === null ? "" : numberTyped(hoursOf(minutes), 2, locale);

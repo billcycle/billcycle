@@ -73,6 +73,62 @@ make up-galera      # start a MariaDB Galera node in a container
 make test-galera    # run the suite against it
 ```
 
+## Languages
+
+Everything a customer or a member of staff reads is in eleven languages, the
+emails and the PDFs with it. The command line, the log, these documents and
+what BillCycle finds wrong with an import file are in English. A language that
+has no words for something yet says it in English.
+
+If you speak one of them and something in it reads badly, please correct it: a
+change of words alone is a welcome pull request. This is where they are, German
+standing for each of the languages:
+
+| What | In English | In German |
+|---|---|---|
+| The pages customers see, and what they share with admin | `frontend/src/content/locales/en/site.ts` | `frontend/src/content/locales/de/site.json` |
+| The rest of admin | `frontend/src/content/locales/en/admin.ts` | `frontend/src/content/locales/de/admin.json` |
+| Why something was refused, and what a record says went wrong | in the code, where it is said | `apierr/words/de.json` |
+| Emails | `services/mail/templates/en/`, and `services/mail/words/en.json` for the sentences put into them | the same under `de` |
+| Documents as PDFs | `services/documents/words/en.json` | `services/documents/words/de.json` |
+| Exported CSV files | `services/exports/words.go` | `services/exports/words/de.json` |
+
+A name in braces (`{customer}`, `{{invoice.number}}`) stays as it is, wherever
+the sentence needs it. In `apierr/words` a value is `%s` or `%d`, and once they
+come in another order than in English each says which it is: `%[2]s … %[1]s`.
+Words that change with a number have a form for each kind of number, with a bar
+between them (`{n} invoice | {n} invoices`): `frontend/src/i18n/plurals.ts`
+says which forms each language has.
+
+The tests fail on a value that was lost or made up, on a form too few, and on
+words for something English no longer says. With `-v` they also list what a
+language has no words for yet:
+
+```bash
+go test -v -run 'Catalog|EveryLanguage' ./apierr ./services/documents ./services/exports ./services/mail
+cd frontend && npx vitest run src/i18n src/content
+```
+
+To add words, write the English, then each language you can; the rest are
+listed until somebody writes them.
+
+To add a language:
+
+1. Put its tag in `utils/languages.go` and in `LANGUAGES` in
+   `frontend/scripts/locales.mjs`, and its own name for itself in
+   `frontend/src/i18n/languages.ts`. Then run `node scripts/locales.mjs` in
+   `frontend/`, which writes down how it writes numbers, amounts, days and the
+   names of countries.
+2. If it does not count as English does, with a form for one and a form for the
+   rest, say how in `Locale.Form` in `utils/worded.go` and in
+   `frontend/src/i18n/plurals.ts`.
+3. Translate the files in the table.
+4. PDFs carry the letters of the Latin, Greek and Cyrillic alphabets, Japanese,
+   Korean and simplified Chinese. Another script needs a font in
+   `services/documents/fonts`, and one that is written from right to left, or
+   whose letters join, needs work on how the pages and the PDFs are laid out
+   first.
+
 ## Adding an API endpoint
 
 One file per endpoint, named for the method and the resource

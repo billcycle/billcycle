@@ -4,9 +4,10 @@
 // are made here, as the store's own actions, so that what it keeps is always what the server last said.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
-import { onScopeDispose, ref } from "vue";
+import { onScopeDispose, ref, watch } from "vue";
 
 import { ApiError, call, onUnauthorized } from "@/api/http";
+import { useLanguageStore } from "@/stores/language";
 
 // PortalPerson is a person, as the portal names them (api/v1/portal/session, PersonResponse): who is signed in, or the
 // customer's contact. first_name is what the portal calls them, by the rule the emails follow; both names are "" for a
@@ -26,7 +27,10 @@ export interface PortalCustomer {
   name: string;
   since: string;
   currency: string;
+  // The language they are written to in, and the country they are in, "" for one nobody said: the portal is in it, and
+  // writes numbers and days as that country does (stores/language.ts).
   language: string;
+  country: string;
 }
 
 // PortalViewing is staff viewing the portal as one of the customer's people sees it (viewingResponse): back is the
@@ -91,6 +95,15 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
   // ended is set when the server ended the session (a 401 from any of the portal's calls), rather than the person
   // signing out, so that signing in again can bring them back to the page they were on.
   const ended = ref(false);
+
+  // The portal is in the language of the customer open, from the moment it is known whose it is. Nobody signed in any
+  // more leaves it in the last one's: the sign-in page they are taken to is for them.
+  const language = useLanguageStore();
+  watch(
+    () => me.value && `${me.value.customer.language} ${me.value.customer.country}`,
+    () => me.value && language.read(me.value.customer),
+    { flush: "sync" },
+  );
 
   // The question in flight, so that the page and the router asking at once make one request.
   let asking: Promise<PortalSession | null> | null = null;
@@ -190,6 +203,16 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     await call<void>("DELETE", "/portal/sessions/current");
   }
 
+  // written keeps the language the customer chose in Company details, which the portal is then in, whatever was chosen
+  // at the foot of its pages before. It answers once the portal is in it, so that what is said next is said in it.
+  function written(to: string): Promise<void> {
+    if (!me.value) {
+      return Promise.resolve();
+    }
+    me.value.customer.language = to;
+    return language.choose("");
+  }
+
   // renamed keeps the name the customer saved in Company details, so that the frame names them by it without asking the
   // server again.
   function renamed(name: string): void {
@@ -231,6 +254,7 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     stopViewing,
     forget,
     renamed,
+    written,
   };
 });
 

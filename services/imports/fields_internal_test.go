@@ -495,7 +495,7 @@ func TestUndoAndTheCustomFields(t *testing.T) {
 		err       error
 	}{
 		{"an email template writing a field it brought",
-			writing{writes: map[string]bool{"invoice.po_number": true}}, templated, nil},
+			writing{writes: map[string]bool{"invoice.po_number": true}}, string(templated), nil},
 		{"an email template writing a field of its own", writing{writes: map[string]bool{"invoice.total": true}}, "",
 			nil},
 		{"the templates not read", writing{err: testsupport.ErrInjected}, "", testsupport.ErrInjected},
@@ -505,7 +505,7 @@ func TestUndoAndTheCustomFields(t *testing.T) {
 			imp := l.imported(t)
 			l.svc.uses.Templates = tc.templates
 			reason, err := l.svc.Refusal(context.Background(), &imp)
-			if reason != tc.says || !errors.Is(err, tc.err) {
+			if string(reason) != tc.says || !errors.Is(err, tc.err) {
 				t.Errorf("Refusal = %q, %v", reason, err)
 			}
 		})

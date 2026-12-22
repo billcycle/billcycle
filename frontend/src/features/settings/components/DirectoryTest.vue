@@ -7,6 +7,7 @@ import { ApiError, errorMessage } from "@/api/http";
 import { testDirectory, type Changes, type DirectoryStep, type DirectoryTest } from "@/features/settings/api";
 import { groupName, serverName } from "@/features/settings/composables/useDirectoryWords";
 import type { SettingsForm } from "@/features/settings/composables/useSettingsForm";
+import { inRow, sentences } from "@/utils/lists";
 
 // Test with my account, at the foot of Settings › Staff sign-in's Directory section: it signs in to the directory as
 // whoever tests, with the settings as typed, before they are saved, and says how far it came, in words for each answer.
@@ -152,7 +153,7 @@ const took = (ms: number): string => (ms < 1 ? t("server.tookUnder") : t("server
 const and = (items: string[]): string =>
   items.length < 2
     ? (items[0] ?? "")
-    : t("signinSettings.directory.and", { a: items.slice(0, -1).join(", "), b: items[items.length - 1] });
+    : t("signinSettings.directory.and", { a: inRow(items.slice(0, -1)), b: items[items.length - 1] });
 const words = (key: string, named: Record<string, unknown>) => ({
   lead: t(`signinSettings.test.${key}.lead`, named),
   rest: t(`signinSettings.test.${key}.rest`, named),
@@ -202,15 +203,13 @@ const said = computed<Said | null>(() => {
   return {
     tone: "success",
     lead: t("signinSettings.test.answered.lead", { took: took(a.took_ms) }),
-    rest: [
+    rest: sentences([
       t("signinSettings.test.answered.rest", {
         servers: and(a.answered.map((s) => t("signinSettings.test.fromServer", { server: serverName(s) }))),
       }),
       t(p.name ? "signinSettings.test.found" : "signinSettings.test.foundUnnamed", found),
       a.you_are_local ? t("signinSettings.test.localStays") : "",
-    ]
-      .filter((s) => s !== "")
-      .join(" "),
+    ]),
     more,
   };
 });

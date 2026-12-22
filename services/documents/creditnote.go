@@ -17,9 +17,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // A credit note is money given back to a customer against what they were
@@ -91,11 +91,8 @@ func (s *Service) CreditNote(n CreditNote, opt Options) (*File, error) {
 
 // creditNoteLayout is the sheet n is laid out as, and the paper it goes on.
 func (s *Service) creditNoteLayout(n CreditNote, opt Options) (*creditNoteSheet, paper) {
-	lang := n.Language
-	w, ok := s.words[lang]
-	if !ok {
-		lang, w = fallback, s.words[fallback]
-	}
+	w := s.wordsIn(utils.LocaleOf(n.Language, n.Customer.Country))
+	lang := w.locale.Language()
 	pp, ok := papers[opt.Paper]
 	if !ok {
 		pp = papers[PaperLetter]
@@ -106,7 +103,7 @@ func (s *Service) creditNoteLayout(n CreditNote, opt Options) (*creditNoteSheet,
 	}
 	return &creditNoteSheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: n.Business, currency: n.Note.Currency, opt: opt, stamps: s.stamps,
+			tf: s.faces.in(lang), w: w, lang: lang, business: n.Business, currency: n.Note.Currency, opt: opt, stamps: s.stamps,
 			width: pp.w - 2*marginX, taxes: taxes,
 		},
 		n: n,
@@ -144,7 +141,7 @@ func (s *creditNoteSheet) parties() block {
 	body := s.text(400, sizeText, inkText)
 	c := s.n.Customer
 	to := column{line(c.Name, s.text(700, sizeText, inkText))}
-	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email,
+	for _, l := range nonEmpty(c.Contact, utils.Town(c.City, c.Region, c.Country), c.Email,
 		s.customerNumber(c.TaxID)) {
 		to = append(to, line(l, body))
 	}
@@ -265,23 +262,9 @@ func (s *creditNoteSheet) totals() block {
 	return s.sums(append(rows, s.dueRow(s.w.t("creditNote.left"), s.amount(n.Unused))))
 }
 
-// short is a day as the totals write when credit was applied, as the
-// business writes dates but without the year when it is the year the credit
-// note was issued ("Mar 1", as drawn); a day of another year, or a date
-// written in figures, keeps its year.
-func (s *creditNoteSheet) short(day string) string {
-	d, err := time.Parse(time.DateOnly, day)
-	if err != nil || day[:4] != s.n.Note.IssuedOn[:4] {
-		return s.day(day)
-	}
-	switch s.business.DateFormat {
-	case "numeric", "iso":
-		return s.day(day)
-	case "day_month_year":
-		return d.Format("2 Jan")
-	}
-	return d.Format("Jan 2")
-}
+// short is a day as the totals write when credit was applied, by the year the
+// credit note was issued (shortDay).
+func (s *creditNoteSheet) short(day string) string { return s.shortDay(day, s.n.Note.IssuedOn) }
 
 // notes are the credit note's notes: that the customer accounts for the tax,
 // when it is left to them; what becomes of the credit, kept for
@@ -294,17 +277,17 @@ func (s *creditNoteSheet) notes() block {
 	var using string
 	switch {
 	case n.Unused == n.Total && s.n.NextOn != "":
-		using = s.w.t("creditNote.keptOn", "date", longDay(s.n.NextOn))
+		using = s.w.t("creditNote.keptOn", "date", s.longDay(s.n.NextOn))
 	case n.Unused == n.Total:
 		using = s.w.t("creditNote.keptNext")
 	case n.Unused > 0 && s.n.NextOn != "":
-		using = s.w.t("creditNote.leftOn", "amount", s.amount(n.Unused), "date", longDay(s.n.NextOn))
+		using = s.w.t("creditNote.leftOn", "amount", s.amount(n.Unused), "date", s.longDay(s.n.NextOn))
 	case n.Unused > 0:
 		using = s.w.t("creditNote.leftNext", "amount", s.amount(n.Unused))
 	case len(s.n.Applied) > 0:
 		parts := make([]string, len(s.n.Applied))
 		for i, a := range s.n.Applied {
-			parts[i] = s.w.t("creditNote.appliedPart", "number", a.Number, "date", longDay(a.On))
+			parts[i] = s.w.t("creditNote.appliedPart", "number", a.Number, "date", s.longDay(a.On))
 		}
 		using = s.w.t("creditNote.applied", "parts", s.w.and(parts))
 	}
@@ -320,7 +303,7 @@ func (s *creditNoteSheet) notes() block {
 	}
 	if n.Status == models.CreditNoteVoid {
 		notes = append(notes, note{s.w.t("creditNote.void"), s.w.t("creditNote.voidedNote",
-			"date", longDay(n.VoidedOn), "amount", s.amount(n.TakenBack))})
+			"date", s.longDay(n.VoidedOn), "amount", s.amount(n.TakenBack))})
 	}
 	if q, ok := s.questions(); ok {
 		notes = append(notes, q)
@@ -334,7 +317,7 @@ func (s *creditNoteSheet) notes() block {
 func (s *creditNoteSheet) refundNote() string {
 	parts := make([]string, len(s.n.Refunds))
 	for i, r := range s.n.Refunds {
-		on := longDay(r.On)
+		on := s.longDay(r.On)
 		switch {
 		case r.Payment.Provider == "":
 			parts[i] = s.w.t("creditNote.refundedHand", "date", on)
@@ -344,5 +327,5 @@ func (s *creditNoteSheet) refundNote() string {
 			parts[i] = s.w.t("creditNote.refundedOnline", "method", s.w.paidWith(r.Payment), "date", on)
 		}
 	}
-	return strings.Join(parts, " ")
+	return utils.Sentences(parts...)
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // How the interface calls BillCycle's API: one request function, and the error it throws when the server refuses.
 
-import { t } from "@/i18n";
+import { i18n, t } from "@/i18n";
 
 // ApiError is a request the server refused, with the reason it gave: the words a person can be shown (message), the
 // code the interface decides by (the server's apierr codes, which are API contract), what the server added to it
@@ -90,6 +90,12 @@ export function apiURL(path: string): string {
   return `/api/v1${path}`;
 }
 
+// asking is the headers every request goes with: that it takes JSON, and the language the page is in, for the server to
+// say a refusal in. The browser's own would say the languages it was set up with, whichever the page is in.
+export function asking(): Record<string, string> {
+  return { Accept: "application/json", "Accept-Language": i18n.global.locale.value };
+}
+
 // call makes a request to the API under /api/v1 and returns its JSON, or throws an ApiError with the server's words.
 // path is what follows /api/v1, with its query. The session cookie goes with it on its own: the API is on the same
 // origin.
@@ -97,10 +103,7 @@ export async function call<T>(method: string, path: string, body?: unknown, sign
   const res = await fetch(apiURL(path), {
     method,
     signal,
-    headers:
-      body === undefined
-        ? { Accept: "application/json" }
-        : { Accept: "application/json", "Content-Type": "application/json" },
+    headers: body === undefined ? asking() : { ...asking(), "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 204) {
@@ -127,7 +130,7 @@ export async function upload<T>(
     form.append(field, value);
   }
   form.append("file", file, name);
-  const res = await fetch(apiURL(path), { method: "POST", headers: { Accept: "application/json" }, body: form });
+  const res = await fetch(apiURL(path), { method: "POST", headers: asking(), body: form });
   const data = (await res.json().catch(() => ({}))) as Refused;
   if (!res.ok) {
     throw refusal(path, res.status, res.statusText, data);

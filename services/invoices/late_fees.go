@@ -61,7 +61,7 @@ func lateFeeRule(l settings.LateFees, inv *models.Invoice, c models.Customer) *m
 func (s *Service) underRule(v settings.Values, inv *models.Invoice, c models.Customer) {
 	inv.SentAs.LateFee = lateFeeRule(v.LateFees, inv, c)
 	if inv.SentAs.LateFee != nil && inv.TermsText == "" {
-		inv.TermsText = s.sending.Documents.LateFeeTerms(c.Language, inv.TermsDays, *inv.SentAs.LateFee, inv.Currency)
+		inv.TermsText = s.sending.Documents.LateFeeTerms(c.Locale(), inv.TermsDays, *inv.SentAs.LateFee, inv.Currency)
 	}
 }
 
@@ -278,13 +278,13 @@ func feeDetails(inv models.Invoice, f models.LateFee) map[string]any {
 func (s *Service) queueLateFee(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer,
 	f models.LateFee, fees []models.LateFee,
 ) error {
-	v := s.settings.Current()
+	v, loc := s.settings.Current(), c.Locale()
 	next, more := inv.NextLateFee(fees)
 	_, err := s.mailEach(ctx, tx, inv, c, inv.SendTo, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
 		params := s.emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
-		params["due_full"], params["fee"] = utils.FullDay(inv.DueOn), utils.Money(f.Total, inv.Currency)
+		params["due_full"], params["fee"] = loc.FullDay(inv.DueOn), loc.Money(f.Total, inv.Currency)
 		if more {
-			params["next_full"], params["next_fee"] = utils.FullDay(next), utils.Money(f.Total, inv.Currency)
+			params["next_full"], params["next_fee"] = loc.FullDay(next), loc.Money(f.Total, inv.Currency)
 		}
 		return mailer.Message{
 			Template: mailer.TemplateLateFee, Language: c.Language, To: who, Params: params, CustomerID: &c.ID,
@@ -330,7 +330,7 @@ func (s *Service) RemoveLateFee(ctx context.Context, by audit.Actor, number stri
 		total := inv.Total - f.Total
 		if in := inv.AmountPaid + inv.AmountClearing; in > total {
 			return apierr.Conflict("%s has been paid %s, more than it comes to without the late fee: refund the "+
-				"payment instead.", number, utils.Money(in, inv.Currency))
+				"payment instead.", number, utils.Amount(in, inv.Currency))
 		}
 		now := s.now()
 		if err := tx.WithContext(ctx).Model(&models.LateFee{}).Where("id = ?", f.ID).

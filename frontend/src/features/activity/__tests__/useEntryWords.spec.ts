@@ -145,6 +145,12 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a language chosen to read admin in",
+      entry(1, "staff.profile_changed", { details: { changes: [{ field: "language", before: "", after: "de" }] } }),
+      "changed their language",
+      "",
+    ],
+    [
       "somebody added to the team",
       entry(1, "staff.added", { details: { name: "Lee Chen", username: "lchen", role: "staff" } }),
       "added Lee Chen to the team",
@@ -660,14 +666,14 @@ describe("an entry in words", () => {
     ],
     [
       "an email template changed, named as the list names its email",
-      entry(1, "settings.template_changed", { details: { template: "overdue", language: "en" } }),
-      "changed the email template “Overdue reminder” in English",
+      entry(1, "settings.template_changed", { details: { template: "overdue", language: "de" } }),
+      "changed the email template “Overdue reminder” in Deutsch",
       "",
     ],
     [
       "an email template reset, with a kind and a language these words do not know named by themselves",
-      entry(1, "settings.template_reset", { details: { template: "postcard", language: "fr" } }),
-      "reset the email template “postcard” in fr to BillCycle's own",
+      entry(1, "settings.template_reset", { details: { template: "postcard", language: "tlh" } }),
+      "reset the email template “postcard” in tlh to BillCycle's own",
       "",
     ],
     [
@@ -3002,8 +3008,11 @@ describe("what a change changed", () => {
           ["date_format", "month_day_year", "day_month_year"],
           ["week_start", "sunday", "monday"],
           ["language", "en", "xx"],
+          ["languages_offered", "en,de,es", "en,de"],
+          ["languages_offered", ["en", "zh-CN"], ""],
           ["currency", "USD", "XYZ"],
           ["currencies_offered", ["USD", "QQQ"], []],
+          ["currencies_offered", "USD", "USD,CAD"],
           ["smtp_security", "starttls", "none"],
           ["log_level", "info", "debug"],
           ["debug_for", "24h", "1h"],
@@ -3018,8 +3027,11 @@ describe("what a change changed", () => {
         ["Dec 7, 2026", "7 Dec 2026"],
         ["Sunday", "Monday"],
         ["English", "xx"],
+        ["English, Deutsch, Español", "English, Deutsch"],
+        ["English, 简体中文", "—"],
         ["US dollar", "XYZ"],
         ["US dollar, QQQ", "—"],
+        ["US dollar", "US dollar, Canadian dollar"],
         ["STARTTLS", "None (a relay on this server)"],
         ["info", "debug"],
         ["Back to info after 1 day", "Back to info after 1 hour"],
@@ -3054,6 +3066,13 @@ describe("what a change changed", () => {
     ]);
     expect(zones("Asia/Kolkata", "")).toEqual([
       { what: "Time zone", before: "Asia/Kolkata", after: "The business's time zone" },
+    ]);
+    // The language they read admin in, by its own name, and their browser's while they have chosen none.
+    const languages = (before: string, after: string) =>
+      w.changes(entry(1, "staff.profile_changed", { details: { changes: [{ field: "language", before, after }] } }));
+    expect(languages("", "pl")).toEqual([{ what: "Language", before: "their browser’s", after: "Polski" }]);
+    expect(languages("pt-BR", "")).toEqual([
+      { what: "Language", before: "Português (Brasil)", after: "their browser’s" },
     ]);
     expect(w.changes(entry(1, "staff.role_changed", { details: { before: "viewer", after: "billing" } }))).toEqual([
       { what: "Role", before: "Viewer", after: "Billing" },

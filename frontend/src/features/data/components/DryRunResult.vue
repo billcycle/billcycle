@@ -6,8 +6,11 @@ import { RouterLink } from "vue-router";
 
 import type { Open, Problem, Result, Warning } from "@/features/data/api";
 import { inOrder } from "@/features/data/steps";
+import { languageName } from "@/i18n/languages";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useBusinessStore } from "@/stores/business";
 import { calendarDay } from "@/utils/dates";
+import { inRow, sentences } from "@/utils/lists";
 import { money } from "@/utils/money";
 
 // What a dry run came to, as the drawing's step has it: ready, with the totals that match the file's, what would come
@@ -23,6 +26,7 @@ import { money } from "@/utils/money";
 const props = withDefaults(defineProps<{ result: Result; holds?: string }>(), { holds: "" });
 const { t, te, locale } = useI18n();
 const session = useAdminSessionStore();
+const business = useBusinessStore();
 
 const problems = computed(() => props.result.problems.length + props.result.more_problems);
 
@@ -30,7 +34,7 @@ const problems = computed(() => props.result.problems.length + props.result.more
 // line 12, inv-0012: …", or the problem alone, as a sentence, where it is in no one place.
 function problemLine(p: Problem): string {
   const at = [p.file, p.line > 0 ? t("imports.problems.line", { n: p.line }) : "", p.id].filter(Boolean);
-  return at.length > 0 ? `${at.join(", ")}: ${p.text}` : p.text.charAt(0).toUpperCase() + p.text.slice(1);
+  return at.length > 0 ? `${inRow(at)}: ${p.text}` : p.text.charAt(0).toUpperCase() + p.text.slice(1);
 }
 
 // totals is what the open invoices come to, in each currency, which match the file's.
@@ -103,8 +107,12 @@ function said(w: Warning): Part[][] {
         (e) => t("imports.worth.subscriptions_ended", { ...e, last: calendarDay(e.last ?? "") }),
         "subscriptions_endedMore",
       );
-    case "english":
-    case "not_english":
+    // Those in a language BillCycle does not write in are written to in the one for new customers, which is named.
+    case "other_language": {
+      const language = languageName(business.facts?.language || "en");
+      return [text(t("imports.worth.otherLanguage", { n: whole(n), language }, n))];
+    }
+    case "languages":
     case "tax_exempt":
     case "quote_reminders":
     case "milestones_passed":
@@ -255,7 +263,7 @@ function subscriptions(w: Warning): string {
   const line = t("imports.worth.subscriptions", { n: whole(w.count), how: parts[0] ?? "", list: and(parts) }, w.count);
   const moved = Number(v.moved ?? 0);
   if (moved === 0) {
-    return `${line} ${t("imports.worth.subscriptionsOnTime", w.count)}`;
+    return sentences([line, t("imports.worth.subscriptionsOnTime", w.count)]);
   }
   const runs = w.examples.map((e) =>
     t("imports.worth.subscriptionsMovedOne", {
@@ -267,7 +275,7 @@ function subscriptions(w: Warning): string {
   if (w.more > 0) {
     runs.push(t("imports.worth.subscriptionsMovedMore", { n: whole(w.more) }));
   }
-  return `${line} ${t("imports.worth.subscriptionsMoved", { n: whole(moved), list: and(runs) }, moved)}`;
+  return sentences([line, t("imports.worth.subscriptionsMoved", { n: whole(moved), list: and(runs) }, moved)]);
 }
 
 // earlierLinks is what w says of the earlier links: how many invoices and quotes keep theirs.

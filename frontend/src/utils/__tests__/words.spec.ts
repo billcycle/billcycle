@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
+import { readIn } from "@/__tests__/language";
 import { inSentence, startSentence, upperFirst } from "@/utils/words";
 
 describe("startSentence", () => {
@@ -46,5 +47,10 @@ describe("inSentence", () => {
     ["", ""],
   ])("puts %j inside a sentence", (words, want) => {
     expect(inSentence(words)).toBe(want);
+  });
+
+  it("leaves a title as it was typed in any other language, as German's nouns keep their capitals", () => {
+    readIn("de");
+    expect(inSentence("Leiterin der Buchhaltung")).toBe("Leiterin der Buchhaltung");
   });
 });

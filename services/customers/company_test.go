@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -452,6 +453,48 @@ func TestChooseCurrency(t *testing.T) {
 		t.Errorf("after a payment, Fixed = %q, %v", by, err)
 	}
 	stays(w, c, "a payment")
+}
+
+// A customer chooses the language they are written to in from those the
+// business offers, and may keep one it no longer offers.
+func TestChooseLanguage(t *testing.T) {
+	st := oneCurrency()
+	w := newWorld(t, st)
+	c := w.dana(t)
+	who := audit.Contact(*c)
+	for _, language := range []string{"de", "French", ""} {
+		if _, err := w.svc.ChooseLanguage(t.Context(), who, c.Slug, language); err == nil {
+			t.Errorf("chose %q, which is not offered", language)
+		} else if e, field := refusal(t, err); field != "language" ||
+			e.Message != strconv.Quote(language)+" is not one of the languages offered." {
+			t.Errorf("%q: %q under %q", language, e.Message, field)
+		}
+	}
+	entries := len(w.entries(t))
+	if got, err := w.svc.ChooseLanguage(t.Context(), who, c.Slug, "en"); err != nil || got.Language != "en" ||
+		len(w.entries(t)) != entries {
+		t.Errorf("choosing the one they have: %v, %v", got, err)
+	}
+	got, err := w.svc.ChooseLanguage(t.Context(), who, c.Slug, " fr ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Language != "fr" || w.stored(t, c.ID).Language != "fr" {
+		t.Errorf("written to in %q", got.Language)
+	}
+	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["language"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+
+	// French offered no longer, it is still theirs to keep, and nobody
+	// else's to choose.
+	st.v.General.LanguagesOffered = "en"
+	if got, err := w.svc.ChooseLanguage(t.Context(), who, c.Slug, "fr"); err != nil || got.Language != "fr" {
+		t.Errorf("keeping one no longer offered: %v, %v", got, err)
+	}
+	if _, err := w.svc.ChooseLanguage(t.Context(), who, c.Slug, "es"); err == nil {
+		t.Error("chose Spanish, which is no longer offered")
+	}
 }
 
 // Each statement a change in the portal sends, failed, is an error that says

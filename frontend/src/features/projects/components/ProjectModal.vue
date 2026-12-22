@@ -119,7 +119,7 @@ function fill(): void {
     name: p?.name ?? "",
     billing: p?.billing ?? "hourly",
     rate: p && p.billing === "hourly" ? moneyTyped(p.rate, p.currency, locale.value) : "",
-    budget: hoursTyped(p?.budget_minutes ?? null),
+    budget: hoursTyped(p?.budget_minutes ?? null, locale.value),
     due: p?.due_on ?? "",
     lead: p ? (p.lead?.id ?? null) : (session.me?.id ?? null),
     quote: "",
@@ -242,7 +242,7 @@ watch(quote, (q) => {
     form.rate = moneyTyped(q.rate, currency.value, locale.value);
   }
   if (q.budget_minutes !== null) {
-    form.budget = hoursTyped(q.budget_minutes);
+    form.budget = hoursTyped(q.budget_minutes, locale.value);
   }
 });
 const rateHelp = computed(() => {
@@ -253,7 +253,7 @@ const rateHelp = computed(() => {
 });
 const budgetHelp = computed(() => {
   const q = quote.value;
-  return q && q.budget_minutes !== null && typedHours(form.budget) === q.budget_minutes
+  return q && q.budget_minutes !== null && typedHours(form.budget, locale.value) === q.budget_minutes
     ? t("projects.window.budgetFrom", { number: q.number })
     : "";
 });
@@ -324,7 +324,7 @@ async function save(done: boolean | null = null): Promise<void> {
     Object.assign(error, { field: "rate", message: t("projects.window.rateUnread", { example: example() }) });
     return;
   }
-  const budget = typedHours(form.budget);
+  const budget = typedHours(form.budget, locale.value);
   if (budget === undefined) {
     Object.assign(error, { field: "budget", message: t("projects.window.budgetUnread") });
     return;

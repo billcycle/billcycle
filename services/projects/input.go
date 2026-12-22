@@ -200,7 +200,7 @@ func milestone(i int, in MilestoneInput) (models.ProjectMilestone, error) {
 
 // text is a line of text as it is kept: trimmed, with its runs of spaces made
 // one, and no longer than its column. Empty is refused with needed.
-func text(field, typed, needed string) (string, error) {
+func text(field, typed string, needed apierr.Phrase) (string, error) {
 	t := strings.Join(strings.Fields(typed), " ")
 	switch {
 	case t == "":

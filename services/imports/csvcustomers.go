@@ -31,10 +31,6 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// english are the ways a CSV file writes the one language BillCycle writes
-// to customers in.
-var english = []string{"en", "english", "en-us", "en-gb", "en_us", "en_gb"}
-
 // readCustomers reads a CSV file of customers, a customer to a row, each
 // matched to one BillCycle holds by its email, case and the spaces round it
 // aside. A row whose customer BillCycle holds leaves the customer as it is,
@@ -101,8 +97,8 @@ func (w *work) readCustomers(ctx context.Context) error {
 		}
 	}
 	if !w.batch.CSV.goesTo("name") && added > 0 {
-		w.problem("customers", 0, "", "the file adds %s, and a new customer needs a name: match a column to Name.",
-			counted(added, "customer"))
+		w.problem("customers", 0, "", "a new customer needs a name, and the file adds %d: match a column to Name.",
+			added)
 	}
 	if err := w.taken(ctx, "customers", "name_key", named,
 		"%s is %s, and a customer BillCycle holds already is called that: each customer's name is its own."); err != nil {
@@ -193,7 +189,7 @@ func (w *work) newCustomer(r *row, email string, fields map[string]*field) *impo
 	g := w.v.General
 	f := &importfile.Customer{
 		At: r.line, ID: r.id(), Contact: importfile.Contact{Email: email}, TermsDays: w.v.Invoicing.PaymentTerms,
-		Currency: g.Currency, Language: "en", Fields: importfile.Fields{},
+		Currency: g.Currency, Fields: importfile.Fields{},
 	}
 	ok := true
 	read := func(good bool) { ok = ok && good }
@@ -234,7 +230,7 @@ func (w *work) newCustomer(r *row, email string, fields map[string]*field) *impo
 		read(w.allowsCurrency(r, f.Currency))
 	}
 	if r.cells.given("language") {
-		f.Language = languageOf(r.cells["language"].value)
+		f.Language = strings.TrimSpace(r.cells["language"].value)
 	}
 	if r.cells.given("since") {
 		f.Since, good = r.day("since")
@@ -257,16 +253,6 @@ func (w *work) newCustomer(r *row, email string, fields map[string]*field) *impo
 		return nil
 	}
 	return f
-}
-
-// languageOf is the language a CSV file's cell writes, as a customer keeps
-// it: English as en, which BillCycle writes in, and any other as written,
-// for the dry run to say it comes across in English.
-func languageOf(typed string) string {
-	if slices.Contains(english, strings.ToLower(strings.TrimSpace(typed))) {
-		return "en"
-	}
-	return strings.TrimSpace(typed)
 }
 
 // moreEmails are the addresses the customer with email's invoices go to,
@@ -398,8 +384,8 @@ func (w *work) updateCustomer(r *row, c *models.Customer, fields map[string]*fie
 		setIf(u.set, "currency", utils.NormalizeCurrency(r.cells["currency"].value), c.Currency)
 	}
 	if r.cells.given("language") {
-		if lang := languageOf(r.cells["language"].value); lang != "en" {
-			w.warn(WarnNotEnglish).example(map[string]string{"name": c.Name, "language": lang})
+		if lang := w.language(c.Name, r.cells["language"].value); lang != "" {
+			setIf(u.set, "language", lang, c.Language)
 		}
 	}
 	if r.cells.given("since") {

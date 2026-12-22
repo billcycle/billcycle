@@ -101,7 +101,7 @@ func TestRemindingThroughTheAPI(t *testing.T) {
 		body: map[string]any{"reason": "Billed twice.", "confirm": sent.Number}}), http.StatusOK, "")
 	rec = a.do(request{method: http.MethodPost, path: page + "/reminders", cookie: sam})
 	expect(t, rec, http.StatusConflict, "conflict")
-	if e := decode[errorBody](t, rec); e.Error != sent.Number+" is void, so it is sent no reminder." {
+	if e := decode[errorBody](t, rec); e.Error != sent.Number+" is not waiting to be paid, so it is sent no reminder." {
 		t.Errorf("refused: %s", rec.Body)
 	}
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices/INV-1999-0042/reminders", cookie: sam}),

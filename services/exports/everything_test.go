@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/exports"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // csvFiles are the CSV files an export of everything holds, each with the
@@ -233,7 +234,7 @@ func TestAnExportWhoseRecordsCannotBeRead(t *testing.T) {
 			w.imported(t)
 			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: table})
 			w.running(t)
-			e, err := w.svc.Everything(ctx, alex)
+			e, err := w.svc.Everything(ctx, alex, utils.English)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -255,7 +256,7 @@ func TestAnExportWhoseFileCannotBeKept(t *testing.T) {
 	w.imported(t)
 	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Create, Table: "file_parts"})
 	w.running(t)
-	e, err := w.svc.Everything(ctx, alex)
+	e, err := w.svc.Everything(ctx, alex, utils.English)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -325,7 +325,7 @@ describe("a customer's balance", () => {
       props: { slug: harbor.slug, name: harbor.name, account, record: false, send: false },
     });
     expect(wrapper.get(".bc-figure").text()).toBe("$3,607.50");
-    expect(wrapper.get(".bc-figure + div").text()).toBe("+ CA$20.00");
+    expect(wrapper.get(".bc-figure-box + div").text()).toBe("+ CA$20.00");
     expect(wrapper.get("p.small").text()).toBe("1 open invoice · $1,200.00 + CA$20.00 overdue");
   });
 });

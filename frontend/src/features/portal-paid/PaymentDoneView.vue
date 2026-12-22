@@ -5,6 +5,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
 import BarePage from "@/components/BarePage.vue";
+import BaseFigure from "@/components/BaseFigure.vue";
 import EntryHead from "@/components/EntryHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageRouter } from "@/composables/usePageRouter";
@@ -97,7 +98,7 @@ const how = computed(() => {
         />
         <EntryHead v-else icon="check-lg" tone="success" :title="title" :sub="sub" />
         <div class="text-center mb-3">
-          <div class="bc-figure">{{ say(p.amount + p.fee) }}</div>
+          <BaseFigure :said="say(p.amount + p.fee)" />
           <p class="small text-body-secondary mt-1 mb-0" :class="{ 'text-break': payPal }">{{ how }}</p>
         </div>
         <div v-for="inv in p.invoices" :key="inv.number" class="bc-row-line">

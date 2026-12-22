@@ -68,6 +68,7 @@ import { money } from "@/utils/money";
 import { keepTyped } from "@/utils/typed";
 import { either, every, wayNames } from "@/utils/ways";
 import { upperFirst } from "@/utils/words";
+import { sentences } from "@/utils/lists";
 
 // Writing an invoice, at /invoices/new, or finishing a draft, at /invoices/drafts/{id}: who it is to and what it is
 // for, its lines, and its notes, with the totals worked out by the server as the lines are typed, so that what the
@@ -272,7 +273,7 @@ const dueFollows = computed(() => (form.issuedOn ? addDays(form.issuedOn, form.t
 const dueShown = computed(() => form.dueOn || dueFollows.value);
 const termsFollow = computed(() =>
   underRule.value
-    ? `${words.termsWords(form.termsDays)} ${feeWords.sentence(feeRule.value!, currency.value)}`
+    ? sentences([words.termsWords(form.termsDays), feeWords.sentence(feeRule.value!, currency.value)])
     : words.termsWords(form.termsDays),
 );
 const termsShown = computed(() => form.termsText || termsFollow.value);
@@ -1581,6 +1582,7 @@ void start();
             :invoice="sheet"
             :business="choices.data.value.business"
             :customer="chosen"
+            :language="chosen.language"
             :show-rates="choices.data.value.show_rates"
             :tax-heading="choices.data.value.tax_heading"
             :foot-note="choices.data.value.note"

@@ -32,6 +32,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { csv, download } from "@/utils/csv";
 import { longDay } from "@/utils/dates";
 import { everyPage } from "@/utils/everyPage";
+import { inRow } from "@/utils/lists";
 import { money } from "@/utils/money";
 
 // Payments: every payment that came in, the latest received first, a page at a time, as the drawing's All. A search
@@ -215,7 +216,7 @@ const feesTile = computed(() => {
     label: t("payments.fees"),
     icon: "credit-card",
     value: fees.value[0] ?? "",
-    sub: on.length ? t("payments.thisYear", { parts: on.join(", ") }) : "",
+    sub: on.length ? t("payments.thisYear", { parts: inRow(on) }) : "",
     extra: fees.value.slice(1).map((amount) => `+ ${amount}`),
   };
 });
@@ -230,7 +231,7 @@ const keptTile = computed(() => {
     label: t("payments.kept"),
     icon: "bank",
     value: kept.value[0] ?? "",
-    sub: by.length ? t("payments.thisYear", { parts: by.join(", ") }) : "",
+    sub: by.length ? t("payments.thisYear", { parts: inRow(by) }) : "",
     extra: kept.value.slice(1).map((amount) => `+ ${amount}`),
   };
 });

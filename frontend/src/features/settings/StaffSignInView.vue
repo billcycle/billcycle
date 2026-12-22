@@ -17,6 +17,7 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useDirectoryWords } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { readUnits } from "@/utils/numbers";
 
 // Settings › Staff sign-in: how staff sign in to admin. The directory is Active Directory, or another LDAP directory,
 // whose people sign in with its passwords, their groups giving their role (DirectorySection). Local accounts are the
@@ -78,7 +79,7 @@ const ROWS = [
 
 type Get = (name: string) => Value | null | undefined;
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = usePageToasts();
 const form = useSettingsForm("signin");
@@ -122,7 +123,7 @@ const choicesOf = (name: string): string[] => settings.value[name]?.choices ?? [
 
 // A figure is a whole number; what reads as none is sent as typed.
 const wholeTyped = (v: Value | null | undefined): string => String(Number(v ?? 0));
-const wholeRead = (s: string): Value => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : s);
+const wholeRead = (s: string): Value => readUnits(s, 0, locale.value) ?? s;
 const length = form.boxOf("password_length", wholeTyped, wholeRead);
 const tries = form.boxOf("lock_tries", wholeTyped, wholeRead);
 const minutes = form.boxOf("lock_minutes", wholeTyped, wholeRead);
@@ -266,36 +267,32 @@ async function submit(): Promise<void> {
             :help="t('signinSettings.wrongHelp')"
             @reset="resetAll(LOCK)"
           >
-            <div class="row g-2">
-              <div class="col-6">
-                <div class="input-group">
-                  <span class="input-group-text">{{ t("signinSettings.after") }}</span>
-                  <input
-                    v-model="tries"
-                    class="form-control text-end"
-                    :class="{ 'is-invalid': refused.setting === 'lock_tries' }"
-                    inputmode="numeric"
-                    autocomplete="off"
-                    :aria-label="t('signinSettings.triesLabel')"
-                    :aria-describedby="c.describedby"
-                  />
-                  <span class="input-group-text">{{ t("signinSettings.tries") }}</span>
-                </div>
+            <div class="bc-set-pair">
+              <div class="input-group">
+                <span class="input-group-text">{{ t("signinSettings.after") }}</span>
+                <input
+                  v-model="tries"
+                  class="form-control text-end"
+                  :class="{ 'is-invalid': refused.setting === 'lock_tries' }"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  :aria-label="t('signinSettings.triesLabel')"
+                  :aria-describedby="c.describedby"
+                />
+                <span class="input-group-text">{{ t("signinSettings.tries") }}</span>
               </div>
-              <div class="col-6">
-                <div class="input-group">
-                  <span class="input-group-text">{{ t("signinSettings.lock") }}</span>
-                  <input
-                    v-model="minutes"
-                    class="form-control text-end"
-                    :class="{ 'is-invalid': refused.setting === 'lock_minutes' }"
-                    inputmode="numeric"
-                    autocomplete="off"
-                    :aria-label="t('signinSettings.minutesLabel')"
-                    :aria-describedby="c.describedby"
-                  />
-                  <span class="input-group-text">{{ t("signinSettings.minutes") }}</span>
-                </div>
+              <div class="input-group">
+                <span class="input-group-text">{{ t("signinSettings.lock") }}</span>
+                <input
+                  v-model="minutes"
+                  class="form-control text-end"
+                  :class="{ 'is-invalid': refused.setting === 'lock_minutes' }"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  :aria-label="t('signinSettings.minutesLabel')"
+                  :aria-describedby="c.describedby"
+                />
+                <span class="input-group-text">{{ t("signinSettings.minutes") }}</span>
               </div>
             </div>
           </SettingRow>

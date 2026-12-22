@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { useI18n } from "vue-i18n";
 
+import { useDocumentLanguage } from "@/composables/useDocumentLanguage";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import PoweredBy from "@/components/PoweredBy.vue";
 import type { Billed, Business } from "@/features/invoices/api";
@@ -15,6 +15,7 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useBusinessStore } from "@/stores/business";
 import type { SentField } from "@/utils/customFields";
 import { dayAndYear, longDay, monthDay } from "@/utils/dates";
+import { sentences } from "@/utils/lists";
 
 // A quote drawn as the customer reads it, as the drawing's sheet, in the invoice sheet's frame: who it is from, under
 // the logo it was sent with, with the quote's number, the day it is dated and the last day it is valid; who it is
@@ -43,6 +44,8 @@ const props = withDefaults(
     quote: SheetQuote;
     business: Business;
     customer: Billed;
+    // The language the document is written in: as a sent one was, or a draft's customer's.
+    language: string;
     showRates: boolean;
     unstamped?: boolean;
     billed?: SheetBilled | null;
@@ -53,11 +56,13 @@ const props = withDefaults(
   }>(),
   { unstamped: false, billed: null, fields: () => [], customerFields: () => [] },
 );
-const { t } = useI18n();
-const words = useInvoiceWords();
-const quoteWords = useQuoteWords();
-const customerWords = useCustomerWords();
-const tax = useTaxWords();
+// The sheet speaks the document's language, whatever the page around it does.
+const speech = useDocumentLanguage(() => ({ language: props.language, country: props.customer.country }));
+const { t, locale } = speech;
+const words = useInvoiceWords(speech);
+const quoteWords = useQuoteWords(speech);
+const customerWords = useCustomerWords(speech);
+const tax = useTaxWords(speech);
 
 const q = computed(() => props.quote);
 
@@ -70,10 +75,10 @@ function billedNote(l: SheetQuoteLine): string {
     return "";
   }
   if (l.monthly) {
-    return b.monthly ? t("quotes.sheet.monthlyFrom", { date: dayAndYear(b.monthly) }) : "";
+    return b.monthly ? t("quotes.sheet.monthlyFrom", { date: dayAndYear(b.monthly, locale.value) }) : "";
   }
   return b.once && q.value.one_time_as === "subscription"
-    ? t(b.first ? "quotes.sheet.billedFirst" : "quotes.sheet.billedNext", { date: monthDay(b.once) })
+    ? t(b.first ? "quotes.sheet.billedFirst" : "quotes.sheet.billedNext", { date: monthDay(b.once, locale.value) })
     : "";
 }
 const amount = (minor: number): string => words.amount(minor, q.value.currency);
@@ -83,7 +88,7 @@ const facts = computed(() => [
   { label: t("quotes.sheet.number"), value: q.value.number },
   { label: t("quotes.sheet.date"), value: day(q.value.issued_on) },
   { label: t("quotes.sheet.validUntil"), value: day(q.value.valid_until) },
-  ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day) })),
+  ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day, locale.value) })),
 ]);
 
 // Who it is prepared for, a line at a time: their contact, their town and state, their email, their Tax ID when they
@@ -94,7 +99,9 @@ const preparedFor = computed(() =>
     customerWords.place(props.customer),
     props.customer.email,
     words.customerNumber(props.customer.tax_id, q.value.taxes),
-    ...printed(props.customerFields).map((f) => t("customFields.line", { name: f.name, value: fieldWords(f, day) })),
+    ...printed(props.customerFields).map((f) =>
+      t("customFields.line", { name: f.name, value: fieldWords(f, day, locale.value) }),
+    ),
   ].filter(Boolean),
 );
 
@@ -168,14 +175,14 @@ const approving = computed(() => {
       : x.one_time_as === "invoice" && x.total > 0
         ? t("quotes.sheet.startsInvoice")
         : t("quotes.sheet.starts");
-  return [answering.value, starts].filter(Boolean).join(" ");
+  return sentences([answering.value, starts]);
 });
 // A quote that ran out, or was declined: "On December 3, 2026. Ask at billing@fjord.example for a new quote."
 const asked = (day: string): string => {
   const email = props.business.email;
   return email
-    ? t("quotes.sheet.expiredAsk", { day: longDay(day), email })
-    : t("quotes.sheet.expiredOn", { day: longDay(day) });
+    ? t("quotes.sheet.expiredAsk", { day: longDay(day, locale.value), email })
+    : t("quotes.sheet.expiredOn", { day: longDay(day, locale.value) });
 };
 const declined = computed(() => {
   const d = q.value.decision;
@@ -183,13 +190,15 @@ const declined = computed(() => {
 });
 const approved = computed(() => {
   const d = q.value.decision;
-  return q.value.status === "approved" && d ? t("quotes.sheet.approvedBy", { by: d.by, day: longDay(d.given_on) }) : "";
+  return q.value.status === "approved" && d
+    ? t("quotes.sheet.approvedBy", { by: d.by, day: longDay(d.given_on, locale.value) })
+    : "";
 });
 const ranOut = computed(() => (q.value.status === "expired" ? asked(q.value.valid_until) : ""));
 </script>
 
 <template>
-  <article class="bc-sheet" :aria-label="`${t('quotes.sheet.word')} ${q.number}`">
+  <article class="bc-sheet" :lang="locale" :aria-label="`${t('quotes.sheet.word')} ${q.number}`">
     <div class="bc-sheet-top">
       <div class="bc-sheet-from">
         <SheetLogo :logo="business.logo" :name="seller" />

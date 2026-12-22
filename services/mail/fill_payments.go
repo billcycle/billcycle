@@ -13,8 +13,6 @@
 
 package mail
 
-import "strings"
-
 // paymentFills read the params of a payment's emails.
 var paymentFills = map[string]fillFunc{
 	TemplateReceipt:      fillReceipt,
@@ -26,7 +24,7 @@ var paymentFills = map[string]fillFunc{
 // is for, and how it came.
 func fillPayment(f *fill) {
 	f.copyText("payment.amount", "amount", "payment.method", "method", "payment.invoice", "invoice")
-	f.set("payment.numbers", strings.Join(f.list("numbers"), ", "))
+	f.set("payment.numbers", f.c.commas(f.list("numbers")))
 	f.copyIs("payment.several", "several")
 }
 

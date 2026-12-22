@@ -274,7 +274,7 @@ func TestCSVCustomersRefused(t *testing.T) {
 		{"an empty name", "Name,Email\n,new@x.example\n", "",
 			[]string{`customers.csv, line 2: Name is empty, and a new customer needs a name.`}},
 		{"no names", "Email\nnew@x.example\nnew2@x.example\noffice@harborpine.example\n", "",
-			[]string{`customers.csv: the file adds 2 customers, and a new customer needs a name: match a column to Name.`}},
+			[]string{`customers.csv: a new customer needs a name, and the file adds 2: match a column to Name.`}},
 		{"a currency billed in", "Email,Currency\noffice@harborpine.example,CAD\n", ExistingUpdate,
 			[]string{`customers.csv, line 2: Currency is CAD, and Harbor & Pine Dental has invoices or payments in USD, ` +
 				`so it stays: nothing is ever converted.`}},
@@ -337,7 +337,11 @@ func TestWhatACSVRowChanges(t *testing.T) {
 			map[string]any{"tax_exempt": false, "exemption_certificate": "", "exemption_expires": "",
 				"exemption_copy_id": (*uint64)(nil)}, ""},
 		{"exempt already", "Email,Tax exempt\nfriends@mapletonlibrary.example,yes\n", mapleton.ID, nil, ""},
-		{"another language", "Email,Language\noffice@harborpine.example,French\n", harbor.ID, nil, WarnNotEnglish},
+		{"another language", "Email,Language\noffice@harborpine.example,Französisch\n",
+			harbor.ID, map[string]any{"language": "fr"}, ""},
+		{"the language it has", "Email,Language\noffice@harborpine.example,en-US\n", harbor.ID, nil, ""},
+		{"a language with no words", "Email,Language\noffice@harborpine.example,Swedish\n", harbor.ID, nil,
+			WarnOtherLanguage},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := l.workOutCSV(t, "customers", c.data, Choices{Existing: ExistingUpdate})
@@ -356,11 +360,11 @@ func TestWhatACSVRowChanges(t *testing.T) {
 			}
 		})
 	}
-	w := l.workOutCSV(t, "customers", "Email,Language\noffice@harborpine.example,French\n",
+	w := l.workOutCSV(t, "customers", "Email,Language\noffice@harborpine.example,Swedish\n",
 		Choices{Existing: ExistingUpdate})
-	if x := warning(w, WarnNotEnglish); x == nil || x.Examples[0]["name"] != "Harbor & Pine Dental" ||
-		x.Examples[0]["language"] != "French" {
-		t.Errorf("not English: %+v", x)
+	if x := warning(w, WarnOtherLanguage); x == nil || x.Examples[0]["name"] != "Harbor & Pine Dental" ||
+		x.Examples[0]["language"] != "Swedish" {
+		t.Errorf("another language: %+v", x)
 	}
 }
 

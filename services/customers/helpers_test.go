@@ -46,7 +46,7 @@ func oneCurrency() *rules {
 	return &rules{v: settings.Values{
 		General: settings.General{
 			BusinessName: "Fjord Works", Currency: "USD", CurrenciesOffered: "USD", Language: "en",
-			TimeZone: "America/New_York",
+			LanguagesOffered: "en,es,fr", TimeZone: "America/New_York",
 		},
 		Invoicing: settings.Invoicing{PaymentTerms: 30},
 	}}

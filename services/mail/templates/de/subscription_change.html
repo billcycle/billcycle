@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{customer.name}} bittet um eine Änderung an {{subscription.name}}</h1>
+<p style="margin:0 0 16px 0;">{{change.by}} hat im Portal um eine Änderung gebeten. Nichts ändert sich, bis Sie das mit dem Kunden abgesprochen und das Abonnement geändert haben; antworten Sie an <a href="mailto:{{change.email}}">{{change.email}}</a>.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Kunde</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{customer.name}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Abonnement</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{subscription.name}}, {{subscription.amount}}</td></tr>{{#change.what}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Gewünscht wird</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{change.what}}</td></tr>{{/change.what}}{{#change.from}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Von</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{change.from}}</td></tr>{{/change.from}}</table>
+<p style="margin:16px 0 4px 0;font-weight:600;">Im Wortlaut</p>
+{{email.message}}
+{{#subscription.admin_url}}<div style="margin:20px 0 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{subscription.admin_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Abonnement öffnen</a></td></tr></table></div>{{/subscription.admin_url}}
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}}
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

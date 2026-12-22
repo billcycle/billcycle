@@ -46,6 +46,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The actions the trail records, each about the invoice and concerning its
@@ -121,7 +122,7 @@ type Words interface {
 type Documents interface {
 	Invoice(inv documents.Invoice, opt documents.Options) (*documents.File, error)
 	Statement(st documents.Statement, opt documents.Options) (*documents.File, error)
-	LateFeeTerms(lang string, days int, r models.SentLateFee, currency string) string
+	LateFeeTerms(l utils.Locale, days int, r models.SentLateFee, currency string) string
 	DepositLine(lang, title string, percent int, number string) (what, details string)
 	Method(lang string, p models.Payment) string
 }

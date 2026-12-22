@@ -191,7 +191,7 @@ func TestRefundRefused(t *testing.T) {
 				t.Fatal("Refund made a refund PayPal refused")
 			case errors.As(err, &refused) != (tt.why != ""):
 				t.Fatalf("Refund's error = %v, want a refusal saying %q", err, tt.why)
-			case refused != nil && refused.Why != tt.why:
+			case refused != nil && string(refused.Why) != tt.why:
 				t.Errorf("the refusal says %q, want %q", refused.Why, tt.why)
 			case errors.Is(err, provider.ErrNothingToRefund), errors.Is(err, provider.ErrUnavailable):
 				t.Errorf("Refund's error = %v, which is another kind", err)

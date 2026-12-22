@@ -36,6 +36,7 @@ export const dana: PortalSession = {
     since: "2023-04-11",
     currency: "USD",
     language: "en",
+    country: "US",
   },
   role: "owner",
   can: everything,

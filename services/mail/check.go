@@ -49,15 +49,15 @@ import (
 // reads.
 func Check(subject, src string, vocab Vocabulary, required []string) error {
 	if strings.TrimSpace(subject) == "" {
-		return &Refusal{Part: PartSubject, Problem: "an email needs a subject"}
+		return refuse(PartSubject, 0, "an email needs a subject")
 	}
 	s, err := ParseSubject(subject, vocab)
 	if err != nil {
 		return err
 	}
 	if n := opening(s.nodes, vocab); n != nil {
-		return &Refusal{Part: PartSubject, Line: n.line, Problem: fmt.Sprintf(
-			"{{%s}} cannot be in the subject, which Emails lists: put it in the HTML", n.name)}
+		return refuse(PartSubject, n.line, "{{%s}} cannot be in the subject, which Emails lists: put it in the HTML",
+			n.name)
 	}
 	if _, err := ParseTemplate("check", src, vocab); err != nil {
 		return err
@@ -71,7 +71,7 @@ func Check(subject, src string, vocab Vocabulary, required []string) error {
 	}
 	for _, name := range required {
 		if !written[name] {
-			return &Refusal{Part: PartHTML, Problem: fmt.Sprintf("the email must have {{%s}} in it", name)}
+			return refuse(PartHTML, 0, "the email must have {{%s}} in it", name)
 		}
 	}
 	if err := checkHTML(src, 1); err != nil {
@@ -226,12 +226,11 @@ func (m *marking) check(part string) error {
 			if !strings.Contains(raw, mark(i)) || isAddress(n.name) && slices.Contains(leads, mark(i)) {
 				continue
 			}
-			where := "as words"
 			if isAddress(n.name) {
-				where = "as words, or as the whole address of an <a>"
+				return refuse(PartHTML, n.line, "{{%s}} can stand only as words, or as the whole address of an <a>, "+
+					"so that nobody else gets it", n.name)
 			}
-			return &Refusal{Part: PartHTML, Line: n.line, Problem: fmt.Sprintf(
-				"{{%s}} can stand only %s, so that nobody else gets it", n.name, where)}
+			return refuse(PartHTML, n.line, "{{%s}} can stand only as words, so that nobody else gets it", n.name)
 		}
 	}
 	return nil
@@ -267,25 +266,25 @@ func checkHTML(src string, first int) error {
 		raw := string(z.Raw())
 		line := next
 		next += strings.Count(raw, "\n")
-		refuse := func(format string, args ...any) error {
-			return &Refusal{Part: PartHTML, Line: line, Problem: fmt.Sprintf(format, args...)}
+		wrong := func(format string, args ...any) error {
+			return refuse(PartHTML, line, format, args...)
 		}
 		switch tt {
 		case html.TextToken:
 			text := string(z.Text())
 			if style {
 				if err := checkCSS(text); err != nil {
-					return refuse("%s", err)
+					return wrong("%s", err)
 				}
 				continue
 			}
 			if strings.Contains(raw, "<{{") || strings.Contains(raw, "</{{") {
-				return refuse("a variable or a section cannot start a tag")
+				return wrong("a variable or a section cannot start a tag")
 			}
 		case html.EndTagToken:
 			name, _ := z.TagName()
 			if strings.Contains(string(name), "{") {
-				return refuse("a variable or a section cannot be part of a tag's name")
+				return wrong("a variable or a section cannot be part of a tag's name")
 			}
 			style = false
 		case html.StartTagToken, html.SelfClosingTagToken:
@@ -294,10 +293,10 @@ func checkHTML(src string, first int) error {
 			// Closed in itself or not, what follows a <style> is its CSS.
 			style = name == "style"
 			if strings.Contains(name, "{") {
-				return refuse("a variable or a section cannot be part of a tag's name")
+				return wrong("a variable or a section cannot be part of a tag's name")
 			}
 			if slices.Contains(refusedElements, name) {
-				return refuse("<%s> cannot be in an email", name)
+				return wrong("<%s> cannot be in an email", name)
 			}
 			for more {
 				var bkey, bval []byte
@@ -305,28 +304,28 @@ func checkHTML(src string, first int) error {
 				key, val := string(bkey), string(bval)
 				switch {
 				case strings.Contains(key, "{"):
-					return refuse("a variable or a section cannot be part of an attribute's name")
+					return wrong("a variable or a section cannot be part of an attribute's name")
 				case strings.HasPrefix(key, "on"):
-					return refuse("%s on <%s> would run a script, and nothing in an email may", key, name)
+					return wrong("%s on <%s> would run a script, and nothing in an email may", key, name)
 				case key == "ping":
-					return refuse("ping on <%s> would tell another address where it leads, and nothing in an email may", name)
+					return wrong("ping on <%s> would tell another address where it leads, and nothing in an email may", name)
 				case name == "meta" && key == "http-equiv":
-					return refuse("a <meta> with http-equiv cannot be in an email")
+					return wrong("a <meta> with http-equiv cannot be in an email")
 				case slices.Contains(urlAttributes, key):
 					if err := checkURL(val); err != nil {
-						return refuse("%s on <%s>: %s", key, name, err)
+						return wrong("%s on <%s>: %s", key, name, err)
 					}
 				case key == "srcset":
 					for candidate := range strings.SplitSeq(val, ",") {
 						if f := strings.Fields(candidate); len(f) > 0 {
 							if err := checkURL(f[0]); err != nil {
-								return refuse("srcset on <%s>: %s", name, err)
+								return wrong("srcset on <%s>: %s", name, err)
 							}
 						}
 					}
 				case key == "style":
 					if err := checkCSS(val); err != nil {
-						return refuse("the style of <%s>: %s", name, err)
+						return wrong("the style of <%s>: %s", name, err)
 					}
 				}
 			}
@@ -338,13 +337,17 @@ func checkHTML(src string, first int) error {
 // templateComment is a comment of the language, which writes nothing.
 var templateComment = regexp.MustCompile(`\{\{![^}]*\}\}`)
 
+// unfit is why an address or some CSS may not be in an email, as the refusal
+// of what holds it ends.
+func unfit(format string, args ...any) error { return fmt.Errorf(format, args...) }
+
 // checkURL refuses an address unless it leads somewhere an email may: a
 // scheme of schemes, or none, written out before any variable in it, or a
 // variable alone, which html/template keeps from being anything else.
 func checkURL(val string) error {
 	val = templateComment.ReplaceAllString(val, "")
 	if strings.Contains(val, "{{#") || strings.Contains(val, "{{^") || strings.Contains(val, "{{/") {
-		return fmt.Errorf("a section cannot be inside an address: put it around the whole link")
+		return unfit("a section cannot be inside an address: put it around the whole link")
 	}
 	prefix := val
 	at := strings.Index(val, "{{")
@@ -354,7 +357,7 @@ func checkURL(val string) error {
 	prefix = addressOf(prefix)
 	if at >= 0 && prefix == "" {
 		if !wholeVariable.MatchString(val) {
-			return fmt.Errorf("an address that starts with a variable is that variable alone, as {{invoice.pay_url}}")
+			return unfit("an address that starts with a variable is that variable alone, as {{invoice.pay_url}}")
 		}
 		return nil
 	}
@@ -363,10 +366,10 @@ func checkURL(val string) error {
 	case end >= 0 && prefix[end] == ':':
 		scheme := strings.ToLower(prefix[:end])
 		if !slices.Contains(schemes, scheme) {
-			return fmt.Errorf("%s: is not an address an email may have: they are http, https, mailto, tel and cid", scheme)
+			return unfit("%s: is not an address an email may have: they are http, https, mailto, tel and cid", scheme)
 		}
 	case end < 0 && at >= 0:
-		return fmt.Errorf("an address must say where it leads, as https: or mailto:, before a variable in it")
+		return unfit("an address must say where it leads, as https: or mailto:, before a variable in it")
 	}
 	return nil
 }
@@ -407,7 +410,7 @@ func checkCSS(css string) error {
 	})
 	for _, refused := range []struct{ has, name string }{{"expression(", "expression()"}, {"@import", "@import"}} {
 		if strings.Contains(strings.ToLower(css), refused.has) {
-			return fmt.Errorf("%s cannot be in an email's CSS", refused.name)
+			return unfit("%s cannot be in an email's CSS", refused.name)
 		}
 	}
 	for _, m := range cssURL.FindAllStringSubmatch(css, -1) {

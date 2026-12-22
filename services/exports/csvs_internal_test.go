@@ -424,7 +424,7 @@ func TestEveryRefundReasonHasWords(t *testing.T) {
 		t.Fatal("an import file's refund may have no reason")
 	}
 	for _, reason := range reasons {
-		if refundReason(reason) == "" {
+		if (wording{}).refundReason(reason) == "" {
 			t.Errorf("refunds.csv has no words for %s", reason)
 		}
 	}

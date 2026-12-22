@@ -107,11 +107,8 @@ func (s *quoteSheet) file(pages []page, pp paper) (*File, error) {
 
 // quoteLayout is the sheet q is laid out as, and the paper it goes on.
 func (s *Service) quoteLayout(q Quote, opt Options) (*quoteSheet, paper) {
-	lang := q.Language
-	w, ok := s.words[lang]
-	if !ok {
-		lang, w = fallback, s.words[fallback]
-	}
+	w := s.wordsIn(utils.LocaleOf(q.Language, q.Customer.Country))
+	lang := w.locale.Language()
 	pp, ok := papers[opt.Paper]
 	if !ok {
 		pp = papers[PaperLetter]
@@ -122,7 +119,7 @@ func (s *Service) quoteLayout(q Quote, opt Options) (*quoteSheet, paper) {
 	}
 	return &quoteSheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: q.Business, currency: q.Quote.Currency, opt: opt, stamps: s.stamps,
+			tf: s.faces.in(lang), w: w, lang: lang, business: q.Business, currency: q.Quote.Currency, opt: opt, stamps: s.stamps,
 			width: pp.w - 2*marginX, taxes: taxes,
 		},
 		q: q,
@@ -192,7 +189,7 @@ func (s *quoteSheet) approving() note {
 	case q.OneTimeAs == models.QuoteOnceInvoice && q.Total > 0:
 		starts = s.w.t("quote.startsInvoice")
 	}
-	return note{s.w.t("quote.approving"), strings.TrimSpace(s.answering() + " " + starts)}
+	return note{s.w.t("quote.approving"), utils.Sentences(s.answering(), starts)}
 }
 
 // answering is how a quote waiting can be answered: by the link in the email,
@@ -219,7 +216,7 @@ func (s *quoteSheet) answering() string {
 // declined, the day it was. Both say where to ask for a new one, when the
 // business has an address to ask at.
 func (s *quoteSheet) ended(word, day string) note {
-	on := utils.FullDay(day)
+	on := s.longDay(day)
 	if e := s.business.Email; e != "" {
 		return note{s.w.t(word), s.w.t("quote.expiredAsk", "day", on, "email", e)}
 	}
@@ -247,7 +244,7 @@ func (s *quoteSheet) signed() *models.QuoteDecision {
 func (s *quoteSheet) approved() []note {
 	var out []note
 	if d := s.q.Decision; d != nil {
-		says := s.w.t("quote.approvedOn", "by", d.ByName, "day", utils.FullDay(d.GivenOn))
+		says := s.w.t("quote.approvedOn", "by", d.ByName, "day", s.longDay(d.GivenOn))
 		if s.signed() != nil {
 			key := "quote.approvedLink"
 			switch {
@@ -262,8 +259,8 @@ func (s *quoteSheet) approved() []note {
 			if s.business.Name == "" {
 				key += "NoName"
 			}
-			says = s.w.t(key, "by", d.ByName, "customer", s.q.Customer.Name, "day", utils.FullDay(d.GivenOn),
-				"time", d.DecidedAt.Format("3:04 PM"), "business", s.business.Name)
+			says = s.w.t(key, "by", d.ByName, "customer", s.q.Customer.Name, "day", s.longDay(d.GivenOn),
+				"time", s.w.locale.Time(d.DecidedAt), "business", s.business.Name)
 		}
 		out = append(out, note{s.w.t("quote.approved"), says})
 	}
@@ -294,7 +291,7 @@ func (s *quoteSheet) started() (note, bool) {
 		monthly := s.amount(q.MonthlyTotal)
 		if st.Made {
 			says = append(says, s.w.t("quote.startedOwn"+with, "name", st.Subscription, "monthly", monthly,
-				"day", utils.FullDay(st.From), "part", part, "amount", s.amount(q.Subtotal)))
+				"day", s.longDay(st.From), "part", part, "amount", s.amount(q.Subtotal)))
 		} else {
 			says = append(says, s.w.t("quote.startedAdds"+with, "name", st.Subscription, "monthly", monthly,
 				"part", part, "amount", s.amount(q.Subtotal)))
@@ -329,7 +326,7 @@ func (s *quoteSheet) started() (note, bool) {
 	if len(says) == 0 {
 		return note{}, false
 	}
-	return note{s.w.t("quote.started"), strings.Join(says, " ")}, true
+	return note{s.w.t("quote.started"), utils.Sentences(says...)}, true
 }
 
 // billedWith is what the quote bills once, as the subscription's invoice
@@ -353,7 +350,7 @@ func (s *quoteSheet) billedWith() (string, string) {
 	case 1:
 		return items[0], "With"
 	}
-	return s.w.t("quote.partMore", "first", items[0], "n", strconv.Itoa(len(items)-1)), "With"
+	return s.w.count(len(items)-1, "quote.partMore", "first", items[0]), "With"
 }
 
 // signature is how the customer signed d, an approval given online: the
@@ -413,7 +410,7 @@ func (s *quoteSheet) parties() block {
 	body := s.text(400, sizeText, inkText)
 	c := s.q.Customer
 	to := column{line(c.Name, s.text(700, sizeText, inkText))}
-	for _, l := range append(nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email,
+	for _, l := range append(nonEmpty(c.Contact, utils.Town(c.City, c.Region, c.Country), c.Email,
 		s.customerNumber(c.TaxID)), s.fieldLines(s.q.CustomerFields)...) {
 		to = append(to, line(l, body))
 	}
@@ -459,7 +456,7 @@ func (s *quoteSheet) lines() lineTable {
 		}
 		qty := ""
 		if l.Kind == models.LineItem {
-			qty = quantity(l.Quantity)
+			qty = s.w.quantity(l.Quantity)
 		}
 		cells := []string{qty, s.rateCell(l)}
 		if s.q.ShowRates {
@@ -493,13 +490,13 @@ func (s *quoteSheet) billedFrom(l models.QuoteLine) string {
 	case st == nil:
 		return ""
 	case l.Monthly && st.MonthlyFrom != "":
-		return s.w.t("quote.monthlyFrom", "day", utils.ShortDay(st.MonthlyFrom))
+		return s.w.t("quote.monthlyFrom", "day", s.w.locale.ShortDay(st.MonthlyFrom))
 	case !l.Monthly && st.OnceOn != "" && s.q.Quote.OneTimeAs == models.QuoteOnceSubscription:
 		key := "quote.billedNext"
 		if st.Made {
 			key = "quote.billedFirst"
 		}
-		return s.w.t(key, "day", utils.MonthDay(st.OnceOn))
+		return s.w.t(key, "day", s.w.locale.MonthDay(st.OnceOn))
 	}
 	return ""
 }
@@ -549,7 +546,7 @@ func (s *quoteSheet) rateCell(l models.QuoteLine) string {
 		return s.perMonth(l, s.amount(l.UnitPrice))
 	}
 	if l.DiscountPercent > 0 {
-		return percent(l.DiscountPercent)
+		return s.w.percent(l.DiscountPercent)
 	}
 	return ""
 }
@@ -565,7 +562,7 @@ func (s *quoteSheet) taxCell(l models.QuoteLine) string {
 	if l.Kind != models.LineItem || !l.Taxable || len(s.q.Taxes) == 0 {
 		return s.w.t("sheet.nothing")
 	}
-	return percent(rate)
+	return s.w.percent(rate)
 }
 
 // totals are the quote's sums: the subtotal of the lines billed once; a line

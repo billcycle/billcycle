@@ -524,7 +524,7 @@ const processingFees = computed(() => {
 const taxPlace = computed(() => {
   const region = taxWords.regionCode(form.country, form.region);
   const city = form.city.trim();
-  return city ? words.place({ city, region }) : taxWords.place(form.country, region);
+  return city ? words.place({ city, region, country: form.country }) : taxWords.place(form.country, region);
 });
 
 // ---- saving
@@ -1041,7 +1041,9 @@ function turnedOff(now: StaffAutopay): void {
                   :class="{ 'is-invalid': fieldError('language') }"
                   :aria-describedby="ids.languageHelp"
                 >
-                  <option v-for="code in languages" :key="code" :value="code">{{ words.language(code) }}</option>
+                  <option v-for="code in languages" :key="code" :value="code" :lang="code">
+                    {{ words.language(code) }}
+                  </option>
                 </select>
                 <div v-if="fieldError('language')" class="invalid-feedback">{{ fieldError("language") }}</div>
                 <div :id="ids.languageHelp" class="form-text">{{ t("customers.languageHelp") }}</div>

@@ -77,7 +77,7 @@ func (s *Service) StatementEmail(ctx context.Context, slug string) (StatementEma
 // statementWords are the subject and the message their template writes
 // customer c, in their language, for a statement that runs to the day until.
 func (s *Service) statementWords(c models.Customer, until string) (subject, message string, err error) {
-	params := map[string]any{"first": utils.FirstName(c.Contact), "until_long": utils.FullDay(until)}
+	params := map[string]any{"first": utils.FirstName(c.Contact), "until_long": c.Locale().FullDay(until)}
 	if subject, err = s.sending.Words.Block(c.Language, mailer.TemplateStatement, "default_subject", params); err != nil {
 		return "", "", err
 	}
@@ -247,15 +247,15 @@ func seesInvoices(address string, members []models.Member) bool {
 // c: the days it covers, where the account stands on the last of them, as
 // the PDF's own totals say it, and what is open and overdue.
 func (s *Service) statementParams(c models.Customer, st documents.Statement) map[string]any {
-	format := s.settings.Current().General.DateFormat
+	format, loc := s.settings.Current().General.DateFormat, c.Locale()
 	owed := st.Closing()
 	params := map[string]any{
-		"customer": c.Name, "first": utils.FirstName(c.Contact), "from": utils.WriteDay(format, st.From),
-		"until": utils.WriteDay(format, st.Today), "until_long": utils.FullDay(st.Today),
-		"amount": utils.Money(max(owed, -owed), st.Currency), "credit": owed < 0, "open": len(st.Open), "overdue": "",
+		"customer": c.Name, "first": utils.FirstName(c.Contact), "from": loc.Day(format, st.From),
+		"until": loc.Day(format, st.Today), "until_long": loc.FullDay(st.Today),
+		"amount": loc.Money(max(owed, -owed), st.Currency), "credit": owed < 0, "open": len(st.Open), "overdue": "",
 	}
 	if late := st.Overdue(); late > 0 {
-		params["overdue"] = utils.Money(late, st.Currency)
+		params["overdue"] = loc.Money(late, st.Currency)
 	}
 	return params
 }

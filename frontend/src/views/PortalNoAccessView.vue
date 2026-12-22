@@ -9,6 +9,7 @@ import EntryHead from "@/components/EntryHead.vue";
 import { usePageRouter } from "@/composables/usePageRouter";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
+import { sentences } from "@/utils/lists";
 
 // What somebody signed in to the portal sees at a page their role at the customer does not open, at the address they
 // asked for (router/portalGuards.ts), drawn in the bare shell as every system page is: who is signed in, and for which
@@ -41,10 +42,10 @@ const ask = computed(() => {
   }
   const name = contact.name || contact.email;
   const first = contact.first_name || name;
-  return [
+  return sentences([
     t("portalNoAccess.decides", { name }),
     email ? t("portalNoAccess.askOrWrite", { first, email }) : t("portalNoAccess.ask", { first }),
-  ].join(" ");
+  ]);
 });
 
 async function signOut(): Promise<void> {

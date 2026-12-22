@@ -281,14 +281,16 @@ func TestWhatIsWorthKnowing(t *testing.T) {
 	}{
 		{"opt-outs", imports.Warning{Code: imports.WarnOptOuts, Count: 3},
 			[]string{"Reminder opt-outs, per customer, per person and per invoice, come across as they are."}},
-		{"all in English", imports.Warning{Code: imports.WarnEnglish, Count: 1250},
-			[]string{"Each customer's language comes across: all 1,250 are in English."}},
-		{"the one in English", imports.Warning{Code: imports.WarnEnglish, Count: 1},
-			[]string{"Each customer's language comes across: the one there is is in English."}},
-		{"not English", imports.Warning{Code: imports.WarnNotEnglish, Count: 3},
-			[]string{"3 customers' language is not English, which BillCycle does not write yet: they come across in English."}},
-		{"one not English", imports.Warning{Code: imports.WarnNotEnglish, Count: 1},
-			[]string{"1 customer's language is not English, which BillCycle does not write yet: they come across in English."}},
+		{"their languages", imports.Warning{Code: imports.WarnLanguages, Count: 1250},
+			[]string{"1,250 customers' languages come across."}},
+		{"the one's language", imports.Warning{Code: imports.WarnLanguages, Count: 1},
+			[]string{"1 customer's language comes across."}},
+		{"another language", imports.Warning{Code: imports.WarnOtherLanguage, Count: 3},
+			[]string{"3 customers' language is not one BillCycle writes in: new customers are written to in the " +
+				"language Settings › General sets."}},
+		{"one in another language", imports.Warning{Code: imports.WarnOtherLanguage, Count: 1},
+			[]string{"1 customer's language is not one BillCycle writes in: new customers are written to in the " +
+				"language Settings › General sets."}},
 		{"people named otherwise", imports.Warning{Code: imports.WarnPersonNames, Count: 12, More: 11, Examples: []map[string]string{
 			{"email": "dana@harborpine.example", "name": "Dana Whitlock", "other": "Dana W."},
 		}}, []string{

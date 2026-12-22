@@ -17,7 +17,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"net/mail"
 	"slices"
 	"strings"
@@ -62,15 +61,6 @@ const (
 // changes are what a customer can ask for, in Ask for a change's order.
 var changes = []string{ChangeAdd, ChangeRemove, ChangePause, ChangeOther}
 
-// changeWords are how the email to staff names each change asked for. Staff
-// have no language of their own yet, so it is in English.
-var changeWords = map[string]string{
-	ChangeAdd:    "Add seats or services",
-	ChangeRemove: "Remove seats or services",
-	ChangePause:  "Pause it for a while",
-	ChangeOther:  "Something else",
-}
-
 const (
 	// maxReason is the most bytes of why a customer cancelled that are kept,
 	// and maxHow of how they asked staff to keep it.
@@ -103,7 +93,7 @@ func (s *Service) Cancel(ctx context.Context, by audit.Actor, c models.Customer,
 		ends, ok := CancelEnds(*sub)
 		switch {
 		case sub.Cancelled():
-			return apierr.Conflict("It is cancelled already, and runs to %s.", utils.FullDay(*sub.CancelEndsOn))
+			return apierr.Conflict("It is cancelled already, and runs to %s.", utils.OnFullDay(*sub.CancelEndsOn))
 		case !ok:
 			return apierr.Conflict("Only a subscription that is running can be cancelled.")
 		}
@@ -326,14 +316,17 @@ func (s *Service) AskForChange(ctx context.Context, by audit.Actor, c models.Cus
 		if err != nil {
 			return err
 		}
-		from := ""
-		if in.From != "" {
-			from = utils.FullDay(in.From)
-		}
-		return s.tellStaff(ctx, tx, customer, mailer.TemplateSubscriptionChange, map[string]any{
-			"customer": customer.Name, "name": sub.Name, "amount": s.everyAmount(*sub), "by": by.Name,
-			"email": customer.Email, "what": changeWords[in.What], "more": in.More, "from": from,
-			"link": s.adminPage + "/subscriptions/" + fmt.Sprint(sub.ID),
+		return s.tellStaff(ctx, tx, customer, mailer.TemplateSubscriptionChange, func(l utils.Locale) map[string]any {
+			from := ""
+			if in.From != "" {
+				from = l.FullDay(in.From)
+			}
+			params := map[string]any{
+				"customer": customer.Name, "name": sub.Name, "by": by.Name, "email": customer.Email, "what": in.What,
+				"more": in.More, "from": from, "link": s.adminPage + "/subscriptions/" + fmt.Sprint(sub.ID),
+			}
+			everyAmount(params, "amount", l, *sub)
+			return params
 		}, fmt.Sprintf("subscription_change:%d:%d", sub.ID, now.UnixNano()))
 	})
 }
@@ -416,40 +409,42 @@ func (s *Service) tellCancelled(ctx context.Context, tx *gorm.DB, sub *models.Su
 		return err
 	}
 	ends := *sub.CancelEndsOn
-	// last is the month its latest invoice bills, which is the last: "No
-	// more invoices or charges after December's".
-	var last string
 	var runs []string
 	if err := tx.WithContext(ctx).Model(&models.Invoice{}).
 		Where("subscription_id = ? AND status IN ? AND run_on IS NOT NULL", sub.ID, sent).
 		Order("run_on DESC").Limit(1).Pluck("run_on", &runs).Error; err != nil {
 		return fmt.Errorf("find the subscription's last invoice: %w", err)
 	}
-	if len(runs) == 1 {
-		last = monthIn(day(runs[0]), c.Language)
-	}
 	at := sub.CancelledAt.In(s.zone())
-	common := map[string]any{
-		"amount": s.everyAmount(*sub), "by": sub.CancelledBy, "reason": sub.CancelReason,
-		"ends": s.writeDay(ends), "ends_short": utils.MonthDay(ends), "ends_long": utils.LongDay(ends),
-		"ends_full": utils.FullDay(ends), "last_month": last, "owed": owed != nil,
-		"next_month": monthIn(day(ends).AddDate(0, 0, 1), c.Language),
+	on := at.Format(time.DateOnly)
+	// both are what the customer's email and staff's both say, in l.
+	both := func(l utils.Locale) map[string]any {
+		// The last month is the one its latest invoice bills, which is the
+		// last: "No more invoices or charges after December's".
+		last := ""
+		if len(runs) == 1 {
+			last = l.MonthName(day(runs[0]))
+		}
+		params := map[string]any{
+			"by": sub.CancelledBy, "reason": sub.CancelReason, "ends": s.writeDay(l, ends), "ends_short": l.MonthDay(ends),
+			"ends_long": l.LongDay(ends), "ends_full": l.FullDay(ends), "last_month": last, "owed": owed != nil,
+			"next_month": l.MonthName(day(ends).AddDate(0, 0, 1)),
+		}
+		everyAmount(params, "amount", l, *sub)
+		if owed != nil {
+			params["owed_number"], params["owed_amount"] = owed.Number, l.Money(owed.Payable, sub.Currency)
+			params["owed_due"], params["owed_due_long"] = l.MonthDay(owed.DueOn), l.LongDay(owed.DueOn)
+		}
+		return params
 	}
-	if owed != nil {
-		common["owed_number"], common["owed_amount"] = owed.Number, utils.Money(owed.Payable, sub.Currency)
-		common["owed_due"], common["owed_due_long"] = utils.MonthDay(owed.DueOn), utils.LongDay(owed.DueOn)
-	}
-	theirs := map[string]any{
-		"cancelled": s.writeDay(at.Format(time.DateOnly)),
-		"link":      s.portalPage + "/subscriptions/" + fmt.Sprint(sub.ID),
-	}
-	ours := map[string]any{
-		"customer": c.Name, "name": sub.Name, "when": utils.LongDay(at.Format(time.DateOnly)) + " at " +
-			at.Format("3:04 PM"),
-		"link": s.adminPage + "/subscriptions/" + fmt.Sprint(sub.ID),
-	}
-	for k, v := range common {
-		theirs[k], ours[k] = v, v
+	theirs := both(c.Locale())
+	theirs["cancelled"] = s.writeDay(c.Locale(), on)
+	theirs["link"] = s.portalPage + "/subscriptions/" + fmt.Sprint(sub.ID)
+	ours := func(l utils.Locale) map[string]any {
+		params := both(l)
+		params["customer"], params["name"], params["when"] = c.Name, sub.Name, l.At(l.LongDay(on), at)
+		params["link"] = s.adminPage + "/subscriptions/" + fmt.Sprint(sub.ID)
+		return params
 	}
 	key := cancelKey(*sub)
 	if err := s.tellOnce(ctx, tx, c, sub, mailer.TemplateSubscriptionCancelled, theirs, key); err != nil {
@@ -459,16 +454,18 @@ func (s *Service) tellCancelled(ctx context.Context, tx *gorm.DB, sub *models.Su
 }
 
 // tellStaffAt queues, through tx, the email that tells staff customer c
-// cancelled, with params, once for the cancellation named by key: to the one
+// cancelled, with the params of a language, once for the cancellation named
+// by key: to the one
 // address Settings › Customer portal tells staff at, or General's email while
 // it names none, so that a business can send it where cancellations are
 // dealt with rather than to everybody who bills. That address is the
 // business's billing, by name, and the email says at its foot that it went
-// there (told_at). An install with neither, which setup asks for, tells each
-// Admin and member of Billing, as every cancellation did before there was an
-// address to name.
-func (s *Service) tellStaffAt(ctx context.Context, tx *gorm.DB, c models.Customer, params map[string]any,
-	key string,
+// there (told_at). It is nobody's own, so it is written to in the language
+// new customers start with. An install with neither, which setup asks for,
+// tells each Admin and member of Billing, as every cancellation did before
+// there was an address to name.
+func (s *Service) tellStaffAt(ctx context.Context, tx *gorm.DB, c models.Customer,
+	params func(utils.Locale) map[string]any, key string,
 ) error {
 	v := s.settings.Current()
 	to := cmp.Or(v.Portal.TellStaffAt, v.General.BillingEmail)
@@ -478,20 +475,22 @@ func (s *Service) tellStaffAt(ctx context.Context, tx *gorm.DB, c models.Custome
 	if s.mailer == nil {
 		return nil
 	}
-	at := maps.Clone(params)
+	loc := utils.Locale(v.General.Language)
+	at := params(loc)
 	at["told_at"] = to
 	return s.mailer.Queue(ctx, tx, mailer.Message{
-		Template: mailer.TemplateSubscriptionCancelledStaff, To: mail.Address{Name: billingOf(v), Address: to},
-		CustomerID: &c.ID, Params: at, DedupeKey: key + ":staff",
+		Template: mailer.TemplateSubscriptionCancelledStaff, Language: loc.Language(),
+		To: mail.Address{Name: billingOf(v), Address: to}, CustomerID: &c.ID, Params: at, DedupeKey: key + ":staff",
 	})
 }
 
 // billingOf is the name the business's billing goes by, as the email that
-// tells it of a cancellation is addressed: "Fjord Works billing", or no
-// name while the business has none.
+// tells it of a cancellation is addressed: "Fjord Works billing", or the
+// business's own in a language that puts the two together another way, and
+// no name while the business has none.
 func billingOf(v settings.Values) string {
-	if v.General.BusinessName == "" {
-		return ""
+	if v.General.BusinessName == "" || v.General.Language != "en" {
+		return v.General.BusinessName
 	}
 	return v.General.BusinessName + " billing"
 }
@@ -564,14 +563,13 @@ func (s *Service) LastCancelled(ctx context.Context) (*Cancelled, error) {
 	return &Cancelled{Subscription: sub, Customer: c}, nil
 }
 
-// tellStaff queues, through tx, the email template with params to each
-// Admin and each member of Billing, about customer c, once for the change
-// named by key: a change asked for, which whoever bills them may make, and a
-// cancellation where no address is named to tell (tellStaffAt). It is in
-// English, as staff have no language of their own yet. One who is turned
-// off, or has no address, is left out.
+// tellStaff queues, through tx, the email template with the params of their
+// language to each Admin and each member of Billing, about customer c, once
+// for the change named by key: a change asked for, which whoever bills them
+// may make, and a cancellation where no address is named to tell
+// (tellStaffAt). One who is turned off, or has no address, is left out.
 func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, c models.Customer, template string,
-	params map[string]any, key string,
+	params func(utils.Locale) map[string]any, key string,
 ) error {
 	if s.mailer == nil {
 		return nil
@@ -581,10 +579,12 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, c models.Customer,
 		[]string{models.RoleAdmin, models.RoleBilling}, false, "").Order("id").Find(&staff).Error; err != nil {
 		return fmt.Errorf("find the staff to tell: %w", err)
 	}
+	first := s.settings.Current().General.Language
 	for _, a := range staff {
+		loc := a.Locale(first)
 		if err := s.mailer.Queue(ctx, tx, mailer.Message{
-			Template: template, To: mail.Address{Name: a.Name, Address: a.Email}, StaffID: &a.ID,
-			CustomerID: &c.ID, Params: params, DedupeKey: fmt.Sprintf("%s:%d", key, a.ID),
+			Template: template, Language: loc.Language(), To: mail.Address{Name: a.Name, Address: a.Email},
+			StaffID: &a.ID, CustomerID: &c.ID, Params: params(loc), DedupeKey: fmt.Sprintf("%s:%d", key, a.ID),
 		}); err != nil {
 			return err
 		}
@@ -592,13 +592,11 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, c models.Customer,
 	return nil
 }
 
-// everyAmount is what sub bills before tax, and how often, as an email
-// writes it: "$125.00 a month", "$300.00 every 3 months".
-func (s *Service) everyAmount(sub models.Subscription) string {
-	unit := strings.TrimSuffix(sub.EveryUnit, "s")
-	money := utils.Money(sub.Amount, sub.Currency)
-	if sub.EveryCount == 1 {
-		return money + " a " + unit
-	}
-	return fmt.Sprintf("%s every %d %ss", money, sub.EveryCount, unit)
+// everyAmount puts what sub bills before tax in params under name, as l
+// writes an amount, and beside it how often: the unit and how many of it,
+// which the email says in words, "$125.00 a month" and "$300.00 every 3
+// months".
+func everyAmount(params map[string]any, name string, l utils.Locale, sub models.Subscription) {
+	params[name], params[name+"_unit"] = l.Money(sub.Amount, sub.Currency), sub.EveryUnit
+	params[name+"_every"] = sub.EveryCount
 }

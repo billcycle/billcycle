@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Profile is what somebody changes about themselves on their profile.
@@ -36,21 +38,25 @@ type Profile struct {
 	// TimeZone is the zone admin shows them its times in, by its IANA name,
 	// or "" for the business's. Nil leaves it as it is.
 	TimeZone *string
+	// Language is the language admin and what is emailed to them are in, or
+	// "" for none chosen. Nil leaves it as it is.
+	Language *string
 }
 
-// UpdateProfile changes p's name and email, and the time zone admin shows
-// them its times in. The username is not theirs to change: it is what they
+// UpdateProfile changes p's name and email, and the time zone and language
+// admin is in for them. The username is not theirs to change: it is what they
 // sign in with, and what others know them by. Nor are the name and email of
-// a directory account, whose zone is all it changes here.
+// a directory account, whose zone and language are all it changes here.
 //
 // Another email address needs the password typed lately, as what is sent
 // there can choose a new one: a session left open does not say where that
-// goes. A new name, or another zone, alone is theirs to change as they are.
+// goes. A new name, another zone or another language is theirs to change as
+// they are.
 func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (*models.Staff, error) {
 	name, email := strings.TrimSpace(in.Name), strings.TrimSpace(in.Email)
 	// What the directory says of somebody is not held to what may be typed
 	// here: it may have no email for them, which is no reason to keep them
-	// from choosing their zone.
+	// from choosing their zone or their language.
 	if p.Staff.Source != models.SourceDirectory {
 		var err error
 		if name, err = cleanName(name); err != nil {
@@ -61,6 +67,10 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (
 		}
 	}
 	zone, err := cleanZone(in.TimeZone)
+	if err != nil {
+		return nil, err
+	}
+	language, err := cleanLanguage(in.Language)
 	if err != nil {
 		return nil, err
 	}
@@ -86,9 +96,13 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (
 		if zone != nil {
 			next.TimeZone = *zone
 		}
+		if language != nil {
+			next.Language = *language
+		}
 		var changes []map[string]any
 		for _, c := range []struct{ field, before, after string }{
 			{"name", a.Name, next.Name}, {"email", a.Email, next.Email}, {"time_zone", a.TimeZone, next.TimeZone},
+			{"language", a.Language, next.Language},
 		} {
 			if c.before != c.after {
 				changes = append(changes, map[string]any{"field": c.field, "before": c.before, "after": c.after})
@@ -100,7 +114,8 @@ func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (
 		}
 		next.UpdatedAt = now
 		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(map[string]any{
-			"name": next.Name, "email": next.Email, "time_zone": next.TimeZone, "updated_at": now,
+			"name": next.Name, "email": next.Email, "time_zone": next.TimeZone, "language": next.Language,
+			"updated_at": now,
 		}).Error; err != nil {
 			return fmt.Errorf("save the profile: %w", err)
 		}
@@ -200,6 +215,21 @@ func cleanZone(zone *string) (*string, error) {
 	if name != "" && !settings.IsZone(name) {
 		return nil, apierr.Validation("The time zone must be one by its name, such as America/New_York.").
 			WithDetails(map[string]any{"field": "time_zone"})
+	}
+	return &name, nil
+}
+
+// cleanLanguage is the language somebody chose to read admin in, as it is
+// kept: one BillCycle writes in, or "" for none chosen. Nil, for nothing
+// said of it, stays nil.
+func cleanLanguage(language *string) (*string, error) {
+	if language == nil {
+		return nil, nil
+	}
+	name := strings.TrimSpace(*language)
+	if name != "" && !slices.Contains(utils.Languages(), name) {
+		return nil, apierr.Validation("%q is not a language BillCycle writes in.", name).
+			WithDetails(map[string]any{"field": "language"})
 	}
 	return &name, nil
 }

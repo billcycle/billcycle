@@ -26,6 +26,13 @@ Billing from quote to paid: invoices, payments, subscriptions and a portal for y
 One static binary with the web interface compiled in. It keeps everything in one
 SQLite file, or in PostgreSQL, MySQL or MariaDB.
 
+It speaks eleven languages: English, German, Spanish, French, Italian, Dutch,
+Polish, Portuguese as written in Brazil, Korean, Japanese and simplified
+Chinese. Each customer has their documents, their emails and their portal in
+their own, and each member of staff reads admin in theirs.
+[CONTRIBUTING.md](CONTRIBUTING.md#languages) says how to correct the words of
+one, and how to add another.
+
 ## Install
 
 [docs/deploying.md](docs/deploying.md) is the guide to running BillCycle
@@ -304,8 +311,10 @@ Where things are, in `frontend/src/`:
 ```text
 main.ts, App.vue  the entry: stores, colour mode, translator, router; the skip link, the page, the notices
 admin.ts          admin's entry (admin.html), started as main.ts is, with admin's router and the same App.vue
-content/          fixed facts (app.ts) and the words, one file per language (locales/en.ts); imports nothing
-i18n/             the translator over content/locales, and t() for code with no component to ask
+content/          fixed facts (app.ts) and the words, a folder per language (locales/en/: site.ts is what customers
+                  read, admin.ts what only staff do); imports nothing
+i18n/             the translator over content/locales, which languages there are and how each counts, and t() for code
+                  with no component to ask
 api/              http.ts, the one fetch wrapper, and types two features share
 utils/            plain functions, no Vue
 stores/           Pinia stores the whole interface shares: theme, title, toasts
@@ -322,7 +331,8 @@ Where a new thing goes: a page in `features/<area>/<Name>View.vue` with a route
 in `router/routes.ts`, or `router/adminRoutes.ts` for a page of admin; a call
 to the server in that feature's `api.ts`; a component in the feature's
 `components/` until a second feature needs it; every word a person reads in
-`content/locales/en.ts`, reached with `t("key")`.
+`content/locales/en/site.ts`, or `en/admin.ts` when only staff read it, reached
+with `t("key")`, and then in the [other languages](CONTRIBUTING.md#languages).
 
 A page is made for one address and goes with it (`components/PageView.vue`), so
 it reads what its address names once, as it is set up, and never watches it. A

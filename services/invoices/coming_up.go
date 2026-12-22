@@ -243,7 +243,7 @@ func (s *Service) ComingReminder(ctx context.Context, number, day string, within
 			}
 		}
 	}
-	return ComingEmail{}, apierr.NotFound("No reminder of %s goes out on %s.", number, utils.LongDay(day))
+	return ComingEmail{}, apierr.NotFound("No reminder of %s goes out on %s.", number, utils.OnLongDay(day))
 }
 
 // comingEmail is the email of c's step to l's invoice, as queueReminder would
@@ -257,7 +257,7 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 		template, attach = mailer.TemplateOverdue, v.Invoicing.AttachPDF
 	}
 	params := s.emailParams(inv, cust, v.General.DateFormat, "")
-	reminderParams(params, inv, reminder{step: c.Step, days: c.Days, dueOn: c.DueOn})
+	reminderParams(params, cust.Locale(), inv, reminder{step: c.Step, days: c.Days, dueOn: c.DueOn})
 	fees, err := s.lateFeeParams(ctx, s.db, v, &inv, &cust)
 	if err != nil {
 		return ComingEmail{}, err

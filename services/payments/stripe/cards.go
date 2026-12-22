@@ -21,6 +21,7 @@ import (
 
 	sdk "github.com/stripe/stripe-go/v87"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
@@ -210,7 +211,7 @@ func setupOf(si *sdk.SetupIntent) provider.Setup {
 		// for the customer, so nothing of it goes to their browser.
 		out.Status = provider.Failed
 		out.FailureCode = provider.CodeBankNotVerified
-		out.FailureMessage = "Your bank account could not be verified at once."
+		out.FailureMessage = apierr.English("Your bank account could not be verified at once.")
 	case si.Status == sdk.SetupIntentStatusRequiresAction:
 		out.Status = provider.RequiresAction
 		out.ClientSecret = si.ClientSecret

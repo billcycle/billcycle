@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
+import { readIn } from "@/__tests__/language";
 import { dana, fresh, jamie, late, nora, offered, owing, paid as paidUp } from "@/__tests__/portal";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
@@ -185,11 +186,38 @@ describe("the customer's invoices", () => {
     expect(await found("2337.30")).toEqual(["INV-2026-0406"]);
     expect(await found("1957.5")).toEqual(["INV-2026-0435"]);
     expect(await found("$1,957.50")).toEqual(["INV-2026-0435"]);
+    expect(await found("2 337,30")).toEqual(["INV-2026-0406"]);
+    expect(await found("1957,5 usd")).toEqual(["INV-2026-0435"]);
     expect(await found("")).toEqual(["INV-2026-0406", "INV-2026-0435"]);
     // A sign alone is no figure, and nothing matches what no invoice has.
     expect(await found("$")).toEqual([]);
     expect(await found("bogus ")).toEqual([]);
     expect(card(w, "To pay").get("tbody td").text()).toBe("No invoice to pay matches “bogus”.");
+  });
+
+  it("finds an amount as the reader's language writes it, or with a point for its decimal mark", async () => {
+    readIn("en-DE");
+    // 250.00 is 250 to a German too, and never the 25,000 the marks taken out of it would make.
+    await open({
+      ...owing,
+      open: [
+        { ...owing.open[0]!, total: 2_500_000, balance: 2_500_000 },
+        { ...owing.open[1]!, total: 25_000, balance: 25_000 },
+      ],
+    });
+    const w = wrapper!;
+    const found = async (typed: string): Promise<string[]> => {
+      await w.get('input[type="search"]').setValue(typed);
+      return numbers(w);
+    };
+    for (const typed of ["25.000", "25.000,00 $", "25000", "25,000.00", "25.0"]) {
+      expect(await found(typed), typed).toEqual(["INV-2026-0406"]);
+    }
+    for (const typed of ["250", "250,00", "250.00", "$250.00"]) {
+      expect(await found(typed), typed).toEqual(
+        typed === "250" ? ["INV-2026-0406", "INV-2026-0435"] : ["INV-2026-0435"],
+      );
+    }
   });
 
   it("finds an invoice payments have paid some of by what is left to pay, as the list shows it", async () => {

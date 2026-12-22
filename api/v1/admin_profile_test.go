@@ -202,6 +202,53 @@ func TestTheTimeZoneSomebodySeesTimesIn(t *testing.T) {
 	}
 }
 
+// The language somebody chose to read admin in is with who is signed in, at
+// every place they are, and in what the profile answers; left out, it stays;
+// and one BillCycle does not write in is refused under its name.
+func TestTheLanguageSomebodyReadsAdminIn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("lchen", "Lee Chen", models.RoleViewer, leePassword)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	type worded struct {
+		Language *string `json:"language"`
+	}
+	is := func(l *string, want string) bool { return l != nil && *l == want }
+	const name, email = "Lee Chen", "lchen@harborpine.example"
+	for _, tt := range []struct {
+		name string
+		body map[string]any
+		want string
+	}{
+		{"none chosen yet", map[string]any{"name": name, "email": email}, ""},
+		{"Japanese", map[string]any{"name": name, "email": email, "language": "ja"}, "ja"},
+		{"left out", map[string]any{"name": name, "email": email}, "ja"},
+		{"their browser's", map[string]any{"name": name, "email": email, "language": ""}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: lee, body: tt.body})
+			expect(t, rec, http.StatusOK, "")
+			if !is(decode[worded](t, rec).Language, tt.want) {
+				t.Fatalf("the profile says %s, want %q", rec.Body, tt.want)
+			}
+			rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: lee})
+			expect(t, rec, http.StatusOK, "")
+			if !is(decode[struct {
+				Staff worded `json:"staff"`
+			}](t, rec).Staff.Language, tt.want) {
+				t.Fatalf("the session says %s, want %q", rec.Body, tt.want)
+			}
+		})
+	}
+
+	rec := a.do(request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: lee,
+		body: map[string]string{"name": name, "email": email, "language": "sv"}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec); got.Details["field"] != "language" ||
+		got.Error != `"sv" is not a language BillCycle writes in.` {
+		t.Fatalf("a language it does not write in: %+v", got)
+	}
+}
+
 // The emails to staff somebody gets are each on until they turn them off,
 // and the answer says how both then stand.
 func TestTheEmailsToYou(t *testing.T) {

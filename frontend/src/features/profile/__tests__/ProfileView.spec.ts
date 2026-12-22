@@ -9,8 +9,11 @@ import BaseModal from "@/components/BaseModal.vue";
 import type { Session } from "@/features/profile/api";
 import ProfileView from "@/features/profile/ProfileView.vue";
 import type { SetUp } from "@/features/two-step/api";
+import { i18n } from "@/i18n";
+import { LANGUAGES } from "@/i18n/languages";
 import { FIRST_RULES, useAdminSessionStore, type Staff, type TwoStep } from "@/stores/adminSession";
 import { firstStart, useBusinessStore } from "@/stores/business";
+import { useLanguageStore } from "@/stores/language";
 import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -23,6 +26,8 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  i18n.global.locale.value = "en";
+  document.documentElement.lang = "";
 });
 
 const Blank = { template: "<p>page</p>" };
@@ -81,6 +86,7 @@ describe("Your profile", () => {
       "From the directory",
       "Your directory username, which you sign in with",
       "From the directory",
+      "BillCycle's admin is shown in it. Customers get their own.",
     ]);
     expect(w.text()).toContain(
       "Name and email are set in the directory. A change there shows here at your next sign-in.",
@@ -127,6 +133,7 @@ describe("Your profile", () => {
       name: "Samantha Ortiz",
       email: "samantha@harborpine.example",
       time_zone: "",
+      language: "",
     });
     expect(toasts()).toEqual([["success", "Saved."]]);
     expect(useAdminSessionStore().me).toMatchObject({ name: "Samantha Ortiz", email: "samantha@harborpine.example" });
@@ -165,6 +172,7 @@ describe("Your profile", () => {
       name: "Samantha Ortiz",
       email: "samantha@harborpine.example",
       time_zone: "",
+      language: "",
     });
     expect(toasts()).toEqual([["success", "Saved."]]);
     expect(session.me).toMatchObject({ name: "Samantha Ortiz", email: "samantha@harborpine.example" });
@@ -188,6 +196,7 @@ describe("Your profile", () => {
     ["Name", "name", "Type a name.", "samantha@"],
     ["Email", "email", "“samantha@” is not an email address.", "samantha@"],
     ["Show times in", "time_zone", "The time zone must be one by its name, such as America/New_York.", "Asia/Kabul"],
+    ["Language", "language", "Choose a language from the list.", "de"],
   ])("says under %s what the server refused of it, and keeps what was typed", async (label, name, error, typed) => {
     const w = await open(sam, "/profile", { "PATCH /admin/profile": () => refused(error, name) });
     await field(w, label).setValue(typed);
@@ -250,7 +259,8 @@ describe("Your profile", () => {
       notice: "",
       can_pay: false,
     });
-  const zone = (w: Page) => details(w).get<HTMLSelectElement>("select");
+  // zone is Show times in, the second of the details' lists, after the language's.
+  const zone = (w: Page) => details(w).findAll<HTMLSelectElement>("select")[1]!;
   // offered are the zones under Show times in: the business's and those with an everyday name, by their words, and the
   // rest, in their group.
   const offered = (w: Page) => {
@@ -348,6 +358,7 @@ describe("Your profile", () => {
       name: "Sam Ortiz",
       email: "sam@harborpine.example",
       time_zone: "America/Chicago",
+      language: "",
     });
     expect(toasts()).toEqual([["success", "Saved."]]);
     expect(signedIn()).toBe("Signed in yesterday, 11:30 PM · 203.0.113.7");
@@ -361,7 +372,38 @@ describe("Your profile", () => {
     expect(signedIn()).toBe("Signed in today, 12:30 AM · 203.0.113.7");
   });
 
-  it("lets a directory account choose its zone, beside the name and email the directory keeps", async () => {
+  it("offers to show admin in the browser's language, named, or in any BillCycle writes in, each by its own name", async () => {
+    const w = await open(sam);
+    const language = field(w, "Language");
+    expect(language.findAll("option").map((o) => [o.text(), o.attributes("value")])).toEqual([
+      ["Your browser's (English)", ""],
+      ...Object.entries(LANGUAGES).map(([code, name]) => [name, code]),
+    ]);
+    expect(language.element.value).toBe("");
+  });
+
+  it("names no language as the browser's when it asks for none BillCycle writes in", async () => {
+    vi.stubGlobal("navigator", { ...navigator, languages: ["cy-GB"] });
+    const w = await open(sam);
+    expect(field(w, "Language").find("option").text()).toBe("Your browser's language");
+  });
+
+  it("saves the language chosen, turns admin to it, and says so in it", async () => {
+    const w = await open(sam, "/profile", { "PATCH /admin/profile": { ...sam, language: "es" } });
+    await field(w, "Language").setValue("es");
+    expect(saves(w).disabled).toBe(false);
+    await details(w).trigger("submit");
+    await flushPromises();
+    await useLanguageStore().settled();
+    await flushPromises();
+    expect(sent(fetchMock, "PATCH /admin/profile")).toMatchObject({ language: "es" });
+    expect(useAdminSessionStore().me?.language).toBe("es");
+    expect(i18n.global.locale.value).toMatch(/^es/);
+    expect(i18n.global.t("profile.saved")).not.toBe("Saved.");
+    expect(toasts()).toEqual([["success", i18n.global.t("profile.saved")]]);
+  });
+
+  it("lets a directory account choose its zone and language, beside the name and email the directory keeps", async () => {
     const farah: Staff = { ...sam, source: "directory", directory_group: "CN=Accounting,DC=example,DC=com" };
     const w = await open(farah, "/profile", { "PATCH /admin/profile": { ...farah, time_zone: "America/Phoenix" } });
     expect([field(w, "Name").element.readOnly, saves(w).disabled]).toEqual([true, true]);
@@ -373,6 +415,7 @@ describe("Your profile", () => {
       name: "Sam Ortiz",
       email: "sam@harborpine.example",
       time_zone: "America/Phoenix",
+      language: "",
     });
     expect([toasts(), useAdminSessionStore().me?.time_zone]).toEqual([[["success", "Saved."]], "America/Phoenix"]);
     expect(saves(w).disabled).toBe(true);

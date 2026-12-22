@@ -114,7 +114,8 @@ const rates = (): string => JSON.stringify(form.taxes.map((x) => [x.name, x.rate
 const known = computed(() => filled.value !== "" && filled.value === rates());
 function fill(): void {
   const standard = standardTaxes(form.country, form.region);
-  form.taxes = standard.length > 0 ? standard.map((x) => ({ ...blank(), ...x })) : [blank()];
+  form.taxes =
+    standard.length > 0 ? standard.map((x) => ({ ...blank(), ...x, rate: words.rateTyped(x.rate) })) : [blank()];
   filled.value = standard.length > 0 ? rates() : "";
 }
 
@@ -149,8 +150,13 @@ watch(open, (now) => {
     Object.assign(form, {
       country: r.country,
       region: r.region,
-      taxes: r.taxes.map((x) => ({ id: x.id, name: x.name, rate: x.rate, registration: x.registration })),
-      locals: r.locals.map((l) => ({ ...l })),
+      taxes: r.taxes.map((x) => ({
+        id: x.id,
+        name: x.name,
+        rate: words.rateTyped(x.rate),
+        registration: x.registration,
+      })),
+      locals: r.locals.map((l) => ({ ...l, rate: words.rateTyped(l.rate) })),
       reverse: r.reverse_charge,
     });
     filled.value = "";
@@ -217,11 +223,11 @@ function save(): void {
     remove();
     return;
   }
-  const locals = form.locals.map((l) => ({ town: l.town.trim(), rate: l.rate.trim() }));
+  const locals = form.locals.map((l) => ({ town: l.town.trim(), rate: words.rateRead(l.rate) }));
   const taxes = form.taxes.map((x) => ({
     ...x,
     name: x.name.trim(),
-    rate: x.rate.trim(),
+    rate: words.rateRead(x.rate),
     registration: x.registration.trim(),
   }));
   const state = place.value;
@@ -344,7 +350,7 @@ function remove(): void {
                 class="form-control text-end"
                 :class="{ 'is-invalid': fieldError('taxes.0.rate') }"
                 inputmode="decimal"
-                placeholder="0.000"
+                :placeholder="words.rateTyped('0.000')"
                 autocomplete="off"
                 required
               />
@@ -397,7 +403,7 @@ function remove(): void {
                   class="form-control text-end"
                   :class="{ 'is-invalid': fieldError(`locals.${i}.rate`) }"
                   inputmode="decimal"
-                  placeholder="0.000"
+                  :placeholder="words.rateTyped('0.000')"
                   :aria-label="t('taxes.rate')"
                   autocomplete="off"
                 />

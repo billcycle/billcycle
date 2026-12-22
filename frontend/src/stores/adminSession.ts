@@ -12,6 +12,7 @@ import { computed, onScopeDispose, ref, watch } from "vue";
 
 import { ApiError, call, onUnauthorized } from "@/api/http";
 import { app } from "@/content/app";
+import { useLanguageStore } from "@/stores/language";
 import { setChosenZone } from "@/utils/dates";
 
 // The four roles, by the names the API gives them (services/staff/roles.go), in the order the pages list them.
@@ -62,6 +63,8 @@ export interface Staff {
   directory_group: string | null;
   // The time zone they chose to see times in, by its IANA name; "" for the business's.
   time_zone: string;
+  // The language they chose to read admin in; "" for none, when it is in their browser's (stores/language.ts).
+  language: string;
   password_changed_at: string | null;
   // Until when a change that asks for the password can be made without typing it again.
   recent_until: string | null;
@@ -170,6 +173,14 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
   let asking: Promise<Staff | null> | null = null;
   // Told at once, before anything that hears the same answer writes a time.
   watch(() => me.value?.time_zone ?? "", setChosenZone, { immediate: true, flush: "sync" });
+  // Admin is in the language of whoever is signed in, from the moment it is known who. Signing out leaves the page in
+  // it, for the sign-in page they are taken to.
+  const language = useLanguageStore();
+  watch(
+    () => me.value?.language,
+    (theirs) => theirs !== undefined && language.read({ language: theirs, country: "" }),
+    { flush: "sync" },
+  );
 
   // whoami asks the server who is signed in the first time, and answers from memory after that.
   function whoami(): Promise<Staff | null> {
@@ -247,9 +258,11 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
   }
 
   // changed keeps what a page changed of the person signed in: their name or email, so that the bar says it too, the
-  // time zone they see times in, or their backup codes, made afresh.
+  // time zone they see times in, the language they read admin in, or their backup codes, made afresh.
   function changed(
-    fields: Partial<Pick<Staff, "name" | "email" | "time_zone" | "password_changed_at" | "recent_until" | "two_step">>,
+    fields: Partial<
+      Pick<Staff, "name" | "email" | "time_zone" | "language" | "password_changed_at" | "recent_until" | "two_step">
+    >,
   ): void {
     if (me.value) {
       me.value = { ...me.value, ...fields };

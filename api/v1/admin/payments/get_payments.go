@@ -53,7 +53,7 @@ func (h *Handler) getPayments(c *gin.Context) {
 	}
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
-		items = append(items, newListedResponse(&list[i].Payment, &list[i].Customer, list[i].Failure))
+		items = append(items, newListedResponse(response.Locale(c), &list[i].Payment, &list[i].Customer, list[i].Failure))
 	}
 	response.OK(c, paymentsResponse{
 		Page:     response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},

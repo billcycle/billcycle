@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked } from "@/__tests__/answer";
 import { northeast } from "@/__tests__/brand";
+import { app } from "@/content/app";
 
 // The two pages, each started as its script starts it: on a page of its own, with one element to draw in, at an address
 // the browser is at. A script runs once for a page, so each test loads it afresh.
@@ -18,8 +19,10 @@ beforeEach(() => {
 afterEach(() => {
   document.head.innerHTML = "";
   document.body.innerHTML = "";
+  document.documentElement.lang = "";
   window.history.replaceState(null, "", "/");
   sessionStorage.clear();
+  localStorage.clear();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -68,6 +71,30 @@ describe("admin's page", () => {
     await flushPromises();
     expect(asked(fetchMock)).toEqual(["GET /admin/business"]);
     expect(document.getElementById("bc-brand")).toBeNull();
+  });
+});
+
+// The server writes the language into the page. The site's foot offers others, and this browser keeps the one chosen.
+describe("the language a page is drawn in, from the first", () => {
+  it.each([
+    ["the one the server wrote", "the site's page", "/no/such/page", () => import("@/main"), "", "de-AT"],
+    ["the one chosen in this browser", "the site's page", "/no/such/page", () => import("@/main"), "es", "es"],
+    ["the one the server wrote", "admin's page", "/admin/no/such/page", () => import("@/admin"), "es", "de-AT"],
+  ])("is %s on %s", async (_, __, path, start, chosen, locale) => {
+    answer(fetchMock, { "GET /business": { ...facts, brand: null }, "GET /admin/business": { ...facts, brand: null } });
+    document.documentElement.lang = "de-AT";
+    localStorage.setItem(app.languageKey, chosen);
+    window.history.replaceState(null, "", path);
+    await start();
+    const drawn: (string | undefined)[] = [];
+    await vi.waitFor(() => {
+      drawn.push(heading());
+      expect(heading()).toBeDefined();
+    });
+    const { i18n } = await import("@/i18n");
+    expect(drawn.at(-1)).toBe(i18n.global.t("notFound.title"));
+    expect(drawn).not.toContain("Page not found");
+    expect([i18n.global.locale.value, document.documentElement.lang]).toEqual([locale, locale]);
   });
 });
 

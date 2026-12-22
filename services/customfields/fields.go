@@ -210,7 +210,8 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			return err
 		}
 		if before.InEmails && !f.InEmails {
-			if err := s.written(ctx, tx, f, "in_emails", "out of emails"); err != nil {
+			if err := s.written(ctx, tx, f, "in_emails", "An email template writes {{%s}}: take it out of the template, under "+
+				"Settings › Email templates, before taking %s out of emails."); err != nil {
 				return err
 			}
 		}
@@ -261,7 +262,8 @@ func (s *Service) Remove(ctx context.Context, by audit.Actor, id uint64) error {
 			return apierr.Conflict("%s is required while %s is yes. Change that first.", needs[0].Name, f.Name).
 				WithDetails(map[string]any{"field": "required_when", "id": needs[0].ID})
 		}
-		if err := s.written(ctx, tx, f, "", "away"); err != nil {
+		if err := s.written(ctx, tx, f, "", "An email template writes {{%s}}: take it out of the template, under "+
+			"Settings › Email templates, before taking %s away."); err != nil {
 			return err
 		}
 		gone := tx.WithContext(ctx).Where("field_id = ?", f.ID).Delete(&models.CustomValue{})
@@ -283,7 +285,8 @@ func (s *Service) Remove(ctx context.Context, by audit.Actor, id uint64) error {
 // for the page to say which, and field, the setting that would take it
 // ("" for the field itself), where Settings › Custom fields says so. how is
 // where the field would go, for the words.
-func (s *Service) written(ctx context.Context, tx *gorm.DB, f *models.CustomField, field, how string) error {
+func (s *Service) written(ctx context.Context, tx *gorm.DB, f *models.CustomField, field string,
+	format apierr.Phrase) error {
 	if s.templates == nil {
 		return nil
 	}
@@ -296,8 +299,7 @@ func (s *Service) written(ctx context.Context, tx *gorm.DB, f *models.CustomFiel
 	if field != "" {
 		details["field"] = field
 	}
-	return apierr.InUse("An email template writes {{%s}}: take it out of the template, under Settings › Email "+
-		"templates, before taking %s %s.", variable, f.Name, how).WithDetails(details)
+	return apierr.InUse(string(format), variable, f.Name).WithDetails(details)
 }
 
 // VarName is the second half of a field's variable, made from its name as
@@ -460,13 +462,12 @@ func clash(ctx context.Context, tx *gorm.DB, f *models.CustomField, adding bool)
 	}
 	for _, o := range others {
 		if o.NameKey == f.NameKey {
-			return apierr.Conflict("Another field on %s is called that.", plural(f.RecordKind)).
+			return apierr.Conflict("Another field on the same kind of record is called that.").
 				WithDetails(map[string]any{"field": "name", "id": o.ID})
 		}
 	}
 	if len(others) > 0 {
-		return apierr.Conflict("%s on %s has the variable {{%s.%s}} already.", others[0].Name,
-			plural(f.RecordKind), f.RecordKind, f.VarName).
+		return apierr.Conflict("%s has the variable {{%s.%s}} already.", others[0].Name, f.RecordKind, f.VarName).
 			WithDetails(map[string]any{"field": "name", "id": others[0].ID})
 	}
 	return nil
@@ -484,9 +485,6 @@ func (s *Service) raced(ctx context.Context, err error, f *models.CustomField, a
 	}
 	return apierr.Conflict("Another field was saved at the same moment. Save again.")
 }
-
-// plural is a record's word, as a refusal names the fields on it.
-func plural(on string) string { return on + "s" }
 
 // invalid is a refusal of the window's field named, which it shows under
 // it.

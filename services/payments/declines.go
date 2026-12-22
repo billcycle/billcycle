@@ -23,6 +23,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Somebody with stolen card numbers can run them through a payment page to
@@ -69,13 +70,15 @@ func (s *Service) tryCard(ctx context.Context, from string, c models.Customer) (
 	card := &cardTry{of: s, from: from, c: c}
 	var err error
 	if from != "" {
-		if card.network, err = s.holdPlace(ctx, networkKey(from), declinesPerNetwork, networkWindow,
-			"Too many cards have been declined from your network."); err != nil {
+		if card.network, err = s.holdPlace(ctx, networkKey(from), declinesPerNetwork, networkWindow, func(wait utils.Worded) *apierr.Error {
+			return apierr.RateLimited("Too many cards have been declined from your network. Try again in %s.", wait)
+		}); err != nil {
 			return nil, err
 		}
 	}
-	if card.customer, err = s.holdPlace(ctx, customerKey(c), declinesPerCustomer, customerWindow,
-		"Too many cards have been declined lately."); err != nil {
+	if card.customer, err = s.holdPlace(ctx, customerKey(c), declinesPerCustomer, customerWindow, func(wait utils.Worded) *apierr.Error {
+		return apierr.RateLimited("Too many cards have been declined lately. Try again in %s.", wait)
+	}); err != nil {
 		card.done()
 		return nil, err
 	}
@@ -83,15 +86,16 @@ func (s *Service) tryCard(ctx context.Context, from string, c models.Customer) (
 }
 
 // holdPlace holds a place under key among limit cards declined in window, or
-// refuses, saying said, once that many have been.
-func (s *Service) holdPlace(ctx context.Context, key string, limit int, window time.Duration, said string,
+// refuses, once that many have been, as refusal says with how long to wait.
+func (s *Service) holdPlace(ctx context.Context, key string, limit int, window time.Duration,
+	refusal func(wait utils.Worded) *apierr.Error,
 ) (*ratelimit.Place, error) {
 	place, until, err := s.limits.Hold(ctx, key, limit, window)
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("wait to try a card: %w", err)
 	case place == nil:
-		return nil, refusedUntil(said, until, s.now())
+		return nil, refusal(wait(until.Sub(s.now()))).WithDetails(map[string]any{"until": until.UTC()})
 	}
 	return place, nil
 }
@@ -150,24 +154,11 @@ func customerKey(c models.Customer) string {
 	return "pay-declined:customer:" + strconv.FormatUint(c.ID, 10)
 }
 
-// refusedUntil is the refusal said, with how long until a card may be tried
-// again, which it carries too (until).
-func refusedUntil(said string, until, now time.Time) error {
-	return apierr.RateLimited("%s Try again in %s.", said, wait(until.Sub(now))).
-		WithDetails(map[string]any{"until": until.UTC()})
-}
-
 // wait is d as a refusal says it, up to the next minute, or past an hour the
 // next hour: "a minute", "42 minutes", "an hour", "9 hours".
-func wait(d time.Duration) string {
-	minutes, hours := int(math.Ceil(d.Minutes())), int(math.Ceil(d.Hours()))
-	switch {
-	case minutes <= 1:
-		return "a minute"
-	case minutes < 60:
-		return fmt.Sprintf("%d minutes", minutes)
-	case hours <= 1:
-		return "an hour"
+func wait(d time.Duration) utils.Worded {
+	if minutes := math.Ceil(d.Minutes()); minutes < 60 {
+		return utils.Lasting(time.Duration(max(minutes, 1)) * time.Minute)
 	}
-	return fmt.Sprintf("%d hours", hours)
+	return utils.Lasting(time.Duration(math.Ceil(d.Hours())) * time.Hour)
 }

@@ -158,13 +158,14 @@ func (s *Service) refuseTwice(ctx context.Context, q *gorm.DB, imp *models.Impor
 	if len(before) == 0 {
 		return nil
 	}
-	on := ""
-	if at := before[0].ImportedAt; at != nil {
-		v := s.settings.Current()
-		on = " on " + utils.WriteDay(v.General.DateFormat, at.In(zoneOf(v)).Format(time.DateOnly))
+	at := before[0].ImportedAt
+	if at == nil {
+		return apierr.Conflict("This file was imported, and BillCycle still holds what it brought. Undo that import " +
+			"to import the file again.")
 	}
-	return apierr.Conflict("This file was imported%s, and BillCycle still holds what it brought. Undo that import "+
-		"to import the file again.", on)
+	v := s.settings.Current()
+	return apierr.Conflict("This file was imported on %s, and BillCycle still holds what it brought. Undo that import "+
+		"to import the file again.", utils.OnDay(v.General.DateFormat, at.In(zoneOf(v)).Format(time.DateOnly)))
 }
 
 // refuseUnlessEmpty refuses an import file to a BillCycle that holds any

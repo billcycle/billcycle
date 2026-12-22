@@ -24,27 +24,34 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Accountant starts an export for the accountant of the days from from to
-// until, both included, by by, made in the background (Run), unless one is
-// being made already. A day is as a document is dated, where the business
+// until, both included, by by, written in l and made in the background
+// (Run), unless one is being made already. A day is as a document is dated, where the business
 // is (Settings › General's time zone), as are the days a payment came in
 // and a refund went back.
-func (s *Service) Accountant(ctx context.Context, by audit.Actor, from, until string) (*models.Export, error) {
+func (s *Service) Accountant(ctx context.Context, by audit.Actor, l utils.Locale, from, until string,
+) (*models.Export, error) {
 	from, until, err := period(from, until)
 	if err != nil {
 		return nil, err
 	}
 	name := "billcycle-accountant-" + from + "-to-" + until + ".zip"
-	return s.begin(ctx, by, models.Export{Kind: models.ExportAccountant, FileName: name, FromOn: from, UntilOn: until})
+	return s.begin(ctx, by, models.Export{
+		Kind: models.ExportAccountant, FileName: name, FromOn: from, UntilOn: until, Language: string(l),
+	})
 }
 
 // period is the days from and until as they are kept, or a refusal naming
 // the one to correct: each is a date, and the period ends on or after the
 // day it starts.
 func period(from, until string) (string, string, error) {
-	days := []struct{ field, typed, missing string }{
+	days := []struct {
+		field, typed string
+		missing      apierr.Phrase
+	}{
 		{"from", from, "Choose the first day of the period."},
 		{"until", until, "Choose the last day of the period."},
 	}
@@ -89,6 +96,7 @@ func (s *Service) accountant(ctx context.Context, e *models.Export, z *zip.Write
 	if err != nil {
 		return err
 	}
+	r.wording = wording{e.Locale()}
 	in := func(day string) bool { return day >= e.FromOn && day <= e.UntilOn }
 	invoices := slices.DeleteFunc(slices.Clone(r.invoices), func(inv models.Invoice) bool {
 		return inv.Status == models.InvoiceDraft || !in(inv.IssuedOn)
@@ -142,10 +150,10 @@ func issuedTable(r *records, invoices []models.Invoice) table {
 	return table{
 		name: "invoices.csv",
 		head: []string{
-			say("invoices.csv.number"), say("invoices.csv.title"), say("invoices.csv.customer"),
-			say("invoices.csv.issued"), say("invoices.csv.due"), say("invoices.csv.currency"),
-			say("exports.csv.invoices.subtotal"), say("exports.csv.invoices.tax"), say("invoices.csv.total"),
-			say("invoices.csv.balance"), say("invoices.csv.status"),
+			r.say("invoices.csv.number"), r.say("invoices.csv.title"), r.say("invoices.csv.customer"),
+			r.say("invoices.csv.issued"), r.say("invoices.csv.due"), r.say("invoices.csv.currency"),
+			r.say("exports.csv.invoices.subtotal"), r.say("exports.csv.invoices.tax"), r.say("invoices.csv.total"),
+			r.say("invoices.csv.balance"), r.say("invoices.csv.status"),
 		},
 		n: len(invoices),
 		row: func(i int) []string {
@@ -172,9 +180,9 @@ func lateFeesTable(r *records, fees []models.LateFee) table {
 	return table{
 		name: "late-fees.csv",
 		head: []string{
-			say("invoices.csv.number"), say("invoices.csv.customer"), say("exports.csv.lateFees.added"),
-			say("invoices.csv.currency"), say("exports.csv.lateFees.fee"), say("exports.csv.invoices.tax"),
-			say("invoices.csv.total"), say("invoices.csv.status"),
+			r.say("invoices.csv.number"), r.say("invoices.csv.customer"), r.say("exports.csv.lateFees.added"),
+			r.say("invoices.csv.currency"), r.say("exports.csv.lateFees.fee"), r.say("exports.csv.invoices.tax"),
+			r.say("invoices.csv.total"), r.say("invoices.csv.status"),
 		},
 		n: len(fees),
 		row: func(i int) []string {
@@ -198,9 +206,9 @@ func lateFeesTable(r *records, fees []models.LateFee) table {
 func feeStatus(r *records, fee *models.LateFee, inv *models.Invoice) string {
 	switch {
 	case !fee.Standing():
-		return say("exports.csv.lateFees.removed", "day", r.day(fee.RemovedAt))
+		return r.say("exports.csv.lateFees.removed", "day", r.day(fee.RemovedAt))
 	case inv.Status == models.InvoiceVoid:
-		return status("invoices.statuses", models.InvoiceVoid)
+		return r.status("invoices.statuses", models.InvoiceVoid)
 	}
-	return say("exports.csv.lateFees.charged")
+	return r.say("exports.csv.lateFees.charged")
 }

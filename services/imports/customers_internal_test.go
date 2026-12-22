@@ -282,13 +282,23 @@ func TestCustomersAndProductsThatStopTheImport(t *testing.T) {
 func TestCustomersWorthKnowing(t *testing.T) {
 	l := newLab(t)
 	f := sample(t)
-	f.Customers[0].Language = "fr"
+	f.Customers[0].Language = "sv"
+	f.Customers[1].Language = "pt"
+	f.Customers[2].Language = ""
+	l.rules.v.General.Language = "de"
 	w := l.workOut(t, fileOf(t, f), Choices{Leave: []string{"products", "invoices"}}, nil)
-	if x := warning(w, WarnNotEnglish); x == nil || x.Count != 1 || x.Examples[0]["language"] != "fr" {
-		t.Errorf("not English: %+v", x)
+	if x := warning(w, WarnOtherLanguage); x == nil || x.Count != 1 || x.Examples[0]["language"] != "sv" {
+		t.Errorf("another language: %+v", x)
 	}
-	if x := warning(w, WarnEnglish); x != nil {
-		t.Errorf("English: %+v", x)
+	if x := warning(w, WarnLanguages); x == nil || x.Count != 1 {
+		t.Errorf("languages: %+v", x)
+	}
+	// One BillCycle does not write in, and one the file does not say, are
+	// written to as new customers are.
+	for i, want := range []string{"de", "pt-BR", "de"} {
+		if got := w.customers[i].row.Language; got != want {
+			t.Errorf("customer %d is written to in %q, want %q", i+1, got, want)
+		}
 	}
 	// The sample's other user, sortiz, is not on this Team.
 	if x := warning(w, WarnUsers); x == nil || x.Examples[0]["username"] != "sortiz" || x.Values["name"] != "Alex Rivera" {
@@ -303,8 +313,8 @@ func TestCustomersWorthKnowing(t *testing.T) {
 
 	l = newLab(t)
 	w = l.workOut(t, Sample(), Choices{Leave: []string{"products"}}, nil)
-	if x := warning(w, WarnEnglish); x == nil || x.Count != 8 {
-		t.Errorf("English: %+v", x)
+	if x := warning(w, WarnLanguages); x == nil || x.Count != 1 {
+		t.Errorf("languages: %+v", x)
 	}
 	if x := warning(w, WarnUnlinked); x == nil || x.Count != 7 || x.Values["link"] != "invoice_products" {
 		t.Errorf("unlinked: %+v", x)

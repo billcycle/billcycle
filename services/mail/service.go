@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // ActionTested is the Activity page's action for a test of Sending mail.
@@ -91,11 +92,13 @@ type TestResult struct {
 // Test sends Settings › Sending mail's test, at once, through the server v
 // names, to the address to, and records on the Activity page what came of
 // it. Nothing is saved, and the test is not an email of the outbox's: v is
-// what admin has typed, which only a save makes what the server goes by.
+// what admin has typed, which only a save makes what the server goes by. It
+// is written in l, the language of whoever asked for it.
 //
 // A test that the server would not take is a result, not an error: saying
 // why is the point of trying.
-func (s *Service) Test(ctx context.Context, v settings.Values, to string, by audit.Actor) (TestResult, error) {
+func (s *Service) Test(ctx context.Context, l utils.Locale, v settings.Values, to string, by audit.Actor,
+) (TestResult, error) {
 	addr, err := mail.ParseAddress(strings.TrimSpace(to))
 	if err != nil || addr.Name != "" {
 		return TestResult{}, apierr.Validation("Send the test to an email address, such as you@example.com.").
@@ -115,7 +118,7 @@ func (s *Service) Test(ctx context.Context, v settings.Values, to string, by aud
 	if !logged {
 		server = net.JoinHostPort(v.Mail.SMTPHost, strconv.Itoa(v.Mail.SMTPPort))
 	}
-	written, err := s.renderer.Render(ctx, "en", TemplateTest, map[string]any{
+	written, err := s.renderer.Render(ctx, l.Language(), TemplateTest, map[string]any{
 		"by": by.Name, "server": server, "log": logged, "from": display(d.From),
 	})
 	if err != nil {

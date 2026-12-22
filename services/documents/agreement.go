@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // AgreementTerms are what the words a customer agrees to for autopay name:
@@ -50,18 +51,15 @@ type AgreementTerms struct {
 	PayPal      bool
 }
 
-// Agreement is what a customer agrees to when they turn autopay on, in lang
-// (English when there is no catalog for it), as the portal shows it and the
-// agreement keeps it: "You let Fjord Works charge Visa ••4242 for each of your
+// Agreement is what a customer agrees to when they turn autopay on, as l
+// reads it (in English when there is no catalog for its language), as the
+// portal shows it and the agreement keeps it: "You let Fjord Works charge Visa ••4242 for each of your
 // subscription invoices on the day it is issued. You can turn this off at any
 // time in the portal.", then the fee of what is charged, each a paragraph of
 // its own, separated by a blank line: a card's, a PayPal account's, or both
 // for one not chosen yet that may be either. A bank account has none.
-func (s *Service) Agreement(lang string, t AgreementTerms) string {
-	w, ok := s.words[lang]
-	if !ok {
-		w = s.words[fallback]
-	}
+func (s *Service) Agreement(l utils.Locale, t AgreementTerms) string {
+	w := s.wordsIn(l)
 	kind, method := t.Kind, ""
 	switch {
 	case t.Method != nil && t.Method.Kind == models.MethodPayPal:
@@ -116,9 +114,5 @@ func (s *Service) Agreement(lang string, t AgreementTerms) string {
 // there is no catalog for it): what a customer agrees to as they approve a
 // quote while Settings › Invoices & quotes has no words of the business's.
 func (s *Service) QuoteTerms(lang string) string {
-	w, ok := s.words[lang]
-	if !ok {
-		w = s.words[fallback]
-	}
-	return w.t("quote.terms")
+	return s.wordsIn(utils.Locale(lang)).t("quote.terms")
 }

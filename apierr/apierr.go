@@ -106,6 +106,9 @@ const (
 
 // Error is an API-level failure: something a client can be told about.
 //
+// Message says it in English, as the log does; In says it in another
+// language, from the sentence it was made from and what fills it in.
+//
 // Wrapped holds the underlying cause. It is never serialised — a client is told
 // what went wrong in terms of its own request, and the driver error that
 // produced it goes to the log, where it is useful and not a disclosure.
@@ -115,6 +118,14 @@ type Error struct {
 	Message string
 	Details map[string]any
 	Wrapped error
+
+	format string
+	args   []any
+}
+
+// refusal is an error of code that says format, with args filled in.
+func refusal(code Code, status int, format string, args ...any) *Error {
+	return &Error{Code: code, Status: status, Message: fmt.Sprintf(format, args...), format: format, args: args}
 }
 
 func (e *Error) Error() string {
@@ -150,7 +161,7 @@ func As(err error) (*Error, bool) {
 // BadRequest is a request the server could not act on: malformed JSON, a path
 // parameter that is not a number.
 func BadRequest(format string, args ...any) *Error {
-	return &Error{Code: CodeBadRequest, Status: http.StatusBadRequest, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeBadRequest, http.StatusBadRequest, format, args...)
 }
 
 // Validation is a well-formed request whose contents are not acceptable.
@@ -159,28 +170,28 @@ func BadRequest(format string, args ...any) *Error {
 // validation failure names a field the user can correct, a bad request means
 // the client itself is wrong.
 func Validation(format string, args ...any) *Error {
-	return &Error{Code: CodeValidation, Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeValidation, http.StatusUnprocessableEntity, format, args...)
 }
 
 // Unauthorized means the caller is not authenticated.
 func Unauthorized(format string, args ...any) *Error {
-	return &Error{Code: CodeUnauthorized, Status: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeUnauthorized, http.StatusUnauthorized, format, args...)
 }
 
 // Forbidden means the caller is authenticated but not permitted.
 func Forbidden(format string, args ...any) *Error {
-	return &Error{Code: CodeForbidden, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeForbidden, http.StatusForbidden, format, args...)
 }
 
 // NotFound means the addressed resource does not exist.
 func NotFound(format string, args ...any) *Error {
-	return &Error{Code: CodeNotFound, Status: http.StatusNotFound, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeNotFound, http.StatusNotFound, format, args...)
 }
 
 // Conflict means the request collides with existing state — a duplicate name,
 // a concurrent modification.
 func Conflict(format string, args ...any) *Error {
-	return &Error{Code: CodeConflict, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeConflict, http.StatusConflict, format, args...)
 }
 
 // InUse means the resource cannot be removed because something references it.
@@ -189,7 +200,7 @@ func Conflict(format string, args ...any) *Error {
 // failed delete in a system built on inheritance, and a client that can
 // recognise it can offer to show what is still pointing at the row.
 func InUse(format string, args ...any) *Error {
-	return &Error{Code: CodeInUse, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeInUse, http.StatusConflict, format, args...)
 }
 
 // Pinned means the request would change a setting the server's environment
@@ -198,7 +209,7 @@ func InUse(format string, args ...any) *Error {
 // Separate from Conflict so that a settings page can say where the setting is
 // changed instead, rather than show a collision nobody can resolve from it.
 func Pinned(format string, args ...any) *Error {
-	return &Error{Code: CodePinned, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodePinned, http.StatusConflict, format, args...)
 }
 
 // InvalidSignature is a request that does not carry the signature of whom
@@ -208,17 +219,17 @@ func Pinned(format string, args ...any) *Error {
 // Separate from BadRequest so that whoever sets the provider's webhook up
 // can tell a secret that does not match from an event that did not parse.
 func InvalidSignature(format string, args ...any) *Error {
-	return &Error{Code: CodeInvalidSignature, Status: http.StatusBadRequest, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeInvalidSignature, http.StatusBadRequest, format, args...)
 }
 
 // TooLarge is a request whose body is larger than the endpoint takes.
 func TooLarge(format string, args ...any) *Error {
-	return &Error{Code: CodeTooLarge, Status: http.StatusRequestEntityTooLarge, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeTooLarge, http.StatusRequestEntityTooLarge, format, args...)
 }
 
 // RateLimited means the caller should slow down.
 func RateLimited(format string, args ...any) *Error {
-	return &Error{Code: CodeRateLimited, Status: http.StatusTooManyRequests, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeRateLimited, http.StatusTooManyRequests, format, args...)
 }
 
 // Internal is an unexpected failure.
@@ -237,39 +248,39 @@ func Internal(err error) *Error {
 
 // Unavailable means a dependency the request needed is down.
 func Unavailable(format string, args ...any) *Error {
-	return &Error{Code: CodeUnavailable, Status: http.StatusServiceUnavailable, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeUnavailable, http.StatusServiceUnavailable, format, args...)
 }
 
 // InvalidCredentials is a username and password that do not go together. It
 // never says which of the two is wrong: that would tell a guesser which
 // usernames exist.
 func InvalidCredentials(format string, args ...any) *Error {
-	return &Error{Code: CodeInvalidCredentials, Status: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeInvalidCredentials, http.StatusUnauthorized, format, args...)
 }
 
 // AccountLocked is an account that takes no password for now, after too many
 // wrong ones. Its details say until when, for the page to say so.
 func AccountLocked(format string, args ...any) *Error {
-	return &Error{Code: CodeAccountLocked, Status: http.StatusLocked, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeAccountLocked, http.StatusLocked, format, args...)
 }
 
 // TemporaryExpired is a temporary password typed right, but after it stopped
 // working: too late, or a second time. Separate from InvalidCredentials, as
 // the page then says who can set a new one rather than "try again".
 func TemporaryExpired(format string, args ...any) *Error {
-	return &Error{Code: CodeTemporaryExpired, Status: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeTemporaryExpired, http.StatusUnauthorized, format, args...)
 }
 
 // RecentSignInRequired is a change that needs the password typed lately, in a
 // session that has not. The interface asks for it and sends the change again.
 func RecentSignInRequired(format string, args ...any) *Error {
-	return &Error{Code: CodeRecentSignInRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeRecentSignInRequired, http.StatusForbidden, format, args...)
 }
 
 // PasswordChangeRequired is a session opened with a temporary password, which
 // may do nothing until its own password is chosen.
 func PasswordChangeRequired(format string, args ...any) *Error {
-	return &Error{Code: CodePasswordChangeRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodePasswordChangeRequired, http.StatusForbidden, format, args...)
 }
 
 // TwoStepRequired is a session opened with the password alone while
@@ -277,7 +288,7 @@ func PasswordChangeRequired(format string, args ...any) *Error {
 // type the code from its authenticator app, or set two-step up. Its details
 // say which (needs: code or set_up), for the interface to open that page.
 func TwoStepRequired(format string, args ...any) *Error {
-	return &Error{Code: CodeTwoStepRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeTwoStepRequired, http.StatusForbidden, format, args...)
 }
 
 // TwoStepCodeWrong is a code from an authenticator app, or a backup code,
@@ -286,14 +297,14 @@ func TwoStepRequired(format string, args ...any) *Error {
 // (tries and minutes), for the page to say. It ends no session: the code can
 // be typed again.
 func TwoStepCodeWrong(format string, args ...any) *Error {
-	return &Error{Code: CodeTwoStepCodeWrong, Status: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeTwoStepCodeWrong, http.StatusUnauthorized, format, args...)
 }
 
 // ResetLinkExpired is a link to choose a new password that no longer works:
 // used, too late, or sent before the password last changed. Every way gets
 // the one answer, as the page offers to send another whichever it was.
 func ResetLinkExpired(format string, args ...any) *Error {
-	return &Error{Code: CodeResetLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeResetLinkExpired, http.StatusGone, format, args...)
 }
 
 // SignInLinkExpired is a link to sign in to the portal that no longer works:
@@ -301,21 +312,21 @@ func ResetLinkExpired(format string, args ...any) *Error {
 // sent to when that is known, for the page to send a new one to in one
 // click.
 func SignInLinkExpired(format string, args ...any) *Error {
-	return &Error{Code: CodeSignInLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeSignInLinkExpired, http.StatusGone, format, args...)
 }
 
 // SetupClosed is the setup page asked to make the first Admin after its
 // window has closed (staff.SetupWindow). The page then says how to open it
 // again, rather than showing the refusal on a form nobody can send.
 func SetupClosed(format string, args ...any) *Error {
-	return &Error{Code: CodeSetupClosed, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeSetupClosed, http.StatusForbidden, format, args...)
 }
 
 // LinkExpired is a link to a document that has run out, or been revoked. The
 // page says which document it opened and offers a fresh link to the address
 // it was sent to, which its details carry, masked.
 func LinkExpired(format string, args ...any) *Error {
-	return &Error{Code: CodeLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeLinkExpired, http.StatusGone, format, args...)
 }
 
 // NumberChanged is a document sent with an email written for a number that is
@@ -325,7 +336,7 @@ func LinkExpired(format string, args ...any) *Error {
 // now, so that the send window can write it in and have the email checked
 // before it goes.
 func NumberChanged(format string, args ...any) *Error {
-	return &Error{Code: CodeNumberChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeNumberChanged, http.StatusConflict, format, args...)
 }
 
 // WordsChanged is an agreement to words that are no longer those the business
@@ -333,7 +344,7 @@ func NumberChanged(format string, args ...any) *Error {
 // that showed them was open. Nothing is agreed, and its details carry the
 // words as they are now, so that the page can show them and ask again.
 func WordsChanged(format string, args ...any) *Error {
-	return &Error{Code: CodeWordsChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeWordsChanged, http.StatusConflict, format, args...)
 }
 
 // AutopayOff is a subscription set to charge itself, or a draft invoice to
@@ -343,62 +354,62 @@ func WordsChanged(format string, args ...any) *Error {
 // autopay was on, reads the customer again and shows it off. Its details
 // name the field: charge_itself, or the invoice's autopay.
 func AutopayOff(format string, args ...any) *Error {
-	return &Error{Code: CodeAutopayOff, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeAutopayOff, http.StatusConflict, format, args...)
 }
 
 // SupportCodesOff is a support code asked for while Settings › Autopay &
 // retries does not let staff turn autopay on with one. The page hides the
 // way to ask for one then; this answers a page opened before the change.
 func SupportCodesOff(format string, args ...any) *Error {
-	return &Error{Code: CodeSupportCodesOff, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeSupportCodesOff, http.StatusConflict, format, args...)
 }
 
 // NoAutopayMethod is a support code asked for a customer who has saved no
 // card or bank account autopay may charge: only the customer saves one, in
 // the portal, so there is nothing for the code to turn autopay on with.
 func NoAutopayMethod(format string, args ...any) *Error {
-	return &Error{Code: CodeNoAutopayMethod, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeNoAutopayMethod, http.StatusConflict, format, args...)
 }
 
 // AutopayOn is a support code asked for, or entered, for a customer whose
 // autopay is on already, as the customer or another member of staff turned
 // it on meanwhile.
 func AutopayOn(format string, args ...any) *Error {
-	return &Error{Code: CodeAutopayOn, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeAutopayOn, http.StatusConflict, format, args...)
 }
 
 // NoOwnerAddress is a support code asked for a customer with no email
 // address: the code goes only to the account owner's address, never to one
 // typed by staff, so without one there is nowhere to send it.
 func NoOwnerAddress(format string, args ...any) *Error {
-	return &Error{Code: CodeNoOwnerAddress, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeNoOwnerAddress, http.StatusConflict, format, args...)
 }
 
 // SupportCodeWrong is a support code entered that is not the one sent. It
 // can be tried again: its details say how many tries are left (tries_left).
 func SupportCodeWrong(format string, args ...any) *Error {
-	return &Error{Code: CodeSupportCodeWrong, Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeSupportCodeWrong, http.StatusUnprocessableEntity, format, args...)
 }
 
 // SupportCodeExpired is a support code entered when none works: it ran out
 // of time or of tries, a newer one ended it, or none was sent. Only a new
 // code turns autopay on then, and the page offers to send one.
 func SupportCodeExpired(format string, args ...any) *Error {
-	return &Error{Code: CodeSupportCodeExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeSupportCodeExpired, http.StatusGone, format, args...)
 }
 
 // ViewingOnly is a change asked for by staff viewing the portal as a
 // customer sees it, which may change nothing: the portal's pages turn their
 // controls off while staff look, and this is the answer to one that did not.
 func ViewingOnly(format string, args ...any) *Error {
-	return &Error{Code: CodeViewingOnly, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeViewingOnly, http.StatusForbidden, format, args...)
 }
 
 // ViewExpired is a view of the portal that was started in admin, at an
 // address of its own, and can no longer be opened: it was opened already, or
 // was not opened in time.
 func ViewExpired(format string, args ...any) *Error {
-	return &Error{Code: CodeViewExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeViewExpired, http.StatusGone, format, args...)
 }
 
 // TurnedOff is something a customer asked for in the portal that Settings ›
@@ -406,7 +417,7 @@ func ViewExpired(format string, args ...any) *Error {
 // do it for them: the portal's pages leave it out, and this is the answer to
 // a page opened before it was turned off. Its details name the setting.
 func TurnedOff(format string, args ...any) *Error {
-	return &Error{Code: CodeTurnedOff, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeTurnedOff, http.StatusForbidden, format, args...)
 }
 
 // PaymentFailed is a payment the payment provider did not take: the bank
@@ -414,7 +425,7 @@ func TurnedOff(format string, args ...any) *Error {
 // message is the bank's answer, and its details carry the provider's code
 // for it, for the page to say it plainly, and the try's reference.
 func PaymentFailed(format string, args ...any) *Error {
-	return &Error{Code: CodePaymentFailed, Status: http.StatusPaymentRequired, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodePaymentFailed, http.StatusPaymentRequired, format, args...)
 }
 
 // PaymentRequiresAction is a payment the customer's bank wants them to
@@ -422,12 +433,12 @@ func PaymentFailed(format string, args ...any) *Error {
 // the bank's approval with, which goes to that browser alone, and the try's
 // reference, which the page names when it asks again after the approval.
 func PaymentRequiresAction(format string, args ...any) *Error {
-	return &Error{Code: CodePaymentRequiresAction, Status: http.StatusPaymentRequired, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodePaymentRequiresAction, http.StatusPaymentRequired, format, args...)
 }
 
 // CardDetails is a card that the payment provider's field gave but that
 // cannot be used as given: its token unknown, used already or too old.
 // Nothing was charged, and the card is typed in again.
 func CardDetails(format string, args ...any) *Error {
-	return &Error{Code: CodeCardDetails, Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf(format, args...)}
+	return refusal(CodeCardDetails, http.StatusUnprocessableEntity, format, args...)
 }

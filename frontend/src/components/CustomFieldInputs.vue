@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { useId } from "vue";
+import { reactive, useId } from "vue";
 import { useI18n } from "vue-i18n";
 
-import { type FieldShape, type FieldValue, type FieldValues, requiredFor } from "@/utils/customFields";
+import { type FieldShape, type FieldValue, type FieldValues, numberKept, requiredFor } from "@/utils/customFields";
+import { plainTyped } from "@/utils/numbers";
 
 // The business's own fields on a form, one input each, in their order, each in a column of the form's row (col): text
 // and a number typed, text up to the 500 characters the server keeps and a number on the keypad that has a decimal
-// point; a date picked; yes or no, and one of a list, chosen; several of a list ticked. Under each is what it is for, in
+// point, in the reader's own way of writing one; a date picked; yes or no, and one of a list, chosen; several of a list ticked. Under each is what it is for, in
 // words (help, by variable) or as the page writes it (the help slot, given the field), or the server's refusal of it,
 // which names it as fields.<var>.
 //
@@ -29,7 +30,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ "update:modelValue": [values: FieldValues] }>();
 const slots = defineSlots<{ help?(props: { field: FieldShape }): unknown }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const id = useId();
 
 const idOf = (f: FieldShape): string => `${id}-${f.var}`;
@@ -59,8 +60,27 @@ function set(f: FieldShape, value: FieldValue): void {
   emit("update:modelValue", { ...props.modelValue, [f.var]: value });
 }
 
+// A number goes up as the server keeps one, whichever way it is typed. Its field goes on showing what was typed while
+// that is what the form holds, as "3," on the way to 3,5 is held as 3, and otherwise what the form holds.
+const asTyped = reactive<Record<string, { typed: string; kept: string }>>({});
+function shown(f: FieldShape): string {
+  const held = text(f);
+  if (f.kind !== "number") {
+    return held;
+  }
+  const last = asTyped[f.var];
+  return last?.kept === held ? last.typed : plainTyped(held, locale.value);
+}
+
 function typed(f: FieldShape, e: Event): void {
-  set(f, (e.target as HTMLInputElement | HTMLSelectElement).value);
+  const value = (e.target as HTMLInputElement | HTMLSelectElement).value;
+  if (f.kind !== "number") {
+    set(f, value);
+    return;
+  }
+  const kept = numberKept(value, locale.value);
+  asTyped[f.var] = { typed: value, kept };
+  set(f, kept);
 }
 
 function tick(f: FieldShape, choice: string, e: Event): void {
@@ -133,7 +153,7 @@ function tick(f: FieldShape, choice: string, e: Event): void {
       :type="f.kind === 'date' ? 'date' : 'text'"
       :inputmode="f.kind === 'number' ? 'decimal' : undefined"
       :maxlength="f.kind === 'text' ? 500 : undefined"
-      :value="text(f)"
+      :value="shown(f)"
       :required="requiredFor(f, theirs)"
       :aria-describedby="helped(f) ? `${idOf(f)}-help` : undefined"
       autocomplete="off"

@@ -22,8 +22,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -32,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // ActionImported is the trail's word for an import written: its file, what
@@ -74,9 +73,9 @@ const sqliteBound = 20 * time.Second
 // BillCycle's own, which is logged, and an upload that could not be read
 // for one.
 const (
-	stopped = "BillCycle stopped while it ran. Nothing was written."
-	failed  = "Something went wrong on the server, and nothing was written. Try the dry run again."
-	unread  = "Something went wrong on the server while it read the file. Upload it again."
+	stopped apierr.Phrase = "BillCycle stopped while it ran. Nothing was written."
+	failed  apierr.Phrase = "Something went wrong on the server, and nothing was written. Try the dry run again."
+	unread  apierr.Phrase = "Something went wrong on the server while it read the file. Upload it again."
 )
 
 // running are the states of an import whose run holds the right to run,
@@ -195,7 +194,7 @@ func (s *Service) Import(ctx context.Context, by audit.Actor, id uint64, key str
 	if imp.Status != models.ImportReady || imp.DryRunKey == "" || key != imp.DryRunKey {
 		return nil, apierr.Conflict("Do a dry run of these choices first.")
 	}
-	if bound := s.bound(imp); bound != "" {
+	if bound := s.bound(imp); bound != nil {
 		return nil, apierr.Conflict("%s", bound)
 	}
 	var choices Choices
@@ -207,21 +206,22 @@ func (s *Service) Import(ctx context.Context, by audit.Actor, id uint64, key str
 
 // bound is why imp may not be imported from the page, in words: on SQLite,
 // its dry run's write took longer than sqliteBound, and BillCycle would
-// hold every other change for as long. It is "" when it may.
-func (s *Service) bound(imp *models.Import) string {
+// hold every other change for as long. It is nil when it may.
+func (s *Service) bound(imp *models.Import) utils.Worded {
 	took := time.Duration(imp.DryRunMs) * time.Millisecond
 	if !db.SingleWriter(s.db) || took <= sqliteBound {
-		return ""
+		return nil
 	}
 	if imp.Source == models.ImportSourceCSV {
 		// The command reads import files only. A CSV file's rows stand
 		// apart, so one in parts is the same import, part by part.
-		return fmt.Sprintf("This file takes %s to write, and BillCycle on SQLite holds every other change "+
+		return apierr.Sentence("This file takes %s to write, and BillCycle on SQLite holds every other change "+
 			"meanwhile. Split it into smaller files, each with the row of column names first, and import them one "+
-			"after another, or move to PostgreSQL first.", Spoken(took))
+			"after another, or move to PostgreSQL first.", utils.Taking(took))
 	}
-	return fmt.Sprintf("This file takes %s to write, and BillCycle on SQLite holds every other change meanwhile. "+
-		"Import it with the command, with BillCycle stopped, or move to PostgreSQL first.", Spoken(took))
+	return apierr.Sentence("This file takes %s to write, and BillCycle on SQLite holds every other change "+
+		"meanwhile. Import it with the command, with BillCycle stopped, or move to PostgreSQL first.",
+		utils.Taking(took))
 }
 
 // Cancel gives up the import with id before it is imported, and deletes
@@ -412,7 +412,7 @@ func (s *Service) count(ctx context.Context, id uint64) {
 	}
 	s.log.Error("could not read an import's file", "import", id, "error", err)
 	if err := s.db.WithContext(ctx).Model(&models.Import{}).Where("id = ? AND status = ?", id, models.ImportCounting).
-		Updates(map[string]any{"status": models.ImportFailed, "problem": unread, "updated_at": s.now()}).
+		Updates(map[string]any{"status": models.ImportFailed, "problem": string(unread), "updated_at": s.now()}).
 		Error; err != nil {
 		s.log.Error("could not mark an import's reading failed", "import", id, "error", err)
 	}
@@ -590,9 +590,9 @@ func (s *Service) settle(ctx context.Context, j job, out outcome, failure error)
 	cols := map[string]any{"running_key": nil, "phase": "", "done": 0, "total": 0, "updated_at": now}
 	switch {
 	case failure != nil:
-		cols["status"], cols["problem"], cols["dry_run_key"] = models.ImportFailed, failed, ""
+		cols["status"], cols["problem"], cols["dry_run_key"] = models.ImportFailed, string(failed), ""
 		if halted {
-			cols["problem"] = stopped
+			cols["problem"] = string(stopped)
 		}
 	case out.result.Problems.Count() > 0:
 		cols["status"], cols["result"], cols["dry_run_key"] = models.ImportProblems, jsonOf(out.result), ""
@@ -705,7 +705,7 @@ func (s *Service) failRuns(ctx context.Context, before *time.Time) error {
 		cols map[string]any
 	}{
 		{[]string{models.ImportWaiting, models.ImportDryRunning, models.ImportImporting}, map[string]any{
-			"status": models.ImportFailed, "problem": stopped, "dry_run_key": "",
+			"status": models.ImportFailed, "problem": string(stopped), "dry_run_key": "",
 		}},
 		{[]string{models.ImportUndoing}, map[string]any{"status": models.ImportImported, "problem": undoStopped}},
 	}
@@ -740,31 +740,4 @@ func (s *Service) failRuns(ctx context.Context, before *time.Time) error {
 		}
 	}
 	return nil
-}
-
-// Spoken is d as a sentence says it, to the second: "1 minute 12 seconds",
-// or "less than a second" for what took no longer.
-func Spoken(d time.Duration) string {
-	secs := int(d.Round(time.Second) / time.Second)
-	if secs == 0 {
-		return "less than a second"
-	}
-	minutes, seconds := secs/60, secs%60
-	var parts []string
-	if minutes > 0 {
-		parts = append(parts, counted(minutes, "minute"))
-	}
-	if seconds > 0 || minutes == 0 {
-		parts = append(parts, counted(seconds, "second"))
-	}
-	return strings.Join(parts, " ")
-}
-
-// counted is n of what word names, as a sentence says it: "1 minute", "12
-// seconds".
-func counted(n int, word string) string {
-	if n == 1 {
-		return "1 " + word
-	}
-	return strconv.Itoa(n) + " " + word + "s"
 }

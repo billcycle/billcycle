@@ -5,6 +5,7 @@ import { i18n } from "@/i18n";
 import type { PayMethod } from "@/features/portal-pay/api";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 import type { Declined } from "@/features/portal-pay/declined";
+import { sentences } from "@/utils/lists";
 
 // notSaved is what is said of a card or bank account (method) not saved for code (useSaveMethod's declined), null for
 // none: the bank's words for the code, or a declined card's for one these words do not know, and what to try instead.
@@ -21,22 +22,25 @@ export function notSaved(code: string, method: PayMethod): Declined | null {
     : t("portalMethods.declined.said.card_declined");
   if (method === "bank_account") {
     const title = code === "card_details" ? "bankDetailsTitle" : "bankTitle";
-    return { title: t(`portalMethods.declined.${title}`), rest: `${said} ${t("portalMethods.declined.tryAccount")}` };
+    return {
+      title: t(`portalMethods.declined.${title}`),
+      rest: sentences([said, t("portalMethods.declined.tryAccount")]),
+    };
   }
   if (code === NOT_APPROVED || code.endsWith("_authentication_failure")) {
     const next = code === NOT_APPROVED ? "approveAgain" : "tryCard";
     return {
       title: t("portalMethods.declined.notApprovedTitle"),
-      rest: `${said} ${t(`portalMethods.declined.${next}`)}`,
+      rest: sentences([said, t(`portalMethods.declined.${next}`)]),
     };
   }
   if (code === "card_details") {
     return {
       title: t("portalMethods.declined.cardDetailsTitle"),
-      rest: `${said} ${t("portalMethods.declined.typeAgain")}`,
+      rest: sentences([said, t("portalMethods.declined.typeAgain")]),
     };
   }
-  return { title: t("portalMethods.declined.title"), rest: `${said} ${t("portalMethods.declined.tryCard")}` };
+  return { title: t("portalMethods.declined.title"), rest: sentences([said, t("portalMethods.declined.tryCard")]) };
 }
 
 // payPalNotSaved is what is said of a PayPal account PayPal would not save, with code (useSavePayPal's declined), null

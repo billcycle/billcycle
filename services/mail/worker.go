@@ -16,7 +16,6 @@ package mail
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/mail"
@@ -25,6 +24,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -306,7 +306,7 @@ func (w *Worker) expire(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("read the outbox: %w", err)
 	}
 	for i := range gone {
-		cause := errors.New("the link in it ran out before it could be sent, so it was not")
+		cause := wrong("the link in it ran out before it could be sent, so it was not")
 		if err := w.finish(ctx, &gone[i], models.EmailFailed, mail.Address{}, Receipt{}, cause, now); err != nil {
 			return err
 		}
@@ -359,7 +359,7 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 		w.log.Error("email refused for good", "id", m.ID, "template", m.Template, "error", err)
 		return prepared, nil, w.finish(record, m, models.EmailFailed, sender, Receipt{}, err, now)
 	case !now.Before(m.CreatedAt.Add(d.KeepTrying)):
-		cause := fmt.Errorf("gave up after trying for %s: %w", formatSpan(d.KeepTrying), err)
+		cause := wrong("gave up after trying for %s: %w", formatSpan(d.KeepTrying), err)
 		w.log.Error("email given up on", "id", m.ID, "template", m.Template, "attempts", m.Attempts, "error", err)
 		return prepared, serverTrouble(err), w.finish(record, m, models.EmailFailed, sender, Receipt{}, cause, now)
 	}
@@ -405,7 +405,7 @@ func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Env
 		return env, nil
 	}
 	if w.documents == nil || m.DocumentID == nil {
-		return Envelope{}, permanent(errors.New("it carries its document's PDF, and nothing here draws one"))
+		return Envelope{}, permanent(wrong("it carries its document's PDF, and nothing here draws one"))
 	}
 	a, err := w.documents.Attachment(ctx, m.DocumentKind, *m.DocumentID)
 	if err != nil {
@@ -513,11 +513,11 @@ func clipped(s string) string { return utils.Truncate(s, maxReply) }
 func formatSpan(d time.Duration) string {
 	switch {
 	case d%(24*time.Hour) == 0 && d >= 48*time.Hour:
-		return fmt.Sprintf("%d days", d/(24*time.Hour))
+		return apierr.English("%d days", d/(24*time.Hour))
 	case d%time.Hour == 0 && d > time.Hour:
-		return fmt.Sprintf("%d hours", d/time.Hour)
+		return apierr.English("%d hours", d/time.Hour)
 	case d == time.Hour:
-		return "an hour"
+		return apierr.English("an hour")
 	}
 	return d.String()
 }

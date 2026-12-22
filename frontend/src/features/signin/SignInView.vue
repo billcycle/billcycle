@@ -15,6 +15,7 @@ import TwoStepCode from "@/features/signin/components/TwoStepCode.vue";
 import { stepFor, useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { timeOfDay } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
+import { sentences } from "@/utils/lists";
 
 // How staff get into admin: a username and a password. What the server answers decides what the page says: a wrong
 // username or password gets one message that does not say which was wrong, and the lock wrong ones put on an account;
@@ -80,9 +81,7 @@ const lockWords = computed(() => {
   }
   return a?.kind === "locked" && a.tries > 0 ? t("signIn.lockedWhy", { tries: a.tries }) : "";
 });
-const lockedRest = computed(() =>
-  [lockWords.value, t("signIn.lockedRest", { time: until.value })].filter(Boolean).join(" "),
-);
+const lockedRest = computed(() => sentences([lockWords.value, t("signIn.lockedRest", { time: until.value })]));
 
 // A lock lifts by itself at its time, and the form opens again then.
 let unlock = 0;

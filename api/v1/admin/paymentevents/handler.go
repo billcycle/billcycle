@@ -20,9 +20,11 @@ package paymentevents
 import (
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Webhooks says where a payment provider sends its events, which the page
@@ -199,10 +201,10 @@ type eventDetailResponse struct {
 	DashboardURL string `json:"dashboard_url"`
 }
 
-func newEventDetailResponse(f *payments.EventFound) eventDetailResponse {
+func newEventDetailResponse(l utils.Locale, f *payments.EventFound) eventDetailResponse {
 	e := f.Event
 	out := eventDetailResponse{
-		eventResponse: newEventResponse(&f.ListedEvent), LastError: e.LastError, NextAttemptAt: e.NextAttemptAt,
+		eventResponse: newEventResponse(&f.ListedEvent), LastError: apierr.Retold(l, e.LastError), NextAttemptAt: e.NextAttemptAt,
 		ProcessedAt: e.ProcessedAt, ReplayedBy: e.ReplayedBy, HandledAt: e.HandledAt, HandledBy: e.HandledBy,
 		Tries: make([]tryResponse, 0, len(f.Tries)), Invoices: f.Invoices, Payload: e.Payload,
 		DashboardURL: f.DashboardURL,
@@ -211,7 +213,7 @@ func newEventDetailResponse(f *payments.EventFound) eventDetailResponse {
 		out.Invoices = []string{}
 	}
 	for _, t := range f.Tries {
-		out.Tries = append(out.Tries, newTryResponse(t))
+		out.Tries = append(out.Tries, newTryResponse(l, t))
 	}
 	return out
 }
@@ -226,6 +228,6 @@ type tryResponse struct {
 	TriedBy string    `json:"tried_by"`
 }
 
-func newTryResponse(t models.PaymentEventTry) tryResponse {
-	return tryResponse{TriedAt: t.TriedAt, Outcome: t.Outcome, Problem: t.Problem, TriedBy: t.TriedBy}
+func newTryResponse(l utils.Locale, t models.PaymentEventTry) tryResponse {
+	return tryResponse{TriedAt: t.TriedAt, Outcome: t.Outcome, Problem: apierr.Retold(l, t.Problem), TriedBy: t.TriedBy}
 }

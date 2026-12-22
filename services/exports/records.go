@@ -33,6 +33,9 @@ import (
 // written part by part as it goes, and each PDF is drawn on its own, so
 // that the records are the most an export holds at once.
 type records struct {
+	// wording is the language the export is written in.
+	wording
+
 	// today is the day it was where the business is as they were read, and
 	// zone the business's time zone, which says the day of a moment.
 	today string

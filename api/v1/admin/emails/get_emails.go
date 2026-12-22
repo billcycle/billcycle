@@ -63,7 +63,7 @@ func (h *Handler) getEmails(c *gin.Context) {
 	}
 	items := make([]emailResponse, 0, len(list))
 	for i := range list {
-		items = append(items, newEmailResponse(&list[i]))
+		items = append(items, newEmailResponse(response.Locale(c), &list[i]))
 	}
 	response.OK(c, emailsResponse{
 		Page:   response.Page[emailResponse]{Items: items, Total: total, Limit: limit, Offset: offset},

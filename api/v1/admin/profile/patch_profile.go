@@ -22,9 +22,9 @@ import (
 )
 
 // patchProfile changes the name and email of whoever is signed in, and the
-// time zone they see times in. Another email address needs the password typed
-// lately, which the service asks for: it depends on what is sent, so the
-// route cannot.
+// time zone and language admin is in for them. Another email address needs
+// the password typed lately, which the service asks for: it depends on what
+// is sent, so the route cannot.
 func (h *Handler) patchProfile(c *gin.Context) {
 	var req profileRequest
 	if !response.Bind(c, &req) {
@@ -32,7 +32,7 @@ func (h *Handler) patchProfile(c *gin.Context) {
 	}
 	p, _ := middlewares.Staff(c)
 	a, err := h.staff.UpdateProfile(c.Request.Context(), p,
-		staff.Profile{Name: req.Name, Email: req.Email, TimeZone: req.TimeZone})
+		staff.Profile{Name: req.Name, Email: req.Email, TimeZone: req.TimeZone, Language: req.Language})
 	if err != nil {
 		response.Fail(c, err)
 		return

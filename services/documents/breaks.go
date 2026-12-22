@@ -13,7 +13,10 @@
 
 package documents
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // Where a line may break, as Chrome decides it, so that a paragraph wraps
 // in the PDF where it wraps on the screen. Chrome breaks after a run of
@@ -23,6 +26,14 @@ import "strings"
 // rules (UAX #14). The rules here were checked against Chrome itself, every
 // pair of ASCII characters in several settings and the dashes, quotes,
 // spaces and signs an invoice can hold around them.
+//
+// Japanese and Chinese are written without spaces, so their text breaks
+// between any two characters, but never so that a line starts with a closing
+// mark, a small kana or the prolonged sound mark, or ends with an opening
+// one, which is UAX #14's strict setting. Korean breaks only at its spaces,
+// as the CSS property word-break: keep-all has it, which was checked against
+// Chrome too: a Hangul syllable is never parted from a letter or a figure
+// beside it, but may be from a bracket or a mark as Chrome parts it.
 
 // pieces are a paragraph cut where a line may break, each keeping what it
 // ends with: "Website care, December" is "Website ", "care, " and
@@ -111,12 +122,14 @@ const (
 	clBB                   // breaks before: ´
 	clB2                   // the em dash
 	clIN                   // the ellipsis
-	clNS                   // ‼ ‽ ⁇ ⁈ ⁉
+	clNS                   // ‼ ‽ ⁇ ⁈ ⁉, and what never starts a line in East Asian text
 	clGL                   // holds both sides together: a no-break space, ‑
 	clZW                   // a zero-width space
 	clWJ                   // a word joiner
 	clCM                   // a combining mark, which goes with what it marks
 	clZWJ                  // a zero-width joiner
+	clID                   // Chinese characters, kana and the like, which break either side
+	clHG                   // Hangul, whose words hold together
 )
 
 // classOf is r's line breaking class.
@@ -126,7 +139,8 @@ func classOf(r rune) lineClass {
 		return clNU
 	case r < 0x80:
 		return asciiClasses[r]
-	case r >= 0x300 && r <= 0x36F && r != 0x34F, r == 0x200C, r >= 0xFE00 && r <= 0xFE0F, r >= 0x20D0 && r <= 0x20FF:
+	case r >= 0x300 && r <= 0x36F && r != 0x34F, r == 0x200C, r >= 0xFE00 && r <= 0xFE0F, r >= 0x20D0 && r <= 0x20FF,
+		r >= 0x302A && r <= 0x302F, r == 0x3099, r == 0x309A, r >= 0xE0000 && r <= 0xE0FFF:
 		return clCM
 	case r >= 0x2000 && r <= 0x200A && r != 0x2007:
 		return clBA
@@ -141,7 +155,38 @@ func classOf(r rune) lineClass {
 	if c, ok := otherClasses[r]; ok {
 		return c
 	}
+	switch {
+	case smallKana(r):
+		return clNS
+	case hangul(r):
+		return clHG
+	case eastAsian(r):
+		return clID
+	}
 	return clAL
+}
+
+// smallKana reports whether r is a small kana or the prolonged sound mark,
+// which UAX #14 lets no line start with when the text is set strictly.
+func smallKana(r rune) bool {
+	return strings.ContainsRune("ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー", r) ||
+		r >= 0x31F0 && r <= 0x31FF || r >= 0xFF67 && r <= 0xFF70
+}
+
+// hangul reports whether r is a Hangul syllable or a letter of one.
+func hangul(r rune) bool {
+	return r >= 0x1100 && r <= 0x11FF || r >= 0x3130 && r <= 0x318F || r >= 0xA960 && r <= 0xA97F ||
+		r >= 0xAC00 && r <= 0xD7FF || r >= 0xFFA0 && r <= 0xFFDC
+}
+
+// eastAsian reports whether r is a character of the text Japanese and Chinese
+// are written in, which has no spaces: the Chinese characters and their
+// radicals, kana and bopomofo, and the punctuation and full-width forms that
+// go with them.
+func eastAsian(r rune) bool {
+	return r >= 0x2E80 && r <= 0x312F || r >= 0x3190 && r <= 0x4DBF || r >= 0x4E00 && r <= 0xA4CF ||
+		r >= 0xF900 && r <= 0xFAFF || r >= 0xFE30 && r <= 0xFE4F || r >= 0xFF00 && r <= 0xFF9F ||
+		r >= 0xFFE0 && r <= 0xFFEF || r >= 0x20000 && r <= 0x3FFFD
 }
 
 // asciiClasses are the classes of the ASCII characters that are not letters
@@ -179,6 +224,19 @@ var otherClasses = map[rune]lineClass{
 	0x200B: clZW,
 	0x2060: clWJ, 0xFEFF: clWJ,
 	0x200D: clZWJ,
+	// Chinese and Japanese punctuation, and the full-width forms of it.
+	0x3000: clBA,
+	0x3001: clCL, 0x3002: clCL, 0xFF0C: clCL, 0xFF0E: clCL, 0xFF61: clCL, 0xFF64: clCL,
+	0x3008: clOP, 0x300A: clOP, 0x300C: clOP, 0x300E: clOP, 0x3010: clOP, 0x3014: clOP, 0x3016: clOP, 0x3018: clOP,
+	0x301A: clOP, 0x301D: clOP, 0xFF08: clOP, 0xFF3B: clOP, 0xFF5B: clOP, 0xFF5F: clOP, 0xFF62: clOP,
+	0x3009: clCL, 0x300B: clCL, 0x300D: clCL, 0x300F: clCL, 0x3011: clCL, 0x3015: clCL, 0x3017: clCL, 0x3019: clCL,
+	0x301B: clCL, 0x301E: clCL, 0x301F: clCL, 0xFF09: clCL, 0xFF3D: clCL, 0xFF5D: clCL, 0xFF60: clCL, 0xFF63: clCL,
+	0x3005: clNS, 0x301C: clNS, 0x303B: clNS, 0x303C: clNS, 0x309B: clNS, 0x309C: clNS, 0x309D: clNS, 0x309E: clNS,
+	0x30A0: clNS, 0x30FB: clNS, 0x30FD: clNS, 0x30FE: clNS, 0xFF1A: clNS, 0xFF1B: clNS, 0xFF65: clNS,
+	0xFF9E: clNS, 0xFF9F: clNS,
+	0xFF01: clEX, 0xFF1F: clEX,
+	0xFF04: clPR, 0xFFE1: clPR, 0xFFE5: clPR, 0xFFE6: clPR,
+	0xFF05: clPO, 0xFFE0: clPO,
 }
 
 // unicodeBreak is UAX #14 for a pair that is not two ASCII characters, by
@@ -186,7 +244,10 @@ var otherClasses = map[rune]lineClass{
 // is not written in, with Chrome's two departures: it keeps an en dash that
 // opens a word with the word, as the rules keep a hyphen ("–a" does not
 // break, but "a–b" does), and it lets a number's closing bracket or
-// separator break before a pound, yen, cent or degree sign.
+// separator break before a pound, yen, cent or degree sign. Chinese and
+// Japanese break between any two characters (LB31) but where a rule before
+// says not, a full-width percent sign never starting a line and a full-width
+// yen or dollar sign never ending one.
 func unicodeBreak(before, a, b rune) bool {
 	A, B := classOf(a), classOf(b)
 	pr := func(c lineClass) bool { return c == clPR || c == clPO }
@@ -205,6 +266,12 @@ func unicodeBreak(before, a, b rune) bool {
 		return false
 	case A == clB2 && B == clB2:
 		return false
+	// A curly quotation mark among Chinese, Japanese or Korean characters
+	// holds as a bracket does (LB19a): a line may break before one that opens
+	// and after one that closes.
+	case (b == '\u2018' || b == '\u201C') && (eastAsian(a) || hangul(a)),
+		(a == '\u2019' || a == '\u201D') && (eastAsian(b) || hangul(b)) && B != clNS:
+		return true
 	case A == clQU, B == clQU:
 		return false
 	case B == clBA, B == clHY, B == clNS, A == clBB:
@@ -219,22 +286,34 @@ func unicodeBreak(before, a, b rune) bool {
 		return false
 	case pr(A) && B == clNU, A == clNU && pr(B):
 		return false
+	case A == clPR && (B == clID || B == clHG), (A == clID || A == clHG) && B == clPO:
+		return false
+	case B == clPO && eastAsian(b), A == clPR && eastAsian(a):
+		return false
+	// Korean breaks at its spaces: a Hangul syllable keeps the letter or
+	// figure beside it, whatever its script.
+	case A == clHG && wordy(b), B == clHG && wordy(a):
+		return false
 	case (A == clCL || A == clCP || A == clIS || A == clSY) && classOf(before) == clNU && pr(B) && !strings.ContainsRune("£¥¢°", b):
 		return false
 	case A == clAL && B == clAL, A == clIS && B == clAL:
 		return false
-	case (A == clAL || A == clNU) && B == clOP, A == clCP && (B == clAL || B == clNU):
+	case (A == clAL || A == clNU) && B == clOP && !eastAsian(b), A == clCP && (B == clAL || B == clNU):
 		return false
 	}
 	return true
 }
 
+// wordy reports whether r is a letter or a figure, which a word holds.
+func wordy(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
+
 // ignorable reports whether r is drawn as nothing at all, as a browser
 // draws a soft hyphen in the middle of a line, a zero-width space or joiner,
-// a direction mark or a variation selector.
+// a direction mark or a variation selector, those of Japanese names among
+// them.
 func ignorable(r rune) bool {
 	return r == 0xAD || r >= 0x200B && r <= 0x200F || r >= 0x202A && r <= 0x202E ||
-		r >= 0x2060 && r <= 0x206F || r == 0xFEFF || r >= 0xFE00 && r <= 0xFE0F
+		r >= 0x2060 && r <= 0x206F || r == 0xFEFF || r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0000 && r <= 0xE0FFF
 }
 
 // softHyphen is where a word typed with one may break, drawn as a hyphen

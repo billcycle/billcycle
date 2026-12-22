@@ -12,6 +12,7 @@ import RecipientsField from "@/features/customers/components/RecipientsField.vue
 import type { Quote, QuoteEmail, Sending } from "@/features/quotes/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
+import { sentences } from "@/utils/lists";
 
 // The send window, as the drawing's: whom the email goes to, its subject and its message, as the customer's template
 // writes them until they are changed here, and whether it carries the PDF, as Settings › Invoices & quotes says. Each
@@ -87,7 +88,7 @@ const note = computed(() => {
     return t("quotes.sending.note");
   }
   const answers = props.who ? t("quotes.sending.noteAnswers", { who: props.who }) : t("quotes.sending.noteAnswersThey");
-  return session.can("invoices.send") ? answers : `${answers} ${t("quotes.sending.noteReads")}`;
+  return session.can("invoices.send") ? answers : sentences([answers, t("quotes.sending.noteReads")]);
 });
 
 // Each time it opens, the window starts again from the email as the template writes it. What comes of an email asked

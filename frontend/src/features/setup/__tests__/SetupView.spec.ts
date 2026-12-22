@@ -12,7 +12,10 @@ import SetupDone from "@/features/setup/components/SetupDone.vue";
 import SetupMail from "@/features/setup/components/SetupMail.vue";
 import SetupPayments from "@/features/setup/components/SetupPayments.vue";
 import SetupView from "@/features/setup/SetupView.vue";
+import { i18n } from "@/i18n";
+import { LANGUAGES } from "@/i18n/languages";
 import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
+import { useLanguageStore } from "@/stores/language";
 import { setBusinessZone } from "@/utils/dates";
 
 // The server, as each test has it answer: a call is answered by the next answer given for its method and path, and a
@@ -47,6 +50,8 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "clipboard");
+  i18n.global.locale.value = "en";
+  document.documentElement.lang = "";
 });
 
 const PASSWORD = "harbor-lantern-26-fig";
@@ -93,6 +98,7 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
           setting("phone", ""),
           setting("time_zone", "Pacific/Chatham", { default: "Pacific/Chatham", required: true }),
           setting("currency", "USD", { default: "USD", required: true, choices: ["CAD", "EUR", "USD"] }),
+          setting("language", "en", { default: "en", required: true, choices: Object.keys(LANGUAGES) }),
         ],
       },
       {
@@ -410,7 +416,8 @@ describe("setting BillCycle up", () => {
         .findAll("ul li")
         .map((li) => li.text()),
     ).toEqual([hookless]);
-    await field(w, "PayPal processing fee").setValue("3.49");
+    // A percent with a comma, and its sign, is read as it is meant.
+    await field(w, "PayPal processing fee").setValue("3,49%");
     answer("PATCH /admin/settings/stripe", saved(named(), Object.keys(keys)));
     answer("PATCH /admin/settings/paypal", saved(named(), Object.keys(paypalKeys)));
     answer(
@@ -597,6 +604,19 @@ describe("the business, as setup asks for it", () => {
     );
     expect(sent("PATCH /admin/settings/general")).toEqual([]);
     expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("sends the language setup is read in with the business, which new customers are then written to in", async () => {
+    // The server writes into the page the language the browser asks for.
+    document.documentElement.lang = "de";
+    answer("GET /admin/settings", json(settings()), json(named()));
+    answer("PATCH /admin/settings/general", saved(named(), ["business_name", "language"]));
+    const w = await step(SetupBusiness);
+    await useLanguageStore().settled();
+    await w.get('input[autocomplete="organization"]').setValue("Harbor & Pine");
+    await submit(w);
+    expect(sent("PATCH /admin/settings/general")).toEqual([expect.objectContaining({ language: "de" })]);
+    expect(w.emitted("done")).toHaveLength(1);
   });
 
   it("names the setting the server refused", async () => {
@@ -985,7 +1005,7 @@ describe("payments, as setup asks for them", () => {
 
   it("names PayPal's fee the server refused, and asks for a percent it can read", async () => {
     const w = await payments();
-    await field(w, "PayPal processing fee").setValue("3,5%");
+    await field(w, "PayPal processing fee").setValue("three");
     await submit(w);
     expect(w.get(".invalid-feedback").text()).toBe("Type a percent, such as 3 or 2.9, or 0 for none.");
     expect(field(w, "PayPal processing fee").classes()).toContain("is-invalid");

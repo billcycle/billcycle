@@ -37,5 +37,5 @@ func (h *Handler) record(c *gin.Context, id uint64) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newEmailDetailResponse(&r))
+	response.OK(c, newEmailDetailResponse(response.Locale(c), &r))
 }

@@ -22,7 +22,9 @@ package imports
 import (
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	importsvc "github.com/billcycle/billcycle/services/imports"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the imports.
@@ -240,14 +242,14 @@ type broughtResponse struct {
 	Count int    `json:"count"`
 }
 
-func newStandingResponse(st *importsvc.Standing) standingResponse {
+func newStandingResponse(l utils.Locale, st *importsvc.Standing) standingResponse {
 	return standingResponse{
-		Current: newImportResponse(st.Current), DryRun: newImportResponse(st.DryRun), Last: newImportResponse(st.Last),
+		Current: newImportResponse(l, st.Current), DryRun: newImportResponse(l, st.DryRun), Last: newImportResponse(l, st.Last),
 	}
 }
 
 // newImportResponse is o as the page reads it, or nil for none.
-func newImportResponse(o *importsvc.One) *importResponse {
+func newImportResponse(l utils.Locale, o *importsvc.One) *importResponse {
 	if o == nil {
 		return nil
 	}
@@ -256,11 +258,14 @@ func newImportResponse(o *importsvc.One) *importResponse {
 		ID: imp.ID, Source: imp.Source, Holds: imp.Holds, Status: imp.Status,
 		Progress: progressResponse{Phase: o.Progress.Phase, Done: o.Progress.Done, Total: o.Progress.Total},
 		FileName: imp.FileName, ByteCount: imp.ByteCount, WrittenBy: imp.WrittenBy, WrittenAt: imp.WrittenAt,
-		Found: []foundResponse{}, Leave: []string{}, Result: newResultResponse(o.Result),
+		Found: []foundResponse{}, Leave: []string{}, Result: newResultResponse(l, o.Result),
 		DryRunKey: imp.DryRunKey, DryRunAt: imp.DryRunAt, DryRunBy: imp.DryRunBy, DryRunMs: imp.DryRunMs,
 		StartedBy: imp.StartedBy, CreatedAt: imp.CreatedAt, ImportedAt: imp.ImportedAt, ImportedBy: imp.ImportedBy,
-		TookMs: imp.TookMs, UndoneAt: imp.UndoneAt, UndoneBy: imp.UndoneBy, Problem: imp.Problem,
-		Refusal: o.Refusal, Bound: o.Bound,
+		TookMs: imp.TookMs, UndoneAt: imp.UndoneAt, UndoneBy: imp.UndoneBy, Problem: apierr.Retold(l, imp.Problem),
+		Refusal: o.Refusal.In(l),
+	}
+	if o.Bound != nil {
+		out.Bound = o.Bound(l)
 	}
 	for _, k := range o.Found.Kinds {
 		needs := k.Needs
@@ -285,7 +290,7 @@ func newImportResponse(o *importsvc.One) *importResponse {
 }
 
 // newResultResponse is r as the page reads it, or nil for none.
-func newResultResponse(r *importsvc.Result) *resultResponse {
+func newResultResponse(l utils.Locale, r *importsvc.Result) *resultResponse {
 	if r == nil {
 		return nil
 	}
@@ -295,7 +300,7 @@ func newResultResponse(r *importsvc.Result) *resultResponse {
 		Updated: r.Updated, Unchanged: r.Unchanged, Skipped: r.Skipped,
 	}
 	for _, p := range r.Problems.List {
-		out.Problems = append(out.Problems, problemResponse{File: p.File, Line: p.Line, ID: p.ID, Text: p.Text})
+		out.Problems = append(out.Problems, problemResponse{File: p.File, Line: p.Line, ID: p.ID, Text: apierr.Retold(l, p.Text)})
 	}
 	for _, w := range r.Warnings {
 		values, examples := w.Values, w.Examples

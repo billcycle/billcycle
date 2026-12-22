@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import { i18n } from "@/i18n";
 import type { SentField } from "@/utils/customFields";
 import type { SheetInvoice } from "@/features/invoices/sheet";
+import { dayAndYear } from "@/utils/dates";
+import { money } from "@/utils/money";
 
 import { billed, choices, draft } from "./invoices";
 
@@ -38,6 +41,7 @@ function sheet(more: Partial<InstanceType<typeof InvoiceSheet>["$props"]> = {}) 
       invoice,
       business: choices.business,
       customer: harbor,
+      language: "en",
       showRates: true,
       footNote: choices.note,
       paying: null,
@@ -53,6 +57,40 @@ const site = "billing.fjordworks.example";
 const checks = "Checks to Fjord Works LLC, at the address above.";
 
 describe("an invoice as the customer reads it", () => {
+  it("is in the language it was written in, whatever language the page is in, as its PDF is", async () => {
+    const w = sheet({
+      language: "de",
+      customer: { ...harbor, country: "DE" },
+      invoice: {
+        ...invoice,
+        status: "paid",
+        paid_on: "2026-12-20",
+        late_fees: [{ fee_no: 1, amount: 2500, tax: 0, added_on: "2026-12-14" }] as SheetInvoice["late_fees"],
+      },
+      fields: [
+        { name: "Signed", kind: "yes_no", value: "yes", on_pdf: true, in_portal: true },
+        { name: "Starts", kind: "date", value: "2027-02-01", on_pdf: true, in_portal: true },
+        { name: "Seats", kind: "number", value: "12.5", on_pdf: true, in_portal: true },
+      ],
+    });
+    // Until its words are here it is the page's.
+    expect(w.get("article").attributes("lang")).toBe("en");
+    await vi.waitFor(() => expect(w.get("article").attributes("lang")).toBe("de-DE"));
+    const de = (key: string, named = {}) => i18n.global.t(key, named, { locale: "de" });
+    expect(w.get(".bc-sheet-word").text()).toBe(de("invoices.sheet.word"));
+    expect(texts(w, ".bc-sheet-facts dt").slice(0, 2)).toEqual([
+      de("invoices.sheet.number"),
+      de("invoices.sheet.date"),
+    ]);
+    // A day as German writes one, not as Settings › General has English write it; a number as it was typed.
+    expect(texts(w, ".bc-sheet-facts dd")[1]).toBe(dayAndYear(invoice.issued_on, "de-DE"));
+    expect(texts(w, ".bc-sheet-facts dd").slice(-3)).toEqual([de("customFields.yes"), "1. Feb. 2027", "12,5"]);
+    expect(texts(w, ".bc-totals dd.total")[0]).toBe(money(invoice.total, invoice.currency, "de-DE"));
+    expect(texts(w, ".bc-totals dt")).toContain(de("invoices.sheet.lateFee", { day: "14. Dez." }));
+    expect(w.get(".bc-sheet-notes").text()).toContain(de("invoices.sheet.paidInFull", { date: "20. Dezember 2026" }));
+    expect(w.get(".bc-stamp").text()).toBe(de("invoices.statuses.paid"));
+  });
+
   it("says who it is from, with its number and its days written as the business writes dates", () => {
     const w = sheet();
     expect(w.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0002");

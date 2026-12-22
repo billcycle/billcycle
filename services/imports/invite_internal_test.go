@@ -340,12 +340,12 @@ func TestInvitationsThatStopTheImport(t *testing.T) {
 		stopped bool
 		problem string
 	}{
-		{"the savepoint", []testsupport.Fault{{Op: testsupport.Raw, SQL: "SAVEPOINT invitations"}}, false, failed},
+		{"the savepoint", []testsupport.Fault{{Op: testsupport.Raw, SQL: "SAVEPOINT invitations"}}, false, string(failed)},
 		{"the roll back", []testsupport.Fault{
 			{Op: testsupport.Create, Table: "sign_in_links", After: 1},
 			{Op: testsupport.Raw, SQL: "ROLLBACK TO SAVEPOINT invitations"},
-		}, false, failed},
-		{"the server stopping", nil, true, stopped},
+		}, false, string(failed)},
+		{"the server stopping", nil, true, string(stopped)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newLab(t)

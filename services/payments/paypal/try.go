@@ -16,12 +16,13 @@ package paypal
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/mail"
 	"slices"
 	"strings"
+
+	"github.com/billcycle/billcycle/apierr"
 )
 
 // vaultScope is the scope a token carries when PayPal lets the business save
@@ -161,11 +162,11 @@ func (c *client) webhook(ctx context.Context, webhookURL string) (string, []stri
 		}
 		var problems []string
 		if missing := missingEvents(sent); len(missing) > 0 {
-			problems = append(problems, fmt.Sprintf("The app’s webhook for this server doesn’t send %s.",
+			problems = append(problems, apierr.English("The app’s webhook for this server doesn’t send %s.",
 				strings.Join(missing, ", ")))
 		}
 		return hook.ID, problems, nil
 	}
-	return "", []string{fmt.Sprintf("No webhook of the app sends events to %s. Add one in PayPal’s developer dashboard, "+
+	return "", []string{apierr.English("No webhook of the app sends events to %s. Add one in PayPal’s developer dashboard, "+
 		"with these events: %s.", webhookURL, strings.Join(EventTypes(), ", "))}, nil
 }

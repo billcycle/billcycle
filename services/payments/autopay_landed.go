@@ -373,22 +373,22 @@ func (s *Service) methodNamed(lang string, m models.PaymentMethod) string {
 	return name
 }
 
-// feeTerms are the card fee's terms as an email writes them, by the rate and
-// fixed part a try kept: "3%", "2.9% + $0.30", or "" for none kept.
-func feeTerms(rate int, fixed int64, currency string) string {
+// feeTerms are the card fee's terms as an email in l writes them, by the rate
+// and fixed part a try kept: "3%", "2.9% + $0.30", or "" for none kept.
+func feeTerms(l utils.Locale, rate int, fixed int64, currency string) string {
 	parts := []string{}
 	if rate > 0 {
-		parts = append(parts, utils.Percent(rate))
+		parts = append(parts, l.Percent(rate))
 	}
 	if fixed > 0 {
-		parts = append(parts, utils.Money(fixed, currency))
+		parts = append(parts, l.Money(fixed, currency))
 	}
 	return strings.Join(parts, " + ")
 }
 
 // triedDays are the days autopay's tries at the invoice with id were made,
-// as a subject line writes them ("Dec 2"), read through tx: those that
-// counted, declined or gone through, the first first. A day tried twice, as
+// read through tx: those that counted, declined or gone through, the first
+// first. A day tried twice, as
 // when staff try again now on the day autopay tried, is named once: "Tried:
 // Dec 23 and Dec 23" reads as a mistake.
 func (s *Service) triedDays(ctx context.Context, tx *gorm.DB, id uint64) ([]string, error) {
@@ -402,11 +402,20 @@ func (s *Service) triedDays(ctx context.Context, tx *gorm.DB, id uint64) ([]stri
 	}
 	out := make([]string, len(tries))
 	for i, t := range tries {
-		out[i] = utils.MonthDay(t.CreatedAt.In(s.zone()).Format(time.DateOnly))
+		out[i] = t.CreatedAt.In(s.zone()).Format(time.DateOnly)
 	}
 	// The tries are in the order they were made, so one day's are side by
 	// side.
 	return slices.Compact(out), nil
+}
+
+// monthDays are days as l writes them in a subject line: "Dec 2".
+func monthDays(l utils.Locale, days []string) []string {
+	out := make([]string, len(days))
+	for i, day := range days {
+		out[i] = l.MonthDay(day)
+	}
+	return out
 }
 
 // mailFailed queues, through tx, the email that tells c's account owner try,
@@ -427,19 +436,20 @@ func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoic
 	if err != nil {
 		return err
 	}
-	format := s.settings.Current().General.DateFormat
+	format, loc := s.settings.Current().General.DateFormat, c.Locale()
 	approve := try.FailureCode == provider.CodeAuthenticationRequired
 	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodWords(c.Language, try),
 		"bank": try.Method == models.MethodBankAccount, "paypal": try.Method == models.MethodPayPal,
-		"number": numberOf(inv), "tried_on": utils.FullDay(s.Today()), "reason": strings.TrimSpace(try.FailureMessage),
-		"amount": utils.Money(try.Gross(), try.Currency), "invoice_amount": utils.Money(try.Amount, try.Currency),
-		"fee": "", "fee_terms": "", "tried": tried, "due": utils.WriteDay(format, inv.DueOn), "of": len(retries) + 1,
+		"number": numberOf(inv), "tried_on": loc.FullDay(s.Today()), "reason": reasonOf(loc, try),
+		"amount": loc.Money(try.Gross(), try.Currency), "invoice_amount": loc.Money(try.Amount, try.Currency),
+		"fee": "", "fee_terms": "", "tried": monthDays(loc, tried), "due": loc.Day(format, inv.DueOn),
+		"of":   len(retries) + 1,
 		"last": next == "" && !approve, "approve": approve, "methods": s.methodsPage, "next": "", "next_short": "",
 		"last_of": false, "last_on": "",
 	}
 	if try.Fee > 0 {
-		params["fee"], params["fee_terms"] = utils.Money(try.Fee, try.Currency), feeTerms(try.FeeRate, try.FeeFixed,
+		params["fee"], params["fee_terms"] = loc.Money(try.Fee, try.Currency), feeTerms(loc, try.FeeRate, try.FeeFixed,
 			try.Currency)
 	}
 	if next != "" {
@@ -447,8 +457,8 @@ func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoic
 		if first, err := time.Parse(time.DateOnly, inv.AutopayFirstOn); err == nil && len(retries) > 0 {
 			lastOn = max(next, first.AddDate(0, 0, retries[len(retries)-1]).Format(time.DateOnly))
 		}
-		params["next"], params["next_short"] = utils.LongDay(next), utils.MonthDay(next)
-		params["last_of"], params["last_on"] = inv.AutopayTries == len(retries), utils.LongDay(lastOn)
+		params["next"], params["next_short"] = loc.LongDay(next), loc.MonthDay(next)
+		params["last_of"], params["last_on"] = inv.AutopayTries == len(retries), loc.LongDay(lastOn)
 	}
 	l, err := s.receipts.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, c.Email, c.Contact)
 	if err != nil {
@@ -463,13 +473,19 @@ func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoic
 	})
 }
 
+// reasonOf is why try was declined, as an email in l gives it: in the words
+// the provider gave, or in BillCycle's own where they are its.
+func reasonOf(l utils.Locale, try models.PaymentTry) string {
+	return apierr.Retold(l, strings.TrimSpace(try.FailureMessage))
+}
+
 // tellStaff queues, through tx, the email that tells each Admin and each
 // member of Billing autopay stopped after its last try at inv, c's, last,
 // was declined: what became of the invoice, whether its subscription,
-// sub, was paused, and whom of the customer's was emailed, contact. It is in
-// English, as staff have no language of their own yet, and opens the invoice
-// in admin. One who is turned off, has no address, or turned the email off
-// in their profile, is left out.
+// sub, was paused, and whom of the customer's was emailed, contact. Each is
+// written to in their own language, and the email opens the invoice in
+// admin. One who is turned off, has no address, or turned the email off in
+// their profile, is left out.
 func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, inv models.Invoice, c models.Customer,
 	last models.PaymentTry, sub, contact string,
 ) error {
@@ -485,18 +501,19 @@ func (s *Service) tellStaff(ctx context.Context, tx *gorm.DB, inv models.Invoice
 	if err != nil {
 		return err
 	}
-	number := numberOf(inv)
-	params := map[string]any{
-		"customer": c.Name, "number": number, "amount": utils.Money(inv.Payable(), inv.Currency),
-		"reason": strings.TrimSpace(last.FailureMessage), "tried": tried, "method": s.methodWords("", last),
-		"paypal": last.Method == models.MethodPayPal, "uncollectible": inv.AutopayState == models.AutopayUncollectible,
-		"subscription": sub, "contact": contact,
-		"link": s.charging.AdminPage + "/invoices/" + number,
-	}
+	number, first := numberOf(inv), s.settings.Current().General.Language
 	for _, a := range staff {
+		loc := a.Locale(first)
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
-			Template: mailer.TemplateAutopayStopped, To: mail.Address{Name: a.Name, Address: a.Email},
-			StaffID: &a.ID, CustomerID: &c.ID, Params: params,
+			Template: mailer.TemplateAutopayStopped, Language: loc.Language(),
+			To: mail.Address{Name: a.Name, Address: a.Email}, StaffID: &a.ID, CustomerID: &c.ID,
+			Params: map[string]any{
+				"customer": c.Name, "number": number, "amount": loc.Money(inv.Payable(), inv.Currency),
+				"reason": reasonOf(loc, last), "tried": monthDays(loc, tried), "method": s.methodWords(loc.Language(), last),
+				"paypal":        last.Method == models.MethodPayPal,
+				"uncollectible": inv.AutopayState == models.AutopayUncollectible, "subscription": sub, "contact": contact,
+				"link": s.charging.AdminPage + "/invoices/" + number,
+			},
 			Document:  &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID},
 			DedupeKey: fmt.Sprintf("autopay_stopped:%d:%d", inv.ID, a.ID),
 		}); err != nil {
@@ -550,15 +567,15 @@ func (s *Service) AskForCard(ctx context.Context, by audit.Actor, number string)
 		if !approve && !s.settings.Current().Portal.Allows(settings.SwitchSaveMethods) {
 			return savingOff(c)
 		}
-		next := ""
+		next, loc := "", c.Locale()
 		if day, ok := locked.NextAutopayTry(s.settings.Current().Autopay.Retries()); ok {
-			next = utils.LongDay(day)
+			next = loc.LongDay(day)
 		}
 		params := map[string]any{
 			"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodWords(c.Language, last),
 			"bank": last.Method == models.MethodBankAccount, "paypal": last.Method == models.MethodPayPal,
 			"number": number,
-			"amount": utils.Money(locked.Payable(), locked.Currency), "reason": strings.TrimSpace(last.FailureMessage),
+			"amount": loc.Money(locked.Payable(), locked.Currency), "reason": reasonOf(loc, last),
 			"approve": approve, "next": next, "by": by.Name, "methods": s.methodsPage,
 		}
 		if approve {
@@ -654,7 +671,7 @@ func (s *Service) tellInvoice(ctx context.Context, id uint64, on string) (bool, 
 			return fmt.Errorf("find the customer of invoice %d: %w", id, err)
 		}
 		m, why, err := s.autopayMethod(ctx, tx, c, inv)
-		if err != nil || why != "" {
+		if err != nil || why != nil {
 			return err
 		}
 		params := s.beforeParams(c, m, inv.Payable(), inv.Currency, on)
@@ -696,7 +713,7 @@ func (s *Service) tellRun(ctx context.Context, r ComingCharge, on string) (bool,
 			return fmt.Errorf("find customer %d: %w", r.CustomerID, err)
 		}
 		m, why, err := s.autopayMethod(ctx, tx, c, models.Invoice{SubscriptionID: &r.SubscriptionID})
-		if err != nil || why != "" {
+		if err != nil || why != nil {
 			return err
 		}
 		params := s.beforeParams(c, m, r.Amount, r.Currency, on)
@@ -720,15 +737,15 @@ func (s *Service) beforeParams(c models.Customer, m models.PaymentMethod, amount
 	pay := s.paymentsFor(c)
 	fee := FeeFor(pay, m.Kind, amount)
 	rate, fixed := FeeTermsFor(pay, m.Kind)
-	terms := feeTerms(rate, fixed, currency)
+	loc := c.Locale()
 	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "method": s.methodNamed(c.Language, m),
 		"paypal": m.Kind == models.MethodPayPal,
-		"amount": utils.Money(amount+fee, currency), "invoice_amount": utils.Money(amount, currency), "fee": "",
-		"fee_terms": "", "on": utils.LongDay(on), "on_short": utils.MonthDay(on), "methods": s.methodsPage,
+		"amount": loc.Money(amount+fee, currency), "invoice_amount": loc.Money(amount, currency), "fee": "",
+		"fee_terms": "", "on": loc.LongDay(on), "on_short": loc.MonthDay(on), "methods": s.methodsPage,
 	}
 	if fee > 0 {
-		params["fee"], params["fee_terms"] = utils.Money(fee, currency), terms
+		params["fee"], params["fee_terms"] = loc.Money(fee, currency), feeTerms(loc, rate, fixed, currency)
 	}
 	return params
 }

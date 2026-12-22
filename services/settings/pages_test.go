@@ -72,14 +72,10 @@ func TestEverySettingIsOnAPage(t *testing.T) {
 // names what a change changed: "changed the time zone and date format". A
 // setting without them would be named there by its name in the table.
 func TestEverySettingHasWordsOnActivity(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "content", "locales", "en.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	words := testsupport.WordKeys(src)
+	words := testsupport.InterfaceWords(t)
 	for _, section := range Sections {
 		for _, f := range fieldsOf(section) {
-			if !words["activity.settings."+f.name] {
+			if _, ok := words["activity.settings."+f.name]; !ok {
 				t.Errorf("%s has no words on Activity: give it activity.settings.%s in the interface's words", f.whole, f.name)
 			}
 		}

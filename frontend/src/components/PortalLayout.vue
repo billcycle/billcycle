@@ -6,6 +6,7 @@ import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import BrandLogo from "@/components/BrandLogo.vue";
+import LanguageSelect from "@/components/LanguageSelect.vue";
 import NoticeBand from "@/components/NoticeBand.vue";
 import PageView from "@/components/PageView.vue";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
@@ -21,8 +22,9 @@ import { leaveFor } from "@/utils/leave";
 
 // The portal's frame (the drawings' layout B): a bar with the logo, whose billing this is and who is signed in; down
 // the left the account card and the places in the account; the page beside them; and a foot with how to reach the
-// business and the colour mode. Below 992px it is one column: the card, the places as a row that scrolls, then the
-// page. The logo is the business's own once it has one (BrandLogo), and the foot then says it is powered by BillCycle.
+// business, the language and the colour mode. Below 992px it is one column: the card, the places as a row that scrolls,
+// then the page. The logo is the business's own once it has one (BrandLogo), and the foot then says it is powered by
+// BillCycle.
 //
 // The places are those built: Overview, Invoices with how many there are to pay, which is the place an invoice's own
 // page is in, Quotes with how many wait for the customer, which a quote's own page is in, Subscriptions, which a
@@ -33,8 +35,6 @@ import { leaveFor } from "@/utils/leave";
 //
 // Under the bar, across the window, the portal's notice while Settings › Customer portal has one in force (NoticeBand),
 // as the drawing's band is.
-//
-// The foot's Language waits for a second language to choose.
 //
 // Somebody who signs in for several customers, as a bookkeeper does, switches between them from the account card's head
 // (PortalSwitcher). A switch opens the other in this session: the frame then asks afresh for everything it shows, and
@@ -279,7 +279,10 @@ function signOut(): void {
     <footer class="bc-pfoot">
       <div class="bc-wrap">
         <span>{{ foot }}</span>
-        <span class="d-inline-flex align-items-center gap-2">{{ t("theme.label") }} <ThemeChoice /></span>
+        <span class="d-inline-flex flex-wrap align-items-center gap-3">
+          <LanguageSelect />
+          <span class="d-inline-flex align-items-center gap-2">{{ t("theme.label") }} <ThemeChoice /></span>
+        </span>
         <PoweredBy v-if="business.own" />
       </div>
     </footer>

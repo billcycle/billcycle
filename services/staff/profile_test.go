@@ -179,6 +179,59 @@ func TestChoosingTheTimeZoneToSeeTimesIn(t *testing.T) {
 	}
 }
 
+// Somebody chooses the language they read admin in, and its emails to them,
+// as they choose their time zone: nothing said of it changes nothing, and it
+// can be given up again for their browser's.
+func TestChoosingTheLanguageToReadAdminIn(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	if got := reload(t, gdb, lee.ID).Language; got != "" {
+		t.Fatalf("a new account reads admin in %q, want none chosen", got)
+	}
+
+	tests := []struct {
+		name     string
+		language *string
+		want     string
+		changed  bool
+	}{
+		{"nothing said of it", nil, "", false},
+		{"none chosen, as it is", ptr(""), "", false},
+		{"German", ptr("de"), "de", true},
+		{"nothing said of it once one is chosen", nil, "de", false},
+		{"the one it is", ptr("de"), "de", false},
+		{"another, with a space after it", ptr("pt-BR "), "pt-BR", true},
+		{"their browser's again", ptr(""), "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c.advance(time.Minute)
+			was, trail, before := reload(t, gdb, lee.ID), actions(t, gdb), footprint(t, gdb, lee.ID)
+			got, err := s.UpdateProfile(t.Context(), &in.Principal, Profile{Name: was.Name, Email: was.Email, Language: tt.language})
+			if err != nil || got.Language != tt.want {
+				t.Fatalf("UpdateProfile = %+v, %v; want admin in %q", got, err, tt.want)
+			}
+			if !tt.changed {
+				unchanged(t, gdb, lee.ID, before)
+				return
+			}
+			if a := reload(t, gdb, lee.ID); a.Language != tt.want || !a.UpdatedAt.Equal(c.now()) {
+				t.Fatalf("kept %q at %s", a.Language, a.UpdatedAt)
+			}
+			again := actions(t, gdb)
+			if len(again) != len(trail)+1 {
+				t.Fatalf("%d entries, want one more than %d", len(again), len(trail))
+			}
+			want := []any{map[string]any{"field": "language", "before": was.Language, "after": tt.want}}
+			if last := again[len(again)-1]; last.Action != ActionProfileChanged || !reflect.DeepEqual(details(t, last)["changes"], want) {
+				t.Fatalf("the trail ends %+v, want %v", last, want)
+			}
+		})
+	}
+}
+
 func TestProfilesThatAreRefused(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c)
@@ -187,6 +240,9 @@ func TestProfilesThatAreRefused(t *testing.T) {
 	before := footprint(t, gdb, in.Staff.ID)
 	seenIn := func(zone string) Profile {
 		return Profile{Name: "Lee Chen", Email: "lchen@harborpine.example", TimeZone: &zone}
+	}
+	readIn := func(language string) Profile {
+		return Profile{Name: "Lee Chen", Email: "lchen@harborpine.example", Language: &language}
 	}
 
 	tests := []struct {
@@ -208,6 +264,8 @@ func TestProfilesThatAreRefused(t *testing.T) {
 		{"a time zone by its everyday name", seenIn("Central"), "time_zone"},
 		{"the server's own time zone", seenIn("Local"), "time_zone"},
 		{"a file for a time zone", seenIn("../../etc/passwd"), "time_zone"},
+		{"a language BillCycle does not write in", readIn("sv"), "language"},
+		{"a language by its name", readIn("German"), "language"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

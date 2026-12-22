@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"maps"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,6 +32,8 @@ import (
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // fjordWorks is the settings of Fjord Works's server after first start.
@@ -325,8 +328,8 @@ func unwritable(t *testing.T, r *Renderer, template string) {
 }
 
 // ownFeet are the footers of the emails whose footer is not the business's
-// with its address: the one that tells staff of a cancellation is
-// BillCycle's, for the business.
+// with its address, in English: the one that tells staff of a cancellation
+// is BillCycle's, for the business.
 var ownFeet = map[string]string{TemplateSubscriptionCancelledStaff: "BillCycle for Fjord Works · "}
 
 // Every email is written in every language, with a subject on one line, and
@@ -349,7 +352,10 @@ func TestEveryTemplateRenders(t *testing.T) {
 				}
 				foot := "Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · "
 				if own, ok := ownFeet[name]; ok {
-					foot = own
+					if foot = own; lang != "en" {
+						// Each language joins the two names in its own way.
+						foot = "BillCycle"
+					}
 				}
 				for _, part := range []string{got.Text, got.HTML} {
 					if !strings.Contains(part, foot) || !strings.Contains(part, "billing.fjord.example") {
@@ -387,8 +393,8 @@ func TestTheTestEmail(t *testing.T) {
 	}
 
 	// A language BillCycle does not write in is English.
-	if other, err := r.Render(t.Context(), "fr", TemplateTest, params); err != nil || other.Text != got.Text {
-		t.Fatalf("in French: %+v, %v", other, err)
+	if other, err := r.Render(t.Context(), "sv", TemplateTest, params); err != nil || other.Text != got.Text {
+		t.Fatalf("in Swedish: %+v, %v", other, err)
 	}
 
 	// Written to the server's log, it says so where the server would be.
@@ -1601,7 +1607,7 @@ func TestTheCatalog(t *testing.T) {
 	if got := c.t("invoice.run_subject", "month", "{month}"); got != "Your {month} invoice" {
 		t.Errorf("a value with a {name} of its own = %q", got)
 	}
-	if got := r.catalog("xx")["invoice.run_subject"]; got != c["invoice.run_subject"] {
+	if got := r.catalog("sv").words["invoice.run_subject"]; got != c.words["invoice.run_subject"] {
 		t.Errorf("a language with no catalog = %q", got)
 	}
 	for _, tt := range []struct {
@@ -1619,9 +1625,74 @@ func TestTheCatalog(t *testing.T) {
 	}
 }
 
+// Every language BillCycle writes in has the emails' sentences, subjects and
+// templates, which say what English's say, with the same variables in them:
+// one a language leaves out, as its grammar may, is listed, and one the
+// English does not have is refused, since nothing would fill it in.
+func TestEveryLanguagesEmails(t *testing.T) {
+	sentences := func(t *testing.T, lang string) map[string]string {
+		b, err := templateFiles.ReadFile("words/" + lang + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tree map[string]any
+		if err := json.Unmarshal(b, &tree); err != nil {
+			t.Fatal(err)
+		}
+		c := catalog{words: map[string]string{}}
+		c.flatten("", tree)
+		return c.words
+	}
+	subjects := func(t *testing.T, lang string) map[string]string {
+		b, err := templateFiles.ReadFile("templates/" + lang + "/subjects.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		if err := json.Unmarshal(b, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	template := func(t *testing.T, lang, name string) string {
+		b, err := templateFiles.ReadFile("templates/" + lang + "/" + name + ".html")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	variable := regexp.MustCompile(`\{\{[^}]+\}\}`)
+	for _, lang := range utils.Languages()[1:] {
+		t.Run(lang, func(t *testing.T) {
+			testsupport.Translated(t, lang, sentences(t, "en"), sentences(t, lang))
+			theirs, english := subjects(t, lang), subjects(t, "en")
+			for _, name := range templates {
+				texts := map[string][2]string{"subject": {theirs[name], english[name]},
+					"template": {template(t, lang, name), template(t, "en", name)}}
+				for part, text := range texts {
+					got, want := variable.FindAllString(text[0], -1), variable.FindAllString(text[1], -1)
+					for _, v := range got {
+						if !slices.Contains(want, v) {
+							t.Errorf("the %s of %s has %s, which the English has not", part, name, v)
+						}
+					}
+					for _, v := range want {
+						if !slices.Contains(got, v) {
+							t.Logf("the %s of %s leaves out %s", part, name, v)
+						}
+					}
+					if text[0] == "" {
+						t.Errorf("the %s of %s is empty", part, name)
+					}
+				}
+			}
+		})
+	}
+}
+
 // Every sentence the code asks the catalog for by its key is in English's,
 // so that none is ever said as its key: each key written out in a call of
-// the catalog's t, or of a fill's why.
+// the catalog's t or count, or of a fill's why or counted.
 func TestEverySentenceIsInTheCatalog(t *testing.T) {
 	c := newRenderer(t, fjordWorks()).catalog("en")
 	files, err := filepath.Glob("*.go")
@@ -1643,10 +1714,16 @@ func TestEverySentenceIsInTheCatalog(t *testing.T) {
 			if !ok || len(call.Args) == 0 {
 				return true
 			}
-			if sel, ok := call.Fun.(*ast.SelectorExpr); !ok || (sel.Sel.Name != "t" && sel.Sel.Name != "why") {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); !ok || !slices.Contains([]string{"t", "why", "count", "counted"}, sel.Sel.Name) {
 				return true
 			}
-			lit, ok := call.Args[0].(*ast.BasicLit)
+			// What counts names how many first, and a fill's counted the
+			// param that holds them.
+			arg := call.Args[0]
+			if sel := call.Fun.(*ast.SelectorExpr); strings.HasPrefix(sel.Sel.Name, "count") && len(call.Args) > 1 {
+				arg = call.Args[1]
+			}
+			lit, ok := arg.(*ast.BasicLit)
 			if !ok || lit.Kind != token.STRING {
 				return true
 			}
@@ -1655,7 +1732,7 @@ func TestEverySentenceIsInTheCatalog(t *testing.T) {
 				t.Fatal(err)
 			}
 			asked++
-			if _, ok := c[key]; !ok {
+			if _, ok := c.words[key]; !ok {
 				t.Errorf("%s: %q is not in the catalog", fset.Position(lit.Pos()), key)
 			}
 			return true

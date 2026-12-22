@@ -155,13 +155,12 @@ func (s *Service) sendReset(ctx context.Context, a *models.Staff, actor audit.Ac
 		}).Error; err != nil {
 			return fmt.Errorf("make a reset link: %w", err)
 		}
-		// Staff have no language of their own yet, so it is in English, the
-		// one BillCycle writes in. It expires with the link: a link that ran
-		// out before the email could go is not sent at all.
+		// It expires with the link: a link that ran out before the email
+		// could go is not sent at all.
 		if err := s.mailer.Queue(ctx, tx, billmail.Message{
-			Template: billmail.TemplatePasswordReset,
-			To:       mail.Address{Name: a.Name, Address: a.Email},
-			StaffID:  &a.ID,
+			Template: billmail.TemplatePasswordReset, Language: a.Locale(s.settings.Current().General.Language).Language(),
+			To:      mail.Address{Name: a.Name, Address: a.Email},
+			StaffID: &a.ID,
 			Params: map[string]any{
 				"name": a.Name, "username": a.Username, "link": s.resetURL + "#" + token,
 				"minutes": int(lasts / time.Minute), "by": by,
@@ -333,18 +332,5 @@ func changedSince(a *models.Staff, t time.Time) bool {
 // to be so, saying how long one sent now works.
 func (s *Service) resetExpired() error {
 	return apierr.ResetLinkExpired("This link no longer works. A reset link works once, within %s, "+
-		"and not after the password has changed.", lengthSaid(s.policy().ResetLinkLasts))
-}
-
-// lengthSaid is how long a reset link works, as a sentence says it and as
-// the pages and the email do: whole hours in hours, one of them as "an
-// hour", and anything else in minutes.
-func lengthSaid(d time.Duration) string {
-	switch {
-	case d == time.Hour:
-		return "an hour"
-	case d%time.Hour == 0:
-		return fmt.Sprintf("%d hours", d/time.Hour)
-	}
-	return fmt.Sprintf("%d minutes", d/time.Minute)
+		"and not after the password has changed.", utils.Lasting(s.policy().ResetLinkLasts))
 }

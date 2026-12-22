@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/payments/stripe"
 )
 
@@ -119,11 +120,11 @@ func (s *Service) CheckWallets(ctx context.Context) {
 		if s.Wallets() != nil {
 			return
 		}
-		problem = "BillCycle couldn’t have Stripe turn on Apple Pay and Google Pay for " + s.domain +
-			". It tries again within the hour, and its log says what went wrong."
+		problem = apierr.English("BillCycle couldn’t have Stripe turn on Apple Pay and Google Pay for %s. It tries "+
+			"again within the hour, and its log says what went wrong.", s.domain)
 	case problem == "" && s.paymentsBlocked(asking):
-		problem = "Apple Pay and Google Pay can’t open: browsers get a Permissions-Policy from " + s.domain +
-			" that turns payments off. BillCycle sends none that does, so a proxy in front of it adds it."
+		problem = apierr.English("Apple Pay and Google Pay can’t open: browsers get a Permissions-Policy from %s "+
+			"that turns payments off. BillCycle sends none that does, so a proxy in front of it adds it.", s.domain)
 	}
 	found := Wallets{Domain: s.domain, Problem: problem}
 

@@ -570,19 +570,20 @@ func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, lin
 	if inv.Number != nil {
 		number = *inv.Number
 	}
+	loc := c.Locale()
 	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": number, "title": inv.Title,
-		"issued": utils.WriteDay(format, inv.IssuedOn), "due": utils.WriteDay(format, inv.DueOn),
-		"due_long": utils.LongDay(inv.DueOn), "amount": utils.Money(inv.Total-inv.AmountPaid, inv.Currency), "link": link,
+		"issued": loc.Day(format, inv.IssuedOn), "due": loc.Day(format, inv.DueOn),
+		"due_long": loc.LongDay(inv.DueOn), "amount": loc.Money(inv.Total-inv.AmountPaid, inv.Currency), "link": link,
 	}
 	if inv.AmountCredit > 0 {
-		params["credit"] = utils.Money(inv.AmountCredit, inv.Currency)
+		params["credit"] = loc.Money(inv.AmountCredit, inv.Currency)
 		if inv.AmountCredit >= inv.Total {
-			params["amount"], params["by_credit"] = utils.Money(inv.Total, inv.Currency), true
+			params["amount"], params["by_credit"] = loc.Money(inv.Total, inv.Currency), true
 		}
 	}
 	if p := s.payable(inv, c); p != nil {
-		params["paying"] = payingParams(p, inv.Currency)
+		params["paying"] = payingParams(loc, p, inv.Currency)
 	}
 	return params
 }
@@ -665,33 +666,33 @@ func (s *Service) payingWays(inv models.Invoice, c models.Customer) []string {
 	return nil
 }
 
-// payingParams are what an email says of paying online as p offers it:
+// payingParams are what an email in l says of paying online as p offers it:
 // whether by card, whether with PayPal, whether from a bank account, and the
 // fee a card adds and the one PayPal adds, in currency, as the email writes
 // them ("3%", "2.9% + $0.30", "$0.50"), "" for none. Each is there, whatever
 // it holds, as a template reads every one; an email queued before PayPal was
 // named has no paypal and no paypal_fee, which the template reads as none.
-func payingParams(p *models.SentPaying, currency string) map[string]any {
+func payingParams(l utils.Locale, p *models.SentPaying, currency string) map[string]any {
 	return map[string]any{
 		"card":       slices.Contains(p.Methods, models.MethodCard),
 		"paypal":     slices.Contains(p.Methods, models.MethodPayPal),
 		"bank":       slices.Contains(p.Methods, models.MethodBankAccount),
-		"fee":        feeSaid(p.FeeRate, p.FeeFixed, currency),
-		"paypal_fee": feeSaid(p.PayPalFeeRate, p.PayPalFeeFixed, currency),
+		"fee":        feeSaid(l, p.FeeRate, p.FeeFixed, currency),
+		"paypal_fee": feeSaid(l, p.PayPalFeeRate, p.PayPalFeeFixed, currency),
 	}
 }
 
 // feeSaid is a processing fee of rate, in thousandths of a percent, and fixed,
-// in minor units of currency, as an email writes it: "3%", "2.9% + $0.30",
-// "$0.50"; "" for none.
-func feeSaid(rate int, fixed int64, currency string) string {
+// in minor units of currency, as an email in l writes it: "3%", "2.9% +
+// $0.30", "$0.50"; "" for none.
+func feeSaid(l utils.Locale, rate int, fixed int64, currency string) string {
 	switch {
 	case rate > 0 && fixed > 0:
-		return utils.Percent(rate) + " + " + utils.Money(fixed, currency)
+		return l.Percent(rate) + " + " + l.Money(fixed, currency)
 	case rate > 0:
-		return utils.Percent(rate)
+		return l.Percent(rate)
 	case fixed > 0:
-		return utils.Money(fixed, currency)
+		return l.Money(fixed, currency)
 	}
 	return ""
 }

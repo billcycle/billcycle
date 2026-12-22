@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{customer.name}} hat {{quote.number}} {{#quote.approved}}angenommen{{/quote.approved}}{{^quote.approved}}abgelehnt{{/quote.approved}}</h1>
+<p style="margin:0 0 16px 0;">{{quote.by}} {{#quote.approved}}hat es angenommen{{/quote.approved}}{{^quote.approved}}hat es abgelehnt{{/quote.approved}}: {{#quote.in_portal}}im Portal{{/quote.in_portal}}{{^quote.in_portal}}über {{#quote.staff_link}}den von Mitarbeitern kopierten Link{{/quote.staff_link}}{{^quote.staff_link}}den per E-Mail gesendeten Link{{/quote.staff_link}}{{/quote.in_portal}}, am {{quote.when}}{{#quote.signed_as}}, unterzeichnet als „{{quote.signed_as}}“{{/quote.signed_as}}.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Kunde</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{customer.name}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Angebot</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{quote.number}}{{#quote.title}}, {{quote.title}}{{/quote.title}}</td></tr>{{#quote.amount}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Einmalig</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{quote.amount}}</td></tr>{{/quote.amount}}{{#quote.monthly}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Danach monatlich</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{quote.monthly}}</td></tr>{{/quote.monthly}}{{#quote.reason}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Grund des Kunden</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">“{{quote.reason}}”</td></tr>{{/quote.reason}}{{#quote.deposit_invoice}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Anzahlungsrechnung</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{quote.deposit_invoice}}, unterwegs an den Kunden</td></tr>{{/quote.deposit_invoice}}{{#quote.invoice}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Rechnung über den Gesamtbetrag</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{quote.invoice}}, unterwegs an den Kunden</td></tr>{{/quote.invoice}}{{#quote.subscription}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Abonnement</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{quote.subscription}}, {{#quote.subscription_made}}dafür angelegt{{/quote.subscription_made}}{{^quote.subscription_made}}um die monatlichen Positionen ergänzt{{/quote.subscription_made}}</td></tr>{{/quote.subscription}}</table>
+<div style="margin:20px 0 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{quote.admin_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Angebot öffnen</a></td></tr></table></div>
+<p style="margin:16px 0 0 0;">{{#quote.approved}}Sie müssen nichts tun: Die Seite des Angebots zeigt, was die Annahme ausgelöst hat.{{/quote.approved}}{{^quote.approved}}Sie müssen nichts tun. Mit „In ein neues Angebot kopieren“ auf der Seite des Angebots bieten Sie die Arbeit erneut an.{{/quote.approved}}</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}}
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

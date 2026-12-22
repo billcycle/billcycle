@@ -315,19 +315,19 @@ func fits(c models.Customer, amount int64, leftOver string, invs []models.Invoic
 		}
 		if shares[i].Amount > inv.Payable() && inv.AmountClearing > 0 {
 			return "", invalid("invoices", "%s is owed %s, and a bank payment of %s towards it is clearing, so no more "+
-				"than %s can go to it.", *inv.Number, utils.Money(inv.Balance(), inv.Currency),
-				utils.Money(inv.AmountClearing, inv.Currency), utils.Money(inv.Payable(), inv.Currency))
+				"than %s can go to it.", *inv.Number, utils.Amount(inv.Balance(), inv.Currency),
+				utils.Amount(inv.AmountClearing, inv.Currency), utils.Amount(inv.Payable(), inv.Currency))
 		}
 		if shares[i].Amount > inv.Payable() {
 			return "", invalid("invoices", "%s is owed %s, so no more than that can go to it.",
-				*inv.Number, utils.Money(inv.Balance(), inv.Currency))
+				*inv.Number, utils.Amount(inv.Balance(), inv.Currency))
 		}
 		applied += shares[i].Amount
 	}
 	switch {
 	case applied > amount:
 		return "", invalid("invoices", "That applies %s, more than the %s received.",
-			utils.Money(applied, currency), utils.Money(amount, currency))
+			utils.Amount(applied, currency), utils.Amount(amount, currency))
 	case applied == amount:
 		return currency, nil
 	case leftOver == "" && len(invs) == 0:
@@ -335,8 +335,8 @@ func fits(c models.Customer, amount int64, leftOver string, invs []models.Invoic
 			"back.")
 	case leftOver == "":
 		return "", invalid("left_over", "%s of the %s received goes to no invoice: keep it as account credit, mark "+
-			"it to give back, or apply it to %s's invoices.", utils.Money(amount-applied, currency),
-			utils.Money(amount, currency), c.Name)
+			"it to give back, or apply it to %s's invoices.", utils.Amount(amount-applied, currency),
+			utils.Amount(amount, currency), c.Name)
 	case leftOver == LeftCredit && currency != c.Currency:
 		return "", invalid("left_over", "%s is billed in %s now, so what is left of a payment in %s cannot be kept "+
 			"as their account credit. Apply all of it to the invoices, or mark what is left to give back.", c.Name,

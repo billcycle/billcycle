@@ -407,6 +407,7 @@ func TestRouteTable(t *testing.T) {
 		"PUT /api/v1/admin/two-step",
 		"PUT /api/v1/portal/account/company",
 		"PUT /api/v1/portal/account/currency",
+		"PUT /api/v1/portal/account/language",
 		"PUT /api/v1/portal/autopay",
 		"PUT /api/v1/portal/emails/invoices",
 		"PUT /api/v1/portal/emails/quotes",

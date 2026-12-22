@@ -263,7 +263,7 @@ func (s *Service) keep(ctx context.Context, tx *gorm.DB, f field, v Values) erro
 	}
 	if err := s.opts.Files.Keep(ctx, tx, purpose, uint64(id)); err != nil {
 		if ae, ok := apierr.As(err); ok {
-			return apierr.Validation("%s", ae.Message).WithDetails(map[string]any{"setting": f.name})
+			return apierr.Validation("%s", ae.Told()).WithDetails(map[string]any{"setting": f.name})
 		}
 		return err
 	}
@@ -299,7 +299,7 @@ func (s *Service) write(ctx context.Context, tx *gorm.DB, f field, v Values, now
 }
 
 // kindWords say what a setting of each kind must be sent as.
-var kindWords = map[string]string{
+var kindWords = map[string]apierr.Phrase{
 	"text":     "text",
 	"integer":  "a whole number",
 	"number":   "a number",

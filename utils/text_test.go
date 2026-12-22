@@ -43,3 +43,22 @@ func TestTruncate(t *testing.T) {
 		})
 	}
 }
+
+func TestSentences(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		said []string
+		want string
+	}{
+		{"a space between them", []string{"Paid.", "Thank you!", "Really?"}, "Paid. Thank you! Really?"},
+		{"none after a wide full stop", []string{"支払済みです。", "ありがとう！", "Really?"}, "支払済みです。ありがとう！Really?"},
+		{"none for what is not said", []string{"", "Paid.", "", "Thank you."}, "Paid. Thank you."},
+		{"nothing", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Sentences(tc.said...); got != tc.want {
+				t.Errorf("= %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

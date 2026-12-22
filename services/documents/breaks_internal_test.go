@@ -16,6 +16,7 @@ package documents
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // TestPieces holds where Chrome broke each string, set in a box no wider
@@ -137,10 +138,14 @@ func TestClassOf(t *testing.T) {
 	for r, want := range map[rune]lineClass{
 		'7': clNU, 'a': clAL, '(': clOP, '}': clCL, ']': clCP, '"': clQU, ';': clIS, '?': clEX,
 		'/': clSY, '+': clPR, '%': clPO, '-': clHY, '|': clBA, '#': clAL,
+		// East Asian text: ideographs and kana, what never starts a line or ends one, and Hangul.
+		'あ': clID, 'ア': clID, '漢': clID, '々': clNS, 'っ': clNS, 'ー': clNS, '・': clNS, '：': clNS, 0x31F0: clNS,
+		0xFF6F: clNS, '。': clCL, '、': clCL, '）': clCL, '」': clCL, '（': clOP, '「': clOP, '！': clEX, '￥': clPR, '％': clPO,
+		0x3000: clBA, 0x3099: clCM, 0xE0100: clCM, '한': clHG, 0x3131: clHG, 0x1100: clHG,
 		0x0301: clCM, 0x200C: clCM, 0xFE0F: clCM, 0x20D7: clCM, 0x034F: clGL,
 		0x2003: clBA, 0x2007: clGL, 0x2031: clPO, 0x20AC: clPR, 0x20A7: clPO,
 		0x00A0: clGL, 0x00E9: clAL, 0x2014: clB2, 0x2026: clIN, 0x200B: clZW, 0xFEFF: clWJ, 0x200D: clZWJ,
-		0x4E16: clAL,
+		0x4E16: clID,
 	} {
 		if got := classOf(r); got != want {
 			t.Errorf("classOf(%U) = %d, want %d", r, got, want)
@@ -165,7 +170,7 @@ func TestShown(t *testing.T) {
 }
 
 func TestIgnorable(t *testing.T) {
-	for _, r := range []rune{0xAD, 0x200B, 0x200F, 0x202A, 0x202E, 0x2060, 0x206F, 0xFEFF, 0xFE00, 0xFE0F} {
+	for _, r := range []rune{0xAD, 0x200B, 0x200F, 0x202A, 0x202E, 0x2060, 0x206F, 0xFEFF, 0xFE00, 0xFE0F, 0xE0100, 0xE01EF} {
 		if !ignorable(r) {
 			t.Errorf("%U is drawn", r)
 		}
@@ -173,6 +178,92 @@ func TestIgnorable(t *testing.T) {
 	for _, r := range []rune{'a', ' ', 0xA0, 0x2010, 0x2014, 0x2070, 0xFE10} {
 		if ignorable(r) {
 			t.Errorf("%U is drawn as nothing", r)
+		}
+	}
+}
+
+// TestPiecesOfEastAsianText holds where Chrome breaks Japanese, Chinese and
+// Korean set strictly (line-break: strict, and word-break: keep-all for
+// Korean): anywhere between the characters of Japanese and Chinese but where
+// a line would start with what never starts one or end with what never ends
+// one, and for Korean at its spaces and its marks.
+func TestPiecesOfEastAsianText(t *testing.T) {
+	for s, want := range map[string]string{
+		// Japanese: closing marks and small kana stay with what comes before,
+		// opening ones with what follows.
+		"請求書の内容をご確認ください。":      "請|求|書|の|内|容|を|ご|確|認|く|だ|さ|い。",
+		"「ハーバー歯科」様（担当：ウィット様）":  "「ハー|バー|歯|科」|様|（担|当：|ウィッ|ト|様）",
+		"コンピューター・サーバー・ルーター":    "コ|ン|ピュー|ター・|サー|バー・|ルー|ター",
+		"一行目。「二行目」！？三行目…四行——五": "一|行|目。|「二|行|目」！？|三|行|目…|四|行|——|五",
+		"合計金額：¥1,234,000（税込）":  "合|計|金|額：|¥1,234,000|（税|込）",
+		"料金は￥5,000、割引率は10％です。": "料|金|は|￥5,000、|割|引|率|は|10％|で|す。",
+		"100%還元（第1回）":          "100%|還|元|（第|1|回）",
+		"PayPal（手数料3%）で":       "PayPal|（手|数|料|3%）|で",
+		"ABC株式会社XYZ":           "ABC|株|式|会|社|XYZ",
+		"東京都丸の内1-2-3":          "東|京|都|丸|の|内|1-|2-|3",
+		"価格:100円、数量:3個":        "価|格:100|円、|数|量:3|個",
+		"【重要】お願い〔再送〕佐々木様":      "【重|要】|お|願|い|〔再|送〕|佐々|木|様",
+		"メール:a@b.example、電話":   "メー|ル:a@b.example、|電|話",
+		"漢％字￥漢":                "漢％|字|￥漢",
+		"か\u3099漢":             "か\u3099|漢",
+		"漢\u3000字":             "漢\u3000|字",
+		"ゝ・ァｯ":                 "ゝ・ァｯ",
+		"A（B）C":                "A|（B）|C",
+		"（税）％と￥「参考」":           "（税）％|と|￥「参|考」",
+		// Chinese: its curly quotation marks hold as brackets do.
+		"他说：“请尽快付款。”然后离开了。":    "他|说：|“请|尽|快|付|款。”|然|后|离|开|了。",
+		"“发票”与‘收据’，均可":         "“发|票”|与|‘收|据’，|均|可",
+		"手续费3%），或支票。":          "手|续|费|3%），|或|支|票。",
+		"联系电话：(802) 555-0142。": "联|系|电|话：|(802) |555-|0142。",
+		"查收？谢谢……":              "查|收？|谢|谢……",
+		// Korean breaks at its spaces, and where Chrome parts a Hangul word
+		// from a bracket or a mark.
+		"결제 기한 내에 납부해 주시기 바랍니다.": "결제 |기한 |내에 |납부해 |주시기 |바랍니다.",
+		"삼성전자(SEC) 귀하, 1,000원":   "삼성전자|(SEC) |귀하, |1,000원",
+		"(주)삼성":                  "(주)|삼성",
+		"㈜삼성 100%할인":             "㈜|삼성 |100%|할인",
+		"A사 제1호":                 "A사 |제1호",
+		"가-나가,나":                 "가-|나가,|나",
+		"가“나”다":                  "가|“나”|다",
+		"漢가アㄱ":                   "漢가アㄱ",
+		"₩1,000원(VAT)":           "₩1,000원|(VAT)",
+		"가+나$1":                  "가|+나|$1",
+	} {
+		got := pieces(s)
+		if strings.Join(got, "|") != want {
+			t.Errorf("pieces(%q) = %q, want %q", s, strings.Join(got, "|"), want)
+		}
+		if strings.Join(got, "") != s {
+			t.Errorf("pieces(%q) lost something: %q", s, got)
+		}
+	}
+}
+
+// TestEastAsianLines sets Japanese and Chinese without spaces in lines of
+// every width from the narrowest that holds its longest unbreakable piece
+// up: no line starts with a closing mark, a small kana or the prolonged sound
+// mark, or ends with an opening one, none is wider than its width, and nothing
+// is lost.
+func TestEastAsianLines(t *testing.T) {
+	const never, ends = "、。，．・：；？！）」』】〕〉》％ー々っゃゅょァッ", "（「『【〔〈《￥"
+	tf := service(t).faces
+	text := "「ハーバー&パイン歯科」様（ご担当：ウィットロック様）には、サーバー・ネットワーク機器の交換作業（2台分）と" +
+		"セットアップをお願いします。合計￥1,234,000（税込）【至急】『重要』！？〔再送〕《確認》他说：“请尽快付款。”然后离开了。"
+	for _, st := range []style{{face: tf.in("ja").inter[400], size: 14}, {face: tf.in("zh-CN").inter[700], size: 17}} {
+		// The longest piece is the amount, "￥1,234,000"; a line narrower
+		// than it has to break it.
+		for width := line(text, st).narrowest(); width <= 400; width += 7 {
+			lines := st.lines(text, width, normal)
+			if got := strings.Join(lines, ""); got != text {
+				t.Fatalf("at %v wide, the text was set as %q", width, lines)
+			}
+			for _, l := range lines {
+				first, _ := utf8.DecodeRuneInString(l)
+				last, _ := utf8.DecodeLastRuneInString(l)
+				if strings.ContainsRune(never, first) || strings.ContainsRune(ends, last) || st.width(l) > width {
+					t.Errorf("at %v wide, a line is %q (%v wide)", width, l, st.width(l))
+				}
+			}
 		}
 	}
 }

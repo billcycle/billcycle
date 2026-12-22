@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { readIn } from "@/__tests__/language";
 import { json } from "@/__tests__/staff";
 import type { Region, TaxPage } from "@/features/taxes/api";
 import RegionModal from "@/features/taxes/components/RegionModal.vue";
@@ -221,6 +222,22 @@ describe("Add a country", () => {
       reverse_charge: false,
     });
     expect(w.emitted("saved")).toEqual([[answered, "Added Quebec.", "Its customers pay its tax from today."]]);
+  });
+
+  it("fills the standard rates in as the reader's language writes them, and sends them as the API does", async () => {
+    readIn("de");
+    await open(null, { [POST]: () => json(answered, 201) }, abroad, false);
+    await field("Province").setValue("QC");
+    expect(kept().map(([, rate]) => rate)).toEqual(["5", "9,975"]);
+    expect(taxRows()[0]!.findAll("input")[1]!.attributes("placeholder")).toBe("0,000");
+    // Filled in, and not typed: another province brings its own.
+    await field("Province").setValue("ON");
+    expect(kept().map(([, rate]) => rate)).toEqual(["13"]);
+    await field("Province").setValue("QC");
+    await taxRows()[0]!.findAll("input")[1]!.setValue("5,5");
+    await submit();
+    const body = sent(fetchMock, POST) as { taxes: { rate: string }[] };
+    expect(body.taxes.map((x) => x.rate)).toEqual(["5.5", "9.975"]);
   });
 
   it("keeps what was typed when another province is chosen, and starts afresh for another country", async () => {

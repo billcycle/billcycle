@@ -27,7 +27,7 @@ export const ready: Result = {
   more_problems: 0,
   warnings: [
     { code: "opt_outs", count: 2, values: {}, examples: [], more: 0 },
-    { code: "english", count: 8, values: {}, examples: [], more: 0 },
+    { code: "languages", count: 8, values: {}, examples: [], more: 0 },
     { code: "taxes_kept", count: 18, values: { by: "location" }, examples: [], more: 0 },
     {
       code: "next_number",
@@ -184,7 +184,7 @@ export const csvImport = (more: Partial<Import> = {}): Import =>
 export const csvReady: Result = {
   problems: [],
   more_problems: 0,
-  warnings: [{ code: "english", count: 32, values: {}, examples: [], more: 0 }],
+  warnings: [{ code: "languages", count: 32, values: {}, examples: [], more: 0 }],
   open: [],
   brought: [{ kind: "customers", count: 32 }],
   invited: 0,

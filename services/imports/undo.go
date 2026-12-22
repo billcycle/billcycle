@@ -41,14 +41,14 @@ const ActionUndone = "data.import_undone"
 // stopped during, and one that went wrong for a reason of BillCycle's own,
 // which is logged.
 const (
-	undoStopped = "BillCycle stopped while it undid the import. Nothing was undone."
-	undoFailed  = "Something went wrong on the server, and nothing was undone. Try again."
+	undoStopped apierr.Phrase = "BillCycle stopped while it undid the import. Nothing was undone."
+	undoFailed  apierr.Phrase = "Something went wrong on the server, and nothing was undone. Try again."
 )
 
 // since says, of each table an import writes, what a row added since that
 // the import did not write means, and what one of its rows changed since
 // does: the reasons undo gives for being refused.
-var since = map[string]struct{ added, changed string }{
+var since = map[string]struct{ added, changed apierr.Phrase }{
 	"custom_values": {"a record's custom fields have been filled in since",
 		"what a record holds in a custom field has changed since"},
 	"earlier_links": {"an earlier link has been added since", "an earlier link has changed since"},
@@ -98,7 +98,7 @@ type namer struct {
 	// stands for, as a staff's view of the portal's session is.
 	also string
 	// says is why undo is refused, as the end of a sentence.
-	says string
+	says apierr.Phrase
 }
 
 // namers are the columns that name imported records, in the order undo
@@ -133,16 +133,16 @@ var namers = []namer{
 
 // openedEarlier is why undo is refused once a link an import made for its
 // earlier links has opened its document: a customer has used BillCycle.
-const openedEarlier = "an invoice or a quote has been opened by its earlier link"
+const openedEarlier apierr.Phrase = "an invoice or a quote has been opened by its earlier link"
 
 // templated is why undo is refused when an email template writes the
 // variable of a custom field the import brought: taking the field away
 // would leave the template one that no longer compiles.
-const templated = "an email template writes a custom field the import brought"
+const templated apierr.Phrase = "an email template writes a custom field the import brought"
 
 // worked is why undo is refused when Activity holds an entry about an
 // imported record that is not a sign-in or a setting.
-const worked = "a customer's records have been worked on, as Activity shows"
+const worked apierr.Phrase = "a customer's records have been worked on, as Activity shows"
 
 // Undo starts taking the import with id back out, by by, in the
 // background: every row it added, the last written first, in one
@@ -167,7 +167,7 @@ func (s *Service) Undo(ctx context.Context, by audit.Actor, id uint64) (*models.
 		return nil, err
 	}
 	if reason != "" {
-		return nil, apierr.Conflict("Undo is no longer possible: %s.", reason)
+		return nil, errNoUndo(reason)
 	}
 	if err := s.claimUndo(ctx, id); err != nil {
 		return nil, err
@@ -200,9 +200,14 @@ func (s *Service) claimUndo(ctx context.Context, id uint64) error {
 	return nil
 }
 
+// errNoUndo refuses an undo for reason.
+func errNoUndo(reason apierr.Phrase) *apierr.Error {
+	return apierr.Conflict("Undo is no longer possible: %s.", reason)
+}
+
 // Refusal is why imp can no longer be undone, in words, or "" while it
 // can, which the page says in place of Undo.
-func (s *Service) Refusal(ctx context.Context, imp *models.Import) (string, error) {
+func (s *Service) Refusal(ctx context.Context, imp *models.Import) (apierr.Phrase, error) {
 	return s.refusal(ctx, s.db, imp)
 }
 
@@ -219,7 +224,7 @@ func (s *Service) Refusal(ctx context.Context, imp *models.Import) (string, erro
 // file's import changed, that has changed since, or gone, which its sum
 // tells; or a custom field a CSV file's import emptied on a record that
 // holds something on it again.
-func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (string, error) {
+func (s *Service) refusal(ctx context.Context, q *gorm.DB, imp *models.Import) (apierr.Phrase, error) {
 	var res Result
 	if err := json.Unmarshal([]byte(imp.Result), &res); err != nil {
 		return "", fmt.Errorf("read what the import came to: %w", err)
@@ -371,7 +376,7 @@ func refilled(ctx context.Context, q *gorm.DB, imp uint64) (bool, error) {
 // counts stayed. The transaction reads at READ COMMITTED, as the import's
 // does (execute): the run's heartbeat changes the import's row while it
 // runs, and it changes that row as it ends (undone).
-func (s *Service) undo(ctx context.Context, j job) (string, error) {
+func (s *Service) undo(ctx context.Context, j job) (apierr.Phrase, error) {
 	var imp models.Import
 	if err := s.db.WithContext(ctx).Take(&imp, j.id).Error; err != nil {
 		return "", fmt.Errorf("read the import: %w", err)
@@ -380,7 +385,7 @@ func (s *Service) undo(ctx context.Context, j job) (string, error) {
 	if err := json.Unmarshal([]byte(imp.CountersBefore), &moved); err != nil {
 		return "", fmt.Errorf("read the counts the import moved: %w", err)
 	}
-	var reason string
+	var reason apierr.Phrase
 	err := db.WithTxReadCommitted(ctx, s.db, 0, func(tx *gorm.DB) error {
 		var err error
 		if reason, err = s.refusal(ctx, tx, &imp); err != nil {
@@ -520,19 +525,19 @@ func (s *Service) undone(ctx context.Context, tx *gorm.DB, imp *models.Import, b
 // settleUndo keeps what the undo of the run j came to, unless it was kept
 // as undone in its own transaction, and lets go of the right to run: the
 // import is imported again, saying why it was not undone.
-func (s *Service) settleUndo(ctx context.Context, j job, reason string, failure error) {
+func (s *Service) settleUndo(ctx context.Context, j job, reason apierr.Phrase, failure error) {
 	if failure == nil && reason == "" {
 		s.log.Info("import undone", "import", j.id, "by", j.by.Name)
 		return
 	}
 	halted := ctx.Err() != nil
 	ctx = context.WithoutCancel(ctx)
-	problem := "Undo is no longer possible: " + reason + "."
+	problem := errNoUndo(reason).Message
 	switch {
 	case failure != nil && halted:
-		problem = undoStopped
+		problem = string(undoStopped)
 	case failure != nil:
-		problem = undoFailed
+		problem = string(undoFailed)
 	}
 	if err := s.db.WithContext(ctx).Model(&models.Import{}).
 		Where("id = ? AND running_key = ?", j.id, models.ImportRunning).Updates(map[string]any{

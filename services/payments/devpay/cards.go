@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
@@ -82,11 +83,11 @@ const (
 	codeExpired            = "expired_card"
 	codeAuthenticationFail = "payment_intent_authentication_failure"
 
-	messageDeclined           = "Your card was declined."
-	messageInsufficientFunds  = "Your card has insufficient funds."
-	messageExpired            = "Your card has expired."
-	messageAuthenticationNeed = "Your card was declined. This transaction requires authentication."
-	messageAuthenticationFail = "We are unable to authenticate your payment method. Please choose a different payment method and try again."
+	messageDeclined           apierr.Phrase = "Your card was declined."
+	messageInsufficientFunds  apierr.Phrase = "Your card has insufficient funds."
+	messageExpired            apierr.Phrase = "Your card has expired."
+	messageAuthenticationNeed apierr.Phrase = "Your card was declined. This transaction requires authentication."
+	messageAuthenticationFail apierr.Phrase = "We are unable to authenticate your payment method. Please choose a different payment method and try again."
 )
 
 // card is a card as the provider knows it: what is shown, and what it does.
@@ -312,7 +313,7 @@ func (p *Provider) SaveMethod(ctx context.Context, req provider.SetupRequest) (p
 		s.card = c
 		switch c.behaviour() {
 		case declined:
-			s.status, s.failureCode, s.failureMessage = provider.Failed, codeDeclined, messageDeclined
+			s.status, s.failureCode, s.failureMessage = provider.Failed, codeDeclined, string(messageDeclined)
 		case approvesOnce, approvesAlways:
 			s.status = provider.RequiresAction
 		default:

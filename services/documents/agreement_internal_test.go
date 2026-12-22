@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // TestAgreement checks the words a customer agrees to for autopay: the
@@ -107,9 +108,9 @@ func TestAgreement(t *testing.T) {
 				off + "\n\nA 3% card fee is added to each card payment."},
 	}
 	for _, tt := range tests {
-		for _, lang := range []string{"en", "xx"} {
-			t.Run(tt.name+" in "+lang, func(t *testing.T) {
-				if got := s.Agreement(lang, tt.in); got != tt.want {
+		for _, l := range []utils.Locale{"en", "sv"} {
+			t.Run(tt.name+" in "+string(l), func(t *testing.T) {
+				if got := s.Agreement(l, tt.in); got != tt.want {
 					t.Errorf("got\n%q\nwant\n%q", got, tt.want)
 				}
 			})

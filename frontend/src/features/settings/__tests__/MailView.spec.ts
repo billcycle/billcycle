@@ -832,6 +832,30 @@ describe("Settings › Sending mail › Bounced email", () => {
     expect(button(w, "Try the mailbox").classes()).toContain("btn-outline-primary");
   });
 
+  it("reads a port as a whole number from any keyboard, and leaves the server to refuse what is not one", async () => {
+    const w = await open(admin, view(reading));
+    const ports = [w.get('[aria-label="Port"]'), w.get('[aria-label="Mailbox port"]')];
+    expect(ports.map((p) => (p.element as HTMLInputElement).value)).toEqual(["587", "143"]);
+    fetchMock.mockImplementation(() => Promise.resolve(tested({ took_ms: 300, reply: "250 OK" })));
+    await ports[0]!.setValue("２５２５");
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    expect(sent(2).body).toMatchObject({ settings: { smtp_port: 2525 } });
+    await ports[0]!.setValue("the usual one");
+    await button(w, "Send a test").trigger("click");
+    await flushPromises();
+    expect(sent(3).body).toMatchObject({ settings: { smtp_port: "the usual one" } });
+    fetchMock.mockImplementation(() => Promise.resolve(triedIt()));
+    await ports[1]!.setValue("９９３");
+    await button(w, "Try the mailbox").trigger("click");
+    await flushPromises();
+    expect(sent(4).body).toEqual({ settings: { imap_port: 993 } });
+    await ports[1]!.setValue("");
+    await button(w, "Try the mailbox").trigger("click");
+    await flushPromises();
+    expect(sent(5).body).toEqual({ settings: { imap_port: "" } });
+  });
+
   it.each([
     ["imap_host", "Mailbox server (IMAP)", "Check the server and port. ", "Could not reach it"],
     ["imap_security", "Security", "Check the security. ", "Did not work with this server"],

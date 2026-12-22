@@ -135,7 +135,7 @@ func (s *Service) Charge(ctx context.Context, by audit.Actor, number string, in 
 		return nil, err
 	}
 	if pay := s.settings.Current().Payments; !offers(pay, m.Kind) {
-		return nil, invalid("method", "Settings › Payments no longer offers %s.", offeredWord(m.Kind))
+		return nil, invalid("method", "%s", notOffered(m.Kind))
 	}
 	try, numbers, err := s.start(ctx, c, Choice{Invoices: []string{*inv.Number}, Method: m.Kind}, &by, "")
 	if err != nil {
@@ -181,15 +181,15 @@ func (s *Service) openInvoice(ctx context.Context, number string) (models.Invoic
 	return inv, nil
 }
 
-// offeredWord is a way to pay as a refusal names it.
-func offeredWord(method string) string {
+// notOffered says that a way to pay is no longer one customers may use.
+func notOffered(method string) apierr.Phrase {
 	switch method {
 	case models.MethodBankAccount:
-		return "bank accounts"
+		return "Settings › Payments no longer offers bank accounts."
 	case models.MethodPayPal:
-		return "PayPal"
+		return "Settings › Payments no longer offers PayPal."
 	}
-	return "cards"
+	return "Settings › Payments no longer offers cards."
 }
 
 // chargedBy is the member of staff who charged try, as the trail names them,

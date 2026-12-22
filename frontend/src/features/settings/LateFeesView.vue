@@ -14,7 +14,9 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay } from "@/utils/dates";
+import { inRow } from "@/utils/lists";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
+import { numberTyped, readPercent, readUnits, readWhole } from "@/utils/numbers";
 
 // Settings › Late fees: what happens to an invoice that is not paid on time. Reminders ask for payment, before an
 // invoice is due and after its due date, and a late fee is added while it stays unpaid. Admins and Billing change it
@@ -96,7 +98,7 @@ const itemsOf = (v: Value | null | undefined): string[] =>
     .filter(Boolean);
 const joined = (boxes: string[]): string =>
   boxes
-    .map((b) => b.trim())
+    .map((b) => readWhole(b, locale.value))
     .filter(Boolean)
     .join(",");
 const boxes = form.boxOf(
@@ -113,19 +115,15 @@ function typed(i: number, e: Event): void {
 
 // A percent as it is typed and read: with the reader's decimal mark, two places at most. An amount is the business's
 // currency, and a count of days or fees a whole number. What reads as none of them is sent as typed.
-const decimalMark = computed(
-  () => new Intl.NumberFormat(locale.value).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".",
-);
-const percentTyped = (v: Value | null | undefined): string =>
-  new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2, useGrouping: false }).format(Number(v ?? 0));
+const percentTyped = (v: Value | null | undefined): string => numberTyped(Number(v ?? 0), 2, locale.value);
 function percentRead(s: string): Value {
-  const plain = s.trim().replace(decimalMark.value, ".");
-  return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : s;
+  const plain = readPercent(s);
+  return plain === null ? s : Number(plain);
 }
 const amountTyped = (v: Value | null | undefined): string => moneyTyped(Number(v ?? 0), currency.value, locale.value);
 const amountRead = (s: string): Value => parseMoney(s, currency.value, locale.value) ?? s;
 const wholeTyped = (v: Value | null | undefined): string => String(Number(v ?? 0));
-const wholeRead = (s: string): Value => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : s);
+const wholeRead = (s: string): Value => readUnits(s, 0, locale.value) ?? s;
 const percent = form.boxOf("fee_percent", percentTyped, percentRead);
 const least = form.boxOf("fee_least", amountTyped, amountRead);
 const after = form.boxOf("fee_after", wholeTyped, wholeRead);
@@ -187,7 +185,7 @@ function whenSaid(v: Get, only: string[]): string {
     const n = Number(v("fee_most") ?? 0);
     parts.push(t("lateFees.mostSaid", { n }, n));
   }
-  return parts.join(", ");
+  return inRow(parts);
 }
 
 // rowOf is what a row shows of its settings: where their values came from, whether one is changed and not saved, and
@@ -414,34 +412,30 @@ async function submit(): Promise<void> {
               :help="t('lateFees.howMuchHelp')"
               @reset="resetAll(HOW_MUCH)"
             >
-              <div class="row g-2">
-                <div class="col-6">
-                  <div class="input-group">
-                    <input
-                      v-model="percent"
-                      class="form-control text-end"
-                      :class="{ 'is-invalid': refused.setting === 'fee_percent' }"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      :aria-label="t('lateFees.percentLabel')"
-                      :aria-describedby="c.describedby"
-                    />
-                    <span class="input-group-text">%</span>
-                  </div>
+              <div class="bc-set-pair">
+                <div class="input-group">
+                  <input
+                    v-model="percent"
+                    class="form-control text-end"
+                    :class="{ 'is-invalid': refused.setting === 'fee_percent' }"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    :aria-label="t('lateFees.percentLabel')"
+                    :aria-describedby="c.describedby"
+                  />
+                  <span class="input-group-text">%</span>
                 </div>
-                <div class="col-6">
-                  <div class="input-group">
-                    <span class="input-group-text">{{ t("lateFees.atLeast", { symbol }) }}</span>
-                    <input
-                      v-model="least"
-                      class="form-control text-end"
-                      :class="{ 'is-invalid': refused.setting === 'fee_least' }"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      :aria-label="t('lateFees.leastLabel')"
-                      :aria-describedby="c.describedby"
-                    />
-                  </div>
+                <div class="input-group">
+                  <span class="input-group-text">{{ t("lateFees.atLeast", { symbol }) }}</span>
+                  <input
+                    v-model="least"
+                    class="form-control text-end bc-set-amount"
+                    :class="{ 'is-invalid': refused.setting === 'fee_least' }"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    :aria-label="t('lateFees.leastLabel')"
+                    :aria-describedby="c.describedby"
+                  />
                 </div>
               </div>
             </SettingRow>
@@ -452,51 +446,45 @@ async function submit(): Promise<void> {
               :help="t('lateFees.whenHelp')"
               @reset="resetAll(WHEN)"
             >
-              <div class="row g-2">
-                <div class="col-6">
-                  <div class="input-group">
-                    <span class="input-group-text">{{ t("lateFees.afterWord") }}</span>
-                    <input
-                      v-model="after"
-                      class="form-control text-end"
-                      :class="{ 'is-invalid': refused.setting === 'fee_after' }"
-                      inputmode="numeric"
-                      autocomplete="off"
-                      :aria-label="t('lateFees.afterFeeLabel')"
-                      :aria-describedby="c.describedby"
-                    />
-                    <span class="input-group-text">{{ t("lateFees.days") }}</span>
-                  </div>
+              <div class="bc-set-pair">
+                <div class="input-group">
+                  <span class="input-group-text">{{ t("lateFees.afterWord") }}</span>
+                  <input
+                    v-model="after"
+                    class="form-control text-end"
+                    :class="{ 'is-invalid': refused.setting === 'fee_after' }"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    :aria-label="t('lateFees.afterFeeLabel')"
+                    :aria-describedby="c.describedby"
+                  />
+                  <span class="input-group-text">{{ t("lateFees.days") }}</span>
                 </div>
-                <div class="col-6">
-                  <div class="input-group">
-                    <span class="input-group-text">{{ t("lateFees.everyWord") }}</span>
-                    <input
-                      v-model="every"
-                      class="form-control text-end"
-                      :class="{ 'is-invalid': refused.setting === 'fee_every' }"
-                      inputmode="numeric"
-                      autocomplete="off"
-                      :aria-label="t('lateFees.everyLabel')"
-                      :aria-describedby="c.describedby"
-                    />
-                    <span class="input-group-text">{{ t("lateFees.days") }}</span>
-                  </div>
+                <div class="input-group">
+                  <span class="input-group-text">{{ t("lateFees.everyWord") }}</span>
+                  <input
+                    v-model="every"
+                    class="form-control text-end"
+                    :class="{ 'is-invalid': refused.setting === 'fee_every' }"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    :aria-label="t('lateFees.everyLabel')"
+                    :aria-describedby="c.describedby"
+                  />
+                  <span class="input-group-text">{{ t("lateFees.days") }}</span>
                 </div>
-                <div class="col-6">
-                  <div class="input-group">
-                    <span class="input-group-text">{{ t("lateFees.mostWord") }}</span>
-                    <input
-                      v-model="most"
-                      class="form-control text-end"
-                      :class="{ 'is-invalid': refused.setting === 'fee_most' }"
-                      inputmode="numeric"
-                      autocomplete="off"
-                      :aria-label="t('lateFees.mostLabel')"
-                      :aria-describedby="c.describedby"
-                    />
-                    <span class="input-group-text">{{ t("lateFees.times") }}</span>
-                  </div>
+                <div class="input-group">
+                  <span class="input-group-text">{{ t("lateFees.mostWord") }}</span>
+                  <input
+                    v-model="most"
+                    class="form-control text-end"
+                    :class="{ 'is-invalid': refused.setting === 'fee_most' }"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    :aria-label="t('lateFees.mostLabel')"
+                    :aria-describedby="c.describedby"
+                  />
+                  <span class="input-group-text">{{ t("lateFees.times") }}</span>
                 </div>
               </div>
             </SettingRow>

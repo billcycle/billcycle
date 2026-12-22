@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -21,6 +22,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndTime, dayYearAndTime, localDay, longDay } from "@/utils/dates";
 import { feeName } from "@/utils/fees";
 import { startSentence } from "@/utils/words";
+import { sentences } from "@/utils/lists";
 
 // One of autopay's tries the bank declined, at /payments/tries/{invoice}/{attempt}, as the drawing's failed try:
 // "Autopay try 2 «Failed»", whose it is, the day it was made and the invoice it was at, under Payments › Try 2, which
@@ -158,7 +160,7 @@ const comes = computed(() => {
 });
 
 // What follows the notice's bold words: what the bank said, then what comes next, when anything does.
-const notice = computed(() => [said.value, comes.value].filter(Boolean).join(" "));
+const notice = computed(() => sentences([said.value, comes.value]));
 
 const due = computed(() => tr.value?.invoice_status === "due");
 const canTry = computed(() => due.value && tr.value?.state === "retrying" && session.can("payments.charge"));
@@ -267,7 +269,7 @@ const emailed = (who: string): string =>
           </div>
           <div class="card-body">
             <div class="bc-label">{{ t("payments.view.triedOn", { bank: payWords.how(way) }) }}</div>
-            <div class="bc-figure">{{ amount(tr.amount) }}</div>
+            <BaseFigure :said="amount(tr.amount)" />
             <div class="mt-3">
               <div class="bc-row-line">
                 <span class="text-body-secondary">{{ t("payments.view.towardInvoices") }}</span><span

@@ -23,7 +23,9 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // One is an import as Settings › Data shows it: the import, what its
@@ -44,10 +46,10 @@ type One struct {
 	Progress Progress
 	// Refusal is why an import imported can no longer be undone, in words,
 	// or "" while it can, as for an import in any other state.
-	Refusal string
+	Refusal apierr.Phrase
 	// Bound is why Import now is refused on SQLite for the time the dry
-	// run's write took, in words, or "" when it is not.
-	Bound string
+	// run's write took, in words, or nil when it is not.
+	Bound utils.Worded
 }
 
 // Standing is where importing stands, as Settings › Data's overview shows

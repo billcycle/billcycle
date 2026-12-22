@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
+import type { Speech } from "@/composables/useDocumentLanguage";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import type { NoTax, Tax } from "@/features/invoices/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import { languageOf } from "@/i18n/languages";
 import { writeDate } from "@/utils/dateFormats";
+import { dayAndYear } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { thousandthsShown } from "@/utils/thousandths";
 
@@ -16,11 +19,11 @@ export interface Place {
 
 // useInvoiceWords says an invoice's facts as the pages write them: where it stands, its terms as a word and as the
 // sentence it prints, each tax by its name and rate, why there is none, a day as the business writes dates on what
-// it sends, and amounts in the invoice's currency.
-export function useInvoiceWords() {
-  const { t, te, locale } = useI18n();
-  const customer = useCustomerWords();
-  const tax = useTaxWords();
+// it sends, and amounts in the invoice's currency. It says them in the page's language, or in a document's (speech).
+export function useInvoiceWords(speech: Speech = useI18n()) {
+  const { t, te, locale } = speech;
+  const customer = useCustomerWords(speech);
+  const tax = useTaxWords(speech);
 
   // status is where an invoice stands, in a word; a status these words do not know yet is said by its name.
   const status = (s: string): string => (te(`invoices.statuses.${s}`) ? t(`invoices.statuses.${s}`) : s);
@@ -81,9 +84,14 @@ export function useInvoiceWords() {
     return tax.percent(String(thousandths / 1000));
   };
 
-  // day is a day the server sends as 2026-12-31, as documents in English write it, the way Settings › General has
-  // chosen: "Dec 31, 2026".
-  const day = (d: string, format: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? writeDate(format, d) : d);
+  // day is a day the server sends as 2026-12-31, as a document writes it: in English the way Settings › General has
+  // chosen, "Dec 31, 2026", and in any other language as that language does, "31. Dez. 2026", as the PDF has it.
+  function day(d: string, format: string): string {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      return d;
+    }
+    return languageOf(locale.value) === "en" ? writeDate(format, d) : dayAndYear(d, locale.value);
+  }
 
   // amount is an amount in minor units of the invoice's currency: "$1,156.25".
   const amount = (minor: number, currency: string): string => money(minor, currency, locale.value);

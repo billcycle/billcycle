@@ -48,12 +48,27 @@ files from their @fontsource packages (version 5.3.0):
   Big Shoulders Display: Copyright Google Inc., as its package gives it
 
 Documents are drawn as PDFs in two of them, built into the program as the
-same packages' WOFF files: Inter at three weights, its latin and latin-ext
-files, and Big Shoulders Display Black, latin. A PDF carries the part of
-each that it draws.
+same packages' WOFF files: Inter at three weights, its latin, latin-ext,
+greek, greek-ext, cyrillic, cyrillic-ext and vietnamese files, and Big
+Shoulders Display Black, latin and latin-ext.
 
-Each is licensed under the SIL Open Font License, Version 1.1, which
-follows once for all three.
+Japanese, Chinese and Korean text in documents is drawn in three more, at
+two weights each, from their @fontsource packages (version 6.0.0):
+
+  Noto Sans JP, Noto Sans SC and Noto Sans KR: Copyright 2014-2021 Adobe
+  (http://www.adobe.com/), with Reserved Font Name 'Source'
+
+Of each, the program has the one subset that holds its language's own
+characters (japanese, chinese-simplified and korean), with glyphs from
+the package's other subsets added for signs, characters of names and the
+rest of GB 2312, converted from WOFF2 to WOFF and cut down to what a PDF
+needs: its layout, vertical-metric and hinting tables and its glyph
+names removed, its name records and character map cut to those a PDF
+writer reads, and its outlines left as they were. None of these files is
+named with the reserved name, nor is a font in any PDF.
+
+A PDF carries the part of each font that it draws. Each is licensed under
+the SIL Open Font License, Version 1.1, which follows once for all of them.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

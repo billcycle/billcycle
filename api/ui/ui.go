@@ -42,6 +42,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/earlier/earlierpath"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The two pages, as Vite writes them.
@@ -81,6 +82,11 @@ type Pages struct {
 	// Looks is how the business looks, written into the site's page; nil
 	// sends the page as it was built, in BillCycle's colours.
 	Looks Looks
+	// Languages are those the site's pages can be read in, as Settings ›
+	// General offers them to customers, and first the one for a browser that
+	// asks for none of them; nil sends the site's page in English. Admin can
+	// be read in every language there is, whatever customers are offered.
+	Languages func() (offered []string, first string)
 	// Earlier answers the earlier links an import kept, at the site's
 	// addresses; nil answers none.
 	Earlier Earlier
@@ -249,7 +255,8 @@ func (s *spa) serve(c *gin.Context) {
 			jsonNotFound(c)
 			return
 		}
-		servePage(c, http.StatusOK, s.admin)
+		l := utils.AcceptedLocale(c.GetHeader("Accept-Language"))
+		servePage(c, http.StatusOK, withLanguage(s.admin, l))
 	case !s.pages.Site:
 		jsonNotFound(c)
 	case inAdmin:
@@ -322,7 +329,36 @@ func (s *spa) serveSite(c *gin.Context, status int) {
 			page = withBrand(page, b)
 		}
 	}
-	servePage(c, status, page)
+	servePage(c, status, withLanguage(page, s.language(c.GetHeader("Accept-Language"))))
+}
+
+// language is what the site's page starts in for a browser that asks for
+// header: its first choice among the languages customers are offered, and the
+// one new customers start with when it asks for none of them.
+func (s *spa) language(header string) utils.Locale {
+	if s.pages.Languages == nil {
+		return utils.English
+	}
+	offered, first := s.pages.Languages()
+	if l, ok := utils.AcceptedAmong(header, offered); ok {
+		return l
+	}
+	return utils.LocaleOf(first, "")
+}
+
+// inEnglish is how a page of the build opens: every page is built in English.
+var inEnglish = []byte(`<html lang="en">`)
+
+// withLanguage is page saying in its first tag that it is in l, for the
+// interface to start in: which language a visitor reads is known to the
+// server as it sends the page, and to the interface only once it had asked,
+// which would show the page in one language and then in another. Once it
+// knows who is reading, the interface goes by the language that is theirs.
+func withLanguage(page []byte, l utils.Locale) []byte {
+	if l == utils.English {
+		return page
+	}
+	return bytes.Replace(page, inEnglish, []byte(`<html lang="`+html.EscapeString(string(l))+`">`), 1)
 }
 
 // The kit's icons in the site's page (index.html), which the business's own

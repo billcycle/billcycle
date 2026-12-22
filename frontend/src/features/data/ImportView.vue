@@ -32,6 +32,7 @@ import { about, inOrder, spoken, stageOf, STEPS, stepOf, type Stage } from "@/fe
 import { getSettings, type Health } from "@/features/settings/api";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { dayAndYear, localDay } from "@/utils/dates";
+import { inRow, sentences } from "@/utils/lists";
 
 // The import's four steps, at one address, as the drawing has them: upload the file, see what was found, a dry run
 // that writes nothing, then done. The step is the server's: the page reads the import under way as it opens, and
@@ -304,7 +305,7 @@ const done = computed(() => {
   );
   const counts =
     brought.length > 4
-      ? t("imports.done.broughtRest", { counts: brought.slice(0, 4).join(", ") })
+      ? t("imports.done.broughtRest", { counts: inRow(brought.slice(0, 4)) })
       : brought.length > 0
         ? t("imports.done.brought", {
             counts: new Intl.ListFormat(locale.value, { type: "conjunction" }).format(brought),
@@ -313,7 +314,7 @@ const done = computed(() => {
   const n = i.result?.invited ?? 0;
   // The totals matching, then, when the import invited the people who had a login, how many it did.
   const invited = n > 0 ? t("imports.done.invited", { n: n.toLocaleString(locale.value) }, n) : "";
-  return { took, counts, match: [t("imports.done.match"), invited].filter(Boolean).join(" ") };
+  return { took, counts, match: sentences([t("imports.done.match"), invited]) };
 });
 // Invite customers to the portal opens Customers at those who never signed in, where Invite them to the portal invites
 // them all at once.

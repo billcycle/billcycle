@@ -3,6 +3,7 @@ import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, nextTick } from "vue";
 
+import { readIn } from "@/__tests__/language";
 import {
   addDays,
   businessDay,
@@ -88,6 +89,25 @@ describe("times as the pages write them", () => {
   it("head a week's column with its weekday and the day of the month", () => {
     expect(weekColumn("2026-11-30")).toBe("Mon 30");
     expect(weekColumn("2026-12-06")).toBe("Sun 6");
+  });
+
+  it.each([
+    ["de", "Mo., 30.", "Montag, 30. Nov.", "30. Nov., 9:12", "30. November 2026, 9:12", "heute, 9:12"],
+    ["fr", "lun. 30", "Lundi 30 nov.", "30 nov., 9:12", "30 novembre 2026, 9:12", "aujourd’hui, 9:12"],
+    ["ja", "30日(月)", "11月30日月曜日", "11月30日 9:12", "2026年11月30日 9:12", "今日 9:12"],
+    ["ko", "30일 (월)", "11월 30일 월요일", "11월 30일 오전 9:12", "2026년 11월 30일 오전 9:12", "오늘 오전 9:12"],
+    ["zh-CN", "30日周一", "11月30日星期一", "11月30日 9:12", "2026年11月30日 9:12", "今天 9:12"],
+  ])("write a day, and a time beside it, as %s does", (locale, column, heading, short, long, today) => {
+    readIn(locale);
+    const at = new Date(2026, 10, 30, 9, 12).toISOString();
+    const later = new Date(2026, 11, 9);
+    expect([
+      weekColumn("2026-11-30"),
+      dayHeading(at, later),
+      dayAndTime(at, later),
+      longDayAndTime(at),
+      dayAndTime(at, new Date(2026, 10, 30, 18)),
+    ]).toEqual([column, heading, short, long, today]);
   });
 
   it("write a day the server sends as a date alone in full, as the home page dates itself", () => {

@@ -319,3 +319,41 @@ func TestMetricsOf(t *testing.T) {
 		})
 	}
 }
+
+// The ink of a glyph reaches as far as the box at the head of its outline
+// says, in the font's units, whether loca holds half offsets or whole ones;
+// a glyph with no outline, one the font has not, or a file with no outlines,
+// has none.
+func TestInk(t *testing.T) {
+	s := service(t)
+	shoulders := s.faces.stamp.fonts[0]
+	if bottom, top := ink(shoulders.data, shoulders.glyphs['H']); bottom != 0 || top != 1600 {
+		t.Errorf("Big Shoulders' H reaches from %d to %d", bottom, top)
+	}
+	if bottom, top := ink(shoulders.data, shoulders.glyphs['Q']); bottom >= 0 || top <= 1600 {
+		t.Errorf("a Q's tail and bowl reach from %d to %d", bottom, top)
+	}
+	japanese := s.faces.inter[400].drawing('\u5c71')
+	if bottom, top := ink(japanese.data, japanese.glyphs['\u5c71']); bottom >= 0 || top <= 700 || top > 1160 {
+		t.Errorf("a Chinese character reaches from %d to %d", bottom, top)
+	}
+	headless := map[string][]byte{"cmap": {0, 0, 0, 0}}
+	// A loca whose outline begins past the end of the file.
+	long := make([]byte, 54)
+	long[51] = 1
+	past := map[string][]byte{"head": long, "loca": be{}.u32(1 << 30).u32(1<<30 + 10), "glyf": {}}
+	for name, c := range map[string]struct {
+		data []byte
+		g    uint16
+	}{
+		"a space":                  {shoulders.data, shoulders.glyphs[' ']},
+		"a glyph the font has not": {shoulders.data, 0xffff},
+		"no data":                  {nil, 1},
+		"no outlines":              {sfnt(headless), 1},
+		"an outline past the file": {sfnt(past), 0},
+	} {
+		if bottom, top := ink(c.data, c.g); bottom != 0 || top != 0 {
+			t.Errorf("%s has ink from %d to %d", name, bottom, top)
+		}
+	}
+}

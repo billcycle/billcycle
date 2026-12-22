@@ -22,6 +22,7 @@ import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { addDays, calendarDay, longDay, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
+import { readWhole } from "@/utils/numbers";
 import { todayIn } from "@/utils/zones";
 
 // Settings › Autopay & retries: how a customer's saved card, bank account or PayPal account pays their subscriptions'
@@ -222,7 +223,7 @@ const itemsOf = (v: Value | null | undefined): string[] =>
     .filter(Boolean);
 const joined = (list: string[]): string =>
   list
-    .map((b) => b.trim())
+    .map((b) => readWhole(b, locale.value))
     .filter(Boolean)
     .join(",");
 const boxes = form.boxOf(

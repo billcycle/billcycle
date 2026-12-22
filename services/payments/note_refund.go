@@ -151,7 +151,7 @@ func (s *Service) RefundNote(ctx context.Context, tx *gorm.DB, by audit.Actor, n
 	}
 	if room := noteRoom(p, before); amount > room || p.Currency != n.Currency {
 		return models.Refund{}, p, apierr.Conflict("No more than %s can go back through %s now.",
-			utils.Money(room, p.Currency), p.Number)
+			utils.Amount(room, p.Currency), p.Number)
 	}
 	now := s.now()
 	r := models.Refund{

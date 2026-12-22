@@ -296,7 +296,7 @@ func (s *Service) agreementWords(c models.Customer, m *models.PaymentMethod, kin
 		// With only a card to choose, the words name a card.
 		kind = models.MethodCard
 	}
-	return s.receipts.Documents.Agreement(c.Language, documents.AgreementTerms{
+	return s.receipts.Documents.Agreement(c.Locale(), documents.AgreementTerms{
 		Business: cur.General.BusinessName, Method: m, Kind: kind, ChargeOn: day, FeeRate: rate, FeeFixed: fixed,
 		PayPalRate: palRate, PayPalFixed: palFixed, Currency: s.currencyOf(c), Banks: banks, PayPal: pal,
 	})
@@ -650,14 +650,13 @@ func (s *Service) chargedByAutopay(ctx context.Context, c models.Customer, m mod
 	if charged[now.ID].ID != m.ID {
 		return nil
 	}
-	what := "card"
 	switch m.Kind {
 	case models.MethodBankAccount:
-		what = "bank account"
+		return apierr.InUse("Autopay charges this bank account. Move autopay to another, or turn it off, first.")
 	case models.MethodPayPal:
-		what = "PayPal account"
+		return apierr.InUse("Autopay charges this PayPal account. Move autopay to another, or turn it off, first.")
 	}
-	return apierr.InUse("Autopay charges this %s. Move autopay to another, or turn it off, first.", what)
+	return apierr.InUse("Autopay charges this card. Move autopay to another, or turn it off, first.")
 }
 
 // canAgree refuses, before a method of kind is saved for customer c with

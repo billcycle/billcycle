@@ -87,7 +87,8 @@ describe("Raising the next invoice number", () => {
     expect(help()).toBe("The numbers between are skipped, and Activity records that they were skipped on purpose.");
     expect(footer()[1]).toBe("Raise it");
 
-    await field().setValue(" 500 ");
+    // A keyboard for Japanese types wide digits, which are digits all the same.
+    await field().setValue(" ５00 ");
     await submit();
     expect(sent(fetchMock, RAISE)).toEqual({ next: 500 });
     expect(w.emitted("raised")).toEqual([[raised]]);

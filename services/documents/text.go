@@ -105,25 +105,19 @@ type span struct {
 }
 
 // spans are s split where the font that draws it changes, each character in
-// the first of the face's fonts that has it; one that none has becomes
-// missing, in the first font. A character drawn as nothing (ignorable) is
-// left out, so that the characters either side of it kern as a browser
-// kerns them.
+// the first of the face's fonts that has it (drawing); one that none has
+// becomes missing, in the first font. A character drawn as nothing
+// (ignorable) is left out, so that the characters either side of it kern as a
+// browser kerns them.
 func (st style) spans(s string) []span {
 	var out []span
 	for _, r := range s {
 		if ignorable(r) {
 			continue
 		}
-		f := st.face.fonts[0]
-		for _, try := range st.face.fonts {
-			if try.has(r) {
-				f = try
-				break
-			}
-		}
-		if !f.has(r) {
-			r = missing
+		f := st.face.drawing(r)
+		if f == nil {
+			f, r = st.face.fonts[0], missing
 		}
 		if len(out) == 0 || out[len(out)-1].font != f {
 			out = append(out, span{font: f})
@@ -140,6 +134,19 @@ func (st style) width(s string) float64 {
 		w += r.width
 	}
 	return w
+}
+
+// extent is how far the ink of s set in st reaches above its baseline and
+// below it, in pixels, from the outlines of its glyphs.
+func (st style) extent(s string) (above, below float64) {
+	for _, r := range st.runs(s) {
+		scale := st.size / float64(r.font.metrics.upem)
+		for _, c := range r.text {
+			bottom, top := ink(r.font.data, r.font.glyphs[c])
+			above, below = max(above, float64(top)*scale), max(below, float64(-bottom)*scale)
+		}
+	}
+	return above, below
 }
 
 // baseline is how far below the top of a line box lineHeight tall the

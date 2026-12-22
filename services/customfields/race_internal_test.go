@@ -44,7 +44,7 @@ func TestRacedSaysWhatTheWindowWould(t *testing.T) {
 	second := &models.CustomField{RecordKind: first.RecordKind, NameKey: utils.FoldName("po REQUIRED"), VarName: first.VarName}
 
 	err = svc.raced(t.Context(), errRace, second, true)
-	if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeConflict || e.Message != "Another field on customers is called that." {
+	if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeConflict || e.Message != "Another field on the same kind of record is called that." {
 		t.Errorf("raced = %v, want the name's clash", err)
 	}
 	other := errors.New("the disk is full")

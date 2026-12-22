@@ -4,6 +4,7 @@ import { useId } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { TaxForm } from "@/features/taxes/api";
+import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 
 // The taxes of a place in another country, in Add a country and Edit: each with its name, as documents print it, its
 // rate and the number the business is registered under for it. A place charges one or several, as Quebec charges the
@@ -13,6 +14,7 @@ const taxes = defineModel<TaxForm[]>({ required: true });
 defineProps<{ said: (field: string) => string }>();
 const emit = defineEmits<{ takenOff: [] }>();
 const { t } = useI18n();
+const words = useTaxWords();
 const id = useId();
 
 // The most taxes a place can list, as the server has it (services/taxes).
@@ -60,7 +62,7 @@ function takeOff(i: number): void {
               class="form-control text-end"
               :class="{ 'is-invalid': said(`taxes.${i}.rate`) }"
               inputmode="decimal"
-              placeholder="0.000"
+              :placeholder="words.rateTyped('0.000')"
               autocomplete="off"
               :disabled="!!x.id"
               required

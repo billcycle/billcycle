@@ -139,7 +139,7 @@ func TestCSVProductsRefused(t *testing.T) {
 	}{
 		{"an empty name", "Name,Price\n,10\n", "", `line 2: Name is empty, and a new product needs a name.`},
 		{"no names", "SKU,Price\nNEW-1,5\nMIT-SEAT,70\n", "",
-			`products.csv: the file adds 1 product, and a new product needs a name: match a column to Name.`},
+			`products.csv: a new product needs a name, and the file adds 1: match a column to Name.`},
 		{"a kind", "Name,Kind\nTea,beverage\n", "",
 			`line 2: Kind is "beverage", which is not a kind of product: write Product, Service, Time or Recurring.`},
 		{"a price below zero", "Name,Price\nTea,(5.00)\n", "", `line 2: Price is "(5.00)", which is below zero.`},

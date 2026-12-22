@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { useI18n } from "vue-i18n";
 
+import { useDocumentLanguage } from "@/composables/useDocumentLanguage";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import PoweredBy from "@/components/PoweredBy.vue";
 import type { Billed, Business, SentPaying } from "@/features/invoices/api";
@@ -44,6 +44,8 @@ const props = withDefaults(
     invoice: SheetInvoice;
     business: Business;
     customer: Billed;
+    // The language the document is written in: as a sent one was, or a draft's customer's.
+    language: string;
     showRates: boolean;
     taxHeading?: boolean;
     // The note Settings › Invoices & quotes puts at the foot of every invoice.
@@ -58,10 +60,12 @@ const props = withDefaults(
   }>(),
   { taxHeading: false, fields: () => [], customerFields: () => [] },
 );
-const { t, locale } = useI18n();
-const words = useInvoiceWords();
-const customerWords = useCustomerWords();
-const tax = useTaxWords();
+// The sheet speaks the document's language, whatever the page around it does.
+const speech = useDocumentLanguage(() => ({ language: props.language, country: props.customer.country }));
+const { t, locale } = speech;
+const words = useInvoiceWords(speech);
+const customerWords = useCustomerWords(speech);
+const tax = useTaxWords(speech);
 
 const inv = computed(() => props.invoice);
 const amount = (minor: number): string => words.amount(minor, inv.value.currency);
@@ -72,7 +76,7 @@ const facts = computed(() => [
   { label: t("invoices.sheet.date"), value: day(inv.value.issued_on) },
   { label: t("invoices.sheet.due"), value: day(inv.value.due_on) },
   { label: t("invoices.sheet.terms"), value: words.terms(inv.value.terms_days) },
-  ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day) })),
+  ...printed(props.fields).map((f) => ({ label: f.name, value: fieldWords(f, day, locale.value) })),
 ]);
 
 // Who it is to, a line at a time: their contact, their address, their email, their Tax ID when they have one, by the
@@ -84,7 +88,9 @@ const billTo = computed(() => {
     ...customerWords.addressLines(c),
     c.email,
     words.customerNumber(c.tax_id, inv.value.taxes) || (c.tax_id ? t("invoices.sheet.taxId", { id: c.tax_id }) : ""),
-    ...printed(props.customerFields).map((f) => t("customFields.line", { name: f.name, value: fieldWords(f, day) })),
+    ...printed(props.customerFields).map((f) =>
+      t("customFields.line", { name: f.name, value: fieldWords(f, day, locale.value) }),
+    ),
   ].filter(Boolean);
 });
 
@@ -149,7 +155,7 @@ const foot = computed(() => {
 </script>
 
 <template>
-  <article class="bc-sheet" :aria-label="`${word} ${inv.number}`.trim()">
+  <article class="bc-sheet" :lang="locale" :aria-label="`${word} ${inv.number}`.trim()">
     <div class="bc-sheet-top">
       <div class="bc-sheet-from">
         <SheetLogo :logo="business.logo" :name="seller" />
@@ -226,7 +232,7 @@ const foot = computed(() => {
         <dd>{{ amount(-inv.deposit.amount) }}</dd>
       </template>
       <template v-for="f in inv.late_fees" :key="f.fee_no">
-        <dt>{{ t("invoices.sheet.lateFee", { day: monthDay(f.added_on) }) }}</dt>
+        <dt>{{ t("invoices.sheet.lateFee", { day: monthDay(f.added_on, locale) }) }}</dt>
         <dd>{{ amount(f.amount) }}</dd>
         <template v-if="f.tax !== 0">
           <dt>{{ t("invoices.sheet.lateFeeTax") }}</dt>
@@ -257,7 +263,7 @@ const foot = computed(() => {
       <div v-else-if="paid">
         <b>{{ t("invoices.sheet.paid") }}</b>{{
           inv.paid_on
-            ? t("invoices.sheet.paidInFull", { date: longDay(inv.paid_on) })
+            ? t("invoices.sheet.paidInFull", { date: longDay(inv.paid_on, locale) })
             : t("invoices.sheet.paidInFullUndated")
         }}
       </div>

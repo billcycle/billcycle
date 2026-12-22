@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Il suo pagamento automatico non è andato a buon fine</h1>
+<p style="margin:0 0 16px 0;">{{#contact.first_name}}Buongiorno {{contact.first_name}},{{/contact.first_name}}{{^contact.first_name}}Buongiorno,{{/contact.first_name}}</p>
+<p style="margin:0 0 16px 0;">Il {{autopay.tried_on}} abbiamo provato ad addebitare {{autopay.method}} per la fattura {{invoice.number}}, ma {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}la banca{{/autopay.paypal}} ha rifiutato l’addebito{{#autopay.reason}}: {{autopay.reason}}{{/autopay.reason}}{{^autopay.reason}}.{{/autopay.reason}}</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{autopay.amount}}</div>
+{{#autopay.fee}}<p style="margin:0 0 16px 0;">{{invoice.amount}}, più la commissione {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}sulla carta{{/autopay.paypal}}{{#autopay.fee_terms}} del {{autopay.fee_terms}}{{/autopay.fee_terms}}, pari a {{autopay.fee}}.</p>{{/autopay.fee}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Fattura</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.number}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Tentativo</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.tried}}</td></tr>{{^autopay.approve}}{{^autopay.last}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Nuovo tentativo</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.next}}</td></tr>{{/autopay.last}}{{/autopay.approve}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">Scadenza</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.due_date}}</td></tr></table>
+{{#autopay.approve}}<p style="margin:16px 0 16px 0;">Il pagamento automatico non può approvarlo per lei, quindi non farà altri tentativi per questa fattura. La preghiamo di pagarla ora e di approvare il pagamento quando {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}la sua banca{{/autopay.paypal}} glielo chiede.</p>{{/autopay.approve}}{{^autopay.approve}}{{#autopay.last}}<p style="margin:16px 0 16px 0;">Era l’ultimo tentativo, quindi il pagamento automatico è in pausa finché non sceglie un’altra carta o un altro conto bancario. La preghiamo di pagare ora la fattura.</p>{{/autopay.last}}{{^autopay.last}}<p style="margin:16px 0 16px 0;">Se ora il metodo di pagamento è a posto, non deve fare nulla: riproveremo il {{autopay.next}}. Per pagare subito{{#autopay.fee}}, o da un conto bancario senza commissioni{{/autopay.fee}}, apra la fattura.</p>{{/autopay.last}}{{/autopay.approve}}
+{{#invoice.pay_url}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.pay_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">Paga ora</a></td></tr></table>{{/invoice.pay_url}}
+{{^autopay.approve}}<p style="margin:16px 0 0 0;">{{#autopay.paypal}}Oppure <a href="{{customer.methods_url}}" style="color:{{brand.accent}};">usi una carta o un conto bancario</a> per il pagamento automatico.{{/autopay.paypal}}{{^autopay.paypal}}Oppure <a href="{{customer.methods_url}}" style="color:{{brand.accent}};">usi un altro metodo di pagamento</a> per il pagamento automatico.{{/autopay.paypal}}{{^autopay.last}} {{#autopay.last_of}}Il tentativo previsto il {{autopay.next}} è l’ultimo di {{autopay.tries}}{{/autopay.last_of}}{{^autopay.last_of}}Faremo {{autopay.tries}} tentativi in tutto, l’ultimo il {{autopay.last_on}}{{/autopay.last_of}}: se anche quello viene rifiutato, il pagamento automatico va in pausa finché {{#autopay.paypal}}non sceglie un altro metodo{{/autopay.paypal}}{{^autopay.paypal}}non viene aggiunto un nuovo metodo di pagamento{{/autopay.paypal}}.{{/autopay.last}}</p>{{/autopay.approve}}
+<p style="margin:16px 0 0 0;">Grazie,<br>{{business.name}}</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}} <a href="{{email.settings_url}}" style="color:#596074;text-decoration:underline;">Impostazioni email</a>
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

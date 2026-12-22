@@ -23,6 +23,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -630,6 +632,47 @@ func TestTheSitesPageCarriesTheBrand(t *testing.T) {
 	}
 	if got := withBrand([]byte(fakeSite), ours); string(got) != fakeSite {
 		t.Errorf("a page with no head = %q", got)
+	}
+}
+
+// Each page says the language it starts in: the site's the first the browser
+// asks for of those customers are offered, or the one new customers start
+// with, and admin's the first BillCycle writes in at all.
+func TestAPageSaysTheLanguageItStartsIn(t *testing.T) {
+	files := fakeSPA()
+	for _, name := range []string{"index.html", "admin.html"} {
+		page, err := os.ReadFile(filepath.Join("..", "..", "frontend", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = &fstest.MapFile{Data: page}
+	}
+	some := func() ([]string, string) { return []string{"en", "de", "fr"}, "de" }
+	for _, tt := range []struct {
+		name, path, asks string
+		languages        func() ([]string, string)
+		want             string
+	}{
+		{"one offered", "/", "fr-CA,fr;q=0.9", some, "fr-CA"},
+		{"English", "/invoices", "en-GB", some, "en"},
+		{"none offered", "/", "es-MX,es;q=0.9", some, "de"},
+		{"asking for none", "/", "", some, "de"},
+		{"before there are settings", "/", "fr", nil, "en"},
+		{"admin's, in one customers are not offered", "/admin/", "es-MX,es;q=0.9", some, "es-MX"},
+		{"admin's, in none BillCycle writes in", "/admin/", "sv", some, "en"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := gin.New()
+			mount(r, files, Pages{Site: true, AdminBase: AdminPath + "/", Languages: tt.languages},
+				slog.New(slog.NewTextHandler(io.Discard, nil)))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil)
+			req.Header.Set("Accept-Language", tt.asks)
+			r.ServeHTTP(w, req)
+			if got := w.Body.String(); strings.Count(got, `<html lang="`) != 1 || !strings.Contains(got, `<html lang="`+tt.want+`">`) {
+				t.Errorf("the page starts %.60q, want it in %s", got, tt.want)
+			}
+		})
 	}
 }
 

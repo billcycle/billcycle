@@ -14,11 +14,17 @@
 package documents
 
 import (
+	"encoding/json"
+	"maps"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 func TestLoadWords(t *testing.T) {
@@ -27,9 +33,13 @@ func TestLoadWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Keys are flattened, and what is not a word is left out.
-	if len(got) != 2 || len(got["en"]) != 2 || got["en"]["sheet.total"] != "Total" || got["en"]["top"] != "Top" || got["fr"]["sheet.total"] != "Total TTC" {
-		t.Errorf("loadWords = %v", got)
+	// Keys are flattened, what is not a word is left out, and a word a
+	// language has not got yet is English's.
+	want := map[string]map[string]string{
+		"en": {"sheet.total": "Total", "top": "Top"}, "fr": {"sheet.total": "Total TTC", "top": "Top"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("loadWords = %v, want %v", got, want)
 	}
 	for name, files := range map[string]fstest.MapFS{
 		"words/de.json":     {"words/en.json": en, "words/de.json": {Data: []byte(`{"sheet": `)}},
@@ -43,8 +53,35 @@ func TestLoadWords(t *testing.T) {
 	}
 }
 
+// Every language BillCycle writes in has a catalog of its own for documents,
+// which says what English's says. Its countries are named elsewhere
+// (utils.Locale.Country), and what the names of states and of cards are in
+// English they are in every language.
+func TestEveryLanguagesWords(t *testing.T) {
+	read := func(lang string) map[string]string {
+		b, err := wordFiles.ReadFile("words/" + lang + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tree map[string]any
+		if err := json.Unmarshal(b, &tree); err != nil {
+			t.Fatal(err)
+		}
+		said := map[string]string{}
+		flatten(said, "", tree)
+		maps.DeleteFunc(said, func(key, _ string) bool {
+			group, _, _ := strings.Cut(key, ".")
+			return slices.Contains([]string{"countries", "usStates", "cards"}, group)
+		})
+		return said
+	}
+	for _, lang := range utils.Languages()[1:] {
+		t.Run(lang, func(t *testing.T) { testsupport.Translated(t, lang, read(fallback), read(lang)) })
+	}
+}
+
 func TestWords(t *testing.T) {
-	w := service(t).words["en"]
+	w := service(t).wordsIn(utils.English)
 	for _, c := range []struct{ got, want string }{
 		{w.t("sheet.total"), "Total"},
 		{w.t("sheet.taxId", "id", "83-1234567"), "Tax ID 83-1234567"},
@@ -159,16 +196,17 @@ func TestTaxName(t *testing.T) {
 }
 
 func TestNumbersWritten(t *testing.T) {
+	w := service(t).wordsIn(utils.English)
 	for n, want := range map[int64]string{
 		0: "0", 5: "0.005", 1000: "1", 2500: "2.5", 1250000: "1,250", 1234567890: "1,234,567.89",
 		100000000: "100,000", -1500: "-1.5",
 	} {
-		if got := quantity(n); got != want {
+		if got := w.quantity(n); got != want {
 			t.Errorf("quantity(%d) = %q, want %q", n, got, want)
 		}
 	}
 	for n, want := range map[int]string{6000: "6%", 5500: "5.5%", 9975: "9.975%"} {
-		if got := percent(n); got != want {
+		if got := w.percent(n); got != want {
 			t.Errorf("percent(%d) = %q, want %q", n, got, want)
 		}
 	}

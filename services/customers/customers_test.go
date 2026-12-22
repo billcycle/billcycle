@@ -154,6 +154,7 @@ func TestAddRefusesWhatTheFormGotWrong(t *testing.T) {
 		{"a currency of its own, when everyone has one", func(in *customers.Input) { in.Currency = "CAD" }, oneCurrency, "currency", "billed in USD"},
 		{"a currency not offered", func(in *customers.Input) { in.Currency = "EUR" }, choosing, "currency", "not one of the currencies offered"},
 		{"a language BillCycle does not write", func(in *customers.Input) { in.Language = "tlh" }, oneCurrency, "language", "does not write in"},
+		{"a language not offered", func(in *customers.Input) { in.Language = "pl" }, oneCurrency, "language", "not one of the languages offered"},
 		{"an exemption with no certificate, when one is asked for", func(in *customers.Input) { in.Exempt = true }, asking, "exemption_certificate", "needs their certificate's number"},
 		{"a certificate number too long", func(in *customers.Input) { in.Exempt, in.Certificate = true, long }, oneCurrency, "exemption_certificate", "too long"},
 		{"a certificate number that is not text", func(in *customers.Input) { in.Exempt, in.Certificate = true, "EX-\xff" }, oneCurrency, "exemption_certificate", "not text"},

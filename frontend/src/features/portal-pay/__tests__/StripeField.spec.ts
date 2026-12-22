@@ -2,6 +2,7 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readIn } from "@/__tests__/language";
 import { fakeStripe, type FakeStripe } from "@/__tests__/stripe";
 import type { PayMethod } from "@/features/portal-pay/api";
 import StripeField from "@/features/portal-pay/components/StripeField.vue";
@@ -73,6 +74,12 @@ describe("Stripe's fields", () => {
     expect(fake.stripe.elements).not.toHaveBeenCalled();
   });
 
+  it("is in the page's language, by the name Stripe has for it", async () => {
+    readIn("es-MX");
+    await field();
+    expect(opened().locale).toBe("es-419");
+  });
+
   it("opens for what is to be paid, cards and their wallets, in the page's colours, and draws itself into the page", async () => {
     const w = await field();
     expect(stripeFor).toHaveBeenCalledWith("pk_test_51Pharbor");
@@ -123,6 +130,18 @@ describe("Stripe's fields", () => {
           family: "Inter",
           src: expect.stringMatching(/^url\(http:\/\/[^)]+inter-latin-600-normal[^)]*\.woff2\)$/),
           weight: "600",
+        },
+        {
+          family: "Inter",
+          src: expect.stringMatching(/^url\(http:\/\/[^)]+inter-latin-ext-400-normal[^)]*\.woff2\)$/),
+          weight: "400",
+          unicodeRange: "U+0100-02BA",
+        },
+        {
+          family: "Inter",
+          src: expect.stringMatching(/^url\(http:\/\/[^)]+inter-latin-ext-600-normal[^)]*\.woff2\)$/),
+          weight: "600",
+          unicodeRange: "U+0100-02BA",
         },
       ],
     });

@@ -26,5 +26,5 @@ func (h *Handler) getHome(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, toResponse(v))
+	response.OK(c, toResponse(response.Locale(c), v))
 }

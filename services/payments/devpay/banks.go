@@ -74,13 +74,13 @@ const (
 // Why a bank sends a payment back, in the codes Stripe gives and in words the
 // customer can be shown, which is what the emails and pages say.
 const (
-	codeAccountClosed  = "account_closed"
-	codeNoAccount      = "no_account"
-	codeDebitsRefused  = "debit_not_authorized"
-	messageClosed      = "The bank account has been closed."
-	messageNoAccount   = "No bank account could be found with those details."
-	messageShortOfFund = "The bank account has insufficient funds to cover this payment."
-	messageNotAllowed  = "The account's owner told their bank this payment was not authorized."
+	codeAccountClosed                = "account_closed"
+	codeNoAccount                    = "no_account"
+	codeDebitsRefused                = "debit_not_authorized"
+	messageClosed      apierr.Phrase = "The bank account has been closed."
+	messageNoAccount   apierr.Phrase = "No bank account could be found with those details."
+	messageShortOfFund apierr.Phrase = "The bank account has insufficient funds to cover this payment."
+	messageNotAllowed  apierr.Phrase = "The account's owner told their bank this payment was not authorized."
 )
 
 // bank is a US bank account as the provider knows it.

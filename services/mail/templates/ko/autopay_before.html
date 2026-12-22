@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{autopay.on}}에 자동 결제됩니다.</h1>
+<p style="margin:0 0 16px 0;">{{#contact.first_name}}{{contact.first_name}}님, 안녕하세요.{{/contact.first_name}}{{^contact.first_name}}안녕하세요.{{/contact.first_name}}</p>
+<p style="margin:0 0 16px 0;">{{autopay.on}}에 {{#invoice.number}}{{invoice.number}} 청구서{{/invoice.number}}{{^invoice.number}}{{invoice.month}}분 {{invoice.title}} 청구서{{/invoice.number}}가 {{autopay.method}}에서 자동 결제됩니다. 따로 하실 일은 없으며, 결제 전에 미리 알려 드립니다.</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{autopay.amount}}</div>
+{{#autopay.fee}}<p style="margin:0 0 16px 0;color:#5b6270;">{{invoice.amount}}에 {{#autopay.paypal}}PayPal{{/autopay.paypal}}{{^autopay.paypal}}카드{{/autopay.paypal}} 수수료{{#autopay.fee_terms}}({{autopay.fee_terms}}){{/autopay.fee_terms}} {{autopay.fee}} 추가.</p>{{/autopay.fee}}
+{{#invoice.pay_url}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.pay_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">청구서 보기</a></td></tr></table>{{/invoice.pay_url}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;">{{#invoice.number}}<tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">청구서</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.number}}</td></tr>{{/invoice.number}}{{^invoice.number}}<tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">건명</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.title}}</td></tr>{{/invoice.number}}<tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">결제일</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.on_short}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">결제 수단</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.method}}</td></tr></table>
+<p style="margin:16px 0 0 0;">다른 카드나 은행 계좌로 결제하거나 자동 결제를 끄려면 그 전에 <a href="{{customer.methods_url}}" style="color:{{brand.accent}};">결제 수단 페이지를 여세요</a>.</p>
+<p style="margin:16px 0 0 0;">감사합니다.<br>{{business.name}} 드림</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}} <a href="{{email.settings_url}}" style="color:#596074;text-decoration:underline;">이메일 설정</a>
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

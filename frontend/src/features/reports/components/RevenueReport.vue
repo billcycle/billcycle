@@ -190,14 +190,14 @@ function open(slug: string, event: MouseEvent): void {
             </thead>
             <tbody>
               <tr v-for="m in report.months" :key="m.month">
-                <td>{{ words.month(m.month) }}</td>
+                <td class="bc-whole">{{ words.month(m.month) }}</td>
                 <td class="bc-money">{{ say(m.billed) }}</td>
                 <td class="bc-money">{{ say(m.collected) }}</td>
               </tr>
             </tbody>
             <tfoot>
               <tr class="fw-semibold">
-                <td>{{ words.whole(span.name) }}</td>
+                <td class="bc-whole">{{ words.whole(span.name) }}</td>
                 <td class="bc-money">{{ say(report.billed.amount) }}</td>
                 <td class="bc-money">{{ say(report.collected.amount) }}</td>
               </tr>

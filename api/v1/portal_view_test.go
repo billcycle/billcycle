@@ -118,6 +118,7 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 		{http.MethodPost, "/account/addresses", map[string]any{"email": "front@harborpine.example"}},
 		{http.MethodDelete, "/account/addresses/billing@harborpine.example", nil},
 		{http.MethodPut, "/account/currency", map[string]any{"currency": "CAD"}},
+		{http.MethodPut, "/account/language", map[string]any{"language": "fr"}},
 		{http.MethodPost, "/people", map[string]any{"email": "front@harborpine.example", "role": "pays"}},
 		{http.MethodPut, "/people/1", map[string]any{"role": "pays"}},
 		{http.MethodDelete, "/people/1", nil},

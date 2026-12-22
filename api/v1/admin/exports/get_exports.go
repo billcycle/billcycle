@@ -30,7 +30,7 @@ func (h *Handler) getExports(c *gin.Context) {
 	}
 	out := make([]exportResponse, len(list))
 	for i := range list {
-		out[i] = newExportResponse(&list[i])
+		out[i] = newExportResponse(response.Locale(c), &list[i])
 	}
 	response.OK(c, exportsResponse{List: response.List[exportResponse]{Items: out}, Today: h.exports.Today()})
 }

@@ -16,6 +16,7 @@ import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { dayAndTime } from "@/utils/dates";
 import { upperFirst } from "@/utils/words";
+import { sentences } from "@/utils/lists";
 
 // Who can sign in for the customer, and what each gets by email, as the drawing's portal-people has it, for its account
 // owners. Each person is their initials, their name, the person signed in "(you)", and under it their address; what
@@ -65,7 +66,7 @@ function also(p: PortalPerson): string {
     ? t(`portalPeople.${key}`, { name: named(p), business: name })
     : t(`portalPeople.${key}NoName`, { name: named(p) });
   const role = t(`people.can.${p.role}.title`);
-  return `${one} ${t("portalPeople.seesOnly", { customer: customer.value, first: first(p), role })}`;
+  return sentences([one, t("portalPeople.seesOnly", { customer: customer.value, first: first(p), role })]);
 }
 
 // ---- Add someone and Edit

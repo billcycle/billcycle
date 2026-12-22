@@ -302,7 +302,7 @@ func (s *Service) PutBack(ctx context.Context, tx *gorm.DB, m Moved) (bool, erro
 	}
 	c, err := lockedRow(ctx, tx, k.name)
 	if err != nil {
-		return false, fmt.Errorf("read the %s count: %w", k.word, err)
+		return false, fmt.Errorf("read the %s count: %w", k.words(), err)
 	}
 	if a := m.After; c.Year != a.Year || c.Next != a.Next || c.Issued != a.Issued || c.Skipped != a.Skipped {
 		return false, nil

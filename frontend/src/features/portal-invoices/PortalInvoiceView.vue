@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
+import BaseFigure from "@/components/BaseFigure.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalTurnedOff from "@/components/PortalTurnedOff.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -22,6 +23,7 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay, monthAndYear, monthDay } from "@/utils/dates";
 import { cardFee, feeName, feeTerms, payPalFee } from "@/utils/fees";
 import { every } from "@/utils/ways";
+import { sentences } from "@/utils/lists";
 
 // One of the customer's invoices in the portal, as the drawing's portal-invoice has it in layout B: back to the
 // invoices; the number with where it stands, what it is for, with the month of the run that made one a subscription
@@ -247,7 +249,7 @@ const nextFee = computed(() => {
   const said = { day: longDay(i.next_fee.on), amount: amount(i.next_fee.amount, i.currency) };
   const warning = i.late_fees.length > 0 ? t("portalInvoice.nextFee", said) : t("portalInvoice.firstFee", said);
   const phone = business.facts?.phone;
-  return phone ? `${warning} ${t("portalInvoice.feeQuestions", { phone })}` : warning;
+  return phone ? sentences([warning, t("portalInvoice.feeQuestions", { phone })]) : warning;
 });
 // waits is whether to say that autopay leaves this one for the customer to pay: it is owed, it is not one autopay is
 // for, and their autopay is on with a card or bank account.
@@ -347,7 +349,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
           <div class="row g-4 align-items-center">
             <div class="col-md-4">
               <div class="bc-label" :class="{ 'text-danger': alarmed }">{{ label }}</div>
-              <div class="bc-figure-plain">{{ amount(paid ? inv.total : inv.balance, inv.currency) }}</div>
+              <BaseFigure :said="amount(paid ? inv.total : inv.balance, inv.currency)" plain />
               <div
                 v-if="part"
                 class="progress mt-2"
@@ -438,6 +440,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
         :invoice="inv"
         :business="inv.sent_as.business"
         :customer="inv.sent_as.customer"
+        :language="inv.sent_as.language"
         :show-rates="inv.sent_as.show_rates"
         :tax-heading="inv.sent_as.tax_heading"
         :foot-note="inv.sent_as.foot_note"

@@ -17,6 +17,7 @@ import { useAutopayWords } from "@/features/payments/composables/useAutopayWords
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
+import { sentences } from "@/utils/lists";
 
 // A customer's Payment methods tab, as the drawing's cards have it. The first is the cards, bank accounts and PayPal
 // account they saved in the portal, the newest first, each with its mark and its name ("Visa ••4242", "PayPal"),
@@ -144,7 +145,7 @@ const state = computed(() => {
     return {
       icon: "bi-check-circle-fill text-success",
       title: t("customers.autopay.isOn"),
-      body: [first, agreed, back].filter(Boolean).join(" "),
+      body: sentences([first, agreed, back]),
     };
   }
   if (a.status === "paused") {
@@ -173,7 +174,7 @@ const state = computed(() => {
   return {
     icon: "bi-dash-circle text-body-secondary",
     title: t("customers.autopay.isOff"),
-    body: [first, t("customers.autopay.offTurnOn", { who })].filter(Boolean).join(" "),
+    body: sentences([first, t("customers.autopay.offTurnOn", { who })]),
   };
 });
 const turning = ref(false);

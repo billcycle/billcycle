@@ -302,3 +302,38 @@ func metricsOf(tables map[string][]byte) (metrics, error) {
 func (m metrics) advance(g uint16) int {
 	return m.advances[min(int(g), len(m.advances)-1)]
 }
+
+// ink is how far glyph g's ink reaches below the baseline and above it in the
+// font file data, in the font's units, the bottom below zero for a tail: the
+// box at the head of its outline in the glyf table, which the loca table says
+// where to find. A glyph with no outline, as a space has, has none, and nor
+// does any glyph of a file without those tables.
+func ink(data []byte, g uint16) (bottom, top int) {
+	f := table{b: data}
+	at := map[string]int{}
+	for i := range f.u16(4) {
+		entry := 12 + 16*i
+		at[f.tag(entry)] = f.u32(entry + 8)
+	}
+	head, hasHead := at["head"]
+	loca, hasLoca := at["loca"]
+	glyf, hasGlyf := at["glyf"]
+	if !hasHead || !hasLoca || !hasGlyf {
+		return 0, 0
+	}
+	// The head table says whether loca holds half offsets or whole ones.
+	var from, to int
+	if f.u16(head+50) == 0 {
+		from, to = 2*f.u16(loca+2*int(g)), 2*f.u16(loca+2*int(g)+2)
+	} else {
+		from, to = f.u32(loca+4*int(g)), f.u32(loca+4*int(g)+4)
+	}
+	if to <= from {
+		return 0, 0
+	}
+	bottom, top = f.i16(glyf+from+4), f.i16(glyf+from+8)
+	if f.bad {
+		return 0, 0
+	}
+	return bottom, top
+}

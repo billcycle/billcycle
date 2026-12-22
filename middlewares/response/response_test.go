@@ -32,6 +32,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/utils"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -100,6 +101,57 @@ func TestFailTranslation(t *testing.T) {
 				t.Errorf("code = %q, want %q", got, tc.wantCode)
 			}
 		})
+	}
+}
+
+// A refusal is told in the language the request asks for, with its amounts as
+// they are written where the reader is, in its details as in its words; and
+// in English when it asks for none BillCycle writes in, or for nothing. The
+// words are the German catalog's, so what is held here is that they are told,
+// whatever they are.
+func TestFailInTheReadersLanguage(t *testing.T) {
+	refusal := apierr.NotFound("There is no invoice %s.", "INV-2026-0042").
+		WithDetails(map[string]any{"field": "number", "most": utils.Amount(250000, "EUR")})
+	for _, tt := range []struct {
+		name, asks string
+		reads      utils.Locale
+		most       string
+	}{
+		{"in German, in Austria", "de-AT,de;q=0.9,en;q=0.8", "de-AT", "€\u00a02.500,00"},
+		{"in German", "de", "de", "2.500,00\u00a0€"},
+		{"in a language BillCycle has no words in", "sv", utils.English, "€2,500.00"},
+		{"asking for nothing", "", utils.English, "€2,500.00"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newReq(t, http.MethodGet, "/t", "")
+			req.Header.Set("Accept-Language", tt.asks)
+			body := decode(t, run(t, func(c *gin.Context) {
+				if got := response.Locale(c); got != tt.reads {
+					t.Errorf("reads %q, want %q", got, tt.reads)
+				}
+				response.Fail(c, refusal)
+			}, req))
+			if body.Error != refusal.In(tt.reads) || (tt.reads != utils.English) == (body.Error == refusal.Message) {
+				t.Errorf("told %q", body.Error)
+			}
+			if body.Details["field"] != "number" || body.Details["most"] != tt.most {
+				t.Errorf("details %v, want at most %s", body.Details, tt.most)
+			}
+		})
+	}
+	if got := response.Locale(nil); got != utils.English {
+		t.Errorf("with no request, %q", got)
+	}
+	for name, err := range map[string]error{
+		"not found": gorm.ErrRecordNotFound, "taken": gorm.ErrDuplicatedKey, "in use": gorm.ErrForeignKeyViolated,
+		"slow": context.DeadlineExceeded, "unclassified": errors.New("boom"),
+	} {
+		req := newReq(t, http.MethodGet, "/t", "")
+		req.Header.Set("Accept-Language", "de")
+		fail := func(c *gin.Context) { response.Fail(c, err) }
+		if told, english := decode(t, run(t, fail, req)).Error, decode(t, run(t, fail, newReq(t, http.MethodGet, "/t", ""))).Error; told == "" || told == english {
+			t.Errorf("%s in German = %q, as in English", name, told)
+		}
 	}
 }
 

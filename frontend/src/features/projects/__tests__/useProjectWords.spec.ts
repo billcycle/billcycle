@@ -57,7 +57,15 @@ describe("hours typed", () => {
     ["-2", undefined],
     ["1.2.3", undefined],
   ])("%j are %s minutes", (typed, minutes) => {
-    expect(typedHours(typed)).toBe(minutes);
+    expect(typedHours(typed, "en-US")).toBe(minutes);
+  });
+
+  it.each([
+    ["7,5", 450],
+    ["7.5", 450],
+    ["1.200", 72_000],
+  ])("%j are %s minutes in German", (typed, minutes) => {
+    expect(typedHours(typed, "de-DE")).toBe(minutes);
   });
 
   it.each([
@@ -66,6 +74,10 @@ describe("hours typed", () => {
     [80, "1.33"],
     [null, ""],
   ])("%s minutes are typed %j", (minutes, typed) => {
-    expect(hoursTyped(minutes)).toBe(typed);
+    expect(hoursTyped(minutes, "en-US")).toBe(typed);
+  });
+
+  it("are typed with the reader's decimal mark", () => {
+    expect([hoursTyped(450, "de-DE"), hoursTyped(72_000, "de-DE")]).toEqual(["7,5", "1200"]);
   });
 });

@@ -13,12 +13,11 @@
 
 // Package account is a signed-in customer's company in the portal: its name,
 // address, tax ID and phone as their invoices print them, the addresses their
-// invoices go to, each with the person it belongs to, and the currency they
-// are billed in.
+// invoices go to, each with the person it belongs to, and the language and
+// currency they are written to and billed in.
 //
 // Every change is the customer's contact's, recorded as theirs, which is how
-// staff are told of it. The language they are written to in is shown and not
-// changed while BillCycle writes in one.
+// staff are told of it.
 package account
 
 import (
@@ -78,10 +77,17 @@ type currencyRequest struct {
 	Currency string `json:"currency"`
 }
 
+// languageRequest is the language the customer chose.
+type languageRequest struct {
+	Language string `json:"language"`
+}
+
 // accountResponse is the customer's company as the page shows it: the Company
 // card, with the country staff set, which the card does not change; the
 // contact, whom invoices name under the company; the addresses invoices go
 // to; and the language and currency they are written to and billed in.
+// Languages are those the business writes to customers in, and theirs, when
+// it is no longer one of them.
 // Currencies are those the page offers, the business's one or those offered
 // when customers choose (Choose), and Billed whether they have been sent an
 // invoice or have paid, after which their currency stays. Fields are the
@@ -102,6 +108,7 @@ type accountResponse struct {
 	Email        string          `json:"email"`
 	SendTo       []string        `json:"send_to"`
 	Language     string          `json:"language"`
+	Languages    []string        `json:"languages"`
 	Currency     string          `json:"currency"`
 	Currencies   []string        `json:"currencies"`
 	Choose       bool            `json:"choose"`
@@ -177,10 +184,21 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
 	response.OK(gc, accountResponse{
 		Name: c.Name, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TaxID: c.TaxID, Phone: c.Phone, Contact: c.Contact, Email: c.Email,
-		SendTo: append([]string{}, c.SendTo...), Language: c.Language, Currency: c.Currency,
+		SendTo: append([]string{}, c.SendTo...), Language: c.Language, Languages: languages(choices.Languages, c.Language),
+		Currency:   c.Currency,
 		Currencies: choices.Currencies, Choose: choices.Choose, Billed: fixed != "", UpdatedAt: c.UpdatedAt,
 		Fields: newFields(fields), Whose: whose(c.SendTo, members[c.ID]),
 	})
+}
+
+// languages are offered, the languages the business writes to customers in,
+// with own, the customer's, after them when it is no longer offered: the page
+// names the one they have whatever was decided since.
+func languages(offered []string, own string) []string {
+	if slices.Contains(offered, own) {
+		return offered
+	}
+	return append(slices.Clone(offered), own)
 }
 
 // whose names the person of all, a customer's people, at each of the

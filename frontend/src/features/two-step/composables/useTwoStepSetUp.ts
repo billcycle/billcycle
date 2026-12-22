@@ -6,6 +6,7 @@ import { useRecent } from "@/composables/useRecent";
 import { useWhyNot } from "@/composables/useWhyNot";
 import { beginTwoStep, type SetUp } from "@/features/two-step/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { typedPlain } from "@/utils/numbers";
 
 export interface TwoStepSetUp {
   // The key and the backup codes begun, null until they are.
@@ -66,7 +67,7 @@ export function useTwoStepSetUp(seen: MaybeRefOrGetter<boolean> = true): TwoStep
     error.value = "";
     failed.value = "";
     try {
-      return await withRecent(() => session.finishTwoStep(setUp, code.value.trim()));
+      return await withRecent(() => session.finishTwoStep(setUp, typedPlain(code.value).trim()));
     } catch (e) {
       const [field, message] = [refusedField(e), whyNot(e)];
       if (field === "code") {

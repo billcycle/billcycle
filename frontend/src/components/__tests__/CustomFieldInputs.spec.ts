@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DOMWrapper, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import { defineComponent } from "vue";
+import { defineComponent, ref } from "vue";
 
+import { readIn } from "@/__tests__/language";
 import CustomFieldInputs from "@/components/CustomFieldInputs.vue";
 import type { FieldShape, FieldValues } from "@/utils/customFields";
 
@@ -87,6 +88,40 @@ describe("the custom field inputs", () => {
     expect(control(w, "po_number").element.value).toBe("PO-1182");
     expect(control(w, "seats").attributes()).toMatchObject({ type: "text", inputmode: "decimal" });
     expect(control(w, "seats").attributes("maxlength")).toBeUndefined();
+    w.unmount();
+  });
+
+  it("takes a number in the reader's own way, and goes on showing it as it is typed", async () => {
+    readIn("de");
+    const held = ref<FieldValues>({ seats: "2.5" });
+    const w = mount({
+      components: { CustomFieldInputs },
+      setup: () => ({ held, fields: [seats, poNumber] }),
+      template: `<div class="row g-3"><CustomFieldInputs v-model="held" :fields="fields" /></div>`,
+    });
+    const box = w.get<HTMLInputElement>('[data-field="seats"] input');
+    expect(box.element.value).toBe("2,5");
+    const typed: [string, string][] = [
+      ["3", "3"],
+      ["3,", "3"],
+      ["3,5", "3.5"],
+      ["3.50", "3.50"],
+      ["1.250", "1250"],
+      ["ein paar", "ein paar"],
+      ["", ""],
+    ];
+    for (const [as, kept] of typed) {
+      await box.setValue(as);
+      expect(held.value).toEqual({ seats: kept });
+      expect(box.element.value).toBe(as);
+    }
+    // What the record comes to hold otherwise, as when a save answers, is shown as the reader writes it.
+    held.value = { seats: "1250.5" };
+    await w.vm.$nextTick();
+    expect(box.element.value).toBe("1250,5");
+    // Text is what was typed, whatever it looks like.
+    await w.get('[data-field="po_number"] input').setValue("3,5");
+    expect(held.value).toEqual({ seats: "1250.5", po_number: "3,5" });
     w.unmount();
   });
 

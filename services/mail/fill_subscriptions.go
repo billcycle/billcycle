@@ -42,8 +42,8 @@ func fillSubscriptionEnded(f *fill) {
 // fillCancelled reads what both emails about a cancelled subscription say
 // of it: what it was, why, and the invoice still to pay.
 func fillCancelled(f *fill) {
-	f.copyText("subscription.name", "name", "subscription.amount", "amount", "subscription.cancelled_by", "by",
-		"subscription.reason", "reason", "subscription.ends", "ends", "subscription.ends_short", "ends_short",
+	f.set("subscription.amount", f.every("amount"))
+	f.copyText("subscription.name", "name", "subscription.cancelled_by", "by", "subscription.reason", "reason", "subscription.ends", "ends", "subscription.ends_short", "ends_short",
 		"subscription.owed_number", "owed_number", "subscription.owed_amount", "owed_amount",
 		"subscription.owed_due", "owed_due")
 	f.copyIs("subscription.owed", "owed")
@@ -58,8 +58,9 @@ func fillSubscriptionCancelled(f *fill) {
 }
 
 func fillSubscriptionAmount(f *fill) {
-	f.copyText("subscription.name", "name", "subscription.amount", "amount", "subscription.before", "before",
-		"subscription.next", "next")
+	f.set("subscription.amount", f.every("amount"))
+	f.set("subscription.before", f.every("before"))
+	f.copyText("subscription.name", "name", "subscription.next", "next")
 	f.why("why.subscription")
 }
 
@@ -78,8 +79,16 @@ func fillSubscriptionCancelledStaff(f *fill) {
 }
 
 func fillSubscriptionChange(f *fill) {
-	f.copyText("subscription.name", "name", "subscription.amount", "amount", "change.by", "by",
-		"change.email", "email", "change.what", "what", "change.from", "from", "subscription.admin_url", "link")
+	f.set("subscription.amount", f.every("amount"))
+	f.copyText("subscription.name", "name", "change.by", "by", "change.email", "email", "change.from", "from",
+		"subscription.admin_url", "link")
+	// What they asked for by its name, which an email queued before the
+	// names were the catalog's has in words already.
+	what := f.text("what")
+	if words, ok := f.c.words["change."+what]; ok {
+		what = words
+	}
+	f.set("change.what", what)
 	f.set("email.message", paragraphsHTML(f.p["more"], ""))
 	f.why("why.subscription_change")
 }

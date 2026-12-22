@@ -14,7 +14,9 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import StripeConnection from "@/features/settings/components/StripeConnection.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { inRow, sentences } from "@/utils/lists";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
+import { numberTyped, readPercent } from "@/utils/numbers";
 
 // Settings › Payments: how customers pay. Admins and Billing change it (settings.payments); the other roles that may
 // see settings see it.
@@ -124,14 +126,10 @@ const paypalSub = computed(() => {
 
 // A percent as it is typed and read: with the reader's decimal mark, two places at most. An amount is the business's
 // currency. What reads as neither is sent as typed.
-const decimalMark = computed(
-  () => new Intl.NumberFormat(locale.value).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".",
-);
-const percentTyped = (v: Value | null | undefined): string =>
-  new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2, useGrouping: false }).format(Number(v ?? 0));
+const percentTyped = (v: Value | null | undefined): string => numberTyped(Number(v ?? 0), 2, locale.value);
 function percentRead(s: string): Value {
-  const plain = s.trim().replace(decimalMark.value, ".");
-  return /^\d+(\.\d+)?$/.test(plain) ? Number(plain) : s;
+  const plain = readPercent(s);
+  return plain === null ? s : Number(plain);
 }
 const amountTyped = (v: Value | null | undefined): string => moneyTyped(Number(v ?? 0), currency.value, locale.value);
 const amountRead = (s: string): Value => parseMoney(s, currency.value, locale.value) ?? s;
@@ -154,11 +152,12 @@ function feeWords(p: Value | null | undefined, f: Value | null | undefined): str
 const onOff = (v: Value | null | undefined): string =>
   v === true ? t("paymentSettings.on") : t("paymentSettings.off");
 const methodsSaid = (v: Value | null | undefined): string =>
-  String(v ?? "")
-    .split(",")
-    .filter((m) => METHODS.includes(m))
-    .map((m) => t(`paymentSettings.methodSaid.${m}`))
-    .join(", ");
+  inRow(
+    String(v ?? "")
+      .split(",")
+      .filter((m) => METHODS.includes(m))
+      .map((m) => t(`paymentSettings.methodSaid.${m}`)),
+  );
 
 // BillCycle's own words for a fee, the card's or PayPal's (key), which follow it, and offer the bank account where there
 // is one to offer.
@@ -169,7 +168,7 @@ function wordingFor(
   bank: Value | null | undefined,
 ): string {
   const said = t(key, { fee: feeWords(p, f) });
-  return bank === true ? `${said} ${t("paymentSettings.wordingBank")}` : said;
+  return bank === true ? sentences([said, t("paymentSettings.wordingBank")]) : said;
 }
 // wordingOf is the box of a fee's words: BillCycle's own until others are written.
 function wordingOf(name: string, own: () => string): WritableComputedRef<string> {

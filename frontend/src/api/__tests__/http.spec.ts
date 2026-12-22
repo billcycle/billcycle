@@ -37,7 +37,7 @@ describe("call", () => {
     await call("GET", "/invoices", undefined, stop.signal);
     const init = fetchMock.mock.calls[0]?.[1];
     expect(init?.body).toBeUndefined();
-    expect(init?.headers).toEqual({ Accept: "application/json" });
+    expect(init?.headers).toEqual({ Accept: "application/json", "Accept-Language": "en" });
     expect(init?.signal).toBe(stop.signal);
   });
 
@@ -135,7 +135,7 @@ describe("upload", () => {
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe("/api/v1/admin/settings/branding/files");
     expect(init?.method).toBe("POST");
-    expect(init?.headers).toEqual({ Accept: "application/json" });
+    expect(init?.headers).toEqual({ Accept: "application/json", "Accept-Language": "en" });
     const form = init?.body as FormData;
     expect(form.get("purpose")).toBe("logo");
     expect((form.get("file") as File).name).toBe("logo.png");

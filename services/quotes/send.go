@@ -333,7 +333,7 @@ func (s *Service) sendable(q *models.Quote, changed *ready, until string) (strin
 	case models.QuoteExpired:
 		if until == "" && (changed == nil || changed.quote.ValidUntil == q.ValidUntil) {
 			return "", invalid("valid_until", "%s ran out on %s: give it a new last day to send it again.",
-				q.Number, utils.FullDay(q.ValidUntil))
+				q.Number, utils.OnFullDay(q.ValidUntil))
 		}
 	}
 	if !q.IsDraft() && changed != nil && changed.customer.ID != q.CustomerID {
@@ -530,23 +530,24 @@ func (s *Service) linkParams(q models.Quote, c *models.Customer, l models.Docume
 // approved, as the business writes a day, as a letter does and as a subject
 // does.
 func quoteParams(q models.Quote, c *models.Customer, format, link string) map[string]any {
+	loc := c.Locale()
 	monthly, deposit := "", ""
 	if q.MonthlyTotal > 0 {
-		monthly = utils.Money(q.MonthlyTotal, q.Currency)
+		monthly = loc.Money(q.MonthlyTotal, q.Currency)
 	}
 	approving := ""
 	switch {
 	case q.OneTimeAs == models.QuoteOnceDeposit && q.Deposit > 0:
-		deposit = fmt.Sprintf("%d%%, %s", q.DepositPercent, utils.Money(q.Deposit, q.Currency))
+		deposit = loc.Percent(q.DepositPercent*1000) + ", " + loc.Money(q.Deposit, q.Currency)
 		approving = models.QuoteOnceDeposit
 	case q.OneTimeAs == models.QuoteOnceInvoice && q.Total > 0:
 		approving = models.QuoteOnceInvoice
 	}
 	return map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": q.Number, "title": q.Title,
-		"amount": utils.Money(q.Total, q.Currency), "monthly": monthly, "deposit": deposit,
-		"valid": utils.WriteDay(format, q.ValidUntil), "valid_long": utils.FullDay(q.ValidUntil),
-		"valid_short": utils.MonthDay(q.ValidUntil), "approving": approving, "link": link,
+		"amount": loc.Money(q.Total, q.Currency), "monthly": monthly, "deposit": deposit,
+		"valid": loc.Day(format, q.ValidUntil), "valid_long": loc.FullDay(q.ValidUntil),
+		"valid_short": loc.MonthDay(q.ValidUntil), "approving": approving, "link": link,
 	}
 }
 

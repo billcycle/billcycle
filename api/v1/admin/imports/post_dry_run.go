@@ -56,5 +56,5 @@ func (h *Handler) answer(c *gin.Context, id uint64) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newImportResponse(o))
+	response.OK(c, newImportResponse(response.Locale(c), o))
 }

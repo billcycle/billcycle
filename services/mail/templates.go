@@ -251,8 +251,8 @@ func (s *Templates) Save(ctx context.Context, by audit.Actor, kind, lang string,
 		return Opened{}, err
 	}
 	if n := utf8.RuneCountInString(d.Subject); n > models.MaxTemplateSubject {
-		return Opened{}, editorRefusal(&Refusal{Part: PartSubject, Problem: fmt.Sprintf(
-			"a subject is at most %d characters, and this one is %d", models.MaxTemplateSubject, n)})
+		return Opened{}, editorRefusal(refuse(PartSubject, 0,
+			"a subject is at most %d characters, and this one is %d", models.MaxTemplateSubject, n))
 	}
 	s.changing.Lock()
 	defer s.changing.Unlock()
@@ -444,8 +444,8 @@ func customVariables(k Kind, fields []models.CustomField) []Variable {
 		if _, taken := own[name]; taken || !slices.Contains(k.Records, f.RecordKind) {
 			continue
 		}
-		out = append(out, Variable{Name: name, About: fmt.Sprintf(
-			"The %s's custom field “%s”, as a document prints it, or nothing.", f.RecordKind, f.Name)})
+		out = append(out, Variable{Name: name, About: apierr.Phrase(apierr.English(
+			"The custom field “%s”, as a document prints it, or nothing.", f.Name))})
 	}
 	return out
 }
@@ -458,10 +458,15 @@ func editorRefusal(err error) error {
 	if !errors.As(err, &r) {
 		return err
 	}
-	where := map[string]string{PartSubject: "The subject", PartHTML: "The HTML"}[r.Part]
-	msg := where + ": " + r.Problem + "."
-	if r.Line > 0 {
-		msg = fmt.Sprintf("%s, line %d: %s.", where, r.Line, r.Problem)
+	problem := apierr.Kept(r.Problem)
+	details := map[string]any{"field": r.Part, "line": r.Line, "problem": problem}
+	switch {
+	case r.Part == PartSubject && r.Line > 0:
+		return apierr.Validation("The subject, line %d: %s.", r.Line, problem).WithDetails(details)
+	case r.Part == PartSubject:
+		return apierr.Validation("The subject: %s.", problem).WithDetails(details)
+	case r.Line > 0:
+		return apierr.Validation("The HTML, line %d: %s.", r.Line, problem).WithDetails(details)
 	}
-	return apierr.Validation("%s", msg).WithDetails(map[string]any{"field": r.Part, "line": r.Line, "problem": r.Problem})
+	return apierr.Validation("The HTML: %s.", problem).WithDetails(details)
 }

@@ -114,7 +114,7 @@ func (s *Service) RemovePassword(ctx context.Context, p *Principal) error {
 func checkNew(plain, email string) error {
 	var p *password.Problem
 	if err := password.Standard.Validate(plain); errors.As(err, &p) {
-		return refused(p.Rule, p.Message)
+		return refused(p.Rule, "%s", p.Message)
 	}
 	if strings.EqualFold(strings.TrimSpace(plain), strings.TrimSpace(email)) {
 		return refused(password.RuleEmail, "A password cannot be your email address. Choose another.")
@@ -124,8 +124,8 @@ func checkNew(plain, email string) error {
 
 // refused is a broken rule as the API answers it: the field, and the rule by
 // name, for the page to mark it.
-func refused(rule, message string) error {
-	return apierr.Validation("%s", message).WithDetails(map[string]any{"field": "password", "rule": rule})
+func refused(rule, format string, args ...any) error {
+	return apierr.Validation(format, args...).WithDetails(map[string]any{"field": "password", "rule": rule})
 }
 
 // passwordAt is when person p chose the password they have, or nil when

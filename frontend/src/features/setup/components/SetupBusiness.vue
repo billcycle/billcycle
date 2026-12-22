@@ -8,19 +8,22 @@ import FileDrop from "@/components/FileDrop.vue";
 import { saveSection, uploadBrandingFile } from "@/features/settings/api";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useLanguageStore } from "@/stores/language";
 import { rasterize, type Picture } from "@/utils/rasterize";
 import { NAMED_ZONES, otherZones } from "@/utils/zones";
 
 // Setup's second step: who the invoices are from, saved to Settings › General as its Save would save it, and refused
 // by the same rules. The billing email starts as the Admin's own and the time zone as the browser's, each for them to
-// change: the first Admin is most likely at the business, and in its zone. The account is made by now, so there is no
-// going back to it; it is changed on the profile.
+// change: the first Admin is most likely at the business, and in its zone. The language new customers are written to in
+// starts as the one setup is read in, which the browser asked for, and is saved with the rest. The account is made by
+// now, so there is no going back to it; it is changed on the profile.
 //
 // The logo is Settings › Branding's, uploaded as its page uploads one, an SVG drawn as a PNG first, by the Admin just
 // signed in, and shown from the page's own copy; Continue saves it to the branding, as its Save would. Until then the
 // file is not kept.
 const emit = defineEmits<{ done: [] }>();
 const session = useAdminSessionStore();
+const reading = useLanguageStore();
 const { t } = useI18n();
 const form = useSettingsForm("general");
 const { values } = form;
@@ -89,6 +92,9 @@ onMounted(async () => {
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (s.time_zone && !s.time_zone.changed && here) {
     values.time_zone = here;
+  }
+  if (s.language && !s.language.changed && !s.language.pinned) {
+    values.language = reading.language;
   }
 });
 

@@ -20,8 +20,10 @@ package home
 import (
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the home page.
@@ -321,7 +323,7 @@ type failingResponse struct {
 	Paused   bool             `json:"paused"`
 }
 
-func toResponse(h home.Home) homeResponse {
+func toResponse(l utils.Locale, h home.Home) homeResponse {
 	s, f := h.Setup, h.Figures
 	out := homeResponse{
 		BusinessName: h.BusinessName, Currency: h.Currency, TimeZone: h.TimeZone,
@@ -402,7 +404,7 @@ func toResponse(h home.Home) homeResponse {
 	for _, n := range h.Attention.NotSent {
 		out.Attention.NotSent = append(out.Attention.NotSent, notSentResponse{
 			InvoiceID: n.InvoiceID, Customer: customerResponse{Slug: n.Slug, Name: n.Customer},
-			Problem: n.Problem, FailedAt: n.FailedAt.UTC(),
+			Problem: apierr.Retold(l, n.Problem), FailedAt: n.FailedAt.UTC(),
 		})
 	}
 	for _, d := range h.Attention.Disputed {

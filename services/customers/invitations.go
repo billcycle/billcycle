@@ -72,7 +72,7 @@ func (s *Service) InviteAll(ctx context.Context, by audit.Actor, o ListOptions, 
 		}
 		switch n := int64(len(listed)); {
 		case n != shown:
-			return apierr.Conflict("The list has changed: %s now. Look again.", customersCounted(n))
+			return listChanged(n)
 		case n == 0:
 			return apierr.Validation("There is nobody on the list to invite.")
 		}
@@ -90,14 +90,14 @@ func (s *Service) InviteAll(ctx context.Context, by audit.Actor, o ListOptions, 
 	return len(listed), nil
 }
 
-// customersCounted is n customers in words: "no customers", "1 customer",
-// "1,234 customers".
-func customersCounted(n int64) string {
+// listChanged refuses to invite the customers of a list that is not the one
+// shown any more, saying how many it holds now.
+func listChanged(n int64) error {
 	switch n {
 	case 0:
-		return "no customers"
+		return apierr.Conflict("The list has changed: no customers now. Look again.")
 	case 1:
-		return "1 customer"
+		return apierr.Conflict("The list has changed: 1 customer now. Look again.")
 	}
-	return utils.Whole(int(n)) + " customers"
+	return apierr.Conflict("The list has changed: %s customers now. Look again.", utils.Count(n))
 }

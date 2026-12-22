@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { readIn } from "@/__tests__/language";
 import {
   heldAlike,
   kindWords,
   needsWords,
+  numberKept,
   requiredFor,
   showsWords,
   shownValue,
@@ -72,6 +74,37 @@ describe("shownValue", () => {
     ["number", "12.5", "12.5"],
   ])("shows %s %j as %j", (kind, value, want) => {
     expect(shownValue({ kind }, value as string | string[] | undefined)).toBe(want);
+  });
+
+  it("shows a number with the reader's decimal mark, and every digit of it", () => {
+    readIn("de");
+    expect(["12.5", "-3", "1250.00", "12.5 kg"].map((v) => shownValue({ kind: "number" }, v))).toEqual([
+      "12,5",
+      "-3",
+      "1250,00",
+      "12.5 kg",
+    ]);
+    expect(shownValue({ kind: "text" }, "12.5")).toBe("12.5");
+  });
+});
+
+describe("a number typed in a field", () => {
+  it.each([
+    ["en", "12", "12"],
+    ["en", " 12.5 ", "12.5"],
+    ["en", "1,250.5", "1250.5"],
+    ["de", "12,5", "12.5"],
+    ["de", "12.5", "12.5"],
+    ["de", "1.250,5", "1250.5"],
+    ["fr", "-3,5", "-3.5"],
+    ["fr", "\u2212 3,5", "-3.5"],
+    ["ja", "－３．５", "-3.5"],
+    ["en", "", ""],
+    ["en", "a dozen", "a dozen"],
+    ["en", "--3", "--3"],
+    ["en", "1.123456789", "1.123456789"],
+  ])("in %s as %j is kept as %j", (locale, typed, kept) => {
+    expect(numberKept(typed, locale)).toBe(kept);
   });
 });
 

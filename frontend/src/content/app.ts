@@ -8,6 +8,8 @@ export const app = {
   // The key the colour mode is kept under in the browser. The inline script in each page (index.html and admin.html)
   // reads the same one before the first paint.
   themeKey: "billcycle-theme",
+  // The key the language somebody chose at the foot of the site's pages is kept under in the browser.
+  languageKey: "billcycle-language",
   // The key admin's search box keeps what was opened lately under in the browser, followed by the staff member's ID, so
   // that two people sharing a browser each have their own.
   openedKey: "billcycle-opened",

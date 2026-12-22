@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first} o {last}",
+    "and": " e",
+    "comma": ", "
+  },
+  "greeting": {
+    "named": "Buongiorno {first},",
+    "unnamed": "Buongiorno,"
+  },
+  "attached": {
+    "page": "PDF, 1 pagina",
+    "pages": "PDF, {n} pagine"
+  },
+  "length": {
+    "minute": "1 minuto",
+    "minutes": "{n} minuti",
+    "hour": "un’ora",
+    "hours": "{n} ore"
+  },
+  "fields": {
+    "yes": "Sì",
+    "no": "No"
+  },
+  "ways": {
+    "pay": "Paghi {ways}.",
+    "card": "con carta",
+    "card_fee": "con carta (+{fee} di commissione)",
+    "paypal": "con PayPal",
+    "paypal_fee": "con PayPal (+{fee} di commissione)",
+    "bank": "da un conto bancario",
+    "bank_no_fee": "da un conto bancario (senza commissioni)",
+    "autopay": "Il suo abbonamento viene pagato automaticamente con {method}. Questa fattura invece no, quindi va pagata qui, con {ways}.",
+    "here": {
+      "card": "carta",
+      "card_fee": "carta (+{fee} di commissione)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal (+{fee} di commissione)",
+      "bank": "conto bancario",
+      "bank_no_fee": "conto bancario (senza commissioni)"
+    }
+  },
+  "methods": {
+    "a": "{methods}",
+    "a_card": "una carta",
+    "a_bank": "un conto bancario",
+    "a_paypal": "un account PayPal",
+    "card": "carta",
+    "bank": "conto bancario",
+    "paypal": "account PayPal"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nLe inviamo la fattura {number}.",
+    "message_titled": "{greeting}\n\nLe inviamo la fattura {number}, per {title}.",
+    "run_subject": "La sua fattura di {month}"
+  },
+  "reminder": {
+    "today": "scade oggi",
+    "tomorrow": "scade domani",
+    "in_days": "scade tra {days} giorni",
+    "due_today": "scade oggi, {due}",
+    "due_on": "scade il {due}",
+    "next_fee": "Se il {on} risulterà ancora non pagata, si aggiungerà una penale per ritardo di {fee}."
+  },
+  "overdue": {
+    "since_yesterday": "è scaduta ieri, {due}",
+    "since": "è scaduta il {due}, {days} giorni fa",
+    "fees": "Comprende {n} penali per ritardo, {total} in tutto, l’ultima aggiunta il {on}.",
+    "fee": "Comprende una penale per ritardo di {total}, aggiunta il {on}.",
+    "fees_added": "{total}, l’ultima aggiunta il {on}",
+    "fee_added": "{total}, aggiunta il {on}",
+    "next_fee": "Se il {on} risulterà ancora non pagata, si aggiungerà una penale per ritardo di {fee}.",
+    "another_fee": "Se il {on} risulterà ancora non pagata, si aggiungerà un’altra penale per ritardo di {fee}."
+  },
+  "late_fee": {
+    "next_fee": "Se il {on} risulterà ancora non pagata, si aggiungerà un’altra penale per ritardo di {fee}."
+  },
+  "statement": {
+    "message": "{greeting}\n\nLe inviamo il suo estratto conto."
+  },
+  "credit_note": {
+    "to": " su {to}",
+    "on": ", il {on}",
+    "refunded_all": "L’importo è stato rimborsato{to}.",
+    "refunded_part": "Del credito, un importo di {refunded}",
+    "applied_and": "Una parte è stata applicata a {applied} e un importo di {refunded}",
+    "kept_after": "; l’importo residuo di {kept} resta sul suo account e viene detratto automaticamente dalla sua prossima fattura",
+    "refunded": "{what} è stato rimborsato{to}{kept}.",
+    "applied_kept": "Una parte è stata applicata a {applied}; l’importo residuo di {kept} resta sul suo account e viene detratto automaticamente dalla sua prossima fattura{next}.",
+    "paid": ", che ora è pagata per intero",
+    "owes": ", che ha ancora un saldo da pagare di {owes}",
+    "applied": "L’importo è stato applicato a {applied}{after}.",
+    "kept": "L’importo resta sul suo account e viene detratto automaticamente dalla sua prossima fattura{next}."
+  },
+  "autopay": {
+    "approve": "La sua banca richiede che approvi personalmente questo pagamento.",
+    "approve_paypal": "PayPal richiede che approvi personalmente questo pagamento."
+  },
+  "autopay_paused": {
+    "bank_account": "{business} non addebita più i conti bancari con il pagamento automatico, quindi non addebiterà {method}.",
+    "paypal": "{business} non addebita più gli account PayPal con il pagamento automatico, quindi non addebiterà {method}.",
+    "currency": "{method} non può pagare fatture in {currency}, la valuta in cui ora riceve le fatture da {business}, quindi il pagamento automatico non addebiterà questo metodo."
+  },
+  "left_to_pay": {
+    "one": "Nel frattempo, questa fattura attende il suo pagamento:",
+    "several": "Nel frattempo, queste fatture attendono il suo pagamento:"
+  },
+  "quote": {
+    "message": "{greeting}\n\nLe inviamo il nostro preventivo {number}.",
+    "message_titled": "{greeting}\n\nLe inviamo il nostro preventivo {number}, per {title}."
+  },
+  "why": {
+    "invoice": "Email inviata perché {business} ha mandato una fattura a {customer}.",
+    "billing_contact": "Riceve questa email perché è referente per la fatturazione di {customer}.",
+    "credit_note": "Riceve questa email perché è referente per la fatturazione di {customer}, che ha ricevuto un accredito da {business}, su {host}.",
+    "statement": "Email inviata perché {business} ha mandato un estratto conto a {customer}.",
+    "bank": "Riceve questa email perché è referente per la fatturazione di {customer}, per cui è stato avviato un pagamento da conto bancario su {host}.",
+    "autopay_code": "Riceve questa email perché è titolare dell’account di {customer} presso {business}, su {host}, e ha comunicato un codice di assistenza a {staff} per attivare il pagamento automatico.",
+    "autopay_portal": "Riceve questa email perché è titolare dell’account di {customer} presso {business}, su {host}, e il pagamento automatico è stato modificato nel portale.",
+    "support_code": "Email inviata perché il personale di {business} ha richiesto un codice di assistenza per questo account, su {host}.",
+    "autopay_link": "Email inviata perché {by} di {business} le ha mandato un link per attivare il pagamento automatico.",
+    "card_expiring": "Riceve questa email perché è titolare dell’account di {customer} presso {business}, su {host}, e la carta è salvata nel suo account di fatturazione.",
+    "autopay": "Riceve questa email perché è titolare dell’account di {customer} presso {business}, su {host}, e il pagamento automatico paga le fatture degli abbonamenti.",
+    "account_owner": "Riceve questa email perché è titolare dell’account di {customer} presso {business}, su {host}.",
+    "autopay_removed": "Riceve questa email perché è titolare dell’account di {customer} presso {business}, su {host}, e il pagamento automatico pagava le fatture degli abbonamenti con quell’account PayPal.",
+    "autopay_paused": "Riceve questa email perché è titolare dell’account di {customer} presso {business}, su {host}, e il pagamento automatico pagava le fatture degli abbonamenti.",
+    "subscription": "Riceve questa email perché è referente per la fatturazione di {customer}, che ha un abbonamento con {business}, su {host}.",
+    "subscription_ended": "Riceve questa email perché è referente per la fatturazione di {customer}, che aveva un abbonamento con {business}, su {host}.",
+    "subscription_cancelled": "Riceve questa email perché è referente per la fatturazione di {customer}, il cui abbonamento con {business}, su {host}, è stato disdetto.",
+    "quote": "Email inviata perché {business} ha mandato un preventivo a {customer}.",
+    "quote_approved": "Email inviata perché {customer} ha approvato un preventivo di {business}, su {host}.",
+    "signin_sent": "Email inviata perché {by} di {business} le ha mandato un link di accesso.",
+    "signin_asked": "Email inviata perché su {host} è stato richiesto un link di accesso.",
+    "invite_added": "Email inviata perché {by} di {customer} le ha dato accesso al relativo account di fatturazione presso {business}, su {host}.",
+    "invite_by": "Email inviata perché {by} di {business} le ha inviato un invito al portale di fatturazione, su {host}.",
+    "invite": "Email inviata perché {business} le ha inviato un invito al proprio portale di fatturazione, su {host}.",
+    "password_reset": "Email inviata perché su {host} è stata richiesta una nuova password.",
+    "subscription_cancelled_staff": "Email inviata perché {business}, su {host}, avvisa il personale quando un cliente disdice un abbonamento; il destinatario si indica in Impostazioni › Portale clienti.",
+    "subscription_cancelled_at": "Inviata a {address}, l’indirizzo per le disdette indicato in Impostazioni › Portale clienti.",
+    "subscription_change": "Ricevi questa email perché hai il ruolo Amministratore o Fatturazione in {business}, su {host}, e il personale viene avvisato quando un cliente chiede una modifica a un abbonamento.",
+    "autopay_stopped": "Ricevi questa email perché hai il ruolo Amministratore o Fatturazione in {business}, su {host}, e in Impostazioni › Pagamento automatico e nuovi tentativi è previsto un avviso email al personale quando il pagamento automatico si interrompe. Puoi disattivare l’avviso per te nella pagina Il tuo profilo di BillCycle, alla voce Email per te.",
+    "quote_decided": "Ricevi questa email perché hai il ruolo Amministratore o Fatturazione in {business}, su {host}, e il personale viene avvisato quando un cliente approva o rifiuta un preventivo. Puoi disattivare l’avviso nella pagina Il tuo profilo di BillCycle, alla voce Email per te.",
+    "project_budget": "Ricevi questa email perché sei responsabile di {project} in {business}, su {host}, e il responsabile di un progetto viene avvisato quando le ore superano l'80% del budget.",
+    "test": "Email inviata perché su {host} è stata richiesta una prova."
+  },
+  "per": {
+    "amount": "{amount} {per}",
+    "days": "ogni {n} giorni | al giorno | ogni {n} giorni",
+    "weeks": "ogni {n} settimane | a settimana | ogni {n} settimane",
+    "months": "ogni {n} mesi | al mese | ogni {n} mesi",
+    "years": "ogni {n} anni | all’anno | ogni {n} anni"
+  },
+  "change": {
+    "add": "Aggiungere postazioni o servizi",
+    "remove": "Rimuovere postazioni o servizi",
+    "pause": "Mettere in pausa per un periodo",
+    "other": "Altro"
+  }
+}

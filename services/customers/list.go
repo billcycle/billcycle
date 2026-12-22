@@ -495,7 +495,9 @@ type Choices struct {
 	Currencies []string
 	Choose     bool
 	// Currency, Language and TermsDays are what a new customer starts with.
-	Currency  string
+	Currency string
+	// Languages are those a customer may be written to in, as Settings ›
+	// General offers them, and Language what a new customer starts with.
 	Languages []string
 	Language  string
 	Terms     []int
@@ -574,7 +576,7 @@ func (s *Service) Choices() Choices {
 	card, paypal := processingFees(v.Payments)
 	return Choices{
 		Currencies: currencies, Choose: g.CustomersChoose, Currency: g.Currency,
-		Languages: slices.Clone(settings.Languages), Language: g.Language,
+		Languages: g.Written(), Language: g.Language,
 		Terms: TermsOffered(), TermsDays: v.Invoicing.PaymentTerms,
 		Countries:      utils.Countries(),
 		Regions:        map[string][]string{"US": utils.Regions("US"), "CA": utils.Regions("CA")},

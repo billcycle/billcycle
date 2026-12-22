@@ -195,14 +195,15 @@ func (s *Service) SendCode(ctx context.Context, by audit.Actor, slug string) (*S
 			return fmt.Errorf("keep customer %d's support code: %w", locked.ID, err)
 		}
 		if s.receipts.Outbox != nil {
-			at := expires.In(s.zone())
+			at, loc := expires.In(s.zone()), locked.Locale()
 			err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 				Template: mailer.TemplateSupportCode, Language: locked.Language,
 				To: mail.Address{Name: locked.Contact, Address: locked.Email}, CustomerID: &locked.ID,
 				Params: map[string]any{
 					"customer": locked.Name, "first": utils.FirstName(locked.Contact),
 					"code": digits[:3] + " " + digits[3:], "minutes": int(CodeLasts / time.Minute),
-					"until": at.Format("3:04 PM"), "until_day": at.Format("3:04 PM, Jan 2"), "asked_by": by.Name,
+					"until": loc.Time(at), "until_day": loc.Time(at) + ", " + loc.MonthDay(at.Format(time.DateOnly)),
+					"asked_by": by.Name,
 				},
 				// A code that can no longer be read back is not worth
 				// sending late.
@@ -363,12 +364,11 @@ func (s *Service) wrongCode(ctx context.Context, tx *gorm.DB, code models.Suppor
 			"longer works. Send a new one."), nil
 	}
 	left := CodeTries - tries
-	times := "times"
+	wrong := apierr.SupportCodeWrong("That is not the code. It can be tried %d more times.", left)
 	if left == 1 {
-		times = "time"
+		wrong = apierr.SupportCodeWrong("That is not the code. It can be tried 1 more time.")
 	}
-	return apierr.SupportCodeWrong("That is not the code. It can be tried %d more %s.", left, times).
-		WithDetails(map[string]any{"field": "code", "tries_left": left}), nil
+	return wrong.WithDetails(map[string]any{"field": "code", "tries_left": left}), nil
 }
 
 // endCode ends the support code with id through tx, at now.

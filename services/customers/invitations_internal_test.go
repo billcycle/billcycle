@@ -13,23 +13,27 @@
 
 package customers
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/billcycle/billcycle/apierr"
+)
 
 // The refusal of a list that has changed says how many customers it holds
 // now, in words.
-func TestCustomersCounted(t *testing.T) {
+func TestListChanged(t *testing.T) {
 	for _, tt := range []struct {
 		n    int64
 		want string
 	}{
-		{0, "no customers"},
-		{1, "1 customer"},
-		{36, "36 customers"},
-		{1234, "1,234 customers"},
+		{0, "The list has changed: no customers now. Look again."},
+		{1, "The list has changed: 1 customer now. Look again."},
+		{36, "The list has changed: 36 customers now. Look again."},
+		{1234, "The list has changed: 1,234 customers now. Look again."},
 	} {
 		t.Run(tt.want, func(t *testing.T) {
-			if got := customersCounted(tt.n); got != tt.want {
-				t.Errorf("customersCounted(%d) = %q, want %q", tt.n, got, tt.want)
+			if got, ok := apierr.As(listChanged(tt.n)); !ok || got.Message != tt.want {
+				t.Errorf("listChanged(%d) = %v, want %q", tt.n, got, tt.want)
 			}
 		})
 	}

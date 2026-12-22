@@ -189,7 +189,7 @@ func TestUndoingACSVFileRefuses(t *testing.T) {
 			l.importedFrom(t, Sample())
 			imp := l.csvImported(t, c.kind, c.kind+".csv", c.data, c.choices)
 			c.since(t, l)
-			if reason, err := l.svc.Refusal(context.Background(), &imp); err != nil || reason != c.says {
+			if reason, err := l.svc.Refusal(context.Background(), &imp); err != nil || string(reason) != c.says {
 				t.Errorf("Refusal = %q, %v; want %q", reason, err, c.says)
 			}
 		})
@@ -303,7 +303,7 @@ func TestAnUndoOfACSVFileThatFails(t *testing.T) {
 	j, _ := l.svc.next()
 	failingWhile(t, l.db, func() { l.svc.do(context.Background(), j) },
 		testsupport.Fault{Op: testsupport.Update, Table: "customers"})
-	if got := l.row(t, imp.ID); got.Status != models.ImportImported || got.Problem != undoFailed {
+	if got := l.row(t, imp.ID); got.Status != models.ImportImported || got.Problem != string(undoFailed) {
 		t.Errorf("the import is %s (%q)", got.Status, got.Problem)
 	}
 	if after, _ := l.snapshot(t); !maps.EqualFunc(after, rows, maps.Equal) {

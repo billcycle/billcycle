@@ -23,6 +23,8 @@ import (
 	"unicode"
 
 	"github.com/go-ldap/ldap/v3"
+
+	"github.com/billcycle/billcycle/apierr"
 )
 
 // activeDirectory is what the codes mean that Active Directory adds to its
@@ -31,7 +33,10 @@ import (
 // gives to anybody, whatever they typed, and to say them would tell a
 // stranger who has an account: 775 for one, which says that an account is
 // locked, comes back for a wrong password as well.
-var activeDirectory = map[string]struct{ means, toThem string }{
+var activeDirectory = map[string]struct {
+	means  string
+	toThem apierr.Phrase
+}{
 	"525": {"nobody has that username", ""},
 	"52e": {"the password is wrong", ""},
 	"530": {"they may not sign in at this time of day",

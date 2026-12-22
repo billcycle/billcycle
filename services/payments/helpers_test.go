@@ -36,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // site is where the tests' links open.
@@ -97,8 +98,8 @@ func (p *paper) Method(lang string, pay models.Payment) string {
 	return p.words.Method(lang, pay)
 }
 
-func (p *paper) Agreement(lang string, t documents.AgreementTerms) string {
-	return p.words.Agreement(lang, t)
+func (p *paper) Agreement(l utils.Locale, t documents.AgreementTerms) string {
+	return p.words.Agreement(l, t)
 }
 
 func newWorld(t *testing.T) *world {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { call } from "@/api/http";
 import { dana, jamie, jamiesAccounts, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
+import { useLanguageStore } from "@/stores/language";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -25,6 +26,25 @@ describe("who is signed in to the portal", () => {
     expect((await session.whoami())?.customer.name).toBe("Harbor & Pine Dental");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/portal/session");
+  });
+
+  it("has the portal in their language, the one they last wrote in Company details, and leaves it so after", async () => {
+    const language = useLanguageStore();
+    const read = vi.spyOn(language, "read").mockImplementation(() => undefined);
+    const choose = vi.spyOn(language, "choose").mockResolvedValue(undefined);
+    const customer = { ...dana.customer, language: "de", country: "AT" };
+    fetchMock.mockImplementation(() => Promise.resolve(json({ ...dana, customer })));
+    const session = usePortalSessionStore();
+    session.written("fr");
+    expect(choose).not.toHaveBeenCalled();
+    await session.whoami();
+    expect(read.mock.lastCall).toEqual([expect.objectContaining({ language: "de", country: "AT" })]);
+    session.written("fr");
+    expect(read.mock.lastCall).toEqual([expect.objectContaining({ language: "fr", country: "AT" })]);
+    expect(choose.mock.calls).toEqual([[""]]);
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await session.signOut();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("is nobody when the server says nobody is, and the server is not asked again", async () => {

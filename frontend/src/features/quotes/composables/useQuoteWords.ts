@@ -3,12 +3,11 @@
 
 import { useI18n } from "vue-i18n";
 
+import type { Speech } from "@/composables/useDocumentLanguage";
 import type { Standing, Sum } from "@/features/quotes/api";
 import { money } from "@/utils/money";
 
-export function useQuoteWords() {
-  const { t, locale } = useI18n();
-
+export function useQuoteWords({ t, locale }: Speech = useI18n()) {
   // amount is minor units of currency as money is written: "$4,050.00".
   const amount = (minor: number, currency: string): string => money(minor, currency, locale.value);
   // amounts is what quotes come to in each currency they are in, the business's first: "$4,050.00 + €900.00".

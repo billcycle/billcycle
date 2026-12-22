@@ -185,11 +185,11 @@ func refused(format string, args ...any) *apierr.Error {
 	return apierr.Validation(format, args...).WithDetails(map[string]any{"field": "file"})
 }
 
-// pictureWords are the brand's pictures as a sentence names them.
-var pictureWords = map[string]string{
-	models.FileLogo:     "logo",
-	models.FileLogoDark: "logo for dark grounds",
-	models.FileIcon:     "icon",
+// pictureWords are the brand's pictures as a sentence starts with them.
+var pictureWords = map[string]apierr.Phrase{
+	models.FileLogo:     "The logo",
+	models.FileLogoDark: "The logo for dark grounds",
+	models.FileIcon:     "The icon",
 }
 
 // picture fills f with a brand picture made from data: a PNG of at most
@@ -198,25 +198,25 @@ var pictureWords = map[string]string{
 func picture(f *models.StoredFile, data []byte, most int) error {
 	what := pictureWords[f.Purpose]
 	if http.DetectContentType(data) != typePNG {
-		return refused("The %s must be a PNG, or an SVG, which the page turns into one.", what)
+		return refused("%s must be a PNG, or an SVG, which the page turns into one.", what)
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return refused("The %s could not be read as a PNG.", what)
+		return refused("%s could not be read as a PNG.", what)
 	}
 	switch {
 	case cfg.Width > MaxSide || cfg.Height > MaxSide:
-		return refused("The %s is %d by %d pixels: it can be at most %d by %d.", what, cfg.Width, cfg.Height,
+		return refused("%s is %d by %d pixels: it can be at most %d by %d.", what, cfg.Width, cfg.Height,
 			MaxSide, MaxSide)
 	case f.Purpose != models.FileIcon && cfg.Width < MinLogoWidth:
-		return refused("The %s is %d pixels wide: it needs to be at least %d, to print sharply.", what, cfg.Width,
+		return refused("%s is %d pixels wide: it needs to be at least %d, to print sharply.", what, cfg.Width,
 			MinLogoWidth)
 	case f.Purpose == models.FileIcon && cfg.Width != cfg.Height:
 		return refused("The icon is %d by %d pixels: it needs to be square.", cfg.Width, cfg.Height)
 	}
 	img, err := png.Decode(bytes.NewReader(data))
 	if err != nil {
-		return refused("The %s could not be read as a PNG.", what)
+		return refused("%s could not be read as a PNG.", what)
 	}
 	out, err := redraw(img, most)
 	if err != nil {
