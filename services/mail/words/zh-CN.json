@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first}或{last}",
+    "and": "和",
+    "comma": "、"
+  },
+  "greeting": {
+    "named": "{first}，您好：",
+    "unnamed": "您好："
+  },
+  "attached": {
+    "page": "PDF，1 页",
+    "pages": "PDF，{n} 页"
+  },
+  "length": {
+    "minute": "1 分钟",
+    "minutes": "{n} 分钟",
+    "hour": "1 小时",
+    "hours": "{n} 小时"
+  },
+  "fields": {
+    "yes": "是",
+    "no": "否"
+  },
+  "ways": {
+    "pay": "可用以下方式付款：{ways}。",
+    "card": "银行卡",
+    "card_fee": "银行卡（加收 {fee} 手续费）",
+    "paypal": "PayPal",
+    "paypal_fee": "PayPal（加收 {fee} 手续费）",
+    "bank": "银行账户",
+    "bank_no_fee": "银行账户（无手续费）",
+    "autopay": "您的订阅由自动付款用 {method} 支付。本账单不在其中，请在此支付：{ways}。",
+    "here": {
+      "card": "银行卡",
+      "card_fee": "银行卡（加收 {fee} 手续费）",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal（加收 {fee} 手续费）",
+      "bank": "银行账户",
+      "bank_no_fee": "银行账户（无手续费）"
+    }
+  },
+  "methods": {
+    "a": "{methods}",
+    "a_card": "银行卡",
+    "a_bank": "银行账户",
+    "a_paypal": "PayPal 账户",
+    "card": "银行卡",
+    "bank": "银行账户",
+    "paypal": "PayPal 账户"
+  },
+  "invoice": {
+    "message": "{greeting}\n\n请查收账单 {number}。",
+    "message_titled": "{greeting}\n\n请查收账单 {number}（{title}）。",
+    "run_subject": "您的{month}账单"
+  },
+  "reminder": {
+    "today": "今天到期",
+    "tomorrow": "明天到期",
+    "in_days": "{days} 天后到期",
+    "due_today": "将于今天（{due}）到期",
+    "due_on": "将于 {due} 到期",
+    "next_fee": "如果到 {on} 仍未付款，将加收滞纳金 {fee}。"
+  },
+  "overdue": {
+    "since_yesterday": "原定昨天（{due}）到期，现已逾期",
+    "since": "原定于 {due} 到期，已逾期 {days} 天",
+    "fees": "其中包含 {n} 笔滞纳金，共 {total}，最近一笔于 {on} 加收。",
+    "fee": "其中包含滞纳金 {total}，于 {on} 加收。",
+    "fees_added": "{total}，最近一次于 {on} 加收",
+    "fee_added": "{total}，于 {on} 加收",
+    "next_fee": "如仍未付款，将于 {on} 加收滞纳金 {fee}。",
+    "another_fee": "如仍未付款，将于 {on} 再加收滞纳金 {fee}。"
+  },
+  "late_fee": {
+    "next_fee": "如果到 {on} 仍未付款，将再加收滞纳金 {fee}。"
+  },
+  "statement": {
+    "message": "{greeting}\n\n请查收您的对账单。"
+  },
+  "credit_note": {
+    "to": "至 {to}",
+    "on": "（{on}）",
+    "refunded_all": "款项已退还{to}。",
+    "refunded_part": "其中 {refunded}",
+    "applied_and": "部分款项已用于 {applied}，另有 {refunded}",
+    "kept_after": "；剩余的 {kept} 保留在您的账户中，并自动从下一张账单中扣除",
+    "refunded": "{what} 已退还{to}{kept}。",
+    "applied_kept": "部分款项已用于 {applied}，剩余的 {kept} 保留在您的账户中，并自动从下一张账单中扣除{next}。",
+    "paid": "，该账单现已付清",
+    "owes": "，该账单现尚欠 {owes}",
+    "applied": "款项已用于 {applied}{after}。",
+    "kept": "该款项保留在您的账户中，并自动从下一张账单中扣除{next}。"
+  },
+  "autopay": {
+    "approve": "您的银行要求您亲自批准这笔付款。",
+    "approve_paypal": "PayPal 要求您亲自批准这笔付款。"
+  },
+  "autopay_paused": {
+    "bank_account": "{business} 已不再通过自动付款从银行账户扣款，因此不会从 {method} 扣款。",
+    "paypal": "{business} 已不再通过自动付款从 PayPal 账户扣款，因此不会从 {method} 扣款。",
+    "currency": "{business} 现在以{currency}向您结算，而 {method} 无法支付以该货币开具的账单，因此自动付款不会从中扣款。"
+  },
+  "left_to_pay": {
+    "one": "在此之前，以下账单需您自行支付：",
+    "several": "在此之前，以下账单需您自行支付："
+  },
+  "quote": {
+    "message": "{greeting}\n\n请查收我们的报价单 {number}。",
+    "message_titled": "{greeting}\n\n请查收我们的报价单 {number}（{title}）。"
+  },
+  "why": {
+    "invoice": "您收到此邮件，是因为 {business} 向 {customer} 发送了账单。",
+    "billing_contact": "您收到此邮件，是因为您是 {customer} 的账务联系人。",
+    "credit_note": "您收到此邮件，是因为您是 {customer} 的账务联系人，而 {business}（{host}）向该客户开具了贷记单。",
+    "statement": "您收到此邮件，是因为 {business} 向 {customer} 发送了对账单。",
+    "bank": "您收到此邮件，是因为您是 {customer} 的账务联系人，并且在 {host} 为该客户发起了一笔银行付款。",
+    "autopay_code": "您收到此邮件，是因为您是 {customer} 在 {business}（{host}）的账户所有者，并且您向 {staff} 提供了支持代码以开启自动付款。",
+    "autopay_portal": "您收到此邮件，是因为您是 {customer} 在 {business}（{host}）的账户所有者，并且自动付款在客户门户中被更改。",
+    "support_code": "您收到此邮件，是因为 {business}（{host}）的员工为此账户申请了支持代码。",
+    "autopay_link": "您收到此邮件，是因为 {business} 的 {by} 向您发送了开启自动付款的链接。",
+    "card_expiring": "您收到此邮件，是因为您是 {customer} 在 {business}（{host}）的账户所有者，并且该银行卡保存在您的账务账户中。",
+    "autopay": "您收到此邮件，是因为您是 {customer} 在 {business}（{host}）的账户所有者，并且自动付款在支付其订阅账单。",
+    "account_owner": "您收到此邮件，是因为您是 {customer} 在 {business}（{host}）的账户所有者。",
+    "autopay_removed": "您收到此邮件，是因为您是 {customer} 在 {business}（{host}）的账户所有者，并且自动付款曾用该 PayPal 账户支付其订阅账单。",
+    "autopay_paused": "您收到此邮件，是因为您是 {customer} 在 {business}（{host}）的账户所有者，并且自动付款曾支付其订阅账单。",
+    "subscription": "您收到此邮件，是因为您是 {customer} 的账务联系人，该客户在 {business}（{host}）有订阅。",
+    "subscription_ended": "您收到此邮件，是因为您是 {customer} 的账务联系人，该客户曾在 {business}（{host}）有订阅。",
+    "subscription_cancelled": "您收到此邮件，是因为您是 {customer} 的账务联系人，该客户在 {business}（{host}）的订阅已取消。",
+    "quote": "您收到此邮件，是因为 {business} 向 {customer} 发送了报价单。",
+    "quote_approved": "您收到此邮件，是因为 {customer} 接受了 {business}（{host}）的报价单。",
+    "signin_sent": "您收到此邮件，是因为 {business} 的 {by} 向您发送了登录链接。",
+    "signin_asked": "您收到此邮件，是因为有人在 {host} 请求了登录链接。",
+    "invite_added": "您收到此邮件，是因为 {customer} 的 {by} 将您添加到了其在 {business}（{host}）的账务账户。",
+    "invite_by": "您收到此邮件，是因为 {business} 的 {by} 邀请您使用其客户门户（{host}）。",
+    "invite": "您收到此邮件，是因为 {business} 邀请您使用其客户门户（{host}）。",
+    "password_reset": "您收到此邮件，是因为有人在 {host} 请求设置新密码。",
+    "subscription_cancelled_staff": "您收到此邮件，是因为 {business}（{host}）会在客户取消订阅时通知员工；通知地址在“设置 › 客户门户”中指定。",
+    "subscription_cancelled_at": "此邮件发送至 {address}，即“设置 › 客户门户”中指定的取消通知地址。",
+    "subscription_change": "您收到此邮件，是因为您是 {business}（{host}）的管理员或账务成员，而客户申请更改订阅时会通知员工。",
+    "autopay_stopped": "您收到此邮件，是因为您是 {business}（{host}）的管理员或账务成员，并且按“设置 › 自动付款和重试”的设置，自动付款停止时会向员工发邮件。您可以在 BillCycle 个人资料的“发给您的邮件”中为自己关闭。",
+    "quote_decided": "您收到此邮件，是因为您是 {business}（{host}）的管理员或账务成员，而客户接受或拒绝报价单时会通知员工。您可以在 BillCycle 个人资料的“发给您的邮件”中关闭。",
+    "project_budget": "您收到此邮件，是因为您是 {business}（{host}）项目 {project} 的负责人，项目工时超过预算的 80% 时会通知负责人。",
+    "test": "您收到此邮件，是因为有人在 {host} 请求发送测试邮件。"
+  },
+  "per": {
+    "amount": "{per} {amount}",
+    "days": "/{n} 天 | /天 | /{n} 天",
+    "weeks": "/{n} 周 | /周 | /{n} 周",
+    "months": "/{n} 个月 | /月 | /{n} 个月",
+    "years": "/{n} 年 | /年 | /{n} 年"
+  },
+  "change": {
+    "add": "增加席位或服务",
+    "remove": "减少席位或服务",
+    "pause": "暂停一段时间",
+    "other": "其他"
+  }
+}
