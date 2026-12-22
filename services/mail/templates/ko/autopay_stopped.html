@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{customer.name}}의 자동 결제가 중단되었습니다.</h1>
+<p style="margin:0 0 16px 0;">{{invoice.number}} 청구서의 마지막 결제 시도가 {{#autopay.paypal}}PayPal에서 {{/autopay.paypal}}거절되었습니다{{#autopay.reason}}: {{autopay.reason}}{{/autopay.reason}}{{^autopay.reason}}.{{/autopay.reason}} {{#invoice.uncollectible}}청구서는 회수 불가로 표시되었고{{/invoice.uncollectible}}{{^invoice.uncollectible}}청구서는 결제 대기 상태로 남아 있으며{{/invoice.uncollectible}}, {{customer.name}} 고객이 다른 결제 수단을 선택할 때까지 자동 결제가 일시 중지됩니다.{{#subscription.name}} 이 고객의 {{subscription.name}} 구독도 그때까지, 또는 누군가 재개할 때까지 일시 중지됩니다.{{/subscription.name}}</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{invoice.amount}}</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{invoice.admin_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">청구서 열기</a></td></tr></table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-top:1px solid #e0e2e9;font-size:14px;"><tr><td width="1%" style="padding:14px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">고객</td><td style="padding:14px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{customer.name}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">청구서</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{invoice.number}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">시도일</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.tried}}</td></tr><tr><td width="1%" style="padding:4px 18px 0 0;color:#596074;white-space:nowrap;vertical-align:top;">결제 수단</td><td style="padding:4px 0 0 0;vertical-align:top;font-variant-numeric:tabular-nums;">{{autopay.method}}</td></tr></table>
+{{#autopay.contact}}<p style="margin:16px 0 0 0;">{{autopay.contact}} 앞으로 자동 결제 일시 중지를 알리는 이메일을 보냈습니다.</p>{{/autopay.contact}}
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}}
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>
