@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first}または{last}",
+    "and": "と",
+    "comma": "、"
+  },
+  "greeting": {
+    "named": "{first}様",
+    "unnamed": "お客様"
+  },
+  "attached": {
+    "page": "PDF・1ページ",
+    "pages": "PDF・{n}ページ"
+  },
+  "length": {
+    "minute": "1分",
+    "minutes": "{n}分",
+    "hour": "1時間",
+    "hours": "{n}時間"
+  },
+  "fields": {
+    "yes": "はい",
+    "no": "いいえ"
+  },
+  "ways": {
+    "pay": "{ways}でお支払いいただけます。",
+    "card": "カード",
+    "card_fee": "カード（手数料{fee}が加算されます）",
+    "paypal": "PayPal",
+    "paypal_fee": "PayPal（手数料{fee}）",
+    "bank": "銀行口座",
+    "bank_no_fee": "銀行口座（手数料なし）",
+    "autopay": "サブスクリプションは{method}で自動支払いされます。この請求書は対象外のため、こちらでお支払いください（{ways}）。",
+    "here": {
+      "card": "カード",
+      "card_fee": "カード（手数料{fee}が加算されます）",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal（手数料{fee}）",
+      "bank": "銀行口座",
+      "bank_no_fee": "銀行口座（手数料なし）"
+    }
+  },
+  "methods": {
+    "a": "{methods}",
+    "a_card": "カード",
+    "a_bank": "銀行口座",
+    "a_paypal": "PayPalアカウント",
+    "card": "カード",
+    "bank": "銀行口座",
+    "paypal": "PayPalアカウント"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nご請求書{number}をお送りします。",
+    "message_titled": "{greeting}\n\n{title}のご請求書{number}をお送りします。",
+    "run_subject": "{month}分の請求書"
+  },
+  "reminder": {
+    "today": "本日が支払期日です",
+    "tomorrow": "明日が支払期日です",
+    "in_days": "支払期日まであと{days}日です",
+    "due_today": "の支払期日は本日（{due}）です",
+    "due_on": "の支払期日は{due}です",
+    "next_fee": "{on}になっても未払いの場合は、延滞料{fee}が加算されます。"
+  },
+  "overdue": {
+    "since_yesterday": "の支払期日は昨日（{due}）でした",
+    "since": "の支払期日は{due}（{days}日前）でした",
+    "fees": "これには延滞料{n}件（合計{total}、最終加算日は{on}）が含まれます。",
+    "fee": "これには{on}に加算された延滞料{total}が含まれます。",
+    "fees_added": "{total}（最終加算日：{on}）",
+    "fee_added": "{total}（{on}に加算）",
+    "next_fee": "{on}になっても未払いの場合は、延滞料{fee}が加算されます。",
+    "another_fee": "{on}になっても未払いの場合は、延滞料{fee}がさらに加算されます。"
+  },
+  "late_fee": {
+    "next_fee": "{on}になっても未払いの場合は、延滞料{fee}がさらに加算されます。"
+  },
+  "statement": {
+    "message": "{greeting}\n\n取引明細書をお送りします。"
+  },
+  "credit_note": {
+    "to": "{to}へ",
+    "on": "（{on}発行予定）",
+    "refunded_all": "このクレジットは{to}返金しました。",
+    "refunded_part": "このうち{refunded}",
+    "applied_and": "一部を{applied}に充当し、{refunded}",
+    "kept_after": "。残りの{kept}はアカウントに残り、次回の請求書から自動的に差し引かれます",
+    "refunded": "{what}を{to}返金しました{kept}。",
+    "applied_kept": "一部を{applied}に充当しました。残りの{kept}はアカウントに残り、次回の請求書から自動的に差し引かれます{next}。",
+    "paid": "。これで全額支払い済みです",
+    "owes": "。残りの未払い額は{owes}です",
+    "applied": "{applied}に充当しました{after}。",
+    "kept": "このクレジットはアカウントに残り、次回の請求書から自動的に差し引かれます{next}。"
+  },
+  "autopay": {
+    "approve": "銀行が、このお支払いをご本人が承認するよう求めています。",
+    "approve_paypal": "PayPalが、このお支払いをご本人が承認するよう求めています。"
+  },
+  "autopay_paused": {
+    "bank_account": "{business}は自動支払いで銀行口座から引き落とさなくなったため、{method}からは引き落とされません。",
+    "paypal": "{business}は自動支払いでPayPalアカウントから引き落とさなくなったため、{method}からは引き落とされません。",
+    "currency": "{method}は、現在{business}が請求に使っている{currency}建ての請求書を支払えないため、自動支払いでは引き落とされません。"
+  },
+  "left_to_pay": {
+    "one": "それまでの間、以下の請求書はご自身でお支払いください：",
+    "several": "それまでの間、以下の請求書はご自身でお支払いください："
+  },
+  "quote": {
+    "message": "{greeting}\n\nお見積書{number}をお送りします。",
+    "message_titled": "{greeting}\n\n{title}のお見積書{number}をお送りします。"
+  },
+  "why": {
+    "invoice": "{business}が{customer}に請求書を送信したため、このメールをお送りしています。",
+    "billing_contact": "お客様は{customer}の請求先担当者のため、このメールをお送りしています。",
+    "credit_note": "お客様は{customer}の請求先担当者で、{business}が同社にクレジットを発行したため、このメールをお送りしています（{host}）。",
+    "statement": "{business}が{customer}に取引明細書を送信したため、このメールをお送りしています。",
+    "bank": "お客様は{customer}の請求先担当者で、同社の銀行口座からのお支払いが{host}で開始されたため、このメールをお送りしています。",
+    "autopay_code": "お客様は{business}における{customer}のアカウント所有者で、自動支払いをオンにするために{staff}にサポートコードをお伝えいただいたため、このメールをお送りしています（{host}）。",
+    "autopay_portal": "お客様は{business}における{customer}のアカウント所有者で、ポータルで自動支払いが変更されたため、このメールをお送りしています（{host}）。",
+    "support_code": "{business}のスタッフがこのアカウントのサポートコードを依頼したため、このメールをお送りしています（{host}）。",
+    "autopay_link": "{business}の{by}が自動支払いをオンにするためのリンクを送信したため、このメールをお送りしています。",
+    "card_expiring": "お客様は{business}における{customer}のアカウント所有者で、このカードがお客様の請求アカウントに保存されているため、このメールをお送りしています（{host}）。",
+    "autopay": "お客様は{business}における{customer}のアカウント所有者で、サブスクリプションの請求書が自動支払いされているため、このメールをお送りしています（{host}）。",
+    "account_owner": "お客様は{business}における{customer}のアカウント所有者のため、このメールをお送りしています（{host}）。",
+    "autopay_removed": "お客様は{business}における{customer}のアカウント所有者で、サブスクリプションの請求書がそのPayPalアカウントから自動支払いされていたため、このメールをお送りしています（{host}）。",
+    "autopay_paused": "お客様は{business}における{customer}のアカウント所有者で、サブスクリプションの請求書が自動支払いされていたため、このメールをお送りしています（{host}）。",
+    "subscription": "お客様は{customer}の請求先担当者で、同社が{business}のサブスクリプションを利用しているため、このメールをお送りしています（{host}）。",
+    "subscription_ended": "お客様は{customer}の請求先担当者で、同社が{business}のサブスクリプションを利用していたため、このメールをお送りしています（{host}）。",
+    "subscription_cancelled": "お客様は{customer}の請求先担当者で、同社の{business}とのサブスクリプションが解約されたため、このメールをお送りしています（{host}）。",
+    "quote": "{business}が{customer}に見積書を送信したため、このメールをお送りしています。",
+    "quote_approved": "{customer}が{business}の見積書を承認したため、このメールをお送りしています（{host}）。",
+    "signin_sent": "{business}の{by}がログイン用リンクを送信したため、このメールをお送りしています。",
+    "signin_asked": "{host}でログイン用リンクが依頼されたため、このメールをお送りしています。",
+    "invite_added": "{customer}の{by}様が、{business}との請求アカウントにお客様を追加したため、このメールをお送りしています（{host}）。",
+    "invite_by": "{business}の{by}が請求ポータルにご招待したため、このメールをお送りしています（{host}）。",
+    "invite": "{business}が請求ポータルにご招待したため、このメールをお送りしています（{host}）。",
+    "password_reset": "{host}で新しいパスワードが依頼されたため、このメールをお送りしています。",
+    "subscription_cancelled_staff": "{business}（{host}）では、顧客がサブスクリプションを解約するとスタッフに通知するため、このメールをお送りしています。送信先は「設定 › 顧客ポータル」で指定されます。",
+    "subscription_cancelled_at": "解約の通知先として「設定 › 顧客ポータル」で指定されている{address}に送信しています。",
+    "subscription_change": "このメールは、{business}（{host}）の管理者と「請求」の役割の方にお送りしています。顧客がサブスクリプションの変更を依頼すると、スタッフに通知されます。",
+    "autopay_stopped": "このメールは、{business}（{host}）の管理者と「請求」の役割の方にお送りしています。「設定 › 自動支払いと再試行」の設定により、自動支払いが停止するとスタッフにメールが届きます。BillCycleのプロフィールの「自分宛てのメール」でオフにできます。",
+    "quote_decided": "このメールは、{business}（{host}）の管理者と「請求」の役割の方にお送りしています。顧客が見積書を承認または辞退すると、スタッフに通知されます。BillCycleのプロフィールの「自分宛てのメール」でオフにできます。",
+    "project_budget": "このメールは、{business}（{host}）の{project}の責任者にお送りしています。プロジェクトの作業時間が予算の80%を超えると、責任者に通知されます。",
+    "test": "{host}でテストが依頼されたため、このメールをお送りしています。"
+  },
+  "per": {
+    "amount": "{amount}（{per}）",
+    "days": "／{n}日 | ／日 | ／{n}日",
+    "weeks": "／{n}週間 | ／週 | ／{n}週間",
+    "months": "／{n}か月 | ／月 | ／{n}か月",
+    "years": "／{n}年 | ／年 | ／{n}年"
+  },
+  "change": {
+    "add": "ユーザー数やサービスを追加",
+    "remove": "ユーザー数やサービスを削減",
+    "pause": "しばらく一時停止する",
+    "other": "その他"
+  }
+}
