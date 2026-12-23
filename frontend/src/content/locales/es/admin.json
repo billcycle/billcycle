@@ -3639,7 +3639,7 @@
     "website": "Sitio web",
     "time": "Hora y fechas",
     "timeZone": "Zona horaria",
-    "timeZoneHelp": "Las fechas de vencimiento, el ciclo matutino de las suscripciones y los recordatorios se rigen por ella. Todas las horas de BillCycle se muestran en ella.",
+    "timeZoneHelp": "Las fechas de vencimiento, el ciclo diario de las suscripciones y los recordatorios se rigen por ella. Todas las horas de BillCycle se muestran en ella.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "Otras zonas horarias",
     "dates": "Fechas",
@@ -4334,7 +4334,7 @@
       "bank_account": "Ahora el pago automático de ningún cliente cobra con una cuenta bancaria. | Ahora el pago automático de {n} cliente cobra con una cuenta bancaria. | Ahora el pago automático de {n} clientes cobra con una cuenta bancaria.",
       "paypal": "Ahora el pago automático de ningún cliente cobra con una cuenta de PayPal. | Ahora el pago automático de {n} cliente cobra con una cuenta de PayPal. | Ahora el pago automático de {n} clientes cobra con una cuenta de PayPal."
     },
-    "nowStops": "Al guardar, el pago automático espera a que elijan otro método y, hasta entonces, pagan sus facturas manualmente. Se les avisa por correo a la mañana siguiente.",
+    "nowStops": "Al guardar, el pago automático espera a que elijan otro método y, hasta entonces, pagan sus facturas manualmente. Se les avisa por correo en la próxima ejecución diaria del pago automático.",
     "paypal": "Cuentas de PayPal",
     "paypalHelp": "Una cuenta de PayPal guardada se cobra a través de PayPal, al momento, como una tarjeta, con la comisión de PayPal del {fee}. Si el cliente quita a {business} en la configuración de PayPal, el pago automático se pone en pausa y se le avisa por correo.",
     "paypalHelpNoFee": "Una cuenta de PayPal guardada se cobra a través de PayPal, al momento, como una tarjeta. Si el cliente quita a {business} en la configuración de PayPal, el pago automático se pone en pausa y se le avisa por correo.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "Empiezan con la fecha de emisión y pueden cambiarlo en el portal.",
-      "issued": "La mañana en que el ciclo de facturación emite la factura.",
+      "issued": "El día en que el ciclo de facturación emite la factura.",
       "due": "Da al cliente hasta entonces para cambiar de idea."
     },
     "chargeNow": "Ahora: {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "Pago automático en pausa",
-        "when": "La mañana después de que en Configuración se desactive el cobro automático con la cuenta bancaria o de PayPal del cliente",
+        "when": "En la próxima ejecución del pago automático, después de que en Configuración se desactive el cobro automático con la cuenta bancaria o de PayPal del cliente",
         "next": "la próxima pausa del pago automático"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "selector DKIM",
       "log_level": "nivel de registro",
       "debug_for": "duración del registro de depuración",
+      "subscriptions_at": "hora del ciclo de suscripciones",
+      "milestones_at": "hora de los borradores de hitos",
+      "autopay_at": "hora del pago automático",
+      "reminders_at": "hora de los recordatorios",
+      "domain_check_at": "hora de la comprobación del dominio",
+      "card_expiry_at": "hora de los avisos de caducidad de tarjetas",
       "directory": "inicio de sesión con directorio",
       "directory_servers": "servidores del directorio",
       "directory_ca": "certificado del directorio",
@@ -6755,6 +6761,13 @@
     "sent": "Enviado: {subject}",
     "nothingSentShort": "Aún no se ha enviado nada",
     "done": "Hecho",
+    "times": {
+      "title": "Cuándo se ejecutan las tareas diarias",
+      "about": "Cada una se ejecuta una vez al día a la hora fijada aquí, en la zona horaria de la empresa ({zone}). Si esa hora ya pasó, se ejecuta en menos de un minuto, salvo que ya se haya ejecutado hoy.",
+      "subscriptionsHelp": "El día empieza a las {time}, así que cada factura sale en cuanto empieza su día.",
+      "autopayHelp": "Las facturas creadas después de esta hora que deban cobrarse el mismo día se cobran en menos de un minuto.",
+      "inYours": "{time} en la zona horaria en la que usted ve las horas."
+    },
     "logging": "Registro del servidor",
     "level": "Nivel de registro",
     "levelHelp": "Cuánto escribe el servidor en su registro. Un cambio se aplica al momento.",

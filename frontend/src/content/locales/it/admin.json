@@ -3639,7 +3639,7 @@
     "website": "Sito web",
     "time": "Orari e date",
     "timeZone": "Fuso orario",
-    "timeZoneHelp": "Scadenze, ciclo mattutino degli abbonamenti e solleciti lo seguono. Ogni orario in BillCycle è mostrato secondo questo fuso.",
+    "timeZoneHelp": "Scadenze, ciclo giornaliero degli abbonamenti e solleciti lo seguono. Ogni orario in BillCycle è mostrato secondo questo fuso.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "Altri fusi orari",
     "dates": "Date",
@@ -4334,7 +4334,7 @@
       "bank_account": "Nessun cliente ha oggi un pagamento automatico su conto bancario. | {n} cliente ha oggi un pagamento automatico su conto bancario. | {n} clienti hanno oggi un pagamento automatico su conto bancario.",
       "paypal": "Nessun cliente ha oggi un pagamento automatico su account PayPal. | {n} cliente ha oggi un pagamento automatico su account PayPal. | {n} clienti hanno oggi un pagamento automatico su account PayPal."
     },
-    "nowStops": "Dopo il salvataggio, il pagamento automatico attende che scelgano un altro metodo e fino ad allora pagano le fatture manualmente. Riceveranno un’email la mattina seguente.",
+    "nowStops": "Dopo il salvataggio, il pagamento automatico attende che scelgano un altro metodo e fino ad allora pagano le fatture manualmente. Riceveranno un’email alla prossima esecuzione giornaliera del pagamento automatico.",
     "paypal": "Account PayPal",
     "paypalHelp": "Un account PayPal salvato viene addebitato tramite PayPal, subito, come una carta, con la commissione PayPal del {fee}. Se il cliente rimuove {business} nelle impostazioni di PayPal, il pagamento automatico va in pausa e il cliente riceve un’email.",
     "paypalHelpNoFee": "Un account PayPal salvato viene addebitato tramite PayPal, subito, come una carta. Se il cliente rimuove {business} nelle impostazioni di PayPal, il pagamento automatico va in pausa e il cliente riceve un’email.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "Si parte dalla data di emissione e il cliente può cambiarla nel portale.",
-      "issued": "La mattina in cui il ciclo di fatturazione emette la fattura.",
+      "issued": "Il giorno in cui il ciclo di fatturazione emette la fattura.",
       "due": "Il cliente ha tempo fino ad allora per cambiare idea."
     },
     "chargeNow": "Ora: {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "Pagamento automatico in pausa",
-        "when": "La mattina dopo che le Impostazioni impediscono al pagamento automatico di addebitare il conto bancario o l’account PayPal del cliente",
+        "when": "Alla prossima esecuzione del pagamento automatico, dopo che le Impostazioni gli impediscono di addebitare il conto bancario o l’account PayPal del cliente",
         "next": "la prossima sospensione del pagamento automatico"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "selettore DKIM",
       "log_level": "livello di log",
       "debug_for": "durata dei log di debug",
+      "subscriptions_at": "ora del ciclo degli abbonamenti",
+      "milestones_at": "ora delle bozze delle milestone",
+      "autopay_at": "ora del pagamento automatico",
+      "reminders_at": "ora dei solleciti",
+      "domain_check_at": "ora del controllo del dominio",
+      "card_expiry_at": "ora degli avvisi di scadenza delle carte",
       "directory": "accesso tramite directory",
       "directory_servers": "server della directory",
       "directory_ca": "certificato della directory",
@@ -6755,6 +6761,13 @@
     "sent": "Inviata: {subject}",
     "nothingSentShort": "Ancora nulla di inviato",
     "done": "Fatto",
+    "times": {
+      "title": "Quando vengono eseguiti i processi giornalieri",
+      "about": "Ognuno viene eseguito una volta al giorno all’ora impostata qui, nel fuso orario dell’azienda ({zone}). Se l’ora è già passata, parte entro un minuto, a meno che oggi non sia già stato eseguito.",
+      "subscriptionsHelp": "La giornata inizia alle {time}, quindi ogni fattura parte appena comincia il suo giorno.",
+      "autopayHelp": "Le fatture create dopo quest’ora e da addebitare lo stesso giorno vengono addebitate entro un minuto.",
+      "inYours": "{time} nel fuso orario in cui vedi gli orari."
+    },
     "logging": "Log",
     "level": "Livello di log",
     "levelHelp": "Quanto il server scrive nel suo log. La modifica si applica subito.",

@@ -3639,7 +3639,7 @@
     "website": "Site web",
     "time": "Heure et dates",
     "timeZone": "Fuseau horaire",
-    "timeZoneHelp": "Les échéances, la facturation matinale des abonnements et les rappels le suivent. Toutes les heures dans BillCycle sont affichées dans ce fuseau.",
+    "timeZoneHelp": "Les échéances, la facturation quotidienne des abonnements et les rappels le suivent. Toutes les heures dans BillCycle sont affichées dans ce fuseau.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "Autres fuseaux horaires",
     "dates": "Dates",
@@ -4334,7 +4334,7 @@
       "bank_account": "Aucun paiement automatique ne débite de compte bancaire actuellement. | Le paiement automatique de {n} client débite un compte bancaire actuellement. | Le paiement automatique de {n} clients débite un compte bancaire actuellement.",
       "paypal": "Aucun paiement automatique ne débite de compte PayPal actuellement. | Le paiement automatique de {n} client débite un compte PayPal actuellement. | Le paiement automatique de {n} clients débite un compte PayPal actuellement."
     },
-    "nowStops": "Une fois le réglage enregistré, leur paiement automatique attendra qu’ils choisissent un autre moyen ; d’ici là, ils paient leurs factures eux-mêmes. Un e-mail leur est envoyé le lendemain matin.",
+    "nowStops": "Une fois le réglage enregistré, leur paiement automatique attendra qu’ils choisissent un autre moyen ; d’ici là, ils paient leurs factures eux-mêmes. Un e-mail leur est envoyé au prochain passage quotidien du paiement automatique.",
     "paypal": "Comptes PayPal",
     "paypalHelp": "Un compte PayPal enregistré est débité via PayPal, aussitôt, comme une carte, avec les frais PayPal de {fee}. Si le client retire {business} dans ses paramètres PayPal, le paiement automatique se met en pause et le client reçoit un e-mail.",
     "paypalHelpNoFee": "Un compte PayPal enregistré est débité via PayPal, aussitôt, comme une carte. Si le client retire {business} dans ses paramètres PayPal, le paiement automatique se met en pause et le client reçoit un e-mail.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "Ils commencent à la date d’émission et peuvent changer ce choix dans l’espace client.",
-      "issued": "Le matin où l’échéance de facturation de l’abonnement émet la facture.",
+      "issued": "Le jour où l’échéance de facturation de l’abonnement émet la facture.",
       "due": "Laisse au client jusque-là pour changer d’avis."
     },
     "chargeNow": "Actuellement : {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "Paiement automatique en pause",
-        "when": "Le lendemain matin, quand Paramètres empêche le paiement automatique de débiter le compte bancaire ou le compte PayPal du client",
+        "when": "Au prochain passage du paiement automatique, une fois que Paramètres l’empêche de débiter le compte bancaire ou le compte PayPal du client",
         "next": "la prochaine mise en pause du paiement automatique"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "sélecteur DKIM",
       "log_level": "niveau de journalisation",
       "debug_for": "durée de la journalisation de débogage",
+      "subscriptions_at": "heure de facturation des abonnements",
+      "milestones_at": "heure des brouillons de jalons",
+      "autopay_at": "heure du paiement automatique",
+      "reminders_at": "heure d’envoi des rappels",
+      "domain_check_at": "heure de la vérification du domaine",
+      "card_expiry_at": "heure des avis d’expiration des cartes",
       "directory": "connexion par l’annuaire",
       "directory_servers": "serveurs de l’annuaire",
       "directory_ca": "certificat de l’annuaire",
@@ -6755,6 +6761,13 @@
     "sent": "Envoyé : {subject}",
     "nothingSentShort": "Rien n’a encore été envoyé",
     "done": "Terminé",
+    "times": {
+      "title": "Heure des tâches quotidiennes",
+      "about": "Chacune s’exécute une fois par jour à l’heure fixée ici, dans le fuseau horaire de l’entreprise ({zone}). Si cette heure est déjà passée, elle s’exécute dans la minute, sauf si elle l’a déjà fait aujourd’hui.",
+      "subscriptionsHelp": "La journée commence à {time} : chaque facture part donc dès le début de son jour.",
+      "autopayHelp": "Les factures créées après cette heure et à débiter le jour même le sont dans la minute.",
+      "inYours": "{time} dans le fuseau horaire où vous voyez les heures."
+    },
     "logging": "Journalisation",
     "level": "Niveau de journalisation",
     "levelHelp": "La quantité d’informations que le serveur écrit dans son journal. Une modification s’applique aussitôt.",

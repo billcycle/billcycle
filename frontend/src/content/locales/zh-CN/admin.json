@@ -3639,7 +3639,7 @@
     "website": "网站",
     "time": "时间和日期",
     "timeZone": "时区",
-    "timeZoneHelp": "到期日、每天早上的订阅出账和提醒均以此时区为准。BillCycle 中的所有时间都按此时区显示。",
+    "timeZoneHelp": "到期日、每天的订阅出账和提醒均以此时区为准。BillCycle 中的所有时间都按此时区显示。",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "其他时区",
     "dates": "日期",
@@ -4334,7 +4334,7 @@
       "bank_account": "目前没有客户的自动付款从银行账户扣款。 | 目前有 {n} 个客户的自动付款从银行账户扣款。",
       "paypal": "目前没有客户的自动付款从 PayPal 账户扣款。 | 目前有 {n} 个客户的自动付款从 PayPal 账户扣款。"
     },
-    "nowStops": "保存后，自动付款将等待他们选择其他付款方式，在此之前他们手动支付账单。次日早上会向他们发邮件。",
+    "nowStops": "保存后，自动付款将等待他们选择其他付款方式，在此之前他们手动支付账单。自动付款下次每日运行时会向他们发邮件。",
     "paypal": "PayPal 账户",
     "paypalHelp": "已保存的 PayPal 账户像银行卡一样通过 PayPal 即时扣款，并加收 PayPal 手续费 {fee}。如果客户在其 PayPal 设置中移除 {business}，自动付款将暂停，并向客户发邮件。",
     "paypalHelpNoFee": "已保存的 PayPal 账户像银行卡一样通过 PayPal 即时扣款。如果客户在其 PayPal 设置中移除 {business}，自动付款将暂停，并向客户发邮件。",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "默认在开具当天扣款，客户可在客户门户中更改。",
-      "issued": "订阅出账开具账单的当天早上。",
+      "issued": "订阅出账开具账单的当天。",
       "due": "让客户在此之前有时间改变主意。"
     },
     "chargeNow": "目前：{issued}，{due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "自动付款已暂停",
-        "when": "“设置”停止自动付款从客户的银行账户或 PayPal 账户扣款后的次日早上",
+        "when": "“设置”停止自动付款从客户的银行账户或 PayPal 账户扣款后，自动付款下次运行时",
         "next": "下一次自动付款暂停"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "DKIM 选择器",
       "log_level": "日志级别",
       "debug_for": "调试日志时长",
+      "subscriptions_at": "订阅运行时间",
+      "milestones_at": "里程碑草稿生成时间",
+      "autopay_at": "自动付款扣款时间",
+      "reminders_at": "提醒发送时间",
+      "domain_check_at": "域名检查时间",
+      "card_expiry_at": "银行卡到期提醒发送时间",
       "directory": "目录服务登录",
       "directory_servers": "目录服务器",
       "directory_ca": "目录服务证书",
@@ -6755,6 +6761,13 @@
     "sent": "已发送：{subject}",
     "nothingSentShort": "尚未发送任何邮件",
     "done": "已完成",
+    "times": {
+      "title": "每日任务的运行时间",
+      "about": "每项任务每天在此处设定的时间运行一次，以公司时区（{zone}）为准。如果设定的时间已过，且任务今天尚未运行，则会在一分钟内运行。",
+      "subscriptionsHelp": "一天从 {time} 开始，因此每张账单会在当天一开始就发出。",
+      "autopayHelp": "在此时间之后生成且需当天扣款的账单，会在一分钟内扣款。",
+      "inYours": "按您的时间显示时区为 {time}。"
+    },
     "logging": "日志",
     "level": "日志级别",
     "levelHelp": "服务器写入日志的详细程度。更改立即生效。",

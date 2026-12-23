@@ -3639,7 +3639,7 @@
     "website": "웹사이트",
     "time": "시간 및 날짜",
     "timeZone": "시간대",
-    "timeZoneHelp": "결제 기한, 구독의 아침 실행, 결제 알림이 이 시간대를 따릅니다. BillCycle의 모든 시각은 이 시간대로 표시됩니다.",
+    "timeZoneHelp": "결제 기한, 구독의 일일 실행, 결제 알림이 이 시간대를 따릅니다. BillCycle의 모든 시각은 이 시간대로 표시됩니다.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "다른 시간대",
     "dates": "날짜",
@@ -4334,7 +4334,7 @@
       "bank_account": "지금 은행 계좌로 자동 결제하는 고객이 없습니다. | 지금 은행 계좌로 자동 결제하는 고객이 {n}명 있습니다.",
       "paypal": "지금 PayPal 계정으로 자동 결제하는 고객이 없습니다. | 지금 PayPal 계정으로 자동 결제하는 고객이 {n}명 있습니다."
     },
-    "nowStops": "저장하면 고객이 다른 결제 수단을 선택할 때까지 자동 결제가 대기하며, 그때까지 청구서는 직접 결제해야 합니다. 고객에게는 다음 날 아침에 이메일이 발송됩니다.",
+    "nowStops": "저장하면 고객이 다른 결제 수단을 선택할 때까지 자동 결제가 대기하며, 그때까지 청구서는 직접 결제해야 합니다. 고객에게는 자동 결제가 다음에 매일 실행될 때 이메일이 발송됩니다.",
     "paypal": "PayPal 계정",
     "paypalHelp": "저장된 PayPal 계정은 카드처럼 PayPal을 통해 즉시 결제되며, PayPal의 {fee} 수수료가 붙습니다. 고객이 PayPal 설정에서 {business} 연결을 삭제하면 자동 결제가 일시 중지되고 고객에게 이메일이 발송됩니다.",
     "paypalHelpNoFee": "저장된 PayPal 계정은 카드처럼 PayPal을 통해 즉시 결제됩니다. 고객이 PayPal 설정에서 {business} 연결을 삭제하면 자동 결제가 일시 중지되고 고객에게 이메일이 발송됩니다.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "처음에는 발행일이며, 고객이 포털에서 바꿀 수 있습니다.",
-      "issued": "구독 청구 실행에서 청구서를 발행하는 날 아침에 결제합니다.",
+      "issued": "구독 청구 실행에서 청구서를 발행하는 날에 결제합니다.",
       "due": "고객은 그때까지 마음을 바꿀 수 있습니다."
     },
     "chargeNow": "현재: {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "자동 결제 일시 중지",
-        "when": "설정 때문에 고객의 은행 계좌나 PayPal 계정 자동 결제가 중단된 다음 날 아침",
+        "when": "설정 때문에 고객의 은행 계좌나 PayPal 계정 자동 결제가 중단된 뒤, 자동 결제가 다음에 실행될 때",
         "next": "다음 자동 결제 일시 중지"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "DKIM 선택자",
       "log_level": "로그 수준",
       "debug_for": "디버그 로깅 기간",
+      "subscriptions_at": "구독 실행 시각",
+      "milestones_at": "마일스톤 초안 작성 시각",
+      "autopay_at": "자동 결제 시각",
+      "reminders_at": "결제 알림 발송 시각",
+      "domain_check_at": "도메인 확인 시각",
+      "card_expiry_at": "카드 만료 알림 발송 시각",
       "directory": "디렉터리 로그인",
       "directory_servers": "디렉터리 서버",
       "directory_ca": "디렉터리 인증서",
@@ -6755,6 +6761,13 @@
     "sent": "발송: {subject}",
     "nothingSentShort": "아직 발송 없음",
     "done": "완료",
+    "times": {
+      "title": "일일 작업 실행 시각",
+      "about": "각 작업은 여기에서 정한 시각에 회사 시간대({zone}) 기준으로 하루에 한 번 실행됩니다. 이미 지난 시각으로 정하면, 오늘 아직 실행되지 않은 작업은 1분 안에 실행됩니다.",
+      "subscriptionsHelp": "하루는 {time}에 시작되므로, 각 청구서는 해당 날짜가 시작되자마자 발송됩니다.",
+      "autopayHelp": "이 시각 이후에 만들어져 당일 결제해야 하는 청구서는 1분 안에 결제됩니다.",
+      "inYours": "현재 표시 시간대로는 {time}입니다."
+    },
     "logging": "로깅",
     "level": "로그 수준",
     "levelHelp": "서버가 로그에 남기는 내용의 양입니다. 변경하면 즉시 적용됩니다.",
