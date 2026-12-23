@@ -178,7 +178,7 @@ func TestImportingPaymentsFromACSVFile(t *testing.T) {
 	bills := invoices.New(l.db, l.rules, nil, invoices.Sending{}, invoices.Options{Now: func() time.Time {
 		return time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	}}, testsupport.Logger())
-	if m, err := bills.MorningPass(context.Background()); err != nil || m != (invoices.Morning{}) {
+	if m, err := bills.DailyPass(context.Background()); err != nil || m != (invoices.Daily{}) {
 		t.Errorf("the morning after, the pass did %+v (%v)", m, err)
 	}
 	if n := credited(); n != before {

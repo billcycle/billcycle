@@ -71,6 +71,9 @@ const (
 type Schedule struct {
 	Name  string
 	Every time.Duration
+	// At is the time of day one that runs once a day does, where the
+	// business is ("06:00"), as Settings › Server sets it; "" for the others.
+	At string
 }
 
 // Workers are the workers Settings › Server lists, in its order: those that
@@ -146,6 +149,10 @@ type Options struct {
 	// Off says whether the worker called name has nothing to do as the
 	// settings stand, and so is not listed; nil means that none has.
 	Off func(name string) bool
+	// RunsAt is the time of day the worker called name runs at, "" for one
+	// that does not run once a day (settings.Server.DailyTime); nil means
+	// that the report says no worker's.
+	RunsAt func(name string) string
 	// StartedAt is when this server started.
 	StartedAt time.Time
 	// Now is the clock; nil means db.Now.
@@ -577,6 +584,9 @@ func (s *Service) workers(runs map[string]models.JobRun, now time.Time, failedEv
 	for _, sched := range Workers {
 		if s.opts.Off != nil && s.opts.Off(sched.Name) {
 			continue
+		}
+		if s.opts.RunsAt != nil {
+			sched.At = s.opts.RunsAt(sched.Name)
 		}
 		w := Worker{Schedule: sched, State: OK}
 		since := s.opts.StartedAt

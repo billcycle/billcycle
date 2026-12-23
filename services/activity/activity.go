@@ -264,7 +264,7 @@ var actions = map[string]string{
 	subscriptions.ActionCancelled:   AreaSubscriptions,
 	subscriptions.ActionKept:        AreaSubscriptions,
 	subscriptions.ActionChangeAsked: AreaSubscriptions,
-	// The morning's runs, one entry a pass: each invoice a run made is an
+	// The day's runs, one entry a pass: each invoice a run made is an
 	// entry of its own among the invoices.
 	subscriptions.ActionRan: AreaSubscriptions,
 

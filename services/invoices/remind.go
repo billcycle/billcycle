@@ -37,17 +37,13 @@ import (
 
 const (
 	// RemindEvery is how often the reminders worker looks whether the day's
-	// reminders are due: how late after 7:00 they go at most, and how soon a
-	// run that met trouble is tried again.
+	// reminders are due: how late after the time Settings › Server sets they
+	// go at most, and how soon a run that met trouble is tried again.
 	RemindEvery = time.Minute
 	// RemindDaily is how often the reminders go, which is what Settings ›
 	// Server counts the worker late from: unlike the looks, only a run that
 	// sends them is recorded.
 	RemindDaily = 24 * time.Hour
-	// remindHour is the hour where the business is from which the day's
-	// reminders go: early enough to be read that morning, and late enough
-	// not to arrive in the night.
-	remindHour = 7
 )
 
 // The steps of reminding, as the trail names them and Coming up tells its
@@ -83,9 +79,10 @@ func remindersOn(l settings.LateFees, day time.Time) []reminder {
 }
 
 // RunReminders adds the day's late fees and sends the day's reminders once a
-// day (MorningPass), from 7:00 where the business is, looking every minute until
-// ctx ends, and records how each run went for Settings › Server. A server
-// that was down at 7:00 does both when it is back, that day; a day it is down
+// day (DailyPass), from the worker's time where the business is, looking
+// every minute until ctx ends, and records how each run went for Settings ›
+// Server. A server that was down then does both when it is back, that day; a
+// day it is down
 // throughout, its reminders are not sent, as one a day late would say the
 // wrong thing, and its fees are added the next.
 func (s *Service) RunReminders(ctx context.Context) {
@@ -105,7 +102,7 @@ func (s *Service) RunReminders(ctx context.Context) {
 }
 
 // lookForReminders adds today's late fees and sends today's reminders when
-// they are due (MorningPass), unless they went already (done, or the job's last
+// they are due (DailyPass), unless they went already (done, or the job's last
 // run says so), and records the run by the reminders it sent. It returns the
 // day the reminders are known to have gone.
 //
@@ -116,10 +113,10 @@ func (s *Service) RunReminders(ctx context.Context) {
 func (s *Service) lookForReminders(ctx context.Context, done string) string {
 	now := s.now().In(s.zone())
 	today := now.Format(time.DateOnly)
-	if today == done || now.Hour() < remindHour {
+	if today == done || now.Before(s.remindAt(now)) {
 		return done
 	}
-	gone, err := s.remindedSince(ctx, time.Date(now.Year(), now.Month(), now.Day(), remindHour, 0, 0, 0, now.Location()))
+	gone, err := s.reminded(ctx, today)
 	if err != nil {
 		s.remindingFailed(ctx, err)
 		return done
@@ -127,36 +124,36 @@ func (s *Service) lookForReminders(ctx context.Context, done string) string {
 	if gone {
 		return today
 	}
-	m, err := s.MorningPass(ctx)
+	m, err := s.DailyPass(ctx)
 	if err != nil {
 		s.remindingFailed(ctx, err)
 		return done
 	}
 	s.log.Info("the day's reminders went", "invoices", m.Reminded, "late_fees", m.Fees, "quotes", m.Quotes)
 	if s.runs != nil {
-		s.runs.Counted(ctx, jobs.Reminders, m.Reminded)
+		s.runs.Went(ctx, jobs.Reminders, today, m.Reminded)
 	}
 	return today
 }
 
-// Morning is what a morning's pass did: the late fees it added, the invoices
+// Daily is what a day's pass did: the late fees it added, the invoices
 // it reminded, by this pass or one before it that day, and the quotes it
 // reminded customers of.
-type Morning struct {
+type Daily struct {
 	Fees     int
 	Reminded int
 	Quotes   int
 }
 
-// MorningPass is the day's pass of the reminders worker: it adds the late fees
+// DailyPass is the day's pass of the reminders worker: it adds the late fees
 // due (AddLateFees), then sends the reminders due (RemindDue), which say what
 // is owed with them, then the reminders of quotes in their last week, and
 // throws away the deposit drafts of the quotes that ran out, when it was
-// given them (MorningWith). Each is safe to repeat the same day.
+// given them (DailyWith). Each is safe to repeat the same day.
 // Trouble with the fees or the quotes leaves the rest to go, and is returned
 // once they have, so that the next look tries what met it again.
-func (s *Service) MorningPass(ctx context.Context) (Morning, error) {
-	var m Morning
+func (s *Service) DailyPass(ctx context.Context) (Daily, error) {
+	var m Daily
 	var trouble error
 	m.Fees, trouble = s.AddLateFees(ctx)
 	if ctx.Err() != nil {
@@ -192,10 +189,14 @@ func (s *Service) remindingFailed(ctx context.Context, err error) {
 	}
 }
 
-// remindedSince reports whether the reminders went at or after from, today's
-// 7:00: the job's last run, from then, met no trouble. Without the runs kept,
-// nothing says so.
-func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, error) {
+// remindAt is when the reminders of day go, where day is.
+func (s *Service) remindAt(day time.Time) time.Time {
+	return s.settings.Current().Server.RunAt(jobs.Reminders, day)
+}
+
+// reminded reports whether the reminders of day went, by any server, with no
+// trouble since. Without the runs kept, nothing says so.
+func (s *Service) reminded(ctx context.Context, day string) (bool, error) {
 	if s.runs == nil {
 		return false, nil
 	}
@@ -203,7 +204,7 @@ func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, erro
 	if err != nil || !ok {
 		return false, err
 	}
-	return last.FailingSince == nil && !last.LastRunAt.Before(from), nil
+	return last.Did(day), nil
 }
 
 // RemindDue sends today's reminders, as Settings › Late fees sets them: for

@@ -25,7 +25,7 @@
 // answer from a zone of their own.
 //
 // A Checker keeps the answer for the settings as they stand, in memory, and
-// checks again as the server starts, each morning, whenever what it checks
+// checks again as the server starts, once a day, whenever what it checks
 // is saved, and when staff ask; and, while DNS does not answer, after a
 // wait that doubles from a minute up to an hour.
 //

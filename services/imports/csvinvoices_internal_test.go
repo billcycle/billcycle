@@ -172,7 +172,7 @@ func TestACSVFileOfInvoicesSetsNothingOff(t *testing.T) {
 	} {
 		bills := invoices.New(l.db, l.rules, nil, invoices.Sending{}, invoices.Options{Now: func() time.Time { return at }},
 			testsupport.Logger())
-		if m, err := bills.MorningPass(context.Background()); err != nil || m != (invoices.Morning{}) {
+		if m, err := bills.DailyPass(context.Background()); err != nil || m != (invoices.Daily{}) {
 			t.Errorf("on %s the pass did %+v (%v)", at, m, err)
 		}
 	}

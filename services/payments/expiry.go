@@ -31,17 +31,14 @@ import (
 
 const (
 	// ExpiryEvery is how often the card expiry worker looks whether the
-	// day's reminders are due: how late after 9:00 they go at most, and how
-	// soon a run that met trouble is tried again.
+	// day's reminders are due: how late after the time Settings › Server
+	// sets they go at most, and how soon a run that met trouble is tried
+	// again.
 	ExpiryEvery = time.Minute
 	// ExpiryDaily is how often the reminders go, which is what Settings ›
 	// Server counts the worker late from: unlike the looks, only a run that
 	// reminds is recorded.
 	ExpiryDaily = 24 * time.Hour
-	// expiryHour is the hour where the business is from which the day's
-	// reminders go, as Settings › Server says: after the morning's runs and
-	// reminders, in the working day.
-	expiryHour = 9
 )
 
 // ActionExpiryReminded is the trail's name for the email BillCycle sent a
@@ -49,7 +46,7 @@ const (
 const ActionExpiryReminded = "payments.expiry_reminded"
 
 // RunExpiry reminds the customers whose saved cards are about to run out,
-// once a day from 9:00 where the business is, until ctx is done.
+// once a day from the worker's time where the business is, until ctx is done.
 func (s *Service) RunExpiry(ctx context.Context) {
 	tick := time.NewTicker(ExpiryEvery)
 	defer tick.Stop()
@@ -76,11 +73,10 @@ func (s *Service) RunExpiry(ctx context.Context) {
 func (s *Service) lookForExpiring(ctx context.Context, done string) string {
 	now := s.now().In(s.zone())
 	today := now.Format(time.DateOnly)
-	if today == done || now.Hour() < expiryHour {
+	if today == done || now.Before(s.settings.Current().Server.RunAt(jobs.CardExpiry, now)) {
 		return done
 	}
-	gone, err := s.expiryRemindedSince(ctx,
-		time.Date(now.Year(), now.Month(), now.Day(), expiryHour, 0, 0, 0, now.Location()))
+	gone, err := s.expiryReminded(ctx, today)
 	if err != nil {
 		s.expiryFailed(ctx, err)
 		return done
@@ -94,7 +90,7 @@ func (s *Service) lookForExpiring(ctx context.Context, done string) string {
 		return done
 	}
 	if s.runs != nil {
-		s.runs.Counted(ctx, jobs.CardExpiry, ending)
+		s.runs.Went(ctx, jobs.CardExpiry, today, ending)
 	}
 	return today
 }
@@ -113,10 +109,9 @@ func (s *Service) expiryFailed(ctx context.Context, err error) {
 	}
 }
 
-// expiryRemindedSince reports whether the reminders went at or after from,
-// today's 9:00: the job's last run, from then, met no trouble. Without the
-// runs kept, nothing says so.
-func (s *Service) expiryRemindedSince(ctx context.Context, from time.Time) (bool, error) {
+// expiryReminded reports whether the reminders of day went, by any server,
+// with no trouble since. Without the runs kept, nothing says so.
+func (s *Service) expiryReminded(ctx context.Context, day string) (bool, error) {
 	if s.runs == nil {
 		return false, nil
 	}
@@ -124,7 +119,7 @@ func (s *Service) expiryRemindedSince(ctx context.Context, from time.Time) (bool
 	if err != nil || !ok {
 		return false, err
 	}
-	return last.FailingSince == nil && !last.LastRunAt.Before(from), nil
+	return last.Did(day), nil
 }
 
 // RemindExpiring emails the contact of each customer with a saved card that

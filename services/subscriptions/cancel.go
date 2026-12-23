@@ -39,7 +39,7 @@ const (
 	// ActionCancelled is a subscription its customer cancelled in the
 	// portal, and ActionKept one kept after all: by the customer in the
 	// portal, or by staff as the customer asked them, which says how. Its
-	// end the morning after the day it runs to is an ActionEnded that says
+	// end the day after the one it runs to is an ActionEnded that says
 	// it was cancelled.
 	ActionCancelled = "subscriptions.cancelled"
 	ActionKept      = "subscriptions.kept"
@@ -78,7 +78,7 @@ const (
 // Cancel cancels customer c's subscription with id, as by, their account
 // owner, asked in the portal, for reason, in their words, which may be empty:
 // it runs to the end of the period it last invoiced, the day before its next
-// run, with no next run, and ends the morning after. That invoice is still
+// run, with no next run, and ends the day after. That invoice is still
 // owed, and paid as any is. Its customer is emailed at each address their
 // invoices go to, and each Admin and member of Billing is told. Only a
 // subscription that is running can be cancelled: one scheduled, paused or
@@ -199,7 +199,7 @@ func (s *Service) keep(ctx context.Context, by audit.Actor, customer *uint64, id
 }
 
 // endCancelled ends, as BillCycle, every cancelled subscription whose last
-// day is before the day through: the morning after it, as the runs are made.
+// day is before the day through: the day after it, as the runs are made.
 // Nobody is emailed, as the customer was told when they cancelled. One that
 // meets trouble is left for the next pass, and stops no other; the first
 // trouble is reported.

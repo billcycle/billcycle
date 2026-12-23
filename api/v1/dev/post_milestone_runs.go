@@ -22,7 +22,7 @@ import (
 // postMilestoneRuns drafts now the invoice of every fixed price's milestone
 // dated today and on no invoice, whatever the hour
 // (projects.Service.DraftMilestonesDue), and says how many it drafted: the
-// morning's run, made when it is asked for rather than at six. It goes
+// day's run, made when it is asked for rather than at its time. It goes
 // through today alone, whatever the run has done, so that a milestone dated
 // today is drafted whenever a test or a person asks.
 func (h *Handler) postMilestoneRuns(c *gin.Context) {

@@ -62,7 +62,7 @@ func TestRemindersSayTheLateFeesOfTheirInvoices(t *testing.T) {
 	soon := w.owing(t, c, "Due soon", "2026-12-11", to)
 	w.owing(t, c, "A week late", "2026-12-01", to)
 	late := w.owing(t, c, "Two weeks late", "2026-11-24", to)
-	if _, err := w.svc.MorningPass(t.Context()); err != nil {
+	if _, err := w.svc.DailyPass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]map[string]any{
@@ -104,7 +104,7 @@ func TestRemindersSayTheLateFeesOfTheirInvoices(t *testing.T) {
 	// A week on, the overdue email of the invoice a week late says its fee,
 	// added that morning, and the next.
 	w.on(t, "2026-12-15")
-	if _, err := w.svc.MorningPass(t.Context()); err != nil {
+	if _, err := w.svc.DailyPass(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	sent = w.reminders(t)

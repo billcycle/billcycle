@@ -59,6 +59,7 @@ type serverBody struct {
 	Workers      []struct {
 		Name         string     `json:"name"`
 		EverySeconds int64      `json:"every_seconds"`
+		RunsAt       *string    `json:"runs_at"`
 		State        string     `json:"state"`
 		LastRunAt    *time.Time `json:"last_run_at"`
 		FailingSince *time.Time `json:"failing_since"`
@@ -141,7 +142,7 @@ func TestTheServerReport(t *testing.T) {
 	// The subscriptions' runs have not gone yet on a server that has only
 	// just started, which is not late either.
 	if w := r.Workers[0]; w.Name != "subscriptions" || w.EverySeconds != 86400 || w.State != "ok" ||
-		w.LastRunAt != nil || w.Late {
+		w.RunsAt == nil || *w.RunsAt != "06:00" || w.LastRunAt != nil || w.Late {
 		t.Fatalf("the subscriptions' runs: %+v", w)
 	}
 	// The milestones' drafts, made at the same hour, say how many it made.
@@ -160,7 +161,7 @@ func TestTheServerReport(t *testing.T) {
 		w.Count != 3 {
 		t.Fatalf("the reminders: %+v", w)
 	}
-	if w := r.Workers[1]; w.Name != "mail" || w.EverySeconds != 10 || w.State != "danger" || w.FailingSince == nil ||
+	if w := r.Workers[1]; w.Name != "mail" || w.EverySeconds != 10 || w.RunsAt != nil || w.State != "danger" || w.FailingSince == nil ||
 		w.LastRunAt == nil || w.Late || w.Count != 0 {
 		t.Fatalf("the mail worker: %+v", w)
 	}

@@ -28,7 +28,7 @@ func RegisterSiteRoutes(site *gin.RouterGroup, h *Handler) {
 // to dashboard, for whoever holds the provider's keys, with settling a capture
 // PayPal's held back and taking a saved method off; the hurrying of the
 // events' tries to replay, for whoever may replay an event; the runs, the
-// card reminders and the morning's late fees and reminders to send, for
+// card reminders and the day's late fees and reminders to send, for
 // whoever may set subscriptions up and send reminders; autopay's charges to
 // charge, for whoever may charge a saved card; and the milestones' run to
 // bill, for whoever may invoice a project's work.

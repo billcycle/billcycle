@@ -39,7 +39,16 @@ type JobRun struct {
 	// worker that counts them: the reminders sent, which the page says as "3
 	// reminders sent". Zero for a worker that does not count.
 	LastCount int `gorm:"column:last_count;not null;default:0"`
+	// DoneThrough is the last day whose work is done, as 2006-01-02 where
+	// the business is, for a worker that runs once a day: "" for the others,
+	// and until its first run that went well. The time it runs at can be
+	// changed (Settings › Server), so when it last ran does not say it.
+	DoneThrough string `gorm:"column:done_through;size:10;not null;default:''"`
 }
 
 // TableName is the job runs table.
 func (JobRun) TableName() string { return "job_runs" }
+
+// Did reports whether the work of day (2006-01-02) is done, with no trouble
+// since: what a worker that runs once a day asks before it does it.
+func (r JobRun) Did(day string) bool { return r.FailingSince == nil && r.DoneThrough >= day }

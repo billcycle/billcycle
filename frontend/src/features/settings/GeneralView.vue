@@ -49,6 +49,8 @@ const choicesOf = (name: string): string[] => settings.value[name]?.choices ?? [
 // A textarea's value is text alone.
 const address = computed({ get: () => text("address"), set: (lines: string) => (values.address = lines) });
 
+// When the subscription run goes, which the window that says what moves with the time zone names.
+const runsAt = computed(() => String(form.other("server", "subscriptions_at")?.value ?? "06:00"));
 const zoneName = (zone: string): string => {
   const name = namedZone(zone);
   return name ? t(`zones.${name}`) : zone;
@@ -474,6 +476,7 @@ async function save(): Promise<void> {
       v-model:open="askingZone"
       :from="String(settings.time_zone?.value ?? 'UTC')"
       :to="text('time_zone')"
+      :runs="runsAt"
       @change="save"
     />
   </SettingsPage>

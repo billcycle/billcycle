@@ -33,6 +33,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/directory"
 	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -115,6 +116,7 @@ func production() config.Config {
 func newService(gdb *gorm.DB, held bool, now time.Time) *Service {
 	return New(gdb, jobs.New(gdb, jobs.Options{}, testsupport.Logger()), mailer(held), Options{
 		Config: production(), Providers: stripeAlone, StartedAt: started, Now: func() time.Time { return now },
+		RunsAt: settings.Server{AutopayAt: "18:30"}.DailyTime,
 	})
 }
 
@@ -209,25 +211,27 @@ func TestReport(t *testing.T) {
 		t.Fatalf("events: %+v", e)
 	}
 
-	// Each worker in the page's order, how often it runs, and how many
-	// things the last run that did its work did.
+	// Each worker in the page's order, how often it runs, at what time one
+	// that runs once a day does, and how many things the last run that did
+	// its work did.
 	workers := []struct {
 		name  string
 		every time.Duration
+		at    string
 		count int
 	}{
-		{jobs.Subscriptions, 24 * time.Hour, 7}, {jobs.Milestones, 24 * time.Hour, 4},
-		{jobs.Autopay, 24 * time.Hour, 2}, {jobs.Reminders, 24 * time.Hour, 3}, {jobs.Mail, 10 * time.Second, 0},
-		{jobs.Bounces, 5 * time.Minute, 1}, {jobs.DomainCheck, 24 * time.Hour, 1}, {jobs.PaymentEvents, 15 * time.Second, 0},
-		{jobs.CardExpiry, 24 * time.Hour, 1}, {jobs.Sending, time.Minute, 0}, {jobs.Cleanup, time.Hour, 0},
+		{jobs.Subscriptions, 24 * time.Hour, "06:00", 7}, {jobs.Milestones, 24 * time.Hour, "06:00", 4},
+		{jobs.Autopay, 24 * time.Hour, "18:30", 2}, {jobs.Reminders, 24 * time.Hour, "07:00", 3},
+		{jobs.Mail, 10 * time.Second, "", 0}, {jobs.Bounces, 5 * time.Minute, "", 1},
+		{jobs.DomainCheck, 24 * time.Hour, "06:00", 1}, {jobs.PaymentEvents, 15 * time.Second, "", 0},
+		{jobs.CardExpiry, 24 * time.Hour, "09:00", 1}, {jobs.Sending, time.Minute, "", 0}, {jobs.Cleanup, time.Hour, "", 0},
 	}
 	if len(r.Workers) != len(workers) {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	for i, want := range workers {
-		if w := r.Workers[i]; w.Name != want.name || w.Every != want.every || w.Count != want.count {
-			t.Errorf("worker %d is %s, every %v, counting %d; want %s, every %v, counting %d", i, w.Name, w.Every,
-				w.Count, want.name, want.every, want.count)
+		if w := r.Workers[i]; w.Name != want.name || w.Every != want.every || w.At != want.at || w.Count != want.count {
+			t.Errorf("worker %d is %s, every %v at %q, counting %d; want %+v", i, w.Name, w.Every, w.At, w.Count, want)
 		}
 	}
 	for _, w := range r.Workers {

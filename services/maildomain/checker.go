@@ -27,7 +27,7 @@ import (
 
 const (
 	// CheckEvery is how often the worker looks whether a check is due: how
-	// late after 6:00 the morning's is made at most, and how soon one is
+	// late after its time the day's is made at most, and how soon one is
 	// made again after DNS first did not answer.
 	CheckEvery = time.Minute
 	// retryMost is the longest the worker waits to check again while DNS
@@ -42,10 +42,6 @@ const (
 	// CheckTimeout is the longest a check takes: what DNS has not answered
 	// by then is unanswered, and the next look asks again.
 	CheckTimeout = 30 * time.Second
-	// checkHour is the hour where the business is at which the day's check
-	// is made, as Settings › Server says: with the morning's first runs, so
-	// that a domain changed overnight is told of before the day's email.
-	checkHour = 6
 )
 
 // Settings are the settings as they stand (settings.Service): what is
@@ -96,8 +92,8 @@ type Check struct {
 // minute's work to make again, and a stored one would say what DNS held
 // when it was made, not what it holds.
 //
-// It checks as the server starts, each morning at 6:00 where the business
-// is, whenever what is checked is saved, and whenever staff ask (Check).
+// It checks as the server starts, once a day at the time Settings › Server
+// sets, whenever what is checked is saved, and whenever staff ask (Check).
 // When DNS did not answer, it checks again a minute after, then, while DNS
 // still does not, after twice as long each time, up to an hour. Each check
 // of the settings as they stand is recorded for Settings › Server.
@@ -218,7 +214,7 @@ func (c *Checker) Run(ctx context.Context) {
 
 // lookForCheck makes a check when one is due, and waits for it: the first,
 // with none kept; one of settings changed since the kept answer came; the
-// morning's, once it is 6:00 where the business is and the kept answer is
+// day's, once it is the time Settings › Server sets and the kept answer is
 // from before; and one again after DNS did not answer, once its wait is
 // over. The worker's looks are a minute apart, give or take a little, so the
 // look within half a minute of the wait's end is taken as at it.
@@ -229,7 +225,7 @@ func (c *Checker) lookForCheck(ctx context.Context) {
 	c.mu.Lock()
 	kept := c.kept
 	c.mu.Unlock()
-	if kept != nil && kept.Subject == s && !kept.At.Before(lastMorning(now, v)) &&
+	if kept != nil && kept.Subject == s && !kept.At.Before(lastDue(now, v)) &&
 		(kept.failures == 0 || now.Add(CheckEvery/2).Before(kept.again)) {
 		return
 	}
@@ -240,20 +236,20 @@ func (c *Checker) lookForCheck(ctx context.Context) {
 	}
 }
 
-// lastMorning is the latest 6:00 where the business is, as Settings ›
-// General sets it, at or before now; where it names no zone this server
-// knows, UTC's.
-func lastMorning(now time.Time, v settings.Values) time.Time {
+// lastDue is when the day's check was last due at now: the latest of the time
+// Settings › Server sets, where the business is, at or before now; where
+// Settings › General names no zone this server knows, UTC's.
+func lastDue(now time.Time, v settings.Values) time.Time {
 	zone, err := time.LoadLocation(v.General.TimeZone)
 	if err != nil {
 		zone = time.UTC
 	}
 	at := now.In(zone)
-	day := at.Day()
-	if at.Hour() < checkHour {
-		day--
+	due := v.Server.RunAt(jobs.DomainCheck, at)
+	if due.After(now) {
+		due = v.Server.RunAt(jobs.DomainCheck, at.AddDate(0, 0, -1))
 	}
-	return time.Date(at.Year(), at.Month(), day, checkHour, 0, 0, 0, zone)
+	return due
 }
 
 // retryAfter is how long after a check that DNS did not answer, the

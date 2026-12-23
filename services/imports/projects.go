@@ -24,8 +24,8 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/imports/importfile"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/products"
-	"github.com/billcycle/billcycle/services/projects"
 )
 
 // The most a project may have, as its window allows them (projects'
@@ -316,7 +316,7 @@ func (w *work) checkInvoiceProject(inv *invoice, bad func(string, ...any)) {
 func (w *work) checkBilled() {
 	billed := map[*invoice]map[int]string{}
 	passed := 0
-	through := ranThrough(w.now.In(zoneOf(w.v)))
+	through := w.v.Server.RunsThrough(jobs.Milestones, w.now.In(zoneOf(w.v)))
 	for _, p := range w.projects {
 		f := p.file
 		bad := func(format string, args ...any) { w.problem("projects", f.At, f.ID, format, args...) }
@@ -362,16 +362,6 @@ func (w *work) checkBilled() {
 	if passed > 0 {
 		w.warn(WarnMilestonesPassed).Count = passed
 	}
-}
-
-// ranThrough is the last day whose milestones the projects' run has drafted
-// by t, where the business is: t's own from the run hour, and the day
-// before until then.
-func ranThrough(t time.Time) string {
-	if t.Hour() < projects.RunHour {
-		t = t.AddDate(0, 0, -1)
-	}
-	return t.Format(time.DateOnly)
 }
 
 // writeProjects writes the projects through tx: each one at a time, so that

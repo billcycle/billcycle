@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -38,6 +39,9 @@ func TestTheNextLateFee(t *testing.T) {
 		return f
 	}
 	early := time.Date(2026, 12, 9, 11, 0, 0, 0, time.UTC)
+	// gone is as early, on a day whose pass has gone already, as when its
+	// time was moved to later since.
+	gone := early.Add(time.Minute)
 	tests := []struct {
 		name     string
 		off      bool
@@ -59,6 +63,9 @@ func TestTheNextLateFee(t *testing.T) {
 			nil, nil, &NextFee{On: "2026-12-10", Amount: 2500}},
 		{"its day passed, before the morning's pass", false, early, func(inv *models.Invoice) { inv.DueOn = "2026-10-31" },
 			nil, nil, &NextFee{On: "2026-12-09", Amount: 2500}},
+		{"its day passed, before the day's pass, which has gone", false, gone, func(inv *models.Invoice) {
+			inv.DueOn = "2026-10-31"
+		}, nil, nil, &NextFee{On: "2026-12-10", Amount: 2500}},
 		{"fees turned off", true, eight, nil, nil, nil, nil},
 		{"left out", false, eight, func(inv *models.Invoice) { inv.LateFeesOff = true }, nil, nil, nil},
 		{"its customer left out", false, eight, nil, func(c *models.Customer) { c.LateFeesOff = true }, nil, nil},
@@ -77,8 +84,12 @@ func TestTheNextLateFee(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			runs := &seenRuns{last: models.JobRun{Name: jobs.Reminders, DoneThrough: "2026-12-08"}}
+			if tt.clock.Equal(gone) {
+				runs.last.DoneThrough = "2026-12-09"
+			}
 			svc := New(nil, feesInNewYork{on: !tt.off}, nil, Sending{},
-				Options{Now: func() time.Time { return tt.clock }}, testsupport.Logger())
+				Options{Now: func() time.Time { return tt.clock }, Runs: runs}, testsupport.Logger())
 			c := &models.Customer{Name: "Kestrel Law", Currency: "USD"}
 			if tt.customer != nil {
 				tt.customer(c)

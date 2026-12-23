@@ -13,7 +13,7 @@ import { dayAndTime } from "@/utils/dates";
 // should be, worth a look, or wrong; a part the check could not tell, or DNS did not answer for, has the plain dot, as
 // does DKIM before there is a selector to look under, which is no failure.
 //
-// The server checks the domain as saved, each morning and whenever what it checks is saved, and keeps the answer, which
+// The server checks the domain as saved, each day and whenever what it checks is saved, and keeps the answer, which
 // this row reads, and reads again once what it checks is saved (subject). Check again checks it now, as saved: so while
 // the selector is changed and not saved it waits for the save, which checks it.
 //

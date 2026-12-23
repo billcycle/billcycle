@@ -93,7 +93,7 @@ func (s *Service) RunNow(ctx context.Context, by audit.Actor, id uint64) error {
 	if err != nil || !sent {
 		return err
 	}
-	// Sent now, as the morning's runs are, rather than at the scheduled
+	// Sent now, as the day's runs are, rather than at the scheduled
 	// sends' next look; what cannot be sent is kept with why, as for any
 	// scheduled send, and the run stands.
 	if _, err := s.invoices.SendDue(ctx); err != nil {

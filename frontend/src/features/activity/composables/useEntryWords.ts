@@ -16,7 +16,7 @@ import { languageName } from "@/i18n/languages";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { SIGNAL_BLUE } from "@/utils/contrast";
 import { writeDate } from "@/utils/dateFormats";
-import { businessToday, calendarDay, dayAndYear, monthName, timeOfDay, wallTime } from "@/utils/dates";
+import { businessToday, calendarDay, clockTime, dayAndYear, monthName, timeOfDay, wallTime } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
 import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
@@ -59,7 +59,7 @@ const TIME = new Set(["time.logged", "time.changed", "time.removed"]);
 const PROVIDERS = new Set(["stripe", "paypal"]);
 
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
-// one that adds, brings back or turns on, a payment recorded or made online, a subscription made, or the morning's
+// one that adds, brings back or turns on, a payment recorded or made online, a subscription made, or the day's
 // runs, as drawn; amber for one that
 // takes away, turns off or calls off a send, money given back, a credit note issued, which gives some back, somebody
 // seeing a customer's portal who is not the customer, a reminder after the due date, or a late fee added, as the
@@ -1027,7 +1027,7 @@ export function useEntryWords() {
           parts.push(t("activity.detail.note", { note: text(d.more) }));
         }
         break;
-      // The morning's runs: how many invoices they made, and of them how many were emailed and kept as drafts.
+      // The day's runs: how many invoices they made, and of them how many were emailed and kept as drafts.
       case "subscriptions.ran": {
         if (!whole(d.invoices)) {
           break;
@@ -1184,6 +1184,12 @@ export function useEntryWords() {
     smtp_security: (security) => known(`mail.securities.${security}`, security),
     log_level: (level) => known(`server.levels.${level}`, level),
     debug_for: (lasts) => known(`server.debugFor.${lasts}`, lasts),
+    subscriptions_at: clockTime,
+    milestones_at: clockTime,
+    autopay_at: clockTime,
+    reminders_at: clockTime,
+    domain_check_at: clockTime,
+    card_expiry_at: clockTime,
     tax_by: (by) => upperFirst(known(`taxes.said.by.${by}`, by)),
     tax_prices: (prices) => upperFirst(known(`taxes.said.prices.${prices}`, prices)),
     tax_rounding: (rounding) => upperFirst(known(`taxes.said.rounding.${rounding}`, rounding)),

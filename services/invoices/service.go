@@ -146,7 +146,7 @@ type Sending struct {
 // is how the reminders worker knows the day's reminders went (services/jobs).
 type Runs interface {
 	Done(ctx context.Context, name string)
-	Counted(ctx context.Context, name string, n int)
+	Went(ctx context.Context, name, day string, n int)
 	Failed(ctx context.Context, name string, problem error)
 	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }
@@ -216,12 +216,12 @@ type Service struct {
 	// invoicesPage is where a statement's email leads (Options).
 	invoicesPage string
 	log          *slog.Logger
-	// quotes is the quotes' part of the morning pass (MorningWith), nil
+	// quotes is the quotes' part of the daily pass (DailyWith), nil
 	// until it is given.
 	quotes QuotePass
 }
 
-// QuotePass is the quotes' part of the reminders worker's morning pass
+// QuotePass is the quotes' part of the reminders worker's daily pass
 // (services/quotes): reminding customers of the quotes in their last week,
 // after the invoices' reminders, and then throwing away the deposit drafts
 // of the quotes that ran out. It is handed over by main, as the quotes work
@@ -231,9 +231,9 @@ type QuotePass interface {
 	DropLapsed(ctx context.Context) error
 }
 
-// MorningWith gives the morning pass the quotes' part of it. main gives it
+// DailyWith gives the daily pass the quotes' part of it. main gives it
 // once the quotes are built, before the worker runs.
-func (s *Service) MorningWith(q QuotePass) { s.quotes = q }
+func (s *Service) DailyWith(q QuotePass) { s.quotes = q }
 
 // New returns the service.
 func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *slog.Logger) *Service {

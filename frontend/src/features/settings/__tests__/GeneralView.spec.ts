@@ -68,7 +68,13 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
   return {
     sections: [
       { name: "general", settings: general },
-      { name: "server", settings: [text("log_level", "info", { default: "info", changed: null })] },
+      {
+        name: "server",
+        settings: [
+          text("log_level", "info", { default: "info", changed: null }),
+          { ...text("subscriptions_at", "06:00", { default: "06:00", changed: null }), ...change.subscriptions_at },
+        ],
+      },
     ],
     health: { mail: "ok" },
     debug_ends_at: null,
@@ -478,6 +484,14 @@ describe("Settings › General", () => {
     );
     // A zone with no everyday name is called by its own.
     expect(dialog.querySelector(".modal-title")!.textContent).toBe(`Change the time zone to ${to}?`);
+  });
+
+  it("says when the subscription run goes in the new zone, as Settings › Server sets it", async () => {
+    const w = await open(undefined, view({ subscriptions_at: { value: "00:00" } }));
+    await row(w, "Time zone").get("select").setValue("America/Chicago");
+    expect((await asking(w)).querySelector("li")!.textContent).toBe(
+      "The subscription run issues the day's invoices at 12:00 AM Central.",
+    );
   });
 
   it("bills everyone in another currency, or in one again", async () => {

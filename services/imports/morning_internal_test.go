@@ -45,8 +45,8 @@ func TestTheMorningsAfterAnImport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bills := invoices.New(l.db, l.rules, nil, invoices.Sending{},
 				invoices.Options{Now: func() time.Time { return tc.at }}, testsupport.Logger())
-			m, err := bills.MorningPass(context.Background())
-			if err != nil || m != (invoices.Morning{}) {
+			m, err := bills.DailyPass(context.Background())
+			if err != nil || m != (invoices.Daily{}) {
 				t.Errorf("the pass did %+v (%v)", m, err)
 			}
 		})
@@ -71,7 +71,7 @@ func TestTheMorningsAfterAnImport(t *testing.T) {
 	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
 	bills := invoices.New(l.db, l.rules, nil, invoices.Sending{}, invoices.Options{Now: func() time.Time { return at }},
 		testsupport.Logger())
-	if m, err := bills.MorningPass(context.Background()); err != nil || m.Fees != 1 {
+	if m, err := bills.DailyPass(context.Background()); err != nil || m.Fees != 1 {
 		t.Errorf("under a rule, the pass did %+v (%v)", m, err)
 	}
 }

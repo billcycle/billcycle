@@ -40,7 +40,9 @@ func TestHowLongDebugLasts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%q", tt.saved), func(t *testing.T) {
-			v := tidy(Values{Server: Server{LogLevel: "debug", DebugFor: tt.saved}})
+			s := defaults().Server
+			s.LogLevel, s.DebugFor = "debug", tt.saved
+			v := tidy(Values{Server: s})
 			err := check(SectionServer, v)
 			if tt.want == "" {
 				if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeValidation || e.Details["setting"] != "debug_for" {

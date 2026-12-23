@@ -97,7 +97,7 @@ type Invoices interface {
 // Runs records how each pass of the worker went, for Settings › Server
 // (services/jobs).
 type Runs interface {
-	Counted(ctx context.Context, name string, n int)
+	Went(ctx context.Context, name, day string, n int)
 	Failed(ctx context.Context, name string, problem error)
 	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }

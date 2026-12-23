@@ -142,7 +142,7 @@ func (s *Service) RemindChosen(ctx context.Context, by audit.Actor, ids []uint64
 // RemindOverdue sends every overdue invoice a reminder now, as by chose to,
 // as RemindChosen does, the longest overdue first: the Overdue tab's Remind
 // all now. Those left out of reminders and those reminded already that day
-// are passed over, so that the customers the morning's reminders wrote to
+// are passed over, so that the customers the day's reminders wrote to
 // hear nothing more that day.
 func (s *Service) RemindOverdue(ctx context.Context, by audit.Actor) (Reminded, error) {
 	var ids []uint64

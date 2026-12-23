@@ -58,7 +58,7 @@ type subscription struct {
 // customer's, a quote that could not have started or grown it.
 //
 // Then it works out where each stands on the day of the import, as the
-// morning's pass would leave it had BillCycle run it all along, with none
+// day's pass would leave it had BillCycle run it all along, with none
 // of the runs that passed made: those were the system's it came from to
 // make (settle). Each comes across with charging off, as autopay is off for
 // every customer imported, and the dry run says so.
@@ -355,7 +355,7 @@ func (w *work) checkStarted(s *subscription, joined map[*quote]*subscription, ba
 }
 
 // settle works out where a subscription stands on the day of the import,
-// as the morning's pass would leave it had BillCycle run it all along, with
+// as the day's pass would leave it had BillCycle run it all along, with
 // none of the runs that passed made, and the history behind monthly
 // recurring that brought it there, as the code that runs, pauses, cancels
 // and ends one writes it (models.SubscriptionChange), at its monthly share
@@ -367,7 +367,7 @@ func (w *work) checkStarted(s *subscription, joined map[*quote]*subscription, ba
 // could bill the customer twice. A pause that ended by the day of the import
 // is over, from its last day, and a cancellation whose last day passed has
 // ended, the day after it; an end passed on the way ends it, and the dry run
-// lists that too. So the morning after the import makes no run, resumes no
+// lists that too. So the first pass after the import makes no run, resumes no
 // pause and ends no cancellation that it should have made before.
 func (w *work) settle(s *subscription) {
 	r := &s.row
@@ -415,7 +415,7 @@ func (w *work) settle(s *subscription) {
 		}
 		// Its pause is over, from its last day: it runs again from its first
 		// run on or after it, counted on from the run it was to make next,
-		// as the morning's pass resumes one.
+		// as the day's pass resumes one.
 		next := runFrom(every, day(f.NextRunOn), day(f.PausedUntil)).Format(time.DateOnly)
 		r.PausedUntil, r.PausedBy = nil, ""
 		if r.EndsOn != nil && next > *r.EndsOn {

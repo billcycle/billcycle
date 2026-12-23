@@ -27,16 +27,15 @@
 // for whoever holds the provider's keys, as Stripe's is theirs, and hurrying
 // the tries of the events waiting for whoever may replay one.
 //
-// It also makes the morning's subscription runs when asked, rather than at
-// six, for whoever may set subscriptions up; the morning's drafts of the
-// milestones dated today, rather than at six, for whoever may invoice a
-// project's work; autopay's charges, rather than
-// at seven, for whoever may charge a saved card; and sends the morning's
-// reminders of saved cards about to run out, rather than at nine, for whoever
-// may send reminders. So, for them too, does it make the reminders worker's
-// morning pass, the day's late fees and the reminders after them, rather
-// than at seven: a development server's clock is the computer's, and a run,
-// a try, a fee or a reminder is otherwise a day's wait.
+// It also makes the day's subscription runs when asked, rather than at their
+// time, for whoever may set subscriptions up; the day's drafts of the
+// milestones dated today, for whoever may invoice a project's work; autopay's
+// charges, for whoever may charge a saved card; and sends the day's reminders
+// of saved cards about to run out, for whoever may send reminders. So, for
+// them too, does it make the reminders worker's daily pass, the day's late
+// fees and the reminders after them: a development server's clock is the
+// computer's, and a run, a try, a fee or a reminder is otherwise a day's
+// wait.
 package dev
 
 import (
@@ -162,10 +161,10 @@ type autopayResponse struct {
 	Told     int `json:"told"`
 }
 
-// morningResponse is what the reminders worker's morning pass did: the late
+// remindersResponse is what the reminders worker's daily pass did: the late
 // fees it added, how many invoices have been reminded today, by it or a pass
 // before it, and how many quotes it reminded customers of.
-type morningResponse struct {
+type remindersResponse struct {
 	Fees     int `json:"fees"`
 	Reminded int `json:"reminded"`
 	Quotes   int `json:"quotes"`

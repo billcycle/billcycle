@@ -87,6 +87,8 @@ func TestTheSettings(t *testing.T) {
 		"signin.lock_minutes integer", "signin.reset_link_lasts duration", "signin.two_step boolean",
 		"signin.idle_after duration", "signin.session_lasts duration",
 		"server.log_level text", "server.debug_for text",
+		"server.subscriptions_at text", "server.milestones_at text", "server.autopay_at text",
+		"server.reminders_at text", "server.domain_check_at text", "server.card_expiry_at text",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fields = %q, want %q", got, want)
@@ -234,7 +236,9 @@ func TestTheLogLevel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%q", tt.saved), func(t *testing.T) {
-			v := tidy(Values{Server: Server{LogLevel: tt.saved, DebugFor: "1h"}})
+			s := defaults().Server
+			s.LogLevel = tt.saved
+			v := tidy(Values{Server: s})
 			err := check(SectionServer, v)
 			if tt.want == "" {
 				if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeValidation {

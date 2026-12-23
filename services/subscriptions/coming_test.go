@@ -165,10 +165,20 @@ func TestComingUpBeforeTheRunHour(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("coming up:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// The 22nd's run hour is an hour after the 14 days end.
+	// The 22nd's run hour is an hour before the 14 days end.
 	w.clock = runHour(today).Add(time.Hour)
 	if got := comingDays(w.coming(t)); len(got) != 3 || !strings.HasPrefix(got[2], "2026-12-22T11:00:00Z") {
 		t.Fatalf("after the run hour, coming up is %v", got)
+	}
+	// Set to half past six in the evening, they go then, today's too.
+	w.rules.v.Server.SubscriptionsAt = "18:30"
+	got = comingDays(w.coming(t))
+	want = []string{
+		"2026-12-08T23:30:00Z: Harbor & Pine Dental 2026-12-08 95000; 1 emails",
+		"2026-12-15T23:30:00Z: Harbor & Pine Dental 2026-12-15 95000; 1 emails",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("at the time set, coming up:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

@@ -76,12 +76,12 @@ func TestAPassStoppedPartWay(t *testing.T) {
 	}
 }
 
-// A day that is not a day is left as it is, and its morning is now.
+// A day that is not a day is left as it is, and its reminders go now.
 func TestDaysThatAreNot(t *testing.T) {
 	s := New(nil, zoned("America/New_York"), Needs{}, Options{Now: func() time.Time { return sentDay }},
 		testsupport.Logger())
-	if got := s.morning("someday"); !got.Equal(sentDay) {
-		t.Errorf("morning = %v", got)
+	if got := s.remindAt("someday"); !got.Equal(sentDay) {
+		t.Errorf("remindAt = %v", got)
 	}
 	if got := addDays("someday", 7); got != "someday" {
 		t.Errorf("addDays = %q", got)

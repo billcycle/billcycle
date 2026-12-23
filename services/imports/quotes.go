@@ -47,7 +47,7 @@ type quote struct {
 // status its sending or its answer disagrees with, a currency other than
 // its customer's, a part out of what the editor allows.
 //
-// A quote the morning's pass would remind its customer of now, its
+// A quote the day's pass would remind its customer of now, its
 // reminder's day come on the day of the import or before, is taken as
 // reminded at the import: the pass catches a missed day up, and the system
 // the quote came from had its day to remind them.

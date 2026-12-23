@@ -209,6 +209,14 @@ func TestRemindersComing(t *testing.T) {
 		t.Errorf("coming %v\nwant   %v", got, want)
 	}
 
+	// At the time Settings › Server sets, today's among them once it comes.
+	w.rules.v.Server.RemindersAt = "18:30"
+	if coming, err = w.svc.RemindersComing(t.Context(), 7*24*time.Hour); err != nil || len(coming) != 2 ||
+		!coming[0].At.Equal(time.Date(2026, 12, 8, 23, 30, 0, 0, time.UTC)) ||
+		!coming[1].At.Equal(time.Date(2026, 12, 13, 23, 30, 0, 0, time.UTC)) {
+		t.Errorf("coming at the time set %+v, %v", coming, err)
+	}
+
 	at, m, err := w.svc.ComingReminder(t.Context(), "QUO-2026-0001", 7*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)

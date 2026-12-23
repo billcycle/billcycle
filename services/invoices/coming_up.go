@@ -33,7 +33,7 @@ import (
 )
 
 // Coming is a day's reminders of one step, as Emails' Coming up lists them:
-// when they go, at 7:00 where the business is that day; the step, and how
+// when they go, at the reminders' time that day; the step, and how
 // many days the day is from the invoices' due date, which they share; the
 // invoices, with their customers and where each one's reminder goes, the
 // first numbered first; and how many emails go, one to each of those
@@ -72,15 +72,14 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 		dueDays []string
 	)
 	for d := today; ; d = d.AddDate(0, 0, 1) {
-		at := time.Date(d.Year(), d.Month(), d.Day(), remindHour, 0, 0, 0, d.Location())
-		if at.After(now.Add(within)) {
+		if s.remindAt(d).After(now.Add(within)) {
 			break
 		}
-		if d.Equal(today) && !at.After(now) {
-			// Past 7:00, today's are coming only while the worker has yet
-			// to send them: it looks every minute, and when it was down at
-			// 7:00, as soon as it is back.
-			gone, err := s.remindedSince(ctx, at)
+		if d.Equal(today) {
+			// Today's are coming only while the worker has yet to send
+			// them: it looks every minute from its time, and when it was
+			// down then, as soon as it is back.
+			gone, err := s.reminded(ctx, d.Format(time.DateOnly))
 			if err != nil {
 				return nil, fmt.Errorf("find whether today's reminders went: %w", err)
 			}
@@ -151,7 +150,7 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 			if row == nil {
 				d := days[st.day]
 				row = &Coming{
-					At:   time.Date(d.Year(), d.Month(), d.Day(), remindHour, 0, 0, 0, d.Location()),
+					At:   s.remindAt(d),
 					Step: st.r.step, Days: st.r.days, DueOn: st.r.dueOn,
 				}
 				rows[k] = row

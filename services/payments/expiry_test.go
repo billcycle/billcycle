@@ -306,10 +306,10 @@ func TestARemindThatFails(t *testing.T) {
 	}
 }
 
-// The worker reminds once a day from 9:00 where the business is: not before,
-// not again once this server or another has, and again after a run that met
-// trouble. Each run is recorded with the cards that end this month, and
-// trouble with what it was.
+// The worker reminds once a day from its time where the business is, 9:00
+// until another is set: not before, not again once this server or another
+// has, and again after a run that met trouble. Each run is recorded with the
+// cards that end this month, and trouble with what it was.
 func TestTheCardExpiryWorker(t *testing.T) {
 	w := newWorld(t)
 	w.rules.v.Autopay.ExpiryReminder = 30
@@ -328,8 +328,12 @@ func TestTheCardExpiryWorker(t *testing.T) {
 		}
 	}
 
-	// 8:59 in New York: not yet.
-	w.clock = time.Date(2026, 12, 8, 13, 59, 0, 0, time.UTC)
+	// 8:59 in New York: not yet, nor at noon with the time set to 18:30.
+	w.clock, w.rules.v.Server.CardExpiryAt = time.Date(2026, 12, 8, 17, 0, 0, 0, time.UTC), "18:30"
+	if got := svc.LookForExpiring(t.Context(), ""); got != "" || len(w.outbox(t)) != 0 {
+		t.Fatalf("before 18:30: %q, %d emails", got, len(w.outbox(t)))
+	}
+	w.clock, w.rules.v.Server.CardExpiryAt = time.Date(2026, 12, 8, 13, 59, 0, 0, time.UTC), ""
 	if got := svc.LookForExpiring(t.Context(), ""); got != "" || len(w.outbox(t)) != 0 {
 		t.Fatalf("before 9:00: %q, %d emails", got, len(w.outbox(t)))
 	}
@@ -340,7 +344,7 @@ func TestTheCardExpiryWorker(t *testing.T) {
 	if got := svc.LookForExpiring(t.Context(), ""); got != "2026-12-08" || len(w.reminded(t)) != 1 {
 		t.Fatalf("at 9:00: %q, %q", got, w.reminded(t))
 	}
-	l.next(t, "card_expiry: counted 1")
+	l.next(t, "card_expiry: 2026-12-08, counted 1")
 	if got := svc.LookForExpiring(t.Context(), "2026-12-08"); got != "2026-12-08" {
 		t.Fatalf("known done: %q", got)
 	}
@@ -348,17 +352,20 @@ func TestTheCardExpiryWorker(t *testing.T) {
 
 	// Another server reminded at 9:05, so this one, started since, does not.
 	ninePast := time.Date(2026, 12, 8, 14, 5, 0, 0, time.UTC)
-	l.kept = map[string]models.JobRun{jobs.CardExpiry: {Name: jobs.CardExpiry, LastRunAt: ninePast}}
+	l.kept = map[string]models.JobRun{
+		jobs.CardExpiry: {Name: jobs.CardExpiry, LastRunAt: ninePast, DoneThrough: "2026-12-08"},
+	}
 	if got := svc.LookForExpiring(t.Context(), ""); got != "2026-12-08" {
 		t.Fatalf("done elsewhere: %q", got)
 	}
 	quiet(t)
 	// One that met trouble is tried again.
-	l.kept[jobs.CardExpiry] = models.JobRun{Name: jobs.CardExpiry, LastRunAt: ninePast, FailingSince: &ninePast}
+	l.kept[jobs.CardExpiry] = models.JobRun{Name: jobs.CardExpiry, LastRunAt: ninePast, DoneThrough: "2026-12-07",
+		FailingSince: &ninePast}
 	if got := svc.LookForExpiring(t.Context(), ""); got != "2026-12-08" {
 		t.Fatalf("after trouble: %q", got)
 	}
-	l.next(t, "card_expiry: counted 1")
+	l.next(t, "card_expiry: 2026-12-08, counted 1")
 
 	// Trouble reading the last run, or reminding, is recorded, and the next
 	// look tries again.
@@ -399,7 +406,7 @@ func TestTheCardExpiryWorker(t *testing.T) {
 
 	// The worker itself takes its first look as it starts.
 	run(t, svc.RunExpiry)
-	l.next(t, "card_expiry: counted 1")
+	l.next(t, "card_expiry: 2026-12-08, counted 1")
 }
 
 // A card another server reminded since this one read it is left as that

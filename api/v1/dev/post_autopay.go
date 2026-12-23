@@ -22,7 +22,7 @@ import (
 // postAutopay makes now every try autopay has due today or before, whatever
 // the hour, and queues the day's emails before a charge
 // (payments.Service.ChargeAutopay), and says what the pass came to: the
-// morning's charges, made when they are asked for rather than at seven.
+// day's charges, made when they are asked for rather than at their time.
 func (h *Handler) postAutopay(c *gin.Context) {
 	pass, err := h.payments.ChargeAutopay(c.Request.Context(), h.payments.Today(), true)
 	if err != nil {

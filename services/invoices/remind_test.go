@@ -657,7 +657,7 @@ func TestTheRemindersWorkerRecordsEachRun(t *testing.T) {
 	}
 	cancel()
 	<-done
-	if want := "counted " + jobs.Reminders + ": 1"; got != want {
+	if want := "went " + jobs.Reminders + " 2026-12-08: 1"; got != want {
 		t.Fatalf("recorded %q, want %q", got, want)
 	}
 	if n := len(w.reminders(t)); n != 1 {

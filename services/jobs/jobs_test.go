@@ -138,6 +138,53 @@ func TestACountedRun(t *testing.T) {
 	}
 }
 
+// A worker that runs once a day keeps the day whose work is done, with how
+// many things it did, and is out of trouble then. A run that fails does no
+// day's, one that looks takes none back, and neither does one through an
+// earlier day.
+func TestADaysRun(t *testing.T) {
+	c := &clock{at: time.Date(2026, 12, 8, 7, 0, 30, 0, time.UTC)}
+	runs := jobs.New(openDB(t), jobs.Options{Now: c.now}, testsupport.Logger())
+	ctx := t.Context()
+	last := func() models.JobRun {
+		t.Helper()
+		r, _, err := runs.Last(ctx, jobs.Reminders)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if last().Did("2026-12-08") {
+		t.Fatal("a day is done before any run")
+	}
+	runs.Failed(ctx, jobs.Reminders, errors.New("the database went away"))
+	if r := last(); r.DoneThrough != "" || r.Did("2026-12-08") {
+		t.Fatalf("a run that failed did %q", r.DoneThrough)
+	}
+	c.at = c.at.Add(time.Minute)
+	runs.Went(ctx, jobs.Reminders, "2026-12-08", 3)
+	r := last()
+	if r.DoneThrough != "2026-12-08" || r.LastCount != 3 || r.FailingSince != nil || r.Problem != "" ||
+		!r.LastRunAt.Equal(c.at) {
+		t.Fatalf("the day's run recorded %+v", r)
+	}
+	if !r.Did("2026-12-07") || !r.Did("2026-12-08") || r.Did("2026-12-09") {
+		t.Errorf("days done: the 7th %t, the 8th %t, the 9th %t", r.Did("2026-12-07"), r.Did("2026-12-08"), r.Did("2026-12-09"))
+	}
+	runs.Went(ctx, jobs.Reminders, "2026-12-07", 1)
+	if r := last(); r.DoneThrough != "2026-12-08" || r.LastCount != 1 {
+		t.Errorf("a run through an earlier day recorded %+v", r)
+	}
+	runs.Failed(ctx, jobs.Reminders, errors.New("the database went away"))
+	if r := last(); r.DoneThrough != "2026-12-08" || r.Did("2026-12-08") {
+		t.Errorf("a run that failed after it recorded %+v", r)
+	}
+	runs.Went(ctx, jobs.Reminders, "2026-12-09", 0)
+	if r := last(); !r.Did("2026-12-09") {
+		t.Errorf("the next day's run recorded %+v", r)
+	}
+}
+
 func TestAnotherInstanceRecordsOverTheSameRow(t *testing.T) {
 	gdb := openDB(t)
 	c := &clock{at: time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)}

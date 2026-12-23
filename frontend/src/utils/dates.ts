@@ -312,6 +312,12 @@ export function wallHour(time: string, now = new Date()): string {
   return asRead(shownWall(`${businessToday(now)}T${time}`), { hour: "numeric", minute: "2-digit" });
 }
 
+// clockTime is a time of day as the server keeps it ("06:00") as a clock where the business is reads it, whatever zone
+// times are shown in: "6:00 AM". It is how a time is chosen that everything follows there, and said once it is changed.
+export function clockTime(time: string): string {
+  return asRead(`2000-01-01T${time}`, { hour: "numeric", minute: "2-digit" });
+}
+
 // wallWritten writes local, a day and a time where the business is, in the zone shown, with its year as year says of the
 // day it falls on there.
 function wallWritten(local: string, year: (day: string) => "numeric" | undefined): string {

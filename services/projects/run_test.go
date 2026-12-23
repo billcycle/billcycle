@@ -113,6 +113,59 @@ func TestTheMilestonesRun(t *testing.T) {
 	}
 }
 
+// At the time Settings › Server sets, a milestone is drafted on its day, and
+// once, whatever happens to that time since: moved to later that day, the run
+// does not go through the day again; moved to before a look that caught up
+// the day before, it goes through its own all the same.
+func TestTheMilestonesRunAtTheTimeSet(t *testing.T) {
+	w := newWorld(t)
+	p, ms := w.dashboard(t)
+	due := func(id uint64, day string) {
+		t.Helper()
+		if err := w.db.Model(&models.ProjectMilestone{}).Where("id = ?", id).Update("due_on", day).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	due(ms[1].ID, "2026-12-17")
+	set := func(at string) { w.rules.v.Server.MilestonesAt = at }
+
+	set("00:00")
+	w.lookAt(t, newYork(t, "2026-12-14", 23, 59))
+	if got := w.statuses(t, p.ID); !slices.Equal(got, []string{"scheduled", "scheduled", "pending"}) {
+		t.Fatalf("the day before %q", got)
+	}
+	w.lookAt(t, newYork(t, "2026-12-15", 0, 0))
+	if got := w.statuses(t, p.ID); !slices.Equal(got, []string{"drafted", "scheduled", "pending"}) {
+		t.Fatalf("as the day began %q", got)
+	}
+	if r, _ := w.lastRun(t); r.DoneThrough != "2026-12-15" || r.LastCount != 1 {
+		t.Fatalf("the pass recorded %+v", r)
+	}
+
+	if err := w.invoices.Delete(t.Context(), w.as("sam"), w.get(t, p.ID).Invoices[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	set("18:30")
+	w.lookAt(t, newYork(t, "2026-12-15", 9, 0))
+	w.lookAt(t, newYork(t, "2026-12-15", 18, 30))
+	if got := w.statuses(t, p.ID); !slices.Equal(got, []string{"scheduled", "scheduled", "pending"}) {
+		t.Fatalf("its time moved to later that day %q", got)
+	}
+
+	// Down on the 16th, the server catches it up at three in the morning of
+	// the 17th; then the time is moved to two.
+	due(ms[0].ID, "2026-12-16")
+	w.lookAt(t, newYork(t, "2026-12-17", 3, 0))
+	if got := w.statuses(t, p.ID); !slices.Equal(got, []string{"drafted", "scheduled", "pending"}) {
+		t.Fatalf("caught up %q", got)
+	}
+	set("02:00")
+	w.lookAt(t, newYork(t, "2026-12-17", 3, 1))
+	if got := w.statuses(t, p.ID); !slices.Equal(got, []string{"drafted", "drafted", "pending"}) {
+		t.Fatalf("its time moved to before the look that caught up %q", got)
+	}
+}
+
 // The day is the business's: at three in the morning in New York the run
 // drafts nothing of the day it is already in London.
 func TestTheMilestonesRunGoesByTheBusinessesDay(t *testing.T) {
@@ -177,6 +230,20 @@ func TestTheMilestonesRunInTrouble(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("since its first pass", func(t *testing.T) {
+		w := newWorld(t)
+		p, _ := w.dashboard(t)
+		t.Run("failing", func(t *testing.T) {
+			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "project_milestones"})
+			w.lookAt(t, newYork(t, "2026-12-15", 6, 0))
+		})
+		// The server was down until the 17th.
+		w.lookAt(t, newYork(t, "2026-12-17", 9, 0))
+		if got := w.statuses(t, p.ID); !slices.Equal(got, []string{"drafted", "scheduled", "pending"}) {
+			t.Fatalf("once past the trouble %q", got)
+		}
+	})
 
 	t.Run("not knowing how it last went", func(t *testing.T) {
 		w := newWorld(t)

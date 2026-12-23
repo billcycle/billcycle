@@ -256,9 +256,10 @@ func TestTheCheckerWithNoServer(t *testing.T) {
 	l.next(t, "domain_check: counted 0")
 }
 
-// The worker checks at first, then each morning at 6:00 where the business
-// is, again after DNS did not answer, and whenever what is checked changes.
-func TestTheCheckerChecksEachMorning(t *testing.T) {
+// The worker checks at first, then each day at its time where the business
+// is, 6:00 until another is set, again after DNS did not answer, and whenever
+// what is checked changes.
+func TestTheCheckerChecksEachDay(t *testing.T) {
 	z := passing()
 	r := newRules()
 	// 10:00 in New York.
@@ -310,6 +311,13 @@ func TestTheCheckerChecksEachMorning(t *testing.T) {
 	look(t, time.Date(2026, 12, 11, 5, 59, 0, 0, time.UTC), false)
 	look(t, time.Date(2026, 12, 11, 6, 0, 0, 0, time.UTC), true)
 	l.next(t, "domain_check: counted 2")
+
+	// At another time once Settings › Server sets one.
+	r.set(func(v *settings.Values) { v.Server.DomainCheckAt = "18:30" })
+	look(t, time.Date(2026, 12, 11, 18, 29, 0, 0, time.UTC), false)
+	look(t, time.Date(2026, 12, 11, 18, 30, 0, 0, time.UTC), true)
+	l.next(t, "domain_check: counted 2")
+	look(t, time.Date(2026, 12, 12, 18, 29, 0, 0, time.UTC), false)
 }
 
 // While DNS does not answer, the worker checks again a minute after, then
