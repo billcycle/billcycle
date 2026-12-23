@@ -1615,16 +1615,21 @@ set), and it decides:
 
 - the day: an invoice's date, the end of its due date (midnight), and the
   new year that numbers start again in;
-- the morning: each day's subscription runs, the drafts of projects'
-  milestones that fall due, and the check of your email's domain, at
-  06:00; the reminders of invoices and quotes, the late fees and
-  autopay's charges at 07:00; and the reminders of saved cards about to
-  run out at 09:00;
+- when each day's work is done: the subscription runs, the drafts of
+  projects' milestones that fall due, and the check of your email's
+  domain, at 06:00; the reminders of invoices and quotes, the late fees
+  and autopay's charges at 07:00; and the reminders of saved cards about
+  to run out at 09:00. Settings › Server sets another time for any of
+  them, on the hour or half past it: at 00:00, a day's invoices go out as
+  the day begins;
 - the times admin and the portal show. Staff can choose another zone to
   see admin's in, under Show times in on Your profile.
 
-A server that was stopped through a morning does that morning's work as
-it starts again.
+A server that was stopped at one of those times does that day's work as
+it starts again. Each day's work is done once, whatever its time is
+changed to: set to a time already past, it is done within a minute unless
+it has been done that day, and set to one still to come, it is not done
+again.
 
 ## Backups
 
