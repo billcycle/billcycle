@@ -321,7 +321,7 @@ describe("Settings › Autopay & retries", () => {
     ]);
     expect(when.findAll(".form-text").map((l) => l.text())).toEqual([
       "They start on the issue date, and can change it in the portal.",
-      "The morning the subscription run issues the invoice.",
+      "The day the subscription run issues the invoice.",
       "Gives the customer until then to change their mind.",
     ]);
     expect(when.get<HTMLInputElement>("input[value=customer]").element.checked).toBe(true);
@@ -882,7 +882,7 @@ describe("Settings › Autopay & retries", () => {
     // Turned off, it says so before it is saved; turned on again, there is nothing to say.
     await row(w, "Bank accounts").get("input").setValue(false);
     expect(said().text()).toBe(
-      "3 customers' autopay charges a bank account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then. They are emailed the next morning.",
+      "3 customers' autopay charges a bank account now. Once you save, it waits for them to choose another method, and they pay their invoices by hand until then. They are emailed at autopay's next daily run.",
     );
     expect(said().classes()).toContain("text-warning-emphasis");
     expect(said().find("i.bi-exclamation-triangle-fill").exists()).toBe(true);

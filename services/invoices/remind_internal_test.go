@@ -69,7 +69,11 @@ func TestRemindersOn(t *testing.T) {
 // remindingInNewYork is a business in New York that reminds three days
 // before an invoice is due, when remind says, but not while autopay is
 // collecting an invoice or a bank payment towards it is clearing.
-type remindingInNewYork struct{ remind bool }
+type remindingInNewYork struct {
+	remind bool
+	// at is the time the reminders go, "" for the one they do by default.
+	at string
+}
 
 func (r remindingInNewYork) Current() settings.Values {
 	return settings.Values{
@@ -77,6 +81,7 @@ func (r remindingInNewYork) Current() settings.Values {
 		LateFees: settings.LateFees{
 			RemindBefore: r.remind, RemindBeforeDays: 3, SkipAutopay: true, SkipClearing: true,
 		},
+		Server: settings.Server{RemindersAt: r.at},
 	}
 }
 
@@ -89,8 +94,8 @@ type seenRuns struct {
 }
 
 func (r *seenRuns) Done(_ context.Context, name string) { r.seen = append(r.seen, "done "+name) }
-func (r *seenRuns) Counted(_ context.Context, name string, n int) {
-	r.seen = append(r.seen, fmt.Sprintf("counted %s: %d", name, n))
+func (r *seenRuns) Went(_ context.Context, name, day string, n int) {
+	r.seen = append(r.seen, fmt.Sprintf("went %s %s: %d", name, day, n))
 }
 func (r *seenRuns) Failed(_ context.Context, name string, problem error) {
 	r.seen = append(r.seen, "failed "+name+": "+problem.Error())
@@ -108,9 +113,10 @@ func at(day, clock string) time.Time {
 	return t
 }
 
-// A look sends the day's reminders from 7:00 where the business is, unless
-// it knows they went today: this instance sent them, or the last run, on
-// whichever instance, did since 7:00 and met no trouble. A run that met
+// A look sends the day's reminders from their time where the business is,
+// 7:00 until Settings › Server sets another, unless it knows they went today:
+// this instance sent them, or the last run says that the day's are done, on
+// whichever instance, and met no trouble since. A run that met
 // trouble is tried again, and one that cannot learn how the last went is
 // trouble too. What it says is the day the reminders are known to have
 // gone. A look cut short as the server stops records nothing.
@@ -125,32 +131,37 @@ func TestLookingForReminders(t *testing.T) {
 		fault  bool
 		want   string
 		seen   []string
+		at     string
 	}{
-		{"before seven", at("2026-12-09", "06:59"), "", &seenRuns{}, false, false, "", nil},
-		{"known to have gone", at("2026-12-09", "08:00"), "2026-12-09", &seenRuns{}, false, false, "2026-12-09", nil},
+		{"before seven", at("2026-12-09", "06:59"), "", &seenRuns{}, false, false, "", nil, ""},
+		{"known to have gone", at("2026-12-09", "08:00"), "2026-12-09", &seenRuns{}, false, false, "2026-12-09", nil, ""},
 		{"gone on another instance", at("2026-12-09", "08:00"), "",
-			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-09", "07:00")}}, false, false,
-			"2026-12-09", nil},
+			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-09", "07:00"),
+				DoneThrough: "2026-12-09"}}, false, false, "2026-12-09", nil, ""},
 		{"never run", at("2026-12-09", "08:00"), "", &seenRuns{}, false, false, "2026-12-09",
-			[]string{"counted reminders: 0"}},
+			[]string{"went reminders 2026-12-09: 0"}, ""},
 		{"gone yesterday", at("2026-12-09", "07:00"), "2026-12-08",
-			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-08", "07:00")}}, false, false,
-			"2026-12-09", []string{"counted reminders: 0"}},
-		{"run today before seven", at("2026-12-09", "08:00"), "",
-			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-09", "06:59")}}, false, false,
-			"2026-12-09", []string{"counted reminders: 0"}},
+			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-08", "07:00"),
+				DoneThrough: "2026-12-08"}}, false, false, "2026-12-09", []string{"went reminders 2026-12-09: 0"}, ""},
+		{"at midnight, as Settings has it", at("2026-12-09", "00:00"), "2026-12-08", &seenRuns{}, false, false,
+			"2026-12-09", []string{"went reminders 2026-12-09: 0"}, "00:00"},
+		{"before the time Settings has", at("2026-12-09", "18:29"), "", &seenRuns{}, false, false, "", nil, "18:30"},
+		{"gone before their time was moved to later", at("2026-12-09", "18:30"), "",
+			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-09", "07:00"),
+				DoneThrough: "2026-12-09"}}, false, false, "2026-12-09", nil, "18:30"},
 		{"in trouble since seven", at("2026-12-09", "08:00"), "",
-			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-09", "07:59"), FailingSince: &failing}},
-			false, false, "2026-12-09", []string{"counted reminders: 0"}},
+			&seenRuns{last: models.JobRun{Name: jobs.Reminders, LastRunAt: at("2026-12-09", "07:59"),
+				DoneThrough: "2026-12-08", FailingSince: &failing}},
+			false, false, "2026-12-09", []string{"went reminders 2026-12-09: 0"}, ""},
 		{"the last run unread", at("2026-12-09", "08:00"), "", &seenRuns{err: errors.New("the database is down")},
-			false, false, "", []string{"failed reminders: the database is down"}},
+			false, false, "", []string{"failed reminders: the database is down"}, ""},
 		{"trouble sending", at("2026-12-09", "08:00"), "", &seenRuns{}, true, true, "",
-			[]string{"failed reminders: find the invoices to remind: testsupport: injected failure"}},
+			[]string{"failed reminders: find the invoices to remind: testsupport: injected failure"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, gdb := bare(t)
-			svc.settings, svc.runs = remindingInNewYork{remind: tt.remind}, tt.runs
+			svc.settings, svc.runs = remindingInNewYork{remind: tt.remind, at: tt.at}, tt.runs
 			svc.now = func() time.Time { return tt.clock.UTC() }
 			if tt.fault {
 				testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})

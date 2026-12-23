@@ -74,9 +74,21 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
   const server = [
     setting("log_level", "info", { choices: ["debug", "info", "warn", "error"] }),
     setting("debug_for", "1h", { choices: ["1h", "24h", "until_changed"] }),
+    ...Object.entries({
+      subscriptions_at: "06:00",
+      milestones_at: "06:00",
+      autopay_at: "07:00",
+      reminders_at: "07:00",
+      domain_check_at: "06:00",
+      card_expiry_at: "09:00",
+    }).map(([name, at]) => setting(name, at, { choices: ["00:00", "06:00", "07:00", "09:00", "18:30"] })),
   ].map((s) => ({ ...s, ...change[s.name] }));
+  const general = [{ ...setting("time_zone", "America/New_York"), ...change.time_zone }];
   return {
-    sections: [{ name: "server", settings: server }],
+    sections: [
+      { name: "general", settings: general },
+      { name: "server", settings: server },
+    ],
     health: { mail: "ok", server: "ok" },
     debug_ends_at: debugEndsAt,
     in_use: { currencies: {}, languages: {}, terms: {} },
@@ -107,6 +119,15 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
       card_expiry: 86_400,
       domain_check: 86_400,
     }[name] ?? 3600,
+  runs_at:
+    {
+      subscriptions: "06:00",
+      milestones: "06:00",
+      autopay: "07:00",
+      reminders: "07:00",
+      domain_check: "06:00",
+      card_expiry: "09:00",
+    }[name] ?? null,
   state: "ok",
   last_run_at:
     {
@@ -869,6 +890,92 @@ describe("Settings › Server", () => {
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
   });
 
+  it("sets when the workers that run once a day do, by the business's clock, and says so above once saved", async () => {
+    const w = await open();
+    const times = section(w, "When the daily workers run");
+    expect(times.get(".bc-sec-head p").text()).toBe(
+      "Each runs once a day at the time set here, in the business's time zone (Eastern). Set to a time already past, it runs within a minute, unless it has run today.",
+    );
+    expect(times.findAll(".bc-set").map((r) => [r.get("h3").text(), r.get("select").element.value])).toEqual([
+      ["Subscriptions", "06:00"],
+      ["Milestones", "06:00"],
+      ["Autopay", "07:00"],
+      ["Reminders and late fees", "07:00"],
+      ["Domain check", "06:00"],
+      ["Card expiry", "09:00"],
+    ]);
+    const subscriptions = () => row(w, "Subscriptions");
+    expect(subscriptions().get("p").text()).toBe(
+      "12:00 AM is the start of the day, so each invoice goes out as its day begins.",
+    );
+    expect(row(w, "Autopay").get("p").text()).toBe(
+      "Invoices made after this time, to be charged the same day, are charged within a minute.",
+    );
+    expect(row(w, "Milestones").find("p").exists()).toBe(false);
+    expect(
+      subscriptions()
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["12:00 AM", "6:00 AM", "7:00 AM", "9:00 AM", "6:30 PM"]);
+    expect(source(w, "Subscriptions")).toBe("Default: 6:00 AM");
+
+    await subscriptions().get("select").setValue("00:00");
+    await row(w, "Card expiry").get("select").setValue("18:30");
+    await row(w, "Log level").get("select").setValue("warn");
+    expect(source(w, "Subscriptions")).toBe("Not saved yet · was 6:00 AM");
+    expect(bar(w)).toBe("3 unsaved changes");
+    await row(w, "Log level").get("select").setValue("info");
+    await row(w, "Card expiry").get("select").setValue("09:00");
+    expect(bar(w)).toBe("1 unsaved change");
+
+    const stamp = { at: at(7, 17, 0), by: "Sam Ortiz" };
+    answer("PATCH /api/v1/admin/settings/server", () =>
+      json({
+        changed: ["subscriptions_at"],
+        cleared: [],
+        settings: view({ subscriptions_at: { value: "00:00", default: "06:00", changed: stamp } }),
+      }),
+    );
+    answer("GET /api/v1/admin/server", () =>
+      json(report({ workers: [worker("subscriptions", { runs_at: "00:00" })] })),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(JSON.parse(String(calls("PATCH /api/v1/admin/settings/server")[0]![1]!.body))).toEqual({
+      subscriptions_at: "00:00",
+    });
+    expect(source(w, "Subscriptions")).toBe("Changed by Sam Ortiz, Dec 7 · default 6:00 AM Reset");
+    expect(items(w, "Workers")[0]).toContain("Daily at 12:00 AM.");
+
+    await subscriptions().get(".src button").trigger("click");
+    expect(subscriptions().get("select").element.value).toBe("06:00");
+    expect(source(w, "Subscriptions")).toBe("Not saved yet · was 12:00 AM");
+  });
+
+  it("says a worker's time in the zone somebody sees times in too, and what the server refused of it", async () => {
+    const w = await open({ ...admin, time_zone: "America/Chicago" }, report(), view({ time_zone: { value: "UTC" } }));
+    setBusinessZone("UTC");
+    await flushPromises();
+    expect(section(w, "When the daily workers run").get(".bc-sec-head p").text()).toContain(
+      "in the business's time zone (UTC).",
+    );
+    const under = () => row(w, "Subscriptions").get(".form-text").text();
+    expect(under()).toBe("12:00 AM in the time zone you see times in.");
+    await row(w, "Subscriptions").get("select").setValue("00:00");
+    expect(under()).toBe("6:00 PM in the time zone you see times in.");
+
+    const why = "The time subscriptions run must be on the hour or half past it, such as 06:00 or 18:30.";
+    answer("PATCH /api/v1/admin/settings/server", () =>
+      json({ error: why, code: "validation_failed", details: { setting: "subscriptions_at" } }, 422),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(row(w, "Subscriptions").get(".invalid-feedback").text()).toBe(why);
+    expect(row(w, "Subscriptions").get("select").classes()).toContain("is-invalid");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    expect(calls("GET /api/v1/admin/server")).toHaveLength(1);
+  });
+
   it("leaves a level being changed alone when it looks again by itself", async () => {
     const w = await open();
     await row(w, "Log level").get("select").setValue("warn");
@@ -1078,6 +1185,9 @@ describe("Settings › Server", () => {
     wrapper = mount(ServerView, { global: { plugins: [router] } });
     await flushPromises();
     expect(wrapper.get(".alert-danger").text()).toBe("Something went wrong.");
-    expect(wrapper.findAll("section.card").map((s) => s.get("h2").text())).toEqual(["Logging"]);
+    expect(wrapper.findAll("section.card").map((s) => s.get("h2").text())).toEqual([
+      "When the daily workers run",
+      "Logging",
+    ]);
   });
 });

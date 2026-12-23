@@ -327,7 +327,7 @@ func TestTheRuleAddsTheNextFee(t *testing.T) {
 	at := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	bills := invoices.New(l.db, l.rules, nil, invoices.Sending{}, invoices.Options{Now: func() time.Time { return at }},
 		testsupport.Logger())
-	if m, err := bills.MorningPass(context.Background()); err != nil || m != (invoices.Morning{Fees: 1}) {
+	if m, err := bills.DailyPass(context.Background()); err != nil || m != (invoices.Daily{Fees: 1}) {
 		t.Fatalf("the pass did %+v (%v)", m, err)
 	}
 	fees := feesOf(t, l.db, "INV-2026-0010")

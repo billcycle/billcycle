@@ -3639,7 +3639,7 @@
     "website": "Website",
     "time": "Zeit und Datum",
     "timeZone": "Zeitzone",
-    "timeZoneHelp": "Fälligkeiten, der morgendliche Abrechnungslauf der Abonnements und Erinnerungen richten sich danach. Alle Zeiten in BillCycle werden darin angezeigt.",
+    "timeZoneHelp": "Fälligkeiten, der tägliche Abrechnungslauf der Abonnements und Erinnerungen richten sich danach. Alle Zeiten in BillCycle werden darin angezeigt.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "Andere Zeitzonen",
     "dates": "Datumsangaben",
@@ -4334,7 +4334,7 @@
       "bank_account": "Derzeit belastet die automatische Zahlung bei keinem Kunden ein Bankkonto. | Derzeit belastet die automatische Zahlung bei {n} Kunden ein Bankkonto. | Derzeit belastet die automatische Zahlung bei {n} Kunden ein Bankkonto.",
       "paypal": "Derzeit belastet die automatische Zahlung bei keinem Kunden ein PayPal-Konto. | Derzeit belastet die automatische Zahlung bei {n} Kunden ein PayPal-Konto. | Derzeit belastet die automatische Zahlung bei {n} Kunden ein PayPal-Konto."
     },
-    "nowStops": "Sobald Sie speichern, wartet die automatische Zahlung, bis diese Kunden eine andere Zahlungsmethode wählen; bis dahin bezahlen sie ihre Rechnungen selbst. Die Kunden erhalten am nächsten Morgen eine E-Mail.",
+    "nowStops": "Sobald Sie speichern, wartet die automatische Zahlung, bis diese Kunden eine andere Zahlungsmethode wählen; bis dahin bezahlen sie ihre Rechnungen selbst. Die Kunden erhalten beim nächsten täglichen Lauf der automatischen Zahlung eine E-Mail.",
     "paypal": "PayPal-Konten",
     "paypalHelp": "Ein gespeichertes PayPal-Konto wird über PayPal sofort belastet, wie eine Karte, zzgl. der PayPal-Gebühr von {fee}. Entfernt der Kunde {business} in seinen PayPal-Einstellungen, pausiert die automatische Zahlung, und er erhält eine E-Mail.",
     "paypalHelpNoFee": "Ein gespeichertes PayPal-Konto wird über PayPal sofort belastet, wie eine Karte. Entfernt der Kunde {business} in seinen PayPal-Einstellungen, pausiert die automatische Zahlung, und er erhält eine E-Mail.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "Zu Beginn gilt das Ausstellungsdatum; die Kunden können es im Portal ändern.",
-      "issued": "Am Morgen, an dem der Abrechnungslauf die Rechnung ausstellt.",
+      "issued": "Am Tag, an dem der Abrechnungslauf die Rechnung ausstellt.",
       "due": "Der Kunde kann es sich bis dahin anders überlegen."
     },
     "chargeNow": "Derzeit: {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "Automatische Zahlung pausiert",
-        "when": "Am Morgen, nachdem die Einstellungen die automatische Belastung des Bankkontos oder PayPal-Kontos eines Kunden beendet haben",
+        "when": "Beim nächsten Lauf der automatischen Zahlung, nachdem die Einstellungen die automatische Belastung des Bankkontos oder PayPal-Kontos eines Kunden beendet haben",
         "next": "der nächsten Pausierung der automatischen Zahlung"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "DKIM-Selektor",
       "log_level": "Protokollstufe",
       "debug_for": "Dauer der Debug-Protokollierung",
+      "subscriptions_at": "Uhrzeit des Abonnementlaufs",
+      "milestones_at": "Uhrzeit der Meilenstein-Entwürfe",
+      "autopay_at": "Uhrzeit der automatischen Zahlung",
+      "reminders_at": "Uhrzeit der Erinnerungen",
+      "domain_check_at": "Uhrzeit der Domain-Prüfung",
+      "card_expiry_at": "Uhrzeit der Hinweise auf ablaufende Karten",
       "directory": "Verzeichnisanmeldung",
       "directory_servers": "Server des Verzeichnisses",
       "directory_ca": "Zertifikat des Verzeichnisses",
@@ -6755,6 +6761,13 @@
     "sent": "Gesendet: {subject}",
     "nothingSentShort": "Noch nichts gesendet",
     "done": "Fertig",
+    "times": {
+      "title": "Wann die täglichen Aufgaben laufen",
+      "about": "Jede läuft einmal am Tag zur hier festgelegten Uhrzeit, in der Zeitzone des Unternehmens ({zone}). Liegt die Uhrzeit heute schon zurück, läuft sie innerhalb einer Minute, sofern sie heute noch nicht gelaufen ist.",
+      "subscriptionsHelp": "Um {time} beginnt der Tag: Jede Rechnung geht dann gleich zu Beginn ihres Tages raus.",
+      "autopayHelp": "Rechnungen, die nach dieser Uhrzeit erstellt werden und am selben Tag eingezogen werden sollen, werden innerhalb einer Minute eingezogen.",
+      "inYours": "{time} in der Zeitzone, in der Ihnen Zeiten angezeigt werden."
+    },
     "logging": "Protokollierung",
     "level": "Protokollstufe",
     "levelHelp": "Wie viel der Server in sein Protokoll schreibt. Eine Änderung gilt sofort.",

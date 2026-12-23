@@ -244,6 +244,36 @@ test("an Admin sees how the server stands, with the level the environment sets l
   await expect(row(page, "Listen address").getByRole("textbox")).toHaveValue(`127.0.0.1:${PORT}`);
 });
 
+// When each daily worker runs is one per install, and a time gone by has the worker run within the minute, so this test
+// has a server to itself (ownServer).
+test("an Admin sets when the daily workers run, and each says so", async ({ page }) => {
+  ownServer = await startWithAdmin(OWN_SERVERS + test.info().parallelIndex);
+  await page.goto(`${ownServer.address}/admin/settings/server`);
+  await signIn(page, ADMIN.username, ADMIN.password);
+  const worker = (name: string) =>
+    page.locator(".list-group-item").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(worker("Subscriptions")).toContainText("Daily at 6:00 AM.");
+  const subscriptions = row(page, "Subscriptions");
+  await expect(subscriptions.locator(".src")).toHaveText("Default: 6:00 AM");
+
+  await subscriptions.getByRole("combobox").selectOption("12:00 AM");
+  await row(page, "Card expiry").getByRole("combobox").selectOption("6:30 PM");
+  await expect(page.locator(".bc-savebar")).toContainText("2 unsaved changes");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await expect(subscriptions.locator(".src")).toContainText("default 6:00 AM");
+  await expect(worker("Subscriptions")).toContainText("Daily at 12:00 AM.");
+  await expect(worker("Card expiry")).toContainText("Daily at 6:30 PM.");
+
+  await page.reload();
+  await expect(subscriptions.getByRole("combobox")).toHaveValue("00:00");
+  await expect(row(page, "Autopay").getByRole("combobox")).toHaveValue("07:00");
+  await page.goto(`${ownServer.address}/admin/activity`);
+  await expect(
+    page.getByText(/changed the time subscriptions run and time card expiry reminders go out/),
+  ).toBeVisible();
+});
+
 // What each browser changes of how customers pay with PayPal: the fee, whose words follow it, or whether PayPal is
 // offered and accounts saved. Every test paying on the shared server is offered PayPal, at its fee, so this test has a
 // server to itself (ownServer), with its first Admin, on a port no other test running at once has, which starts from

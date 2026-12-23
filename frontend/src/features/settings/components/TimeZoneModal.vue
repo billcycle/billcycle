@@ -4,18 +4,17 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import BaseModal from "@/components/BaseModal.vue";
+import { clockTime } from "@/utils/dates";
 import { namedZone, offsetMinutes } from "@/utils/zones";
 
 // Asked before a new time zone is saved, because everything BillCycle does at a time of day moves with it: how far,
 // and what. How far is today's: a zone that keeps summer time when the other does not is an hour nearer or further for
 // part of the year.
 const open = defineModel<boolean>("open", { required: true });
-const props = defineProps<{ from: string; to: string }>();
+// runs is the time of day the subscription run goes, where the business is ("06:00"), as Settings › Server sets it.
+const props = defineProps<{ from: string; to: string; runs: string }>();
 const emit = defineEmits<{ change: [] }>();
-const { t, locale } = useI18n();
-
-// The subscription run's hour, which is fixed: subscriptions are issued in the morning, before anyone looks.
-const RUN_HOUR = 6;
+const { t } = useI18n();
 
 const zone = computed(() => {
   const name = namedZone(props.to);
@@ -33,16 +32,13 @@ const lead = computed(() => {
   }
   return t(shift.value > 0 ? "general.zone.later" : "general.zone.earlier", { amount });
 });
-const runAt = computed(() =>
-  new Intl.DateTimeFormat(locale.value, { hour: "numeric", minute: "2-digit" }).format(new Date(2000, 0, 1, RUN_HOUR)),
-);
 </script>
 
 <template>
   <BaseModal v-model:open="open" :title="t('general.zone.title', { zone })" @submit="emit('change')">
     <p>{{ lead }}</p>
     <ul class="ps-3">
-      <li>{{ t("general.zone.run", { time: runAt, zone }) }}</li>
+      <li>{{ t("general.zone.run", { time: clockTime(runs), zone }) }}</li>
       <li>{{ t("general.zone.due", { zone }) }}</li>
       <li>{{ t("general.zone.reminders", { zone }) }}</li>
       <li>{{ t("general.zone.history", { zone }) }}</li>

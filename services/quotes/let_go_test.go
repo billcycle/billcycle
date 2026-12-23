@@ -70,7 +70,7 @@ func TestWhatGoesByItselfOnceAnAddressIsLetGo(t *testing.T) {
 			}
 			c := w.customer(t, "Northwind Cycles", "Woodstock", "USD")
 			w.joins(t, c, "Owen Marsh", owen, models.MemberOwner)
-			w.bills.MorningWith(w.svc)
+			w.bills.DailyWith(w.svc)
 			draft := func(due string) uint64 {
 				t.Helper()
 				d, err := w.bills.Create(t.Context(), w.as("sam"), invoices.Input{
@@ -104,8 +104,8 @@ func TestWhatGoesByItselfOnceAnAddressIsLetGo(t *testing.T) {
 			if n, err := w.bills.SendDue(t.Context()); err != nil || n != 1 {
 				t.Fatalf("SendDue = %d, %v", n, err)
 			}
-			if m, err := w.bills.MorningPass(t.Context()); err != nil || m != (invoices.Morning{Fees: 1, Reminded: 1, Quotes: 1}) {
-				t.Fatalf("MorningPass = %+v, %v", m, err)
+			if m, err := w.bills.DailyPass(t.Context()); err != nil || m != (invoices.Daily{Fees: 1, Reminded: 1, Quotes: 1}) {
+				t.Fatalf("DailyPass = %+v, %v", m, err)
 			}
 			went := map[string][]string{}
 			for _, m := range w.outbox(t)[before:] {

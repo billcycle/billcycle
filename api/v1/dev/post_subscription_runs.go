@@ -22,7 +22,7 @@ import (
 // postSubscriptionRuns makes now every subscription run due today or before,
 // whatever the hour (subscriptions.Service.RunDue), sending the invoices of
 // those that send themselves, and says how many it made and sent: the
-// morning's run, made when it is asked for rather than at six.
+// day's run, made when it is asked for rather than at its time.
 func (h *Handler) postSubscriptionRuns(c *gin.Context) {
 	pass, err := h.subscriptions.RunDue(c.Request.Context(), h.subscriptions.Today())
 	if err != nil {

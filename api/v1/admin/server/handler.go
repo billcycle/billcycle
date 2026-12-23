@@ -148,8 +148,11 @@ type directoryStepResponse struct {
 // admin has words for: reminders, mail, payment_events, sending or cleanup.
 type workerResponse struct {
 	Name string `json:"name"`
-	// EverySeconds is how often it runs.
+	// EverySeconds is how often it runs, and RunsAt the time of day one that
+	// runs once a day does, where the business is ("06:00"); null for the
+	// others.
 	EverySeconds int64      `json:"every_seconds"`
+	RunsAt       *string    `json:"runs_at"`
 	State        string     `json:"state"`
 	LastRunAt    *time.Time `json:"last_run_at"`
 	FailingSince *time.Time `json:"failing_since"`
@@ -197,7 +200,7 @@ func toResponse(r status.Report) serverResponse {
 	workers := make([]workerResponse, 0, len(r.Workers))
 	for _, w := range r.Workers {
 		workers = append(workers, workerResponse{
-			Name: w.Name, EverySeconds: int64(w.Every / time.Second), State: w.State,
+			Name: w.Name, EverySeconds: int64(w.Every / time.Second), RunsAt: nullable(w.At), State: w.State,
 			LastRunAt: w.LastRunAt, FailingSince: w.FailingSince, Problem: w.Problem, Late: w.Late, Count: w.Count,
 			NextOn: nullable(w.Next),
 		})

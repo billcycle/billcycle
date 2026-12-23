@@ -600,8 +600,8 @@ func TestSendDueGoesOnPastTrouble(t *testing.T) {
 type fakeRuns struct{ got chan string }
 
 func (f fakeRuns) Done(_ context.Context, name string) { f.got <- "done " + name }
-func (f fakeRuns) Counted(_ context.Context, name string, n int) {
-	f.got <- fmt.Sprintf("counted %s: %d", name, n)
+func (f fakeRuns) Went(_ context.Context, name, day string, n int) {
+	f.got <- fmt.Sprintf("went %s %s: %d", name, day, n)
 }
 func (f fakeRuns) Failed(_ context.Context, name string, problem error) {
 	f.got <- "failed " + name + ": " + problem.Error()

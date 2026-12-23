@@ -76,6 +76,7 @@ var usedKinds = map[provider.EventKind]bool{
 type Runs interface {
 	Done(ctx context.Context, name string)
 	Counted(ctx context.Context, name string, n int)
+	Went(ctx context.Context, name, day string, n int)
 	Failed(ctx context.Context, name string, problem error)
 	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }

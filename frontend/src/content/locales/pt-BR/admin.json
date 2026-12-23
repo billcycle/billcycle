@@ -3639,7 +3639,7 @@
     "website": "Site",
     "time": "Hora e datas",
     "timeZone": "Fuso horário",
-    "timeZoneHelp": "Vencimentos, o ciclo matinal das assinaturas e os lembretes seguem este fuso. Todos os horários no BillCycle são mostrados nele.",
+    "timeZoneHelp": "Vencimentos, o ciclo diário das assinaturas e os lembretes seguem este fuso. Todos os horários no BillCycle são mostrados nele.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "Outros fusos horários",
     "dates": "Datas",
@@ -4334,7 +4334,7 @@
       "bank_account": "Hoje, o pagamento automático de nenhum cliente cobra uma conta bancária. | Hoje, o pagamento automático de {n} cliente cobra uma conta bancária. | Hoje, o pagamento automático de {n} clientes cobra uma conta bancária.",
       "paypal": "Hoje, o pagamento automático de nenhum cliente cobra uma conta PayPal. | Hoje, o pagamento automático de {n} cliente cobra uma conta PayPal. | Hoje, o pagamento automático de {n} clientes cobra uma conta PayPal."
     },
-    "nowStops": "Depois que você salvar, ele aguarda os clientes escolherem outra forma de pagamento, e até lá eles pagam as faturas manualmente. Eles são avisados por e-mail na manhã seguinte.",
+    "nowStops": "Depois que você salvar, ele aguarda os clientes escolherem outra forma de pagamento, e até lá eles pagam as faturas manualmente. Eles são avisados por e-mail na próxima execução diária do pagamento automático.",
     "paypal": "Contas PayPal",
     "paypalHelp": "Uma conta PayPal salva é cobrada pelo PayPal na hora, como um cartão, com a taxa do PayPal de {fee}. Se o cliente remover {business} nas configurações do PayPal, o pagamento automático é pausado e ele é avisado por e-mail.",
     "paypalHelpNoFee": "Uma conta PayPal salva é cobrada pelo PayPal na hora, como um cartão. Se o cliente remover {business} nas configurações do PayPal, o pagamento automático é pausado e ele é avisado por e-mail.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "Eles começam na data de emissão e podem alterar no portal.",
-      "issued": "Na manhã em que o ciclo de cobrança emite a fatura.",
+      "issued": "No dia em que o ciclo de cobrança emite a fatura.",
       "due": "Dá ao cliente até lá para mudar de ideia."
     },
     "chargeNow": "Hoje: {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "Pagamento automático pausado",
-        "when": "Na manhã seguinte a uma mudança em Configurações que impede o pagamento automático de cobrar a conta bancária ou a conta PayPal do cliente",
+        "when": "Na próxima execução do pagamento automático, depois de uma mudança em Configurações que o impede de cobrar a conta bancária ou a conta PayPal do cliente",
         "next": "a próxima pausa no pagamento automático"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "seletor DKIM",
       "log_level": "nível de log",
       "debug_for": "duração do log de depuração",
+      "subscriptions_at": "horário do ciclo das assinaturas",
+      "milestones_at": "horário dos rascunhos de marcos",
+      "autopay_at": "horário do pagamento automático",
+      "reminders_at": "horário dos lembretes",
+      "domain_check_at": "horário da verificação do domínio",
+      "card_expiry_at": "horário dos avisos de validade dos cartões",
       "directory": "acesso pelo diretório",
       "directory_servers": "servidores do diretório",
       "directory_ca": "certificado do diretório",
@@ -6755,6 +6761,13 @@
     "sent": "Enviado: {subject}",
     "nothingSentShort": "Nada enviado ainda",
     "done": "Concluído",
+    "times": {
+      "title": "Quando as tarefas diárias rodam",
+      "about": "Cada uma roda uma vez por dia no horário definido aqui, no fuso horário da empresa ({zone}). Se o horário já passou, ela roda em até um minuto, a menos que já tenha rodado hoje.",
+      "subscriptionsHelp": "O dia começa às {time}, então cada fatura sai assim que o dia dela começa.",
+      "autopayHelp": "Faturas criadas depois deste horário, a cobrar no mesmo dia, são cobradas em até um minuto.",
+      "inYours": "{time} no fuso horário em que você vê os horários."
+    },
     "logging": "Logs",
     "level": "Nível de log",
     "levelHelp": "Quanto o servidor grava no log. Uma alteração vale na hora.",

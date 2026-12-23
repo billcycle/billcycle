@@ -23,12 +23,14 @@ import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { serverHost } from "@/features/settings/composables/useDirectoryWords";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay, dayAndTime, daysAgo, shortDay, timeOfDay, wallHour } from "@/utils/dates";
+import { calendarDay, clockTime, dayAndTime, daysAgo, shortDay, timeOfDay, wallHour } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 import { sentences } from "@/utils/lists";
+import { namedZone } from "@/utils/zones";
 
-// Settings › Server: whether BillCycle is well, the jobs that run on their own, the log level, and what the server's
-// environment set. Whoever may see settings reads it; only an Admin changes the log level (settings.server).
+// Settings › Server: whether BillCycle is well, the jobs that run on their own, when those that run once a day do, the
+// log level, and what the server's environment set. Whoever may see settings reads it; only an Admin changes the times
+// and the log level (settings.server).
 //
 // The report asks each part again: when the page opens, at Check now, and every minute while it is open, when the
 // settings are read again too unless a change is being made. The report keeps the side nav's dots as current as
@@ -38,9 +40,9 @@ import { sentences } from "@/utils/lists";
 // (ADMIN_ADDR). The directory has a row while it is on. Each payment provider's row, Stripe's and PayPal's, or the
 // development stand-ins', says how its events stand, and the trouble the hourly catch-up on them is in, which has no
 // row of its own. Two workers have rows the drawing has not: the milestones' run, which drafts the invoices of the
-// day's dated milestones, beside the subscriptions' runs, which run at the same hour; and the domain check, which
-// checks each morning that the domain email is from lets the mail server send for it, beside mail, leading to Sending
-// mail when something there needs a look.
+// day's dated milestones, beside the subscriptions' runs; and the domain check, which checks each day that the domain
+// email is from lets the mail server send for it, beside mail, leading to Sending mail when something there needs a
+// look. Nor has the drawing the section that sets when the daily workers run, which is drawn as Logging is.
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
 const JOBS = [
@@ -56,15 +58,6 @@ const JOBS = [
   "sending",
   "cleanup",
 ];
-// When each of the workers that run once a day does, where the business is.
-const DAILY: Record<string, string> = {
-  subscriptions: "06:00",
-  milestones: "06:00",
-  autopay: "07:00",
-  reminders: "07:00",
-  domain_check: "06:00",
-  card_expiry: "09:00",
-};
 const PROVIDERS = ["stripe", "paypal", "dev", "dev_paypal"];
 const LEVELS = ["debug", "info", "warn", "error"];
 const FORS = ["1h", "24h", "until_changed"];
@@ -271,11 +264,10 @@ interface Job {
 }
 function job(w: ServerWorker, r: ServerReport): Job {
   const known = JOBS.includes(w.name);
-  const daily = DAILY[w.name];
   const out: Job = {
     name: w.name,
     title: known ? t(`server.jobs.${w.name}.name`) : w.name,
-    what: known ? t(`server.jobs.${w.name}.what`, { at: daily ? wallHour(daily) : "" }) : "",
+    what: known ? t(`server.jobs.${w.name}.what`, { at: w.runs_at ? wallHour(w.runs_at) : "" }) : "",
     state: w.state,
     lastRun: w.last_run_at ? dayAndTime(w.last_run_at) : "",
     result: "",
@@ -340,8 +332,45 @@ const jobs = computed<Job[]>(() => {
   return r ? r.workers.map((w) => job(w, r)) : [];
 });
 
-// ---- Logging
 const canChange = computed(() => session.can("settings.server"));
+
+// ---- When the daily workers run
+// Each worker that runs once a day has a setting that says when, by the business's clock, called what its row above is.
+// A time is chosen by that clock whatever zone times are shown in, as the day it is the time of is the business's too;
+// under it is what it is in the zone shown, when that is another. What a time does that its name does not say is said
+// under the name: midnight is the start of a day, and autopay leaves nothing until the next.
+const TIMES = ["subscriptions_at", "milestones_at", "autopay_at", "reminders_at", "domain_check_at", "card_expiry_at"];
+const TIME_HELPS: Record<string, () => string> = {
+  subscriptions_at: () => t("server.times.subscriptionsHelp", { time: clockTime("00:00") }),
+  autopay_at: () => t("server.times.autopayHelp"),
+};
+const zoneName = computed(() => {
+  const zone = String(form.other("general", "time_zone")?.value ?? "UTC");
+  const name = namedZone(zone);
+  return name ? t(`zones.${name}`) : zone;
+});
+const timeRows = computed(() =>
+  TIMES.flatMap((name) => {
+    const setting = settings.value[name];
+    if (!setting) {
+      return [];
+    }
+    const chosen = String(values[name]);
+    return {
+      name,
+      title: t(`server.jobs.${name.replace(/_at$/, "")}.name`),
+      help: TIME_HELPS[name]?.() ?? "",
+      setting,
+      dirty: form.isDirty(name),
+      was: clockTime(String(setting.value)),
+      byDefault: clockTime(String(setting.default)),
+      error: refused.setting === name ? refused.message : "",
+      inZoneShown: wallHour(chosen) === clockTime(chosen) ? "" : wallHour(chosen),
+    };
+  }),
+);
+
+// ---- Logging
 const levelChoices = computed(() => settings.value.log_level?.choices ?? []);
 const forChoices = computed(() => settings.value.debug_for?.choices ?? []);
 const debugging = computed(() => values.log_level === "debug");
@@ -381,14 +410,23 @@ const ends = computed(() => {
     ? t("server.endsToday", { time: timeOfDay(at) })
     : t("server.endsLater", { day: shortDay(at), time: timeOfDay(at) });
 });
-const unplaced = computed(() => (refused.message && !LOGGING.includes(refused.setting) ? refused.message : ""));
+const unplaced = computed(() =>
+  refused.message && ![...TIMES, ...LOGGING].includes(refused.setting) ? refused.message : "",
+);
 
+// changed is how many rows the form's Save would save, each time a row of its own.
+const changed = computed(() => TIMES.filter((n) => form.isDirty(n)).length + (loggingRow.value.dirty ? 1 : 0));
 async function submit(): Promise<void> {
-  if (!canChange.value || form.busy.value || !loggingRow.value.dirty) {
+  if (!canChange.value || form.busy.value || changed.value === 0) {
     return;
   }
+  const retimed = TIMES.some((n) => form.isDirty(n));
   if (await form.save()) {
     toasts.success(t("settings.save.saved"));
+    if (retimed) {
+      // The workers above say when each runs.
+      void report.load();
+    }
   }
 }
 
@@ -560,6 +598,28 @@ const moreEnvRows = computed<EnvRow[]>(() => {
     <div v-if="form.loadError.value" class="alert alert-danger" role="alert">{{ form.loadError.value }}</div>
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
+        <SettingsSection :title="t('server.times.title')" :sub="t('server.times.about', { zone: zoneName })">
+          <SettingRow
+            v-for="{ name, inZoneShown, ...row } in timeRows"
+            :key="name"
+            v-slot="c"
+            v-bind="row"
+            @reset="form.reset(name)"
+          >
+            <div class="bc-level">
+              <select
+                v-model="values[name]"
+                class="form-select"
+                :class="{ 'is-invalid': c.invalid }"
+                :aria-labelledby="c.labelledby"
+                :aria-describedby="c.describedby"
+              >
+                <option v-for="at in row.setting.choices ?? []" :key="at" :value="at">{{ clockTime(at) }}</option>
+              </select>
+            </div>
+            <div v-if="inZoneShown" class="form-text">{{ t("server.times.inYours", { time: inZoneShown }) }}</div>
+          </SettingRow>
+        </SettingsSection>
         <SettingsSection :title="t('server.logging')">
           <SettingRow
             v-slot="c"
@@ -597,12 +657,7 @@ const moreEnvRows = computed<EnvRow[]>(() => {
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>
           </div>
-          <SaveBar
-            :count="loggingRow.dirty ? 1 : 0"
-            :busy="form.busy.value"
-            :read-only="!canChange"
-            @discard="form.discard"
-          />
+          <SaveBar :count="changed" :busy="form.busy.value" :read-only="!canChange" @discard="form.discard" />
         </SettingsSection>
       </fieldset>
     </form>

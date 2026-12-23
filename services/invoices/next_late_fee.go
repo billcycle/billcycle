@@ -43,7 +43,7 @@ type NextFee struct {
 // None comes while Settings › Late fees, in v, adds none; while inv or c is
 // left out of them, or c is archived; while autopay or a bank payment
 // clearing is collecting inv, as feeable says; nor once inv owes nothing but
-// fees. A fee whose day has passed is added by the next morning's pass, and
+// fees. A fee whose day has passed is added by the next day's pass, and
 // is said for the day that comes (passDay), as the customer can still pay
 // before then.
 func (s *Service) nextFee(ctx context.Context, v settings.Values, inv *models.Invoice, c *models.Customer,
@@ -61,14 +61,21 @@ func (s *Service) nextFee(ctx context.Context, v settings.Values, inv *models.In
 	if err != nil || f.Amount == 0 {
 		return nil, err
 	}
-	return &NextFee{On: max(day, s.passDay()), Amount: f.Total}, nil
+	return &NextFee{On: max(day, s.passDay(ctx)), Amount: f.Total}, nil
 }
 
-// passDay is the day the morning's pass comes next, where the business is:
-// today until remindHour, and tomorrow from then, the day's pass having come.
-func (s *Service) passDay() string {
+// passDay is the day the day's pass that adds late fees comes next, where the
+// business is: today until the worker's time, and tomorrow from then, or once
+// today's has gone.
+func (s *Service) passDay(ctx context.Context) string {
 	now := s.now().In(s.zone())
-	if now.Hour() >= remindHour {
+	gone := !now.Before(s.remindAt(now))
+	if !gone {
+		// Today's may have gone before its time, when that was moved to
+		// later today since. What cannot be read is taken as not gone.
+		gone, _ = s.reminded(ctx, now.Format(time.DateOnly))
+	}
+	if gone {
 		now = now.AddDate(0, 0, 1)
 	}
 	return now.Format(time.DateOnly)

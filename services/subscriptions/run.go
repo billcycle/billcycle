@@ -33,12 +33,9 @@ import (
 )
 
 const (
-	// RunHour is the hour the day's runs are made, where the business is:
-	// early, so that each invoice is in its customer's inbox before anybody
-	// there looks, and before the reminders and autopay that follow it.
-	RunHour = 6
 	// RunEvery is how often the worker looks for runs to make: a day's go
-	// at the run hour, give or take this, and a run made by hand between.
+	// at the time Settings › Server sets, give or take this, and a run made
+	// by hand between.
 	RunEvery = time.Minute
 	// RunDaily is how often the runs are made, as Settings › Server lists
 	// the worker and says when it is late.
@@ -55,12 +52,12 @@ type Pass struct {
 	Made, Sent int
 }
 
-// Run makes the runs as they fall due, until ctx ends: each day from the run
-// hour, every subscription whose next run is that day or before it, and
-// before the run hour only those before it, a day the server was down. Each
+// Run makes the runs as they fall due, until ctx ends: each day from their
+// time, every subscription whose next run is that day or before it, and
+// before their time only those before it, a day the server was down. Each
 // pass is recorded for Settings › Server when it made invoices, and once a
-// day at the run hour whatever it made, so that the worker's last run says
-// the morning's went.
+// day from their time whatever it made, so that the worker's record says the
+// day's went.
 func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(RunEvery)
 	defer tick.Stop()
@@ -77,10 +74,8 @@ func (s *Service) Run(ctx context.Context) {
 // look makes the runs that are due now, and records the pass.
 func (s *Service) look(ctx context.Context) {
 	now := s.now().In(s.zone())
-	through := now.Format(time.DateOnly)
-	if now.Hour() < RunHour {
-		through = now.AddDate(0, 0, -1).Format(time.DateOnly)
-	}
+	today := now.Format(time.DateOnly)
+	through := s.settings.Current().Server.RunsThrough(jobs.Subscriptions, now)
 	pass, err := s.RunDue(ctx, through)
 	if ctx.Err() != nil {
 		return
@@ -95,21 +90,21 @@ func (s *Service) look(ctx context.Context) {
 	if s.runs == nil {
 		return
 	}
-	if pass.Made > 0 || (now.Hour() >= RunHour && !s.ranSince(ctx, runHour(now))) {
-		s.runs.Counted(ctx, jobs.Subscriptions, pass.Made)
+	if pass.Made > 0 || (through == today && !s.ranOn(ctx, today)) {
+		s.runs.Went(ctx, jobs.Subscriptions, through, pass.Made)
 	}
 }
 
-// runHour is the run hour on now's day, where now is.
-func runHour(now time.Time) time.Time {
-	return time.Date(now.Year(), now.Month(), now.Day(), RunHour, 0, 0, 0, now.Location())
+// runAt is when the runs of day are made, where day is.
+func (s *Service) runAt(day time.Time) time.Time {
+	return s.settings.Current().Server.RunAt(jobs.Subscriptions, day)
 }
 
-// ranSince reports whether the worker's last pass was recorded at since or
-// after, by any server. Not knowing is taken as not.
-func (s *Service) ranSince(ctx context.Context, since time.Time) bool {
+// ranOn reports whether the runs of day are made, by any server, with no
+// trouble since. Not knowing is taken as not.
+func (s *Service) ranOn(ctx context.Context, day string) bool {
 	last, ok, err := s.runs.Last(ctx, jobs.Subscriptions)
-	return err == nil && ok && !last.LastRunAt.Before(since)
+	return err == nil && ok && last.Did(day)
 }
 
 // RunDue makes the run of every subscription due on or before the day
@@ -130,7 +125,7 @@ func (s *Service) RunDue(ctx context.Context, through string) (Pass, error) {
 	// missed, is made with the rest.
 	var troubled []uint64
 	trouble := s.resumeDue(ctx, through)
-	// A cancelled one whose last day is past ends first, as the morning's
+	// A cancelled one whose last day is past ends first, as the day's
 	// runs are made: it has no run of its own to make.
 	if err := s.endCancelled(ctx, through); err != nil && trouble == nil {
 		trouble = err
@@ -185,7 +180,7 @@ func (s *Service) RunDue(ctx context.Context, through string) (Pass, error) {
 	s.ran(ctx, pass, through)
 	if pass.Sent > 0 {
 		// Sent now rather than at the scheduled sends' next look, so that
-		// the morning's invoices go out together; what cannot be sent is
+		// the day's invoices go out together; what cannot be sent is
 		// kept with why, as for any scheduled send.
 		if _, err := s.invoices.SendDue(ctx); err != nil {
 			return pass, errors.Join(trouble, err)

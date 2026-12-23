@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/people"
 )
 
@@ -156,16 +157,13 @@ func (s *Service) TriesComing(ctx context.Context, within time.Duration) ([]Comi
 	now := s.now().In(s.zone())
 	end := now.Add(within)
 	// The day autopay's pass makes the tries through now (lookAutopay).
-	through := now.Format(time.DateOnly)
-	if now.Hour() < AutopayHour {
-		through = now.AddDate(0, 0, -1).Format(time.DateOnly)
-	}
+	through := s.settings.Current().Server.RunsThrough(jobs.Autopay, now)
 	at := func(on string) time.Time {
 		day, err := time.ParseInLocation(time.DateOnly, on, now.Location())
 		if err != nil || on <= through {
 			return now
 		}
-		return autopayHour(day)
+		return s.autopayTime(day)
 	}
 	notice := s.settings.Current().Autopay.EmailFailed
 	out := []ComingTry{}
@@ -198,7 +196,7 @@ func (s *Service) TriesComing(ctx context.Context, within time.Duration) ([]Comi
 	}
 	if s.charging.Coming != nil {
 		last := end.Format(time.DateOnly)
-		if autopayHour(end).After(end) {
+		if s.autopayTime(end).After(end) {
 			last = end.AddDate(0, 0, -1).Format(time.DateOnly)
 		}
 		runs, err := s.charging.Coming.AutopayCharges(ctx, "", last)
@@ -281,11 +279,11 @@ func (s *Service) BeforeComing(ctx context.Context, within time.Duration) ([]Com
 	now := s.now().In(s.zone())
 	end := now.Add(within)
 	first := now
-	if now.Hour() >= AutopayHour && s.autopayRanSince(ctx, autopayHour(now)) {
+	if s.autopayRan(ctx, now.Format(time.DateOnly)) {
 		first = now.AddDate(0, 0, 1)
 	}
 	last := end
-	if autopayHour(end).After(end) {
+	if s.autopayTime(end).After(end) {
 		last = end.AddDate(0, 0, -1)
 	}
 	if last.Format(time.DateOnly) < first.Format(time.DateOnly) {
@@ -345,7 +343,7 @@ func (s *Service) BeforeComing(ctx context.Context, within time.Duration) ([]Com
 		n := len(out)
 		if n == 0 || out[n-1].On != t.on {
 			on, _ := time.ParseInLocation(time.DateOnly, t.on, now.Location())
-			at := autopayHour(on.AddDate(0, 0, -ap.EmailBeforeDays))
+			at := s.autopayTime(on.AddDate(0, 0, -ap.EmailBeforeDays))
 			if at.Before(now) {
 				at = now
 			}

@@ -406,7 +406,7 @@ func registerAdmin(admin *gin.RouterGroup, d Deps) {
 		can(staff.Refund), can(staff.VoidInvoices).Group("", middlewares.RequirePermission(staff.Refund)),
 		admincreditnotes.NewHandler(d.CreditNotes))
 
-	// The development stand-ins' dashboards, and the morning's subscription
+	// The development stand-ins' dashboards, and the day's subscription
 	// runs, milestones' drafts and autopay's charges made when asked, only
 	// where the stand-ins take the payments.
 	if d.DevPay != nil && d.DevPayPal != nil {

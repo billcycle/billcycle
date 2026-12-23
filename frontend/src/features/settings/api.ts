@@ -415,6 +415,8 @@ export interface ServerEvents {
 export interface ServerWorker {
   name: string;
   every_seconds: number;
+  // The time of day one that runs once a day does, where the business is ("06:00"); null for the others.
+  runs_at: string | null;
   state: Health;
   last_run_at: string | null;
   failing_since: string | null;

@@ -507,9 +507,10 @@ func TestWorkingOutCountsWhatItMade(t *testing.T) {
 	}
 }
 
-// The worker makes the day's runs from six where the business is; before
-// six, only those of a day gone by. It records the morning's pass once a
-// day, and any pass that made invoices.
+// The worker makes the day's runs from their time where the business is, six
+// until another is set; before it, only those of a day gone by. It records
+// the day's pass once a day, whatever happens to that time since, and any
+// pass that made invoices.
 func TestTheWorker(t *testing.T) {
 	at := func(hour, minute int) time.Time {
 		ny, err := time.LoadLocation("America/New_York")
@@ -569,6 +570,50 @@ func TestTheWorker(t *testing.T) {
 		}
 		if r, _ := last(t, w); r.LastCount != 1 || !r.LastRunAt.Equal(at(9, 30)) {
 			t.Fatalf("the pass that made one recorded %+v", r)
+		}
+	})
+
+	t.Run("at midnight, as Settings has it", func(t *testing.T) {
+		w := newWorld(t)
+		w.rules.v.Server.SubscriptionsAt = "00:00"
+		one := w.due(t)
+		w.clock = at(0, 0).Add(-time.Minute)
+		w.svc.Look(t.Context())
+		if n := len(w.invoicesOf(t, one.Subscription.ID)); n != 0 {
+			t.Fatalf("the run was made the day before its own: %d", n)
+		}
+		w.clock = at(0, 0)
+		w.svc.Look(t.Context())
+		if got := w.invoicesOf(t, one.Subscription.ID); len(got) != 1 || got[0].IssuedOn != "2026-12-08" {
+			t.Fatalf("as the day began, made %+v", got)
+		}
+		if r, _ := last(t, w); r.DoneThrough != "2026-12-08" || r.LastCount != 1 {
+			t.Fatalf("the pass recorded %+v", r)
+		}
+	})
+
+	t.Run("its time moved to later once the day's went, then to before now", func(t *testing.T) {
+		w := newWorld(t)
+		w.clock = at(6, 0)
+		w.svc.Look(t.Context())
+		w.rules.v.Server.SubscriptionsAt = "18:30"
+		one := w.due(t)
+		w.clock = at(12, 0)
+		w.svc.Look(t.Context())
+		if n := len(w.invoicesOf(t, one.Subscription.ID)); n != 0 {
+			t.Fatalf("a run of today was made before the time: %d", n)
+		}
+		w.rules.v.Server.SubscriptionsAt = "11:30"
+		w.clock = at(12, 1)
+		w.svc.Look(t.Context())
+		if n := len(w.invoicesOf(t, one.Subscription.ID)); n != 1 {
+			t.Fatalf("its time gone by, the run made %d", n)
+		}
+		w.rules.v.Server.SubscriptionsAt = "18:30"
+		w.clock = at(18, 30)
+		w.svc.Look(t.Context())
+		if r, _ := last(t, w); r.DoneThrough != "2026-12-08" || !r.LastRunAt.Equal(at(12, 1)) {
+			t.Fatalf("a day done already was recorded again: %+v", r)
 		}
 	})
 

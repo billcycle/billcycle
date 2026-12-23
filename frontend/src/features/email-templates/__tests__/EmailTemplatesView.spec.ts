@@ -104,7 +104,7 @@ describe("Settings › Email templates", () => {
       ["PayPal account removed", "When the PayPal account autopay charges is removed in PayPal · Not sent yet"],
       [
         "Autopay paused",
-        "The morning after Settings stops autopay charging the customer's bank account or PayPal account · Not sent yet",
+        "When autopay next runs, after Settings stops it charging the customer's bank account or PayPal account · Not sent yet",
       ],
       ["Subscription cancelled", "When the customer cancels a subscription · Last sent Dec 4, 7:12 PM"],
       ["Subscription run skipped", "When staff skip a run and ask for the customer to be told · Not sent yet"],

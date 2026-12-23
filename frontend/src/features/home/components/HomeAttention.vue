@@ -34,7 +34,7 @@ import { money } from "@/utils/money";
 // an invoice
 // more than 30 days overdue, the longest overdue first, with the reminders it has had; a late fee added in the last two
 // weeks that stands on an invoice still owed, the newest first, as the drawing words it, so that somebody sees what the
-// morning added before the customer asks; a scheduled send that could not be made, which the drawing does not show, as the nearest of its failures; a subscription its customer cancelled that
+// day added before the customer asks; a scheduled send that could not be made, which the drawing does not show, as the nearest of its failures; a subscription its customer cancelled that
 // is yet to end, the soonest to end first, as the drawing words it, with what it bills, the day it ends and the month
 // of the invoice it leaves to pay, whose Open opens the subscription; a bank payment clearing, the earliest started
 // first, as the drawing has it, whose See leads to the payments clearing, so that nobody asks for money already on its

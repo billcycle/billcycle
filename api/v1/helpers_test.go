@@ -344,7 +344,8 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	// above, and one for the directory while it is on.
 	report := status.New(gdb, runs, mailer, status.Options{
 		Config: cfg, Providers: pays, Directory: svc, Autopay: pays, StartedAt: time.Now(),
-		Off: func(worker string) bool { return worker == jobs.Bounces && !store.Current().Mail.Bounces },
+		Off:    func(worker string) bool { return worker == jobs.Bounces && !store.Current().Mail.Bounces },
+		RunsAt: func(worker string) string { return store.Current().Server.DailyTime(worker) },
 	})
 
 	// The invoices, which keep how the payments said they could be paid
@@ -370,7 +371,7 @@ func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api
 	}, quotes.Options{}, log)
 	// The morning's pass reminds of quotes in their last week too, as main
 	// has it.
-	bills.MorningWith(quoted)
+	bills.DailyWith(quoted)
 
 	work := projects.New(gdb, store, projects.Options{Invoices: bills}, log)
 	logged := timekeeping.New(gdb, store, outbox, timekeeping.Options{AdminPage: cfg.App.PublicURL + "/admin"}, log)

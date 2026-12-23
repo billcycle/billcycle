@@ -21,7 +21,7 @@ import (
 
 // postMailDomainChecks checks the domain email is from again, as Check again
 // on Sending mail asks, and answers what it found: after a change in DNS,
-// before the morning's check would see it. It is for whoever may change how
+// before the day's check would see it. It is for whoever may change how
 // mail is sent, who would make the change; whoever may only look reads the
 // answer kept.
 func (h *Handler) postMailDomainChecks(c *gin.Context) {

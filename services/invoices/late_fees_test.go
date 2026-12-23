@@ -394,9 +394,9 @@ func TestTheMorningAddsFeesThenReminds(t *testing.T) {
 	w.rules.v.LateFees.RemindAfter = "14"
 	c := w.fields(t)
 	s := w.owing(t, c, "Hosting", "2026-11-24", []string{"billing@kestrel.example"})
-	m, err := w.svc.MorningPass(t.Context())
-	if err != nil || m != (invoices.Morning{Fees: 1, Reminded: 1}) {
-		t.Fatalf("MorningPass = %+v, %v", m, err)
+	m, err := w.svc.DailyPass(t.Context())
+	if err != nil || m != (invoices.Daily{Fees: 1, Reminded: 1}) {
+		t.Fatalf("DailyPass = %+v, %v", m, err)
 	}
 	r := w.reminders(t)
 	if len(r) != 1 || r[0].Template != mail.TemplateOverdue || r[0].Params["amount"] != "$1,225.00" {
@@ -410,9 +410,9 @@ func TestTheMorningAddsFeesThenReminds(t *testing.T) {
 	w.rules.v.LateFees.RemindAfter = "14"
 	s = w.owing(t, w.fields(t), "Hosting", "2026-11-24", []string{"billing@kestrel.example"})
 	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Create, Table: "late_fees"})
-	m, err = w.svc.MorningPass(t.Context())
-	if !errors.Is(err, testsupport.ErrInjected) || m != (invoices.Morning{Reminded: 1}) {
-		t.Fatalf("MorningPass = %+v, %v; want the reminder sent and the trouble said", m, err)
+	m, err = w.svc.DailyPass(t.Context())
+	if !errors.Is(err, testsupport.ErrInjected) || m != (invoices.Daily{Reminded: 1}) {
+		t.Fatalf("DailyPass = %+v, %v; want the reminder sent and the trouble said", m, err)
 	}
 	if fees := w.feesOn(t, s.Invoice.ID); len(fees) != 0 || len(w.reminders(t)) != 1 {
 		t.Errorf("fees %s", said(t, fees))
@@ -448,14 +448,14 @@ func TestTheMorningRemindsOfQuotes(t *testing.T) {
 			w := feeing(t)
 			w.rules.v.LateFees.RemindAfter = "14"
 			w.owing(t, w.fields(t), "Hosting", "2026-11-24", []string{"billing@kestrel.example"})
-			w.svc.MorningWith(tt.pass)
-			m, err := w.svc.MorningPass(t.Context())
+			w.svc.DailyWith(tt.pass)
+			m, err := w.svc.DailyPass(t.Context())
 			want := tt.pass.err
 			if tt.pass.dropErr != nil {
 				want = tt.pass.dropErr
 			}
-			if m != (invoices.Morning{Fees: 1, Reminded: 1, Quotes: tt.pass.n}) || !errors.Is(err, want) {
-				t.Errorf("MorningPass = %+v, %v; want %d quotes reminded, %v", m, err, tt.pass.n, want)
+			if m != (invoices.Daily{Fees: 1, Reminded: 1, Quotes: tt.pass.n}) || !errors.Is(err, want) {
+				t.Errorf("DailyPass = %+v, %v; want %d quotes reminded, %v", m, err, tt.pass.n, want)
 			}
 		})
 	}

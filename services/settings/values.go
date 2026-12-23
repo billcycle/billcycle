@@ -33,6 +33,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/brand"
 	"github.com/billcycle/billcycle/services/directory"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -122,7 +123,7 @@ type General struct {
 	Website string `setting:"website"`
 
 	// TimeZone is the zone every time of day follows, by its IANA name: a
-	// due date ends at its midnight, the morning's work runs at its hours,
+	// due date ends at its midnight, the day's work runs at its hours,
 	// and every time BillCycle shows is in it, but to staff who chose to see
 	// them in another (models.Staff.TimeZone).
 	TimeZone string `setting:"time_zone,required"`
@@ -972,7 +973,8 @@ var (
 	SessionLengths = []time.Duration{8 * time.Hour, 12 * time.Hour, 24 * time.Hour}
 )
 
-// Server is about the server itself.
+// Server is about the server itself: how much it logs, and when the workers
+// that run once a day do.
 type Server struct {
 	// LogLevel is how much the server logs: debug, info, warn or error.
 	LogLevel string `setting:"log_level"`
@@ -982,6 +984,15 @@ type Server struct {
 	// the server needs day to day: it should not fill the log for weeks
 	// because somebody forgot to turn it off.
 	DebugFor string `setting:"debug_for"`
+	// SubscriptionsAt and the five after it are the time of day each worker
+	// that runs once a day runs at, where the business is, one of RunTimes
+	// (daily.go): "00:00" makes the day's invoices as the day begins.
+	SubscriptionsAt string `setting:"subscriptions_at"`
+	MilestonesAt    string `setting:"milestones_at"`
+	AutopayAt       string `setting:"autopay_at"`
+	RemindersAt     string `setting:"reminders_at"`
+	DomainCheckAt   string `setting:"domain_check_at"`
+	CardExpiryAt    string `setting:"card_expiry_at"`
 }
 
 // DebugLasts is how long debug logging lasts, and false when it lasts until
@@ -1105,6 +1116,12 @@ var choices = map[string][]string{
 	"signin.session_lasts":         lengths(SessionLengths),
 	"server.log_level":             LogLevels,
 	"server.debug_for":             DebugFors,
+	"server.subscriptions_at":      RunTimes,
+	"server.milestones_at":         RunTimes,
+	"server.autopay_at":            RunTimes,
+	"server.reminders_at":          RunTimes,
+	"server.domain_check_at":       RunTimes,
+	"server.card_expiry_at":        RunTimes,
 }
 
 // numbers are whole numbers as the choices of a setting are given: as text,
@@ -1281,7 +1298,12 @@ func FromConfig(cfg config.Config) Values {
 			IdleAfter:      time.Hour,
 			SessionLasts:   12 * time.Hour,
 		},
-		Server: Server{LogLevel: levelName(cfg.App.LogLevel), DebugFor: "1h"},
+		Server: Server{
+			LogLevel: levelName(cfg.App.LogLevel), DebugFor: "1h",
+			SubscriptionsAt: dailyTimes[jobs.Subscriptions], MilestonesAt: dailyTimes[jobs.Milestones],
+			AutopayAt: dailyTimes[jobs.Autopay], RemindersAt: dailyTimes[jobs.Reminders],
+			DomainCheckAt: dailyTimes[jobs.DomainCheck], CardExpiryAt: dailyTimes[jobs.CardExpiry],
+		},
 	}
 }
 
@@ -1402,6 +1424,12 @@ func tidy(v Values) Values {
 	}
 	v.Server.LogLevel = level
 	v.Server.DebugFor = strings.ToLower(strings.TrimSpace(v.Server.DebugFor))
+	for _, at := range []*string{
+		&v.Server.SubscriptionsAt, &v.Server.MilestonesAt, &v.Server.AutopayAt,
+		&v.Server.RemindersAt, &v.Server.DomainCheckAt, &v.Server.CardExpiryAt,
+	} {
+		*at = strings.TrimSpace(*at)
+	}
 	return v
 }
 
@@ -2231,7 +2259,22 @@ func checkServer(s Server) error {
 	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
 		return err
 	}
-	return oneOf(SectionServer, "debug_for", s.DebugFor)
+	if err := oneOf(SectionServer, "debug_for", s.DebugFor); err != nil {
+		return err
+	}
+	for _, at := range []struct{ name, value string }{
+		{"subscriptions_at", s.SubscriptionsAt},
+		{"milestones_at", s.MilestonesAt},
+		{"autopay_at", s.AutopayAt},
+		{"reminders_at", s.RemindersAt},
+		{"domain_check_at", s.DomainCheckAt},
+		{"card_expiry_at", s.CardExpiryAt},
+	} {
+		if !slices.Contains(RunTimes, at.value) {
+			return invalid(SectionServer, at.name, "%s must be on the hour or half past it, such as 06:00 or 18:30.")
+		}
+	}
+	return nil
 }
 
 // oneOf refuses a value that is not one of its setting's choices.
@@ -2409,6 +2452,12 @@ var labels = map[string]apierr.Phrase{ //nolint:gosec // the settings' names in 
 	"signin.session_lasts":              "The longest a session lasts",
 	"server.log_level":                  "The log level",
 	"server.debug_for":                  "How long debug logging lasts",
+	"server.subscriptions_at":           "The time subscriptions run",
+	"server.milestones_at":              "The time milestones are drafted",
+	"server.autopay_at":                 "The time autopay charges",
+	"server.reminders_at":               "The time reminders go out",
+	"server.domain_check_at":            "The time of the domain check",
+	"server.card_expiry_at":             "The time card expiry reminders go out",
 }
 
 // words is what a setting is called at the start of a sentence: its label,

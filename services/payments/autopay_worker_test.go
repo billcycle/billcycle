@@ -42,29 +42,40 @@ func (w *world) alsoWaiting(t *testing.T, c models.Customer, first models.Invoic
 	return w.reread(t, inv)
 }
 
-// The worker makes autopay's tries as they fall due: from autopay's hour,
+// The worker makes autopay's tries as they fall due: from autopay's time,
 // where the business is, those of the day, the day's first look also
-// emailing before the charges to come, unless a look since the hour went
-// well; before the hour, only those of days gone by. A look that tried
-// anything is recorded, and the day's first; one that fails is recorded as
-// failing; one stopped midway is not recorded.
+// emailing before the charges to come, unless the day's went well already;
+// before that time, only those of days gone by. A look that tried anything
+// is recorded, and the day's first; one that fails is recorded as failing;
+// one stopped midway is not recorded.
 func TestTheAutopayWorker(t *testing.T) {
 	// early is 6:00 AM in New York on December 8, and late 8:00 AM.
 	early := time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
 	late := time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC)
 	ranAt := time.Date(2026, 12, 8, 12, 5, 0, 0, time.UTC)
+	// caughtUp is a look at 3:00 AM that caught up the day before.
+	caughtUp := &models.JobRun{LastRunAt: time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC), DoneThrough: "2026-12-07"}
 	tests := []struct {
-		name       string
-		clock      time.Time
+		name  string
+		clock time.Time
+		// at is autopay's time, "" for the one it has by default.
+		at         string
 		last       *models.JobRun
 		first, but string
 		emailed    bool
 	}{
-		{"before the hour", early, nil, "2026-12-07", "2026-12-08", false},
-		{"at the hour", late, nil, "2026-12-08", "2026-12-11", true},
-		{"after a look since the hour", late, &models.JobRun{LastRunAt: ranAt}, "2026-12-08", "2026-12-11", false},
-		{"after a failing look since the hour", late, &models.JobRun{LastRunAt: ranAt, FailingSince: &ranAt},
+		{"before the hour", early, "", nil, "2026-12-07", "2026-12-08", false},
+		{"at the hour", late, "", nil, "2026-12-08", "2026-12-11", true},
+		{"after a look since the hour", late, "", &models.JobRun{LastRunAt: ranAt, DoneThrough: "2026-12-08"},
+			"2026-12-08", "2026-12-11", false},
+		{"after a failing look since the hour", late, "",
+			&models.JobRun{LastRunAt: ranAt, DoneThrough: "2026-12-07", FailingSince: &ranAt},
 			"2026-12-08", "2026-12-11", true},
+		{"at the time set", early, "06:00", nil, "2026-12-08", "2026-12-11", true},
+		{"before the time set", late, "18:30", nil, "2026-12-07", "2026-12-08", false},
+		{"the time moved to before a look that caught up", early, "01:00", caughtUp, "2026-12-08", "2026-12-11", true},
+		{"the time moved to later once the day's went", late, "07:30",
+			&models.JobRun{LastRunAt: ranAt, DoneThrough: "2026-12-08"}, "2026-12-08", "2026-12-11", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -74,12 +85,12 @@ func TestTheAutopayWorker(t *testing.T) {
 				t.Fatal(err)
 			}
 			other := w.alsoWaiting(t, harbor, inv, tt.but)
-			w.clock = tt.clock
+			w.clock, w.rules.v.Server.AutopayAt = tt.clock, tt.at
 			l := newLooks()
 			l.autopay = tt.last
 			run(t, working(t, w, stand(), l).RunAutopay)
 
-			l.next(t, "autopay: counted 1")
+			l.next(t, "autopay: "+tt.first+", counted 1")
 			if got := w.reread(t, inv); got.Status != models.InvoicePaid {
 				t.Errorf("%s is %s", *got.Number, got.Status)
 			}

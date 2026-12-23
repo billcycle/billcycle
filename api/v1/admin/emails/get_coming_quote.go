@@ -22,7 +22,7 @@ import (
 )
 
 // getComingQuote is a quote's reminder Coming up lists, opened: the email
-// the morning's pass will send of the quote numbered :number in its last
+// the day's pass will send of the quote numbered :number in its last
 // week, as it will be sent, to the first address the quote was sent to.
 // Every other address is sent the same but for its link, which is made when
 // it goes and so leads nowhere here. A reminder Coming up does not list is a

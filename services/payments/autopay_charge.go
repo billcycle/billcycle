@@ -42,14 +42,9 @@ const (
 )
 
 const (
-	// AutopayHour is the hour autopay charges each day, where the business
-	// is: an hour after the subscriptions' run has issued and emailed the
-	// day's invoices, so that each customer has their invoice before it is
-	// charged.
-	AutopayHour = 7
 	// AutopayEvery is how often the worker looks for tries to make: a day's
-	// tries at the hour, give or take this, and an invoice sent later in
-	// the day charged soon after.
+	// tries at the time Settings › Server sets, give or take this, and an
+	// invoice sent later in the day charged soon after.
 	AutopayEvery = time.Minute
 	// AutopayDaily is how often autopay's day comes round, as Settings ›
 	// Server lists the worker and says when it is late.
@@ -90,10 +85,10 @@ type AutopayPass struct {
 }
 
 // RunAutopay makes autopay's tries as they fall due, until ctx ends: each day
-// from AutopayHour, every invoice whose day to be charged has come and every
-// declined one whose next try has; before the hour only those of days gone
+// from autopay's time, every invoice whose day to be charged has come and
+// every declined one whose next try has; before it only those of days gone
 // by, a day the server was down. Each pass that tried anything is recorded for
-// Settings › Server, and so is the day's first at the hour, which also
+// Settings › Server, and so is the day's first from that time, which also
 // queues the day's emails before a charge, and tells whose autopay is paused.
 func (s *Service) RunAutopay(ctx context.Context) {
 	tick := time.NewTicker(AutopayEvery)
@@ -111,12 +106,9 @@ func (s *Service) RunAutopay(ctx context.Context) {
 // lookAutopay makes the tries due now, and records the pass.
 func (s *Service) lookAutopay(ctx context.Context) {
 	now := s.now().In(s.zone())
-	through := now.Format(time.DateOnly)
-	morning := now.Hour() >= AutopayHour
-	if !morning {
-		through = now.AddDate(0, 0, -1).Format(time.DateOnly)
-	}
-	daily := morning && !s.autopayRanSince(ctx, autopayHour(now))
+	today := now.Format(time.DateOnly)
+	through := s.settings.Current().Server.RunsThrough(jobs.Autopay, now)
+	daily := through == today && !s.autopayRan(ctx, today)
 	pass, err := s.ChargeAutopay(ctx, through, daily)
 	if ctx.Err() != nil {
 		return
@@ -129,25 +121,25 @@ func (s *Service) lookAutopay(ctx context.Context) {
 		return
 	}
 	if s.runs != nil && (pass.Tried > 0 || daily) {
-		s.runs.Counted(ctx, jobs.Autopay, pass.Tried)
+		s.runs.Went(ctx, jobs.Autopay, through, pass.Tried)
 	}
 }
 
-// autopayHour is AutopayHour on now's day, where now is.
-func autopayHour(now time.Time) time.Time {
-	return time.Date(now.Year(), now.Month(), now.Day(), AutopayHour, 0, 0, 0, now.Location())
+// autopayTime is when autopay charges on day, where day is.
+func (s *Service) autopayTime(day time.Time) time.Time {
+	return s.settings.Current().Server.RunAt(jobs.Autopay, day)
 }
 
-// autopayRanSince reports whether autopay's last pass was recorded at since
-// or after, by any server, and went well: one that met trouble leaves the
-// day's emails before a charge to the next, which sends those it could not,
-// each once. Not knowing is taken as not.
-func (s *Service) autopayRanSince(ctx context.Context, since time.Time) bool {
+// autopayRan reports whether autopay's pass of day went, by any server, and
+// went well: one that met trouble leaves the day's emails before a charge to
+// the next, which sends those it could not, each once. Not knowing is taken
+// as not.
+func (s *Service) autopayRan(ctx context.Context, day string) bool {
 	if s.runs == nil {
 		return false
 	}
 	last, ok, err := s.runs.Last(ctx, jobs.Autopay)
-	return err == nil && ok && !last.LastRunAt.Before(since) && last.FailingSince == nil
+	return err == nil && ok && last.Did(day)
 }
 
 // ChargeAutopay makes every try autopay has due on or before the day through

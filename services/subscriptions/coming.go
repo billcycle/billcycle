@@ -111,10 +111,10 @@ func (s *Service) runsComing(ctx context.Context, within time.Duration, id uint6
 	zone := s.zone()
 	now := s.now().In(zone)
 	end := now.Add(within)
-	today := runHour(now)
+	today := s.runAt(now)
 	// The last day whose runs go within the time: the day it ends, or the
-	// day before when it ends before that day's run hour.
-	last := runHour(end)
+	// day before when it ends before that day's runs are made.
+	last := s.runAt(end)
 	if last.After(end) {
 		last = last.AddDate(0, 0, -1)
 	}
@@ -148,7 +148,7 @@ func (s *Service) runsComing(ctx context.Context, within time.Duration, id uint6
 		}
 		before := ""
 		for _, d := range runsThrough(sub, lastDay) {
-			at := runHour(time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, zone))
+			at := s.runAt(time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, zone))
 			if at.Before(today) {
 				at = today
 			}

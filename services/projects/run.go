@@ -30,23 +30,19 @@ import (
 )
 
 const (
-	// RunHour is the hour the day's dated milestones are drafted, where the
-	// business is: with the subscriptions' runs, so that the morning's
-	// drafts are waiting for whoever sends them when the day starts.
-	RunHour = 6
 	// RunEvery is how often the worker looks for milestones to draft: the
-	// day's at the run hour, give or take this, and those of the days a
-	// server was down as soon as it is back.
+	// day's at the time Settings › Server sets, give or take this, and those
+	// of the days a server was down as soon as it is back.
 	RunEvery = time.Minute
-	// RunDaily is how often the run is recorded, at the run hour, as
-	// Settings › Server lists the worker and says when it is late.
+	// RunDaily is how often the run is recorded, at that time, as Settings ›
+	// Server lists the worker and says when it is late.
 	RunDaily = 24 * time.Hour
 )
 
 // Runs records how each pass of the milestones' run went (services/jobs),
 // and says how the last went, whose day the next pass starts after.
 type Runs interface {
-	Counted(ctx context.Context, name string, n int)
+	Went(ctx context.Context, name, day string, n int)
 	Failed(ctx context.Context, name string, problem error)
 	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }
@@ -59,15 +55,15 @@ type Imports interface {
 }
 
 // RunMilestones drafts the invoice of each fixed price's milestone as its
-// day comes, until ctx ends: from the run hour each day, every milestone
+// day comes, until ctx ends: from the run's time each day, every milestone
 // dated that day, and those dated on the days since the run last went, a
 // day the server was down, but none dated before the day of the last
 // import. A milestone is drafted on its day once: one whose draft is
 // deleted, or whose day is moved to one the run has been through, is
 // staff's to invoice now, as is one that waits for something to happen.
-// Each pass that drafts one is recorded, and so is the first at the run
-// hour whatever it drafted, so that the next pass knows the days it went
-// through.
+// Each pass that drafts one is recorded, and so is the day's first from the
+// run's time whatever it drafted, with the days it went through, so that the
+// next pass knows them.
 func (s *Service) RunMilestones(ctx context.Context) {
 	tick := time.NewTicker(RunEvery)
 	defer tick.Stop()
@@ -85,8 +81,9 @@ func (s *Service) RunMilestones(ctx context.Context) {
 // run last went, and records the pass.
 func (s *Service) lookForMilestones(ctx context.Context) {
 	now := s.now().In(s.zone())
-	through := runDay(now)
-	last, ok, err := s.runs.Last(ctx, jobs.Milestones)
+	today := now.Format(time.DateOnly)
+	through := s.settings.Current().Server.RunsThrough(jobs.Milestones, now)
+	last, _, err := s.runs.Last(ctx, jobs.Milestones)
 	if err != nil {
 		// Without the last pass there is no knowing which days were drafted:
 		// nothing is drafted twice for want of a read.
@@ -95,10 +92,7 @@ func (s *Service) lookForMilestones(ctx context.Context) {
 		}
 		return
 	}
-	after := dayBefore(through)
-	if ok {
-		after = ranThrough(last, s.zone())
-	}
+	after := cmp.Or(s.draftedThrough(last), dayBefore(through))
 	// An import brings milestones whose days the system it came from had
 	// to bill them, so the run drafts none dated before the import's day,
 	// whatever days it missed before then, with the server down or the run
@@ -126,23 +120,9 @@ func (s *Service) lookForMilestones(ctx context.Context) {
 		s.runs.Failed(ctx, jobs.Milestones, err)
 		return
 	}
-	if made > 0 || (now.Hour() >= RunHour && (!ok || last.LastRunAt.Before(runHourOn(now)))) {
-		s.runs.Counted(ctx, jobs.Milestones, made)
+	if made > 0 || (through == today && !last.Did(today)) {
+		s.runs.Went(ctx, jobs.Milestones, through, made)
 	}
-}
-
-// runDay is the last day whose milestones are due at t, where the business
-// is: t's own from the run hour, and the day before until then.
-func runDay(t time.Time) string {
-	if t.Hour() < RunHour {
-		t = t.AddDate(0, 0, -1)
-	}
-	return t.Format(time.DateOnly)
-}
-
-// runHourOn is the run hour on t's day, where t is.
-func runHourOn(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), RunHour, 0, 0, 0, t.Location())
 }
 
 // dayBefore is the day before day (2006-01-02).
@@ -151,16 +131,17 @@ func dayBefore(day string) string {
 	return t.AddDate(0, 0, -1).Format(time.DateOnly)
 }
 
-// ranThrough is the last day the run drafted the milestones of, as its last
-// pass, recorded in zone, says: that pass's day. A pass that failed may have
-// left a milestone of its day undrafted, so while the run is failing it is
-// the day before the first that failed, and the passes after go through
-// that day again: what was drafted then is on its invoice, and is passed by.
-func ranThrough(last models.JobRun, zone *time.Location) string {
-	if last.FailingSince != nil {
-		return dayBefore(runDay(last.FailingSince.In(zone)))
+// draftedThrough is the last day the run drafted the milestones of, as last,
+// its last pass, says: a pass that failed, which may have left a milestone of
+// its day undrafted, has done no day more. A run that has failed since its
+// first pass has done none, and it is the day before that pass's; "" before
+// any pass.
+func (s *Service) draftedThrough(last models.JobRun) string {
+	if last.DoneThrough == "" && last.FailingSince != nil {
+		server := s.settings.Current().Server
+		return dayBefore(server.RunsThrough(jobs.Milestones, last.FailingSince.In(s.zone())))
 	}
-	return runDay(last.LastRunAt.In(zone))
+	return last.DoneThrough
 }
 
 // DraftMilestonesDue drafts, as BillCycle, the invoice of each fixed

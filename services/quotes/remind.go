@@ -25,20 +25,16 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/jobs"
 	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/people"
 )
-
-// remindHour is the hour of the morning, where the business is, at which the
-// reminders worker sends the day's reminders (services/invoices), quotes'
-// among them, which Coming up says they go at.
-const remindHour = 7
 
 // Remind reminds the customer of the quote numbered number now, as by asks
 // from its page: the reminder its last week brings, sent to each address it
 // goes to, each with a link of its own. Only a quote waiting on its
 // customer that has not run out is reminded of, and only while the customer
-// is on the lists. The morning's pass does not remind of it again until it is
+// is on the lists. The day's pass does not remind of it again until it is
 // sent again.
 func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*One, error) {
 	var out *One
@@ -68,7 +64,7 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*O
 }
 
 // RemindDue sends the reminders of the quotes in their last week, as the
-// reminders worker's morning pass: for each quote waiting on its customer,
+// reminders worker's daily pass: for each quote waiting on its customer,
 // on the lists, whose last day is a week away or less, and which nobody
 // reminded them of since it was last sent, an email to each address it goes
 // to. A quote is reminded of only when its reminder's day came after the
@@ -139,7 +135,7 @@ func (s *Service) dueReminder(q models.Quote) bool { return ReminderDue(q, s.Tod
 // ReminderDue reports whether q is due its reminder on today, a day where
 // the business is, in loc: it waits on its customer, has not run out,
 // nobody reminded them of it since it was last sent, and its reminder's day
-// has come, after the day it was last sent. The morning's pass sends it, a
+// has come, after the day it was last sent. The day's pass sends it, a
 // day late when the pass did not run on it; an import takes it as sent
 // already, as the system the quote came from had its day to send it.
 func ReminderDue(q models.Quote, today string, loc *time.Location) bool {
@@ -186,18 +182,18 @@ func (s *Service) remind(ctx context.Context, tx *gorm.DB, by audit.Actor, q *mo
 }
 
 // Coming is a quote whose customer is reminded of it in the time Coming up
-// looks ahead: the quote, who it is for, and when the reminder goes, the
-// morning's pass that day.
+// looks ahead: the quote, who it is for, and when the reminder goes, with
+// the pass of that day.
 type Coming struct {
 	Quote    models.Quote
 	Customer models.Customer
 	At       time.Time
 }
 
-// RemindersComing are the reminders of quotes the morning's passes will send
+// RemindersComing are the reminders of quotes the day's passes will send
 // within the time given from now, the soonest first: those due today that
-// the pass has yet to send, and those to come, each on the morning of its
-// day, while the quote has not run out by then.
+// the pass has yet to send, and those to come, each at the reminders' time on
+// its day, while the quote has not run out by then.
 func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]Coming, error) {
 	now := s.now()
 	today := s.Today()
@@ -216,11 +212,10 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 		if s.local(*q.SentAt) >= on {
 			continue
 		}
-		at := s.morning(max(on, today))
+		at := s.remindAt(max(on, today))
 		if !at.After(now) {
-			// Its morning went by without it: the pass that sends it is the
-			// next look, which is now, or the next morning when today's
-			// pass is done.
+			// Its time went by without it: the pass that sends it is the
+			// next look, which is now, or tomorrow's when today's is done.
 			at = now
 		}
 		if at.Sub(now) > within || s.local(at) > q.ValidUntil {
@@ -272,13 +267,14 @@ func (s *Service) ComingReminder(ctx context.Context, number string, within time
 	return Coming{}, mailer.Message{}, apierr.NotFound("No reminder of %s is coming up.", number)
 }
 
-// morning is the reminders' hour on day where the business is.
-func (s *Service) morning(day string) time.Time {
+// remindAt is when the reminders worker sends the reminders of day
+// (services/invoices), quotes' among them, which Coming up says they go at.
+func (s *Service) remindAt(day string) time.Time {
 	d, err := time.ParseInLocation(time.DateOnly, day, s.zone())
 	if err != nil {
 		return s.now()
 	}
-	return d.Add(remindHour * time.Hour)
+	return s.settings.Current().Server.RunAt(jobs.Reminders, d)
 }
 
 // addDays is day, as 2006-01-02, n days on (or back, when n is below 0).

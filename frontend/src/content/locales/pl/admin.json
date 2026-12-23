@@ -3639,7 +3639,7 @@
     "website": "Strona internetowa",
     "time": "Czas i daty",
     "timeZone": "Strefa czasowa",
-    "timeZoneHelp": "Według niej liczone są terminy płatności, poranny cykl subskrypcji i przypomnienia. Każda godzina w BillCycle jest pokazywana w tej strefie.",
+    "timeZoneHelp": "Według niej liczone są terminy płatności, codzienny cykl subskrypcji i przypomnienia. Każda godzina w BillCycle jest pokazywana w tej strefie.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "Inne strefy czasowe",
     "dates": "Daty",
@@ -4334,7 +4334,7 @@
       "bank_account": "Teraz u żadnego klienta płatność automatyczna nie obciąża konta bankowego. | Teraz u {n} klienta płatność automatyczna obciąża konto bankowe. | Teraz u {n} klientów płatność automatyczna obciąża konto bankowe. | Teraz u {n} klientów płatność automatyczna obciąża konto bankowe.",
       "paypal": "Teraz u żadnego klienta płatność automatyczna nie obciąża konta PayPal. | Teraz u {n} klienta płatność automatyczna obciąża konto PayPal. | Teraz u {n} klientów płatność automatyczna obciąża konto PayPal. | Teraz u {n} klientów płatność automatyczna obciąża konto PayPal."
     },
-    "nowStops": "Po zapisaniu płatność automatyczna będzie czekać, aż klienci wybiorą inną metodę, a do tego czasu będą płacić faktury ręcznie. Następnego ranka dostaną e-mail.",
+    "nowStops": "Po zapisaniu płatność automatyczna będzie czekać, aż klienci wybiorą inną metodę, a do tego czasu będą płacić faktury ręcznie. E-mail dostaną przy następnym codziennym uruchomieniu płatności automatycznej.",
     "paypal": "Konta PayPal",
     "paypalHelp": "Zapisane konto PayPal jest obciążane przez PayPal od razu, tak jak karta, z opłatą PayPal {fee}. Jeśli klient usunie pozycję „{business}” w ustawieniach PayPal, płatność automatyczna zostanie wstrzymana, a klient dostanie e-mail.",
     "paypalHelpNoFee": "Zapisane konto PayPal jest obciążane przez PayPal od razu, tak jak karta. Jeśli klient usunie pozycję „{business}” w ustawieniach PayPal, płatność automatyczna zostanie wstrzymana, a klient dostanie e-mail.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "Na początku jest to dzień wystawienia; klient może to zmienić w portalu.",
-      "issued": "Rankiem w dniu, w którym cykl rozliczeniowy wystawia fakturę.",
+      "issued": "W dniu, w którym cykl rozliczeniowy wystawia fakturę.",
       "due": "Daje klientowi czas do tego dnia na zmianę zdania."
     },
     "chargeNow": "Teraz: {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "Wstrzymana płatność automatyczna",
-        "when": "Rankiem po tym, jak w Ustawieniach wyłączono obciążanie konta bankowego lub konta PayPal klienta płatnością automatyczną",
+        "when": "Przy następnym uruchomieniu płatności automatycznej, po tym, jak w Ustawieniach wyłączono obciążanie nią konta bankowego lub konta PayPal klienta",
         "next": "następnym wstrzymaniu płatności automatycznej"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "selektor DKIM",
       "log_level": "poziom dziennika",
       "debug_for": "czas trwania dziennika debugowania",
+      "subscriptions_at": "godzina cyklu subskrypcji",
+      "milestones_at": "godzina tworzenia szkiców za etapy",
+      "autopay_at": "godzina płatności automatycznej",
+      "reminders_at": "godzina wysyłki przypomnień",
+      "domain_check_at": "godzina kontroli domeny",
+      "card_expiry_at": "godzina przypomnień o wygasających kartach",
       "directory": "logowanie przez katalog",
       "directory_servers": "serwery katalogu",
       "directory_ca": "certyfikat katalogu",
@@ -6755,6 +6761,13 @@
     "sent": "Wysłano: {subject}",
     "nothingSentShort": "Jeszcze nic nie wysłano",
     "done": "Gotowe",
+    "times": {
+      "title": "Kiedy działają codzienne procesy",
+      "about": "Każdy działa raz dziennie o ustawionej tu godzinie, w strefie czasowej firmy ({zone}). Jeśli ta godzina już minęła, uruchomi się w ciągu minuty, chyba że dziś już działał.",
+      "subscriptionsHelp": "O {time} zaczyna się dzień, więc każda faktura wychodzi od razu na początku swojego dnia.",
+      "autopayHelp": "Płatności za faktury utworzone po tej godzinie, a przypadające na ten sam dzień, są pobierane w ciągu minuty.",
+      "inYours": "{time} w strefie, w której widzisz godziny."
+    },
     "logging": "Dziennik",
     "level": "Poziom dziennika",
     "levelHelp": "Ile serwer zapisuje w dzienniku. Zmiana działa od razu.",

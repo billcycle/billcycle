@@ -31,7 +31,7 @@
 // staff send: the time and the milestones stay on the invoice, and are
 // free to be invoiced again once the draft is deleted, their line taken
 // off it, or the invoice voided (services/invoices). A dated milestone is
-// drafted on its day by a run each morning (RunMilestones), and any
+// drafted on its day by a run once a day (RunMilestones), and any
 // milestone by hand before then.
 //
 // Who may do what is the route groups' to say (api/v1/routes.go); the

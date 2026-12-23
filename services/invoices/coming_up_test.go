@@ -14,6 +14,7 @@
 package invoices_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,18 +33,18 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
-// lastRan is a record of the reminders' runs whose last went at at and met
+// lastRan is a record of the reminders' runs whose last did the day's and met
 // no trouble, or that cannot be read, failing with err.
 type lastRan struct {
-	at  time.Time
+	day string
 	err error
 }
 
-func (lastRan) Done(context.Context, string)          {}
-func (lastRan) Counted(context.Context, string, int)  {}
-func (lastRan) Failed(context.Context, string, error) {}
+func (lastRan) Done(context.Context, string)              {}
+func (lastRan) Went(context.Context, string, string, int) {}
+func (lastRan) Failed(context.Context, string, error)     {}
 func (r lastRan) Last(context.Context, string) (models.JobRun, bool, error) {
-	return models.JobRun{Name: jobs.Reminders, LastRunAt: r.at}, true, r.err
+	return models.JobRun{Name: jobs.Reminders, DoneThrough: r.day}, true, r.err
 }
 
 // ranAs is w's service with the reminders' runs recorded as runs says.
@@ -143,24 +144,28 @@ func TestRemindersComing(t *testing.T) {
 	tests := []struct {
 		name  string
 		clock time.Time
-		runs  invoices.Runs
-		want  []string
+		// at is the reminders' time, "" for the one they go at by default.
+		at   string
+		runs invoices.Runs
+		want []string
 	}{
-		// Asked before 7:00, today's are coming whatever the last run says.
-		{"before seven", now.Add(-4 * time.Hour), lastRan{err: errors.New("unread")}, all},
-		{"today's gone", now, lastRan{at: time.Date(2026, 12, 8, 12, 0, 30, 0, time.UTC)}, all[2:]},
-		{"yesterday's gone", now, lastRan{at: time.Date(2026, 12, 7, 12, 0, 30, 0, time.UTC)}, all},
+		{"before seven", now.Add(-4 * time.Hour), "", lastRan{day: "2026-12-07"}, all},
+		{"today's gone", now, "", lastRan{day: "2026-12-08"}, all[2:]},
+		{"yesterday's gone", now, "", lastRan{day: "2026-12-07"}, all},
+		{"at the time set", now, "00:00", lastRan{day: "2026-12-07"}, all},
+		{"today's gone, their time moved to later since", now, "18:30", lastRan{day: "2026-12-08"}, all[2:]},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w.clock = tt.clock
-			defer func() { w.clock = now }()
+			w.clock, w.rules.v.Server.RemindersAt = tt.clock, tt.at
+			defer func() { w.clock, w.rules.v.Server.RemindersAt = now, "" }()
 			got, err := w.ranAs(tt.runs).RemindersComing(t.Context(), 14*24*time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if rows := comingRows(w.svc, got); !slices.Equal(rows, tt.want) {
-				t.Fatalf("coming:\n%s\nwant:\n%s", strings.Join(rows, "\n"), strings.Join(tt.want, "\n"))
+			want := strings.ReplaceAll(strings.Join(tt.want, "\n"), "T07:00", "T"+cmp.Or(tt.at, "07:00"))
+			if rows := strings.Join(comingRows(w.svc, got), "\n"); rows != want {
+				t.Fatalf("coming:\n%s\nwant:\n%s", rows, want)
 			}
 		})
 	}

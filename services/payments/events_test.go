@@ -1009,6 +1009,10 @@ func (l *looks) Counted(ctx context.Context, name string, n int) {
 	l.tell(ctx, fmt.Sprintf("%s: counted %d", name, n))
 }
 
+func (l *looks) Went(ctx context.Context, name, day string, n int) {
+	l.tell(ctx, fmt.Sprintf("%s: %s, counted %d", name, day, n))
+}
+
 func (l *looks) Failed(ctx context.Context, name string, err error) {
 	l.tell(ctx, fmt.Sprintf("%s: failed: %v", name, err))
 }

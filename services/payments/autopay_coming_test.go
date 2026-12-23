@@ -197,15 +197,16 @@ func TestAutopaysNextTryThatFails(t *testing.T) {
 // comingUp is what a test of what is coming up asks about: the world, the
 // service, the customer, the subscription autopay charges and the invoice it
 // waits to charge, as autopaid makes them; the runs to come the test says
-// autopay charges; and when autopay's last pass went, when the test says.
+// autopay charges; and the last day whose charges are made, when the test
+// says.
 type comingUp struct {
-	w     *world
-	svc   *payments.Service
-	c     models.Customer
-	sub   uint64
-	inv   models.Invoice
-	runs  []payments.ComingCharge
-	since *time.Time
+	w    *world
+	svc  *payments.Service
+	c    models.Customer
+	sub  uint64
+	inv  models.Invoice
+	runs []payments.ComingCharge
+	done string
 }
 
 // change changes the invoice autopay waits to charge.
@@ -240,7 +241,8 @@ func (u *comingUp) run(on string, amount int64) payments.ComingCharge {
 
 // comingWorld is Harbor Pine Dental on autopay, charging method, as
 // autopaid makes them, and a test's changes to it; the service is asked as
-// the changes leave it, its last autopay pass at since when a test sets it.
+// the changes leave it, autopay's work done through the day done when a test
+// sets it.
 func comingWorld(t *testing.T, method, token string, change func(*testing.T, *comingUp)) *comingUp {
 	t.Helper()
 	w := newWorld(t)
@@ -249,9 +251,9 @@ func comingWorld(t *testing.T, method, token string, change func(*testing.T, *co
 	if change != nil {
 		change(t, u)
 	}
-	if u.since != nil {
+	if u.done != "" {
 		l := newLooks()
-		l.autopay = &models.JobRun{Name: jobs.Autopay, LastRunAt: *u.since}
+		l.autopay = &models.JobRun{Name: jobs.Autopay, DoneThrough: u.done}
 		u.svc = working(t, w, stand(), l)
 	}
 	u.svc.ChargeWith(payments.Charging{Coming: coming{runs: u.runs}})
@@ -296,6 +298,13 @@ func TestAutopaysTriesComing(t *testing.T) {
 		{"before autopay's hour", models.MethodCard, func(t *testing.T, u *comingUp) {
 			u.w.clock = time.Date(2026, 12, 8, 11, 0, 0, 0, time.UTC)
 		}, []string{"INV-2026-0434 Dec 8 12:00: 1 email, notice"}},
+		{"before the time set", models.MethodCard, func(_ *testing.T, u *comingUp) {
+			u.w.rules.v.Server.AutopayAt = "18:30"
+		}, []string{"INV-2026-0434 Dec 8 23:30: 1 email, notice"}},
+		{"beyond 14 days at the time set", models.MethodCard, func(t *testing.T, u *comingUp) {
+			invoice(map[string]any{"autopay_on": "2026-12-22"})(t, u)
+			u.w.rules.v.Server.AutopayAt = "18:30"
+		}, nil},
 		{"its day to come", models.MethodCard, invoice(map[string]any{"autopay_on": "2026-12-12"}),
 			[]string{"INV-2026-0434 Dec 12 12:00: 1 email, notice"}},
 		{"the last day in sight", models.MethodCard, invoice(map[string]any{"autopay_on": "2026-12-22"}),
@@ -470,12 +479,20 @@ func TestTheEmailsBeforeAutopaysChargesComing(t *testing.T) {
 		}, []string{"Dec 8 12:00, charged Dec 11: Harbor Pine Dental, 1 email"}},
 		{"once today's have gone", func(t *testing.T, u *comingUp) {
 			invoice("2026-12-11")(t, u)
-			u.since = new(time.Date(2026, 12, 8, 12, 30, 0, 0, time.UTC))
+			u.done = "2026-12-08"
 		}, nil},
-		{"today's, when the pass before 7:00 went", func(t *testing.T, u *comingUp) {
+		{"today's, when a pass before 7:00 went", func(t *testing.T, u *comingUp) {
 			invoice("2026-12-11")(t, u)
-			u.since = new(time.Date(2026, 12, 8, 11, 30, 0, 0, time.UTC))
+			u.done = "2026-12-07"
 		}, []string{"Dec 8 20:00, charged Dec 11: Harbor Pine Dental, 1 email"}},
+		{"before the time set", func(t *testing.T, u *comingUp) {
+			invoice("2026-12-11")(t, u)
+			u.w.rules.v.Server.AutopayAt = "18:30"
+		}, []string{"Dec 8 23:30, charged Dec 11: Harbor Pine Dental, 1 email"}},
+		{"once today's have gone, their time moved to later since", func(t *testing.T, u *comingUp) {
+			invoice("2026-12-11")(t, u)
+			u.done, u.w.rules.v.Server.AutopayAt = "2026-12-08", "18:30"
+		}, nil},
 		{"a charge in a week", invoice("2026-12-15"),
 			[]string{"Dec 12 12:00, charged Dec 15: Harbor Pine Dental, 1 email"}},
 		{"the last in sight", invoice("2026-12-25"),
@@ -528,7 +545,7 @@ func TestTheEmailsBeforeAutopaysChargesComing(t *testing.T) {
 	t.Run("no day in sight", func(t *testing.T) {
 		u := comingWorld(t, models.MethodCard, card(cardPays), func(t *testing.T, u *comingUp) {
 			u.change(t, map[string]any{"autopay_on": "2026-12-11"})
-			u.since = new(time.Date(2026, 12, 8, 12, 30, 0, 0, time.UTC))
+			u.done = "2026-12-08"
 		})
 		got, err := u.svc.BeforeComing(t.Context(), time.Hour)
 		if err != nil || len(got) != 0 {

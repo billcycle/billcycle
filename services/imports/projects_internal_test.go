@@ -387,20 +387,11 @@ func TestTheMilestonesThatPassed(t *testing.T) {
 	if x := warning(w, WarnMilestonesPassed); x == nil || x.Count != 2 {
 		t.Errorf("passed: %+v", x)
 	}
-	zone, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		at   time.Time
-		want string
-	}{
-		{time.Date(2026, 12, 8, 5, 59, 0, 0, zone), "2026-12-07"},
-		{time.Date(2026, 12, 8, 6, 0, 0, 0, zone), "2026-12-08"},
-	} {
-		if got := ranThrough(tc.at); got != tc.want {
-			t.Errorf("ran through %s at %v, want %s", got, tc.at, tc.want)
-		}
+	// With the day's run still to come, its milestone is not passed.
+	l.rules.v.Server.MilestonesAt = "23:30"
+	w = l.workOut(t, fileOf(t, f), Choices{}, nil)
+	if x := warning(w, WarnMilestonesPassed); x == nil || x.Count != 1 {
+		t.Errorf("passed before the day's run: %+v", x)
 	}
 }
 

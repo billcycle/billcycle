@@ -50,8 +50,8 @@ const (
 	// Sending sends the invoices scheduled to be sent later as they fall
 	// due (services/invoices).
 	Sending = "sending"
-	// Reminders sends the reminders that ask for payment, once a day
-	// (services/invoices).
+	// Reminders adds the late fees and sends the reminders that ask for
+	// payment, once a day (services/invoices).
 	Reminders = "reminders"
 	// PaymentEvents applies the events the payment provider sends, as they
 	// arrive (services/payments).
@@ -63,22 +63,22 @@ const (
 	// from the card provider's (services/payments).
 	CatchUpPayPal = "catch_up_paypal"
 	// Subscriptions makes the invoices of the subscriptions whose runs fall
-	// due, each morning (services/subscriptions).
+	// due, once a day (services/subscriptions).
 	Subscriptions = "subscriptions"
 	// CardExpiry reminds the customers whose saved card is about to run
-	// out, each morning (services/payments).
+	// out, once a day (services/payments).
 	CardExpiry = "card_expiry"
 	// Autopay charges the invoices autopay pays on their day, and tries
-	// again those declined on the days set, each morning, and emails the
+	// again those declined on the days set, once a day, and emails the
 	// customers it will charge a few days before (services/payments).
 	Autopay = "autopay"
 	// Milestones drafts the invoices of the fixed prices' milestones whose
-	// days have come, each morning (services/projects). Its runs say which
+	// days have come, once a day (services/projects). Its runs say which
 	// days it has drafted, so that it drafts each milestone once.
 	Milestones = "milestones"
 	// DomainCheck checks that the domain email is from lets the mail server
-	// send for it, by SPF, DKIM and DMARC, as the server starts, each
-	// morning and whenever what it checks is saved (services/maildomain).
+	// send for it, by SPF, DKIM and DMARC, as the server starts, once a
+	// day and whenever what it checks is saved (services/maildomain).
 	// Its runs count what needs a look.
 	DomainCheck = "domain_check"
 	// Bounces reads the notices about email that could not be delivered from
@@ -132,6 +132,18 @@ func (r *Runs) Done(ctx context.Context, name string) {
 // was in, as Done does.
 func (r *Runs) Counted(ctx context.Context, name string, n int) {
 	r.record(ctx, name, map[string]any{"last_run_at": r.now(), "failing_since": nil, "problem": "", "last_count": n})
+}
+
+// Went records a run of a worker that runs once a day, which did the work of
+// the days through day (2006-01-02, where the business is), and how many
+// things it did. It ends any trouble the worker was in, as Done does. A day
+// done stays done: a run through an earlier one, as after the worker's time
+// was moved to later in the day, does not take it back.
+func (r *Runs) Went(ctx context.Context, name, day string, n int) {
+	r.record(ctx, name, map[string]any{
+		"last_run_at": r.now(), "failing_since": nil, "problem": "", "last_count": n,
+		"done_through": gorm.Expr("CASE WHEN done_through > ? THEN done_through ELSE ? END", day, day),
+	})
 }
 
 // Failed records a run that met trouble it will try again, and what went

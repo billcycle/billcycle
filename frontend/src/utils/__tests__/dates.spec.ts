@@ -9,6 +9,7 @@ import {
   businessDay,
   businessToday,
   calendarDay,
+  clockTime,
   dayAndTime,
   dayAndYear,
   dayHeading,
@@ -19,9 +20,9 @@ import {
   fromToday,
   fullDay,
   localDay,
+  localTime,
   longDay,
   longDayAndTime,
-  localTime,
   mailDate,
   monthAndYear,
   monthDay,
@@ -503,6 +504,12 @@ describe("times in a zone somebody chose to see them in", () => {
       expect(wallHour("06:00", instant("2026-07-09T15:00:00Z"))).toBe(summer);
     },
   );
+
+  it("read a time of day chosen by the business's clock by it, whatever zone they are in", () => {
+    setBusinessZone(NEW_YORK);
+    setChosenZone(KOLKATA);
+    expect(["00:00", "06:00", "18:30"].map(clockTime)).toEqual(["12:00 AM", "6:00 AM", "6:30 PM"]);
+  });
 
   it("read the business's times as they are written until its zone is known", () => {
     setChosenZone(KOLKATA);

@@ -596,7 +596,8 @@ func runContext(ctx context.Context) error {
 	serverStatus := status.New(gdb, runs, mailService, status.Options{
 		Config: cfg, Providers: paymentService, Directory: staffService, Autopay: paymentService, StartedAt: started,
 		// Bounced email is read only where Sending mail says from.
-		Off: func(worker string) bool { return worker == jobs.Bounces && !store.Current().Mail.Bounces },
+		Off:    func(worker string) bool { return worker == jobs.Bounces && !store.Current().Mail.Bounces },
+		RunsAt: func(worker string) string { return store.Current().Server.DailyTime(worker) },
 	})
 
 	// The invoices, whose totals take each customer's rates from the tax engine
@@ -631,7 +632,7 @@ func runContext(ctx context.Context) error {
 	// The projects, started on the day it is where the business is, an
 	// internal one kept in the business's currency as the settings stand;
 	// their time and milestones are drafted as invoices by the invoices
-	// above, the dated milestones each morning, which the runs record, and
+	// above, the dated milestones each day, which the runs record, and
 	// none dated before the last import's day, as the system the import
 	// came from had the days before it to bill them.
 	projectService := projects.New(gdb, store, projects.Options{
@@ -665,7 +666,7 @@ func runContext(ctx context.Context) error {
 	// lines worked out as an invoice's are, with each customer's rates, by the
 	// invoices above, and drawn by the documents under the brand's logo.
 	// Sending one queues its email, with its links, in the outbox. The
-	// invoices' morning pass reminds customers of those in their last week, and
+	// invoices' daily pass reminds customers of those in their last week, and
 	// throws away the deposits of those that ran out. What one bills every
 	// month joins a subscription of the customer's, or starts one; the deposit
 	// it asks for is drafted by the invoices. The proof of a yes given to
@@ -675,7 +676,7 @@ func runContext(ctx context.Context) error {
 		Links: linkService, Outbox: outbox, Words: renderer, Subscriptions: subscriptionService,
 		Invoices: invoiceService, Files: fileService,
 	}, quotes.Options{AdminPage: cfg.App.AdminURL(), Site: cfg.App.PublicSite()}, log)
-	invoiceService.MorningWith(quoteService)
+	invoiceService.DailyWith(quoteService)
 
 	// An invoice's email, a receipt's, a credit note's and a quote's carry
 	// their PDFs, which the mail worker, built before the services that

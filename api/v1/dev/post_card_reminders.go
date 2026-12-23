@@ -20,9 +20,9 @@ import (
 )
 
 // postCardReminders sends now the reminders of saved cards about to run out
-// that the morning's run would send (payments.Service.RemindExpiring),
+// that the day's run would send (payments.Service.RemindExpiring),
 // whatever the hour, and says how many saved cards end this month: the
-// card expiry worker's run, made when it is asked for rather than at nine.
+// card expiry worker's run, made when it is asked for rather than at its time.
 func (h *Handler) postCardReminders(c *gin.Context) {
 	ending, err := h.payments.RemindExpiring(c.Request.Context())
 	if err != nil {

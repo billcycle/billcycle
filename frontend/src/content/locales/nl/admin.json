@@ -3639,7 +3639,7 @@
     "website": "Website",
     "time": "Tijd en datums",
     "timeZone": "Tijdzone",
-    "timeZoneHelp": "Vervaldatums, de ochtendronde van abonnementen en herinneringen volgen deze zone. Elke tijd in BillCycle wordt erin getoond.",
+    "timeZoneHelp": "Vervaldatums, de dagelijkse ronde van abonnementen en herinneringen volgen deze zone. Elke tijd in BillCycle wordt erin getoond.",
     "zoneNamed": "{name} · {zone}",
     "otherZones": "Andere tijdzones",
     "dates": "Datums",
@@ -4334,7 +4334,7 @@
       "bank_account": "Automatisch betalen schrijft nu bij geen enkele klant van een bankrekening af. | Automatisch betalen schrijft nu bij {n} klant van een bankrekening af. | Automatisch betalen schrijft nu bij {n} klanten van een bankrekening af.",
       "paypal": "Automatisch betalen schrijft nu bij geen enkele klant van een PayPal-account af. | Automatisch betalen schrijft nu bij {n} klant van een PayPal-account af. | Automatisch betalen schrijft nu bij {n} klanten van een PayPal-account af."
     },
-    "nowStops": "Zodra u opslaat, wacht automatisch betalen tot zij een andere methode kiezen, en tot die tijd betalen ze hun facturen zelf. Ze krijgen de volgende ochtend een e-mail.",
+    "nowStops": "Zodra u opslaat, wacht automatisch betalen tot zij een andere methode kiezen, en tot die tijd betalen ze hun facturen zelf. Ze krijgen een e-mail bij de volgende dagelijkse ronde van automatisch betalen.",
     "paypal": "PayPal-accounts",
     "paypalHelp": "Van een opgeslagen PayPal-account wordt via PayPal afgeschreven, meteen, net als van een kaart, met {fee} PayPal-kosten. Verwijdert de klant {business} in de PayPal-instellingen, dan pauzeert automatisch betalen en krijgt de klant een e-mail.",
     "paypalHelpNoFee": "Van een opgeslagen PayPal-account wordt via PayPal afgeschreven, meteen, net als van een kaart. Verwijdert de klant {business} in de PayPal-instellingen, dan pauzeert automatisch betalen en krijgt de klant een e-mail.",
@@ -4355,7 +4355,7 @@
     },
     "chargeOnHelps": {
       "customer": "Ze beginnen op de factuurdatum en kunnen dat in het portaal wijzigen.",
-      "issued": "De ochtend waarop de factureringsronde de factuur opmaakt.",
+      "issued": "De dag waarop de factureringsronde de factuur opmaakt.",
       "due": "De klant heeft zo tot dan de tijd om van gedachten te veranderen."
     },
     "chargeNow": "Nu: {issued}, {due}",
@@ -4760,7 +4760,7 @@
       },
       "autopay_paused": {
         "name": "Automatisch betalen gepauzeerd",
-        "when": "De ochtend nadat via Instellingen niet meer automatisch van de bankrekening of het PayPal-account van de klant wordt afgeschreven",
+        "when": "Bij de volgende ronde van automatisch betalen, nadat via Instellingen niet meer automatisch van de bankrekening of het PayPal-account van de klant wordt afgeschreven",
         "next": "de volgende keer dat automatisch betalen wordt gepauzeerd"
       },
       "subscription_cancelled": {
@@ -6106,6 +6106,12 @@
       "dkim_selector": "DKIM-selector",
       "log_level": "logniveau",
       "debug_for": "duur van debuglogging",
+      "subscriptions_at": "tijd van de abonnementsronde",
+      "milestones_at": "tijd van de mijlpaalconcepten",
+      "autopay_at": "tijd van automatisch betalen",
+      "reminders_at": "tijd van de herinneringen",
+      "domain_check_at": "tijd van de domeincontrole",
+      "card_expiry_at": "tijd van de herinneringen over verlopende kaarten",
       "directory": "inloggen met de directory",
       "directory_servers": "servers van de directory",
       "directory_ca": "certificaat van de directory",
@@ -6755,6 +6761,13 @@
     "sent": "Verstuurd: {subject}",
     "nothingSentShort": "Nog niets verstuurd",
     "done": "Klaar",
+    "times": {
+      "title": "Wanneer de dagelijkse taken draaien",
+      "about": "Elke taak draait één keer per dag op de tijd die hier is ingesteld, in de tijdzone van het bedrijf ({zone}). Is die tijd al voorbij, dan draait de taak binnen een minuut, tenzij dat vandaag al is gebeurd.",
+      "subscriptionsHelp": "Om {time} begint de dag, dus elke factuur gaat meteen aan het begin van haar dag de deur uit.",
+      "autopayHelp": "Facturen die na deze tijd worden gemaakt en dezelfde dag moeten worden afgeschreven, worden binnen een minuut afgeschreven.",
+      "inYours": "{time} in de tijdzone waarin u tijden ziet."
+    },
     "logging": "Logging",
     "level": "Logniveau",
     "levelHelp": "Hoeveel de server in zijn log schrijft. Een wijziging gaat direct in.",

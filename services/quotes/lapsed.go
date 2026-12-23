@@ -24,7 +24,7 @@ import (
 )
 
 // DropLapsed throws away the deposit drafts of the quotes that ran out
-// unanswered, as the reminders worker's morning pass: a deposit is drafted to
+// unanswered, as the reminders worker's daily pass: a deposit is drafted to
 // go out the moment its quote is approved, which one that ran out cannot be.
 // Extend and resend drafts it again.
 //

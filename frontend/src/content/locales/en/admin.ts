@@ -616,7 +616,7 @@ export const admin = {
     farOverdueDetail: "{number} · {amount} · {reminders}",
     reminders: "no reminders sent | {n} reminder sent | {n} reminders sent",
     moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
-    // A late fee the morning added in the last two weeks, while its invoice is owed: "INV-2026-0358 · $25.00 on Nov 28 ·
+    // A late fee added in the last two weeks, while its invoice is owed: "INV-2026-0358 · $25.00 on Nov 28 ·
     // 22 days overdue".
     lateFee: "Late fee added for {customer}",
     lateFeeDetail: "{number} · {amount} on {day} · {overdue}",
@@ -2452,7 +2452,7 @@ export const admin = {
       // yet".
       notViewed: "{line}; not viewed yet",
       viewed: "Viewed by {who}",
-      // A reminder, by how long the quote had left: "Reminder sent: a week left", as the morning's is; one sent from
+      // A reminder, by how long the quote had left: "Reminder sent: a week left", as the day's is; one sent from
       // the quote's page names who sent it.
       reminded: "Reminder sent: {left}",
       remindedBy: "Reminder sent by {who}: {left}",
@@ -4911,7 +4911,7 @@ export const admin = {
     time: "Time and dates",
     timeZone: "Time zone",
     timeZoneHelp:
-      "Due dates, the morning run of subscriptions, and reminders follow it. Every time in BillCycle is shown in it.",
+      "Due dates, the daily run of subscriptions, and reminders follow it. Every time in BillCycle is shown in it.",
     zoneNamed: "{name} · {zone}",
     otherZones: "Other time zones",
     dates: "Dates",
@@ -5778,7 +5778,7 @@ export const admin = {
         "No customer's autopay charges a PayPal account now. | {n} customer's autopay charges a PayPal account now. | {n} customers' autopay charges a PayPal account now.",
     },
     nowStops:
-      "Once you save, it waits for them to choose another method, and they pay their invoices by hand until then. They are emailed the next morning.",
+      "Once you save, it waits for them to choose another method, and they pay their invoices by hand until then. They are emailed at autopay's next daily run.",
     // PayPal accounts: "Charged", or "Not charged" while Payments lets nobody save one, then "Customers save one when
     // Payments allows it · 2 customers now", Payments a link to its page; before PayPal is connected, that it waits for
     // it.
@@ -5804,7 +5804,7 @@ export const admin = {
     },
     chargeOnHelps: {
       customer: "They start on the issue date, and can change it in the portal.",
-      issued: "The morning the subscription run issues the invoice.",
+      issued: "The day the subscription run issues the invoice.",
       due: "Gives the customer until then to change their mind.",
     },
     // Under the choices, as drawn, how many customers autopay charges on each day now, as saved: "Now: 19 customers on
@@ -6280,7 +6280,7 @@ export const admin = {
       },
       autopay_paused: {
         name: "Autopay paused",
-        when: "The morning after Settings stops autopay charging the customer's bank account or PayPal account",
+        when: "When autopay next runs, after Settings stops it charging the customer's bank account or PayPal account",
         next: "the next autopay paused",
       },
       subscription_cancelled: {
@@ -7580,7 +7580,7 @@ export const admin = {
         cancelled: "cancelled the subscription {subscription} for {customer}, which runs to {day}",
         kept: "kept the subscription {subscription} for {customer} going",
         change_asked: "asked for a change to the subscription {subscription} for {customer}",
-        // The morning's runs, as one entry: "BillCycle invoiced December’s subscriptions"; one that kept no day, the
+        // The day's runs, as one entry: "BillCycle invoiced December’s subscriptions"; one that kept no day, the
         // subscriptions due.
         ran: "invoiced {month}’s subscriptions",
         ranUndated: "invoiced the subscriptions due",
@@ -7659,7 +7659,7 @@ export const admin = {
       // Under an undone import, the counts that stayed as they moved since: "Invoice numbers go on from where they are,
       // as they moved since".
       countsKept: "{kinds} numbers go on from where they are, as they moved since",
-      // Under the morning's runs: "28 invoices, 26 emailed, 2 kept as drafts".
+      // Under the day's runs: "28 invoices, 26 emailed, 2 kept as drafts".
       ranInvoices: "{n} invoices | {n} invoice | {n} invoices",
       ranEmailed: "{n} emailed",
       ranDrafts: "{n} kept as drafts | {n} kept as a draft | {n} kept as drafts",
@@ -7903,6 +7903,12 @@ export const admin = {
       dkim_selector: "DKIM selector",
       log_level: "log level",
       debug_for: "length of debug logging",
+      subscriptions_at: "time subscriptions run",
+      milestones_at: "time milestones are drafted",
+      autopay_at: "time autopay charges",
+      reminders_at: "time reminders go out",
+      domain_check_at: "time of the domain check",
+      card_expiry_at: "time card expiry reminders go out",
       directory: "directory sign-in",
       directory_servers: "directory’s servers",
       directory_ca: "directory’s certificate",
@@ -8648,6 +8654,18 @@ export const admin = {
     sent: "Sent: {subject}",
     nothingSentShort: "Nothing sent yet",
     done: "Done",
+    // When each worker that runs once a day does, chosen here, each row called what the worker is. {zone} is the
+    // business's time zone by its name: "Eastern", or "UTC".
+    times: {
+      title: "When the daily workers run",
+      about:
+        "Each runs once a day at the time set here, in the business's time zone ({zone}). Set to a time already past, it runs within a minute, unless it has run today.",
+      // {time} is midnight as the clock is read: "12:00 AM", or "00:00".
+      subscriptionsHelp: "{time} is the start of the day, so each invoice goes out as its day begins.",
+      autopayHelp: "Invoices made after this time, to be charged the same day, are charged within a minute.",
+      // Under a time, for somebody who sees times in another zone than the business's: "9:00 AM in the time zone …".
+      inYours: "{time} in the time zone you see times in.",
+    },
     logging: "Logging",
     level: "Log level",
     levelHelp: "How much the server writes to its log. A change applies at once.",
