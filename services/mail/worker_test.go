@@ -30,7 +30,6 @@ import (
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -83,9 +82,6 @@ var start = time.Date(2026, 12, 7, 15, 0, 0, 0, time.UTC)
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	keys, err := secrets.New(config.DevelopmentSecretKey)
 	if err != nil {
 		t.Fatal(err)

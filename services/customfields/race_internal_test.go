@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/testsupport"
@@ -31,9 +30,6 @@ import (
 // one looking for who has it.
 func TestRacedSaysWhatTheWindowWould(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	svc := New(gdb, Options{}, testsupport.Logger())
 	first, err := svc.Add(t.Context(), audit.Staff(7, "Sam Ortiz"), Input{
 		On: models.FieldOnCustomer, Kind: models.FieldYesNo, Name: "PO required",

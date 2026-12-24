@@ -29,7 +29,7 @@ import (
 // route groups, refuses everybody rather than letting them through. The
 // signed-in cases are the API's own tests (api/v1/admin_session_test.go).
 func TestStaffGuardsFailClosed(t *testing.T) {
-	svc := staff.New(testsupport.OpenDB(t), staff.Options{}, testsupport.Logger())
+	svc := staff.New(testsupport.EmptyDB(t), staff.Options{}, testsupport.Logger())
 	guards := []struct {
 		name  string
 		guard gin.HandlerFunc
@@ -57,7 +57,7 @@ func TestStaffGuardsFailClosed(t *testing.T) {
 // here a database without its tables, rather than letting the request make
 // an Admin. The rest is the API's own tests (api/v1/admin_setup_test.go).
 func TestRequireSetupIncompleteFailsClosed(t *testing.T) {
-	svc := staff.New(testsupport.OpenDB(t), staff.Options{}, testsupport.Logger())
+	svc := staff.New(testsupport.EmptyDB(t), staff.Options{}, testsupport.Logger())
 	r := gin.New()
 	r.GET("/", middlewares.RequireSetupIncomplete(svc), func(c *gin.Context) { c.Status(http.StatusTeapot) })
 	w := httptest.NewRecorder()

@@ -48,11 +48,15 @@ services:
   # (57xxx), so they cannot collide with an engine already running on the
   # machine or with another project's test databases. They are bound to
   # loopback, because the passwords are in this file. The data directories are
-  # tmpfs: these exist to be thrown away between runs.
+  # tmpfs: these exist to be thrown away between runs, so none of them waits
+  # for what it writes to be safe from a power cut either. They allow more
+  # connections than they do by default, because the packages of the suite are
+  # run side by side, each test with a pool as large as the server's.
 
   dev-postgres:
     profiles: [dev]
     image: postgres:17-alpine
+    command: ["-c", "max_connections=500", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     environment:
       POSTGRES_DB: billcycle
       POSTGRES_USER: billcycle
@@ -74,7 +78,7 @@ services:
     # to a point in time, which a database thrown away between runs never
     # needs. On the tmpfs it grew with every run of the suite until the
     # disk was full and the tests failed.
-    command: ["--disable-log-bin"]
+    command: ["--disable-log-bin", "--max-connections=500", "--innodb-flush-log-at-trx-commit=0"]
     environment:
       MYSQL_DATABASE: billcycle
       MYSQL_USER: billcycle
@@ -93,6 +97,7 @@ services:
   dev-mariadb:
     profiles: [dev]
     image: mariadb:11.4
+    command: ["--max-connections=500", "--innodb-flush-log-at-trx-commit=0"]
     environment:
       MARIADB_DATABASE: billcycle
       MARIADB_USER: billcycle
@@ -128,6 +133,8 @@ services:
       - --wsrep_auto_increment_control=OFF
       - --auto_increment_increment=3
       - --auto_increment_offset=2
+      - --max-connections=500
+      - --innodb-flush-log-at-trx-commit=0
     environment:
       MARIADB_DATABASE: billcycle
       MARIADB_USER: billcycle

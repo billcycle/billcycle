@@ -19,7 +19,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/testsupport/databases"
 )
 
 // reserved are the words that one of the four engines will not take as a
@@ -62,7 +62,7 @@ var reserved = strings.Fields(`
 // works on the engines that do not reserve it and fails on the one that does,
 // and only when that engine runs the query.
 func TestNoNameIsReserved(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := databases.Empty(t)
 	words := make(map[string]bool, len(reserved))
 	for _, w := range reserved {
 		words[w] = true

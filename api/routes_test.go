@@ -32,7 +32,6 @@ import (
 	"github.com/billcycle/billcycle/api"
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/config"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/services/earlier"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/devpaypal"
@@ -50,9 +49,6 @@ func newRouter(t *testing.T) *gin.Engine {
 		Log:    log,
 	}
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
 	d.DB = gdb
 	d.Staff = staff.New(gdb, staff.Options{}, log)
 	// The earlier links an import kept, of which there are none here.
@@ -529,7 +525,7 @@ func TestHealth(t *testing.T) {
 // which way, because a database never configured and one gone away are different
 // mornings.
 func TestHealthReportsADegradedDatabase(t *testing.T) {
-	closed := testsupport.OpenDB(t)
+	closed := testsupport.EmptyDB(t)
 	pool, err := closed.DB()
 	if err != nil {
 		t.Fatal(err)

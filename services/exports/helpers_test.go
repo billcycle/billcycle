@@ -27,7 +27,6 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
@@ -79,9 +78,6 @@ type world struct {
 func newWorld(t *testing.T, partSize int) *world {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	w := &world{db: gdb, rules: business()}
 	w.svc = exports.New(gdb, w.rules, sources(t, gdb, w.rules), exports.Options{
 		Now: func() time.Time { return now }, Beat: 10 * time.Millisecond, PartSize: partSize, Version: "test",

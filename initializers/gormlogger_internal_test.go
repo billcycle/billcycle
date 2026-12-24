@@ -154,7 +154,7 @@ func (pair) TableName() string { return "logged_pairs" }
 // its values, as these are a provider's event or what a customer typed; and
 // a duplicate key its caller expects is not logged at all.
 func TestGormLoggerOnADatabase(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	if err := gdb.AutoMigrate(&pair{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -185,7 +185,7 @@ func TestGormLoggerOnADatabase(t *testing.T) {
 // A Scan's statement, which GORM runs under a logger of its own, holds no
 // values either, once this logger is made, whether it is slow or fails.
 func TestGormLoggerOnAScan(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	if err := gdb.AutoMigrate(&pair{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestGormLoggerLeavesDriversValuesOut(t *testing.T) {
 			"could not be encoded", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			gdb := testsupport.OpenDB(t)
+			gdb := testsupport.EmptyDB(t)
 			if err := gdb.AutoMigrate(&pair{}); err != nil {
 				t.Fatalf("migrate: %v", err)
 			}

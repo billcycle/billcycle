@@ -64,6 +64,10 @@ make up             # start PostgreSQL, MySQL and MariaDB in containers
 make test-all       # run the suite against all four engines
 ```
 
+A test takes its database from `testsupport.OpenDB`, which has every table and
+no rows, on whichever engine the suite is run on. No other test has it, so the
+packages run side by side on a server too.
+
 A change to how BillCycle writes, to its transactions or to the IDs it
 takes, can also pass there and fail on a MariaDB Galera cluster, whose
 nodes step the IDs they give by the number of nodes:

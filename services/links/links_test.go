@@ -24,7 +24,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -43,9 +42,6 @@ func (a *at) clock() time.Time { return a.now }
 func newLinks(t *testing.T, fill byte) (*links.Service, *gorm.DB, *at) {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	clock := &at{now: time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)}
 	return links.New(gdb, mustSecrets(t, fill), site, clock.clock, nil), gdb, clock
 }

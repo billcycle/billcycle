@@ -26,7 +26,7 @@ import (
 // A write held keeps SQLite's other writes from starting until it is let
 // go, once or again.
 func TestHoldWrite(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	release := testsupport.HoldWrite(t, gdb)
 	if err := db.TryWrite(gdb, func(*gorm.DB) error { return nil }); db.IsSQLite(gdb) != errors.Is(err, db.ErrBusy) {
 		t.Fatalf("TryWrite while held = %v", err)

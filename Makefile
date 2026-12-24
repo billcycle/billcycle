@@ -39,11 +39,10 @@ COVERAGE_FLOOR ?= 99.7
 COVERAGE_FLOOR_ALL ?= 99.8
 
 # How long one package's tests may run before go test stops them. Go's default
-# is ten minutes, and the API's tests take longer than that under the race
-# detector on PostgreSQL, MySQL and MariaDB, which run one package at a time:
-# eleven to thirteen minutes on a fast machine, and nearly ten on SQLite. The
-# limit is there to stop a test that hangs, not to time the suite.
-TEST_TIMEOUT ?= 60m
+# is ten minutes, and the longest of them take more than that under the race
+# detector on a machine with few cores. The limit is there to stop a test that
+# hangs, not to time the suite.
+TEST_TIMEOUT ?= 30m
 
 # The Go release named in go.mod, as a toolchain name. golangci-lint is built
 # against one Go release and cannot type-check the standard library of a newer
@@ -56,11 +55,12 @@ GO_TOOLCHAIN := go$(shell awk '/^go /{print $$2; exit}' go.mod)
 
 # Development database ports are offset into a range of this project's own
 # (57xxx), so they cannot collide with an engine already running on the
-# machine, or with the test databases of another project beside this one.
+# machine, or with the test databases of another project beside this one. The
+# tests make databases of their own there, so each names a user who may.
 export TEST_POSTGRES_DSN ?= postgres://billcycle:billcycle@127.0.0.1:57432/billcycle?sslmode=disable&TimeZone=UTC
-export TEST_MYSQL_DSN    ?= billcycle:billcycle@tcp(127.0.0.1:57306)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
-export TEST_MARIADB_DSN  ?= billcycle:billcycle@tcp(127.0.0.1:57307)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
-export TEST_GALERA_DSN   ?= billcycle:billcycle@tcp(127.0.0.1:57308)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
+export TEST_MYSQL_DSN    ?= root:billcycle@tcp(127.0.0.1:57306)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
+export TEST_MARIADB_DSN  ?= root:billcycle@tcp(127.0.0.1:57307)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
+export TEST_GALERA_DSN   ?= root:billcycle@tcp(127.0.0.1:57308)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
 
 .DEFAULT_GOAL := help
 
@@ -134,32 +134,35 @@ down-galera: ## Stop and remove the MariaDB Galera node
 test: ## Run the suite (SQLite where a database is involved; needs nothing installed)
 	go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
 
-# -p 1 because the shared engines are one database: packages running in
-# parallel would drop each other's tables between a create and a select.
+# The packages run side by side on every engine, each with databases that no
+# other has: see testsupport/databases.
 .PHONY: test-all
 test-all: test test-postgres test-mysql test-mariadb ## Run the suite against every supported engine
 
 .PHONY: test-postgres
 test-postgres: ## Run the suite against PostgreSQL
-	TEST_DIALECT=postgres go test -timeout $(TEST_TIMEOUT) -race -shuffle=on -p 1 ./...
+	TEST_DIALECT=postgres go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
 
 .PHONY: test-mysql
 test-mysql: ## Run the suite against MySQL
-	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) -race -shuffle=on -p 1 ./...
+	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
 
 .PHONY: test-mariadb
 test-mariadb: ## Run the suite against MariaDB
-	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) -race -shuffle=on -p 1 ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
 
 .PHONY: test-galera
 test-galera: ## Run the suite against the MariaDB Galera node (needs make up-galera)
-	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_GALERA_DSN)" go test -timeout $(TEST_TIMEOUT) -race -shuffle=on -p 1 ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_GALERA_DSN)" go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
 
 # -coverpkg=./... so a package covered only by another package's tests is
-# counted. Without it the api tests appear to cover nothing but api.
+# counted. Without it the api tests appear to cover nothing but api. What only
+# the tests use is left out of the count: it is no part of what is released, and
+# much of it is for the engines this does not run on.
 .PHONY: cover
 cover: ## Run tests with a coverage report
-	go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage.out -p 1 ./...
+	go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage.out ./...
+	@sed -i.all '/\/testsupport\//d' coverage.out && rm coverage.out.all
 	@go tool cover -func=coverage.out | tail -1
 
 .PHONY: cover-html
@@ -182,11 +185,11 @@ COVER_PROFILES := coverage-sqlite.out coverage-postgres.out coverage-mysql.out c
 
 .PHONY: cover-all
 cover-all: ## Coverage merged across all four engines, against its own floor (needs make up)
-	go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-sqlite.out -p 1 ./...
-	TEST_DIALECT=postgres go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-postgres.out -p 1 ./...
-	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-mysql.out -p 1 ./...
-	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-mariadb.out -p 1 ./...
-	@awk 'FNR == 1 { next } { key = $$1 " " $$2; if (!(key in hit) || $$3 > hit[key]) hit[key] = $$3 } \
+	go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-sqlite.out ./...
+	TEST_DIALECT=postgres go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-postgres.out ./...
+	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-mysql.out ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) -coverpkg=./... -coverprofile=coverage-mariadb.out ./...
+	@awk 'FNR == 1 || /\/testsupport\// { next } { key = $$1 " " $$2; if (!(key in hit) || $$3 > hit[key]) hit[key] = $$3 } \
 		END { print "mode: set"; for (key in hit) print key, (hit[key] > 0) }' $(COVER_PROFILES) > coverage-all.out
 	@total=$$(go tool cover -func=coverage-all.out | tail -1 | awk '{print $$3}' | tr -d '%'); \
 	echo ">> coverage on every engine $$total% (floor $(COVERAGE_FLOOR_ALL)%)"; \

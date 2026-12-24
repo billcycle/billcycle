@@ -28,7 +28,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/db"
-	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/testsupport/databases"
 )
 
 // ledger is a table that gains a column after it was first made, which is
@@ -61,7 +61,7 @@ func (journal) TableName() string { return "journals" }
 // columns of a table that is not there are not, as the table is reported
 // already.
 func TestVerifyFindsAColumnAddedSince(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := databases.Empty(t)
 	if err := Run(gdb); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestARefusalOfTablesAndColumns(t *testing.T) {
 // the field as it was given, rather than nothing; and a field the model does
 // not have is named as given too.
 func TestNamesForTheRefusal(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := databases.Empty(t)
 	tests := []struct {
 		name, got, want string
 	}{
@@ -125,7 +125,7 @@ func TestNamesForTheRefusal(t *testing.T) {
 // Each model's columns are the ones it declares, by their names in the
 // database; what is not a model has none.
 func TestTheColumnsOfEachModel(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := databases.Empty(t)
 	l := &ledger{}
 	got := columnsOf(gdb, []any{l, 42})
 	if len(got) != 1 || !slices.Equal(got[l], []string{"id", "memo_text"}) {
@@ -205,7 +205,7 @@ func TestWhichEnginesMigrateInATransaction(t *testing.T) {
 // until it is given back, and a pool that cannot give one says what it was
 // wanted for.
 func TestConnHoldsAConnectionApart(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := databases.Empty(t)
 	pool, err := gdb.DB()
 	if err != nil {
 		t.Fatal(err)
