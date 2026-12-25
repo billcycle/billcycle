@@ -35,6 +35,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/billcycle/billcycle/models"
@@ -141,8 +142,13 @@ type Service struct {
 
 // New returns the service, or why the files built into it cannot be read.
 func New() (*Service, error) {
-	return newService(fontFiles, wordFiles, stampFiles)
+	return builtIn()
 }
+
+// builtIn is the service over the files built in, which is made once, as
+// nothing changes one: reading the typefaces takes a while, and each of
+// hundreds of tests asks for it.
+var builtIn = sync.OnceValues(func() (*Service, error) { return newService(fontFiles, wordFiles, stampFiles) })
 
 // newService is the service drawing with the typefaces, catalogs and stamps
 // in fonts, words and stamps: the files built in, but for a test.

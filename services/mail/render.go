@@ -95,10 +95,21 @@ var typedSubjects = []string{TemplateInvoice, TemplateQuote, TemplateStatement}
 // business as the settings say it is when the email is written, and looking
 // as it does then.
 type Renderer struct {
-	public   string
-	host     string
-	current  func() settings.Values
-	looks    Looks
+	*builtIn
+	public  string
+	host    string
+	current func() settings.Values
+	looks   Looks
+	// stored are the templates staff saved under Settings › Email
+	// templates, compiled, by language and kind as html is: each takes the
+	// place of BillCycle's own while it is there (use).
+	mu     sync.RWMutex
+	stored map[string]compiled
+}
+
+// builtIn is what BillCycle's own emails are written from. Nothing changes
+// it once it is read, so renderers share one.
+type builtIn struct {
 	catalogs map[string]catalog
 	// html and subjects are each kind's template and subject, by language
 	// and kind: "en/invoice".
@@ -106,16 +117,15 @@ type Renderer struct {
 	subjects map[string]*Subject
 	// vocabs are each kind's variables, by kind.
 	vocabs map[string]Vocabulary
-	// sources are BillCycle's own templates as they are written, by
-	// language and kind as html is, for the editor to start from and to put
-	// back.
+	// sources are the templates as they are written, by language and kind
+	// as html is, for the editor to start from and to put back.
 	sources map[string]Source
-	// stored are the templates staff saved under Settings › Email
-	// templates, compiled, by language and kind as html is: each takes the
-	// place of BillCycle's own while it is there (use).
-	mu     sync.RWMutex
-	stored map[string]compiled
 }
+
+// ours is what is embedded, read and compiled once: with every language's
+// templates in it that is the slow part of making a renderer, and each of
+// hundreds of tests makes one.
+var ours = sync.OnceValues(func() (*builtIn, error) { return readBuiltIn(templateFiles) })
 
 // Source is a template as it is written: its subject and its HTML.
 type Source struct {
@@ -136,32 +146,43 @@ type compiled struct {
 // settings as they stand (settings.Service.Current), and looks how the
 // business looks; nil looks as BillCycle does.
 func NewRenderer(publicURL string, current func() settings.Values, looks Looks) (*Renderer, error) {
-	return rendererFrom(templateFiles, publicURL, current, looks)
+	return rendererOf(ours, publicURL, current, looks)
 }
 
-// rendererFrom is NewRenderer over the templates in fsys, so that a test can
-// give it broken ones and see them refused: the embedded templates all parse,
-// or no test would.
-func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, looks Looks) (*Renderer, error) {
+// rendererOf is NewRenderer with the templates that read gives, so that a
+// test can give it broken ones and see them refused: the embedded templates
+// all parse, or no test would.
+func rendererOf(read func() (*builtIn, error), publicURL string, current func() settings.Values, looks Looks) (*Renderer, error) {
+	own, err := read()
+	if err != nil {
+		return nil, err
+	}
+	return &Renderer{
+		builtIn: own,
+		public:  strings.TrimSuffix(publicURL, "/"),
+		host:    strings.TrimPrefix(strings.TrimPrefix(publicURL, "https://"), "http://"),
+		current: current,
+		looks:   looks,
+		stored:  map[string]compiled{},
+	}, nil
+}
+
+// readBuiltIn reads the catalogs, templates and subjects in fsys.
+func readBuiltIn(fsys fs.FS) (*builtIn, error) {
 	catalogs, err := loadCatalogs(fsys)
 	if err != nil {
 		return nil, err
 	}
-	r := &Renderer{
-		public:   strings.TrimSuffix(publicURL, "/"),
-		host:     strings.TrimPrefix(strings.TrimPrefix(publicURL, "https://"), "http://"),
-		current:  current,
-		looks:    looks,
+	own := &builtIn{
 		catalogs: catalogs,
 		html:     map[string]*Template{},
 		subjects: map[string]*Subject{},
 		vocabs:   map[string]Vocabulary{},
 		sources:  map[string]Source{},
-		stored:   map[string]compiled{},
 	}
 	for _, name := range templates {
 		k, _ := kindOf(name)
-		r.vocabs[name] = k.Vocabulary()
+		own.vocabs[name] = k.Vocabulary()
 	}
 	for _, lang := range settings.Languages {
 		dir := "templates/" + lang + "/"
@@ -174,7 +195,7 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 			return nil, fmt.Errorf("read the emails' subjects in %s: %w", lang, err)
 		}
 		for _, name := range templates {
-			vocab := r.vocabs[name]
+			vocab := own.vocabs[name]
 			src, err := fs.ReadFile(fsys, dir+name+".html")
 			if err != nil {
 				return nil, fmt.Errorf("read the %s email in %s: %w", name, lang, err)
@@ -191,11 +212,11 @@ func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values, 
 			if err != nil {
 				return nil, fmt.Errorf("the %s email's subject in %s: %w", name, lang, err)
 			}
-			r.html[lang+"/"+name], r.subjects[lang+"/"+name] = t, s
-			r.sources[lang+"/"+name] = Source{Subject: subject, HTML: string(src)}
+			own.html[lang+"/"+name], own.subjects[lang+"/"+name] = t, s
+			own.sources[lang+"/"+name] = Source{Subject: subject, HTML: string(src)}
 		}
 	}
-	return r, nil
+	return own, nil
 }
 
 // catalog is the words of lang, or English's.

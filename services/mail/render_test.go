@@ -302,10 +302,15 @@ func templatesWith(t *testing.T, change map[string]string) fstest.MapFS {
 	return fsys
 }
 
+// rendererFrom is a renderer over fsys, or why there is none.
+func rendererFrom(fsys fs.FS) (*Renderer, error) {
+	return rendererOf(func() (*builtIn, error) { return readBuiltIn(fsys) }, "https://billing.fjord.example", fjordWorks, nil)
+}
+
 // rendererOver is a renderer over fsys, which must parse.
 func rendererOver(t *testing.T, fsys fs.FS) *Renderer {
 	t.Helper()
-	r, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil)
+	r, err := rendererFrom(fsys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +328,8 @@ func unwritable(t *testing.T, r *Renderer, template string) {
 		t.Fatal(err)
 	}
 	for _, lang := range settings.Languages {
-		r.html[lang+"/"+template] = broken
+		own, _ := r.own(lang, template)
+		r.use(lang, template, &compiled{subject: own.subject, html: broken})
 	}
 }
 
@@ -1579,7 +1585,7 @@ func TestABrokenTemplateStopsTheServer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r, err := rendererFrom(templatesWith(t, tt.change), "https://billing.fjord.example", fjordWorks, nil)
+			r, err := rendererFrom(templatesWith(t, tt.change))
 			if err == nil || !strings.HasPrefix(err.Error(), tt.says) || r != nil {
 				t.Fatalf("got %v, %v; want it refused, saying %q", r, err, tt.says)
 			}
@@ -1590,7 +1596,7 @@ func TestABrokenTemplateStopsTheServer(t *testing.T) {
 	// name.
 	fsys := templatesWith(t, nil)
 	fsys["words/fr.json"] = &fstest.MapFile{Mode: fs.ModeDir}
-	if _, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks, nil); err == nil ||
+	if _, err := rendererFrom(fsys); err == nil ||
 		!strings.HasPrefix(err.Error(), "read words/fr.json: ") {
 		t.Fatalf("a catalog that cannot be read: %v", err)
 	}
