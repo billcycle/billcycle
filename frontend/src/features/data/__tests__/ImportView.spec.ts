@@ -844,6 +844,17 @@ describe("the import's steps", () => {
     expect(router.currentRoute.value.name).toBe("admin-settings-data");
   });
 
+  it("says that an import was undone when that was over before the answer came", async () => {
+    const w = await open({
+      "GET /admin/imports": standing({ last: imported() }),
+      "POST /admin/imports/7/reversals": () => json(imported({ status: "undone" }), 202),
+    });
+    await button(w, "Undo the import").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["The import was undone."]);
+    expect(router.currentRoute.value.name).toBe("admin-settings-data");
+  });
+
   it("says why undo is no longer possible", async () => {
     const w = await open({
       "GET /admin/imports": standing({ last: imported({ refusal: "a customer has signed in to the portal" }) }),
