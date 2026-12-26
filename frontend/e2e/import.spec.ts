@@ -157,15 +157,11 @@ test("an Admin imports the sample file from Home's first day, and undoes it", as
     "Ready, and nothing written yet. The totals match the file's: $9,236.65 outstanding in 6 open invoices.",
   );
   await expect(page.getByRole("heading", { name: "Worth knowing before you import" })).toBeVisible();
-  await expect(page.locator("[data-test=worth]")).toContainText(
-    "The next invoice number goes on from INV-2026-0017: INV-2026-0018.",
-  );
-  await expect(page.locator("[data-test=worth]")).toContainText(
-    "The next quote number goes on from QUO-2026-0008: QUO-2026-0009.",
-  );
-  await expect(page.locator("[data-test=worth]")).toContainText(
-    "The next credit note number goes on from CN-2026-0003: CN-2026-0004.",
-  );
+  // Each year's numbers start again, and the sample's are 2026's.
+  const worth = page.locator("[data-test=worth]");
+  await expect(worth).toContainText(/The next invoice number goes on from INV-2026-0017: INV-\d{4}-0001\./);
+  await expect(worth).toContainText(/The next quote number goes on from QUO-2026-0008: QUO-\d{4}-0001\./);
+  await expect(worth).toContainText(/The next credit note number goes on from CN-2026-0003: CN-\d{4}-0001\./);
   await page.getByRole("button", { name: "Import now" }).click();
 
   // Done: what came across, and what to do next.
