@@ -196,8 +196,8 @@ describe("the customer's invoices", () => {
   });
 
   it("finds an amount as the reader's language writes it, or with a point for its decimal mark", async () => {
-    readIn("en-DE");
-    // 250.00 is 250 to a German too, and never the 25,000 the marks taken out of it would make.
+    readIn("en-PL");
+    // 250.00 is 250 in Poland too, and never the 25,000 the marks taken out of it would make.
     await open({
       ...owing,
       open: [

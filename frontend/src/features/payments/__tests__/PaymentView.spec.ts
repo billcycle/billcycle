@@ -712,7 +712,7 @@ describe("a payment paid online", () => {
   });
 
   it("is the money paid with PayPal, PayPal's fee on top, the account it came from and PayPal's capture, as drawn", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12, 0), toFake: ["Date", "setTimeout"] });
     const writeText = vi.fn(() => Promise.resolve());
     clipboard(writeText);
     await opened(paidWithPayPal());
@@ -793,7 +793,7 @@ describe("a payment paid online", () => {
   });
 
   it("copies the provider's ID, and says so for a moment", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12, 0), toFake: ["Date", "setTimeout"] });
     const writeText = vi.fn(() => Promise.resolve());
     clipboard(writeText);
     await opened();

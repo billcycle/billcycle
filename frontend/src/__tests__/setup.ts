@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { config } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import { afterAll, beforeEach } from "vitest";
+import { afterAll, beforeEach, vi } from "vitest";
 
 import { i18n } from "@/i18n";
 import "@/i18n/admin";
@@ -11,11 +11,20 @@ import { setBusinessZone, setChosenZone } from "@/utils/dates";
 // useI18n() throws before the component draws anything.
 config.global.plugins = [i18n];
 
+// The day it is for the tests, whatever day they are run on: one of the year that what they show is of. A page writes
+// a day of any other year with its year, so that a test which reads "Jan 1" on one day would have to read "Jan 1,
+// 2027" on the next. A test about time says what time it is for itself, and has the day back once it is done.
+const TODAY = new Date(2026, 11, 8, 12, 0);
+vi.setSystemTime(TODAY);
+
 // Every test has stores of its own, as every visit to the page does: a store is made when it is first used, in the
 // Pinia that is active, and a new Pinia has none of what an earlier test left in the old one. Nor has it been told the
 // business's time zone, or one that somebody chose for themselves: until a test says one, times are in the zone of
 // whoever runs the tests, so that a test that makes a time from their clock reads it as it made it.
 beforeEach(() => {
+  if (vi.getMockedSystemTime() === null) {
+    vi.setSystemTime(TODAY);
+  }
   setActivePinia(createPinia());
   setBusinessZone("");
   setChosenZone("");

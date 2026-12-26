@@ -408,7 +408,7 @@ describe("Settings › Payments", () => {
   });
 
   it("shows and reads a fee as the reader's language writes numbers, or with a point", async () => {
-    readIn("en-DE");
+    readIn("en-PL");
     const w = await open({ [SAVE]: () => saved({ card_fee: true, card_fee_percent: 2.9, card_fee_fixed: 3000 }) });
     await flip(w, "Processing fee", true);
     const percent = box(w, "Fee on card payments, percent");
