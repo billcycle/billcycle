@@ -143,15 +143,17 @@ test("staff list a state with a town's rate, change it from New Year's Day, and 
   await expect(details).toContainText(`${state} sales tax 6% + ${town} local tax 1%`);
   await expect(details).toContainText("From the address, on taxable products");
 
-  // Marked exempt, with their certificate, which Settings › Taxes asks for.
+  // Marked exempt, with their certificate, which Settings › Taxes asks for. It is good for two years, so that the page
+  // writes the year of the day it ends whatever day this is.
+  const ends = new Date().getFullYear() + 2;
   await details.getByRole("link", { name: "Edit" }).click();
   await page.getByRole("radio", { name: "Exempt", exact: true }).check();
   await page.getByLabel("Certificate number").fill("E-2291-0417");
-  await page.getByLabel("Expires").fill("2027-06-30");
+  await page.getByLabel("Expires").fill(`${ends}-06-30`);
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(toast(page, `Saved ${name}.`)).toBeVisible();
   await expect(details).toContainText("Exempt");
-  await expect(details).toContainText("Certificate E-2291-0417, until Jun 30, 2027");
+  await expect(details).toContainText(`Certificate E-2291-0417, until Jun 30, ${ends}`);
 
   // Settings › Taxes lists them as exempt; one rate everywhere is chosen and discarded, never saved.
   await page.goto("/admin/settings/taxes");

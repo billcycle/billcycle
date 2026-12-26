@@ -68,7 +68,7 @@ func TestCreditNotesThroughTheAPI(t *testing.T) {
 	sam := billing(t, a)
 	kestrel := a.kestrelSignedIn()
 	sent := sentDraft(t, a, sam)
-	year := time.Now().In(mustZone(t, "America/New_York")).Format("2006")
+	year := time.Now().UTC().Format("2006")
 	first, second := "CN-"+year+"-0001", "CN-"+year+"-0002"
 
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/credit-notes/work-out", cookie: sam,
@@ -291,14 +291,4 @@ func TestCreditNotesRefusedOrFailing(t *testing.T) {
 			}
 		})
 	}
-}
-
-// mustZone is the time zone named, failing the test when there is none.
-func mustZone(t *testing.T, name string) *time.Location {
-	t.Helper()
-	loc, err := time.LoadLocation(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return loc
 }

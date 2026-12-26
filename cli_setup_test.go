@@ -21,7 +21,6 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/config"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
@@ -222,9 +221,6 @@ func TestTheSetupCommandWhenSetUpMeanwhile(t *testing.T) {
 // can be.
 func TestSetUpSaysWhenTheBusinessIsNotSaved(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	people := staff.New(gdb, staff.Options{}, quiet())
 	store, err := openSettings(t.Context(), config.Config{}, gdb)
 	if err != nil {
@@ -268,7 +264,7 @@ func TestSetUpSaysWhenTheBusinessIsNotSaved(t *testing.T) {
 // it reads them. Validate refuses a short one first; this is the refusal of
 // any key the sealing itself will not take.
 func TestOpenSettingsRefusesAKeyItCannotSealWith(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	cfg := config.Config{}
 	cfg.App.SecretKey = []byte("harbor-pine")
 	store, err := openSettings(t.Context(), cfg, gdb)

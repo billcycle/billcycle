@@ -31,7 +31,7 @@ import (
 // migrated is a database with every migration applied.
 func migrated(t *testing.T) *gorm.DB {
 	t.Helper()
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -52,7 +52,7 @@ func pending(t *testing.T, gdb *gorm.DB) []string {
 // again. A Rollback that does not undo its Migrate fails here rather than on
 // the day somebody needs it.
 func TestUpDownUp(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 
 	// OpenDB hands back an empty database on every engine, so before anything
 	// runs every table the code expects is missing. Rolling everything back
@@ -104,7 +104,7 @@ func TestAMigrationThatFailsIsTriedAgain(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gdb := testsupport.OpenDB(t)
+			gdb := testsupport.EmptyDB(t)
 			t.Run("failing", func(t *testing.T) {
 				testsupport.Fail(t, gdb, tt.fault)
 				err := migrations.Run(gdb)
@@ -130,7 +130,7 @@ func TestAMigrationThatFailsIsTriedAgain(t *testing.T) {
 // not rolled back, is finished rather than refused over a table that is
 // already there.
 func TestRunFinishesABaselineLeftPartMade(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	if err := gdb.Migrator().CreateTable(&models.Setting{}); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestRollbackFinishesWithATableGoneAlready(t *testing.T) {
 		t.Fatalf("Rollback = %v", err)
 	}
 	gone, _ := missing(t, gdb)
-	if all, _ := missing(t, testsupport.OpenDB(t)); len(gone) != len(all) {
+	if all, _ := missing(t, testsupport.EmptyDB(t)); len(gone) != len(all) {
 		t.Fatalf("after the rollback %q are gone; the rest are still there", gone)
 	}
 }
@@ -222,7 +222,7 @@ func TestVerifySaysWhenItCannotLook(t *testing.T) {
 // one, which is what a server started against it is told before it serves a
 // request.
 func TestVerifyNamesTheMissingTables(t *testing.T) {
-	err := migrations.Verify(testsupport.OpenDB(t))
+	err := migrations.Verify(testsupport.EmptyDB(t))
 	if err == nil {
 		t.Fatal("Verify passed a database with no tables")
 	}

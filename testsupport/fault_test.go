@@ -42,7 +42,7 @@ func (tag) TableName() string { return "tags" }
 // notes opens a database with a note and a tag in it.
 func notes(t *testing.T) *gorm.DB {
 	t.Helper()
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	if err := gdb.AutoMigrate(&note{}, &tag{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

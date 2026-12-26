@@ -25,7 +25,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
@@ -77,9 +76,6 @@ const site = "https://billing.fjordworks.example"
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	w := &world{db: gdb, clock: now, rules: &rules{v: settings.Values{
 		General: settings.General{BusinessName: "Fjord Works", Currency: "USD", Language: "en", TimeZone: "America/New_York"},
 		Taxes:   settings.Taxes{By: "location", Prices: "before_tax", Rounding: "total"},

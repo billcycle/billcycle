@@ -21,7 +21,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
@@ -73,9 +72,6 @@ var eight = time.Date(2026, 12, 9, 13, 0, 0, 0, time.UTC)
 func bare(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	return New(gdb, inNewYork{}, nil, Sending{}, Options{Now: func() time.Time { return eight }}, testsupport.Logger()), gdb
 }
 

@@ -32,7 +32,6 @@ import (
 	v1 "github.com/billcycle/billcycle/api/v1"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/brand"
@@ -250,9 +249,6 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 func newAPIWith(t *testing.T, cfg config.Config, providers connect.Options) *api {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	log := testsupport.Logger()
 	keys, err := secrets.New(config.DevelopmentSecretKey)
 	if err != nil {

@@ -23,7 +23,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
@@ -78,9 +77,6 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	w := &world{db: gdb, rules: business(), clock: now}
 	clock := func() time.Time { return w.clock }
 	w.invoices = invoices.New(gdb, w.rules, nil, invoices.Sending{}, invoices.Options{Now: clock},

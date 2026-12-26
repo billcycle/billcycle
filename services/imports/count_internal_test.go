@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/imports/importfile"
@@ -50,9 +49,6 @@ func TestCountPassesOnASourcesFailure(t *testing.T) {
 	sources["failing"] = failing{}
 	t.Cleanup(func() { delete(sources, "failing") })
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	svc := New(gdb, fixed{}, Uses{}, Options{Now: func() time.Time { return time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC) }},
 		testsupport.Logger())
 	imp, err := svc.Stage(context.Background(), audit.Staff(3, "Alex Rivera"), Upload{Name: "x.zip", Data: []byte("PK")})

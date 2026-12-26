@@ -79,12 +79,12 @@ const email: Email = {
 const voided: Sent = sentInvoice({
   status: "void",
   balance: 0,
-  voided_at: "2026-12-08T17:00:00Z",
+  voided_at: new Date(2026, 11, 8, 12, 0).toISOString(),
   voided_by: "Sam Ortiz",
   void_reason: "Billed to the wrong customer.",
   history: [
     {
-      occurred_at: "2026-12-08T17:00:00Z",
+      occurred_at: new Date(2026, 11, 8, 12, 0).toISOString(),
       actor_kind: "staff",
       actor_name: "Sam Ortiz",
       action: "invoices.voided",
@@ -159,7 +159,7 @@ const payment: Payment = {
   dispute_fee_currency: "",
   fee_percent: 0,
   fee_fixed: 0,
-  created_at: "2026-12-08T17:00:00Z",
+  created_at: new Date(2026, 11, 8, 12, 0).toISOString(),
   paid: [
     {
       number: "INV-2026-0004",
@@ -510,7 +510,7 @@ describe("an invoice sent", () => {
       reminder_to: ["billing@harborpine.example"],
       history: [
         {
-          occurred_at: "2026-12-08T17:00:00Z",
+          occurred_at: new Date(2026, 11, 8, 12, 0).toISOString(),
           actor_kind: "staff",
           actor_name: "Sam Ortiz",
           action: "invoices.reminded",
@@ -566,7 +566,7 @@ describe("an invoice sent", () => {
     const again = sentInvoice({
       history: [
         {
-          occurred_at: "2026-12-08T17:00:00Z",
+          occurred_at: new Date(2026, 11, 8, 12, 0).toISOString(),
           actor_kind: "staff",
           actor_name: "Sam Ortiz",
           action: "invoices.sent_again",
@@ -1509,7 +1509,7 @@ describe("late fees on an invoice", () => {
         paid_on: "2026-12-08",
         payments: [paidBy({ amount: 106369 })],
       },
-      { status: "void", balance: 0, voided_at: "2026-12-08T17:00:00Z", voided_by: "Sam Ortiz" },
+      { status: "void", balance: 0, voided_at: new Date(2026, 11, 8, 12, 0).toISOString(), voided_by: "Sam Ortiz" },
       { late_fees: [] },
     ] as Partial<Sent>[]) {
       await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: late(more) }, refunder);
@@ -1964,7 +1964,7 @@ describe("account credit on an invoice", () => {
     applied_by: "Sam Ortiz",
   });
   const creditEntry: HistoryEntry = {
-    occurred_at: "2026-12-08T17:05:00Z",
+    occurred_at: new Date(2026, 11, 8, 12, 5).toISOString(),
     actor_kind: "staff",
     actor_name: "Sam Ortiz",
     action: "payments.credit_applied",

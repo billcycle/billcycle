@@ -44,7 +44,7 @@ func (widget) TableName() string { return "widgets" }
 
 func setup(t *testing.T) *gorm.DB {
 	t.Helper()
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	if err := gdb.AutoMigrate(&widget{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

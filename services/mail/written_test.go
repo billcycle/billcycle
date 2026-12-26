@@ -46,12 +46,12 @@ func TestWhatIsSentIsWhatWasQueued(t *testing.T) {
 	}
 
 	r := h.worker.renderer
-	edited, err := ParseTemplate(TemplateInvoice, `<p>{{invoice.number}}: <a href="{{invoice.pay_url}}">Pay</a></p>`+
-		`{{brand.powered_by}}`, r.vocabs[TemplateInvoice])
+	edited, err := r.compile(TemplateInvoice, "Invoice {{invoice.number}}", `<p>{{invoice.number}}: `+
+		`<a href="{{invoice.pay_url}}">Pay</a></p>{{brand.powered_by}}`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.html["en/"+TemplateInvoice] = edited
+	r.use("en", TemplateInvoice, &edited)
 	renamed := fjordWorks()
 	renamed.General.BusinessName = "Fjord Works Group"
 	r.current = func() settings.Values { return renamed }
@@ -176,7 +176,8 @@ func TestCustomFieldsInEmails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.worker.renderer.html["en/"+TemplateInvoice] = says
+	own, _ := h.worker.renderer.own("en", TemplateInvoice)
+	h.worker.renderer.use("en", TemplateInvoice, &compiled{subject: own.subject, html: says})
 	const want = "<p>INV-2026-0042 PO-4471  Mar 1, 2027 Yes No IT, Web </p>"
 
 	id := h.queue(invoiceEmail(c, inv, 1))

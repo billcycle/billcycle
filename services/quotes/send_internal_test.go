@@ -20,7 +20,6 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/testsupport"
@@ -45,9 +44,6 @@ func (u unwritten) Block(_, _, block string, _ map[string]any) (string, error) {
 func sentOne(t *testing.T, clock func() time.Time, words Words) (*Service, *gorm.DB, models.Quote) {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	c := models.Customer{
 		Slug: "kestrel-law", Name: "Kestrel Law", NameKey: "kestrel law", Email: "k@example.com",
 		EmailKey: "k@example.com", Currency: "USD", Language: "en", Since: "2026-01-01", CreatedAt: sentDay,

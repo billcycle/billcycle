@@ -29,7 +29,6 @@ import (
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/directory"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -88,9 +87,6 @@ var stripeAlone = providers{{"stripe", jobs.CatchUp, true}}
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	return gdb
 }
 

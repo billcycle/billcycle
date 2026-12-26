@@ -18,7 +18,6 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/settings"
@@ -37,9 +36,6 @@ func (usd) Current() settings.Values {
 // looking for who has it.
 func TestRacedSaysWhatTheFormWouldHave(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	svc := New(gdb, usd{}, Options{}, testsupport.Logger())
 	first, err := svc.Add(t.Context(), audit.Staff(7, "Sam Ortiz"), Input{Name: "Birchwood Books", Email: "hello@birchwood.example"})
 	if err != nil {

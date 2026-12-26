@@ -24,7 +24,6 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
@@ -105,9 +104,6 @@ func (p *paper) Agreement(l utils.Locale, t documents.AgreementTerms) string {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	// Whatever a test did, what of each payment went to no invoice is still
 	// what its shares and its refunds leave of it, what credit paid of each
 	// invoice what its shares of credit and its refunds leave of them, what

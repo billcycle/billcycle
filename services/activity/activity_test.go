@@ -24,7 +24,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
@@ -69,9 +68,6 @@ type trail struct {
 func newTrail(t *testing.T) *trail {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	tr := &trail{db: gdb, svc: activity.New(gdb)}
 	tr.sam = models.Staff{Username: "sam", Name: "Sam Ortiz", Email: "sam@fjord.example", Role: models.RoleBilling,
 		CreatedAt: day, UpdatedAt: day}
@@ -445,9 +441,6 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 
 	t.Run("an empty trail", func(t *testing.T) {
 		gdb := testsupport.OpenDB(t)
-		if err := migrations.Run(gdb); err != nil {
-			t.Fatal(err)
-		}
 		got, err := activity.New(gdb).Choices(t.Context())
 		if err != nil {
 			t.Fatal(err)

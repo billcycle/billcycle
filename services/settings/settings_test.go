@@ -27,7 +27,6 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -43,9 +42,6 @@ var at = time.Date(2026, 12, 7, 15, 4, 5, 0, time.UTC)
 func openDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	return gdb
 }
 

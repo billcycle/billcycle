@@ -57,9 +57,14 @@ function before(day: string, n: number): string {
   d.setUTCDate(d.getUTCDate() - n);
   return d.toISOString().slice(0, 10);
 }
-// short is a day as the pages write one of this year's: "Dec 14".
-const short = (day: string): string =>
-  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+// short is a day as the pages write it: "Dec 14", and with its year when that is not today's.
+const short = (day: string, today = day): string =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: day.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric",
+    timeZone: "UTC",
+  });
 // long is a day as an email writes it: "December 14, 2026".
 const long = (day: string): string =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
@@ -163,7 +168,7 @@ test("a late fee is added to an invoice overdue under the rule, told to the cust
   const example = row(page, "Worked example");
   await expect(example).toContainText(`${number}, Heron Survey.`);
   await expect(example).toContainText(
-    `$500.00 was due ${short(due)}. 1.5% of it is $7.50, less than $25.00, so $25.00 was added on ${short(today)}.`,
+    `$500.00 was due ${short(due, today)}. 1.5% of it is $7.50, less than $25.00, so $25.00 was added on ${short(today)}.`,
   );
 
   // Its page says so over the invoice, whose sheet has the fee before its total, and History says it was added.

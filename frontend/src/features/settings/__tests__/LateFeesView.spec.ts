@@ -373,7 +373,7 @@ describe("Settings › Late fees", () => {
   });
 
   it("reads each figure in the reader's own way, or in another that can be read only one way", async () => {
-    readIn("en-DE");
+    readIn("en-PL");
     const w = await open({ "GET /admin/settings": settings(on), [SAVE]: () => saved({ remind_after: "5,7,14" }) });
     expect(box(w, "Percent of the overdue balance").element.value).toBe("1,5");
     expect(box(w, "Smallest late fee").element.value).toBe("25,00");

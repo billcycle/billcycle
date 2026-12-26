@@ -137,11 +137,9 @@ jobs:
   test:
     name: Test (${{ matrix.engine }})
     runs-on: ubuntu-latest
-    # Each server engine runs the suite one package at a time under the race
-    # detector, which takes about an hour on a fast machine (2026-12-23: 50 to
-    # 65 minutes), and SQLite's job runs it twice, the second time for
-    # coverage. A hosted runner is slower.
-    timeout-minutes: 180
+    # Each engine runs the whole suite under the race detector, and SQLite's
+    # job runs it twice, the second time for coverage.
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:
@@ -169,8 +167,6 @@ jobs:
         run: |
           docker compose --profile dev up -d --wait "dev-${ENGINE}"
 
-      # -p 1 for the shared engines: they are one database, and packages running
-      # in parallel would drop each other's tables between a create and a select.
       - name: Test
         env:
           ENGINE: ${{ matrix.engine }}

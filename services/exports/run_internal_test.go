@@ -29,7 +29,6 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/settings"
@@ -50,9 +49,6 @@ func (r values) Current() settings.Values { return r.v }
 func service(t *testing.T, size int) *Service {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	v := settings.FromConfig(config.Config{})
 	v.General.TimeZone = "America/New_York"
 	return New(gdb, values{v}, Sources{}, Options{
@@ -738,7 +734,7 @@ func TestSweepThatFails(t *testing.T) {
 func TestDefaults(t *testing.T) {
 	v := settings.FromConfig(config.Config{})
 	v.General.TimeZone = "Nowhere/Atlantis"
-	s := New(testsupport.OpenDB(t), values{v}, Sources{}, Options{}, testsupport.Logger())
+	s := New(testsupport.EmptyDB(t), values{v}, Sources{}, Options{}, testsupport.Logger())
 	if s.partSize != models.FilePartSize || s.beat != beat || s.zone() != time.UTC {
 		t.Errorf("parts of %d, beat %v, zone %v", s.partSize, s.beat, s.zone())
 	}

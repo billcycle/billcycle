@@ -24,7 +24,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
@@ -113,9 +112,6 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	// Whatever a test did, each credit note holds what invoices left of it,
 	// to the cent.
 	t.Cleanup(func() { notesAddUp(t, gdb) })

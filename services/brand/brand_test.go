@@ -26,7 +26,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/brand"
@@ -75,9 +74,6 @@ func TestBillCyclesPictures(t *testing.T) {
 // proof are not found.
 func TestPicture(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	kept := files.New(gdb, files.Options{}, testsupport.Logger())
 	svc := brand.New(kept, brand.Options{}, testsupport.Logger())
 	put := func(purpose string, data []byte, keep bool) *models.StoredFile {
@@ -147,9 +143,6 @@ func square(t *testing.T, side int) []byte {
 func store(t *testing.T) (*gorm.DB, *files.Service, func(purpose string, data []byte, keep bool) uint64) {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	kept := files.New(gdb, files.Options{}, testsupport.Logger())
 	put := func(purpose string, data []byte, keep bool) uint64 {
 		t.Helper()

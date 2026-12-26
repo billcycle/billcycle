@@ -38,7 +38,7 @@ func (keyed) TableName() string { return "keyed" }
 // not found, and writes nothing. The logger it took the place of is back when
 // the test ends.
 func TestFailures(t *testing.T) {
-	gdb := testsupport.OpenDB(t)
+	gdb := testsupport.EmptyDB(t)
 	if err := gdb.AutoMigrate(&keyed{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}

@@ -712,9 +712,6 @@ func TestRunContextLogsAtTheSavedLevel(t *testing.T) {
 // while it is off.
 func TestTheServerFollowsTheSettings(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	keys, err := secrets.New(config.DevelopmentSecretKey)
 	if err != nil {
 		t.Fatal(err)

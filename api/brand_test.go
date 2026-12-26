@@ -25,7 +25,6 @@ import (
 
 	"github.com/billcycle/billcycle/api"
 	"github.com/billcycle/billcycle/config"
-	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/brand"
@@ -39,9 +38,6 @@ import (
 // JSON 404, as any other address of the server's own is.
 func TestTheBrandsPicturesAreServed(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
-	if err := migrations.Run(gdb); err != nil {
-		t.Fatal(err)
-	}
 	log := testsupport.Logger()
 	kept := files.New(gdb, files.Options{}, log)
 	var b bytes.Buffer
