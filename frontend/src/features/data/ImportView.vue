@@ -96,7 +96,8 @@ const step = computed(() => stepOf(stage.value));
 const steps = computed(() => STEPS.map((s) => t(`imports.steps.${s}`)));
 
 // Each answer is kept unless one asked for later has been kept already, so that a slow answer to the poll never puts
-// back a state the import has moved on from.
+// back a state the import has moved on from. Once undone it says so and goes back to the overview, by what it was before
+// and not by the poll alone: a small import is undone before the answer to asking for it is here.
 let asked = 0;
 function keep(got: Import | null): void {
   asked++;
@@ -106,6 +107,10 @@ function keep(got: Import | null): void {
     left.value = [...got.leave];
     keepLinks.value = !got.leave_links;
     invite.value = got.invite;
+  }
+  if (got?.status === "undone" && (before === "imported" || before === "undoing")) {
+    toasts.success(t("imports.done.undone"));
+    void router.push({ name: "admin-settings-data" });
   }
 }
 async function read(): Promise<void> {
@@ -117,13 +122,8 @@ async function read(): Promise<void> {
   try {
     const got = await getImport(id);
     if (mine === asked) {
-      const undid = imp.value?.status === "undoing" && got.status === "undone";
       readError.value = "";
       keep(got);
-      if (undid) {
-        toasts.success(t("imports.done.undone"));
-        await router.push({ name: "admin-settings-data" });
-      }
     }
   } catch (e) {
     if (mine === asked) {

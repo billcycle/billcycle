@@ -88,7 +88,8 @@ const asKind = (k: unknown): CsvKind | null => (csvKinds.includes(k as CsvKind) 
 
 // Each answer is kept unless one asked for later has been kept already, so that a slow answer to the poll never puts
 // back a state the import has moved on from. Once read, or once its dry run ends, the table says where its last dry
-// run sent each column, or where their names matched them.
+// run sent each column, or where their names matched them. Once undone it says so, by what it was before and not by the
+// poll alone: a small import is undone before the answer to asking for it is here.
 let asked = 0;
 function keep(got: Import | null): void {
   asked++;
@@ -102,6 +103,9 @@ function keep(got: Import | null): void {
     to.value = got.matched.length === got.columns.length ? [...got.matched] : got.columns.map((c) => c.to);
     existing.value = got.existing;
   }
+  if (got.status === "undone" && (before === "imported" || before === "undoing")) {
+    toasts.success(t("imports.done.undone"));
+  }
 }
 async function read(): Promise<void> {
   const id = imp.value?.id;
@@ -112,12 +116,8 @@ async function read(): Promise<void> {
   try {
     const got = await getImport(id);
     if (mine === asked) {
-      const undid = imp.value?.status === "undoing" && got.status === "undone";
       readError.value = "";
       keep(got);
-      if (undid) {
-        toasts.success(t("imports.done.undone"));
-      }
     }
   } catch (e) {
     if (mine === asked) {

@@ -485,6 +485,17 @@ describe("importing a CSV file", () => {
     expect(box(w)[0]).toBe("No file chosen yet");
   });
 
+  it("says that an import was undone when that was over before the answer came", async () => {
+    const w = await open({
+      [STANDING]: standing({ last: csvImport({ status: "imported", result: csvReady, took_ms: 900 }) }),
+      "POST /admin/imports/7/reversals": () => json(csvImport({ status: "undone", result: csvReady }), 202),
+    });
+    await button(w, "Undo the import").trigger("click");
+    await flushPromises();
+    expect(stage(w)).toBe("upload");
+    expect(toasts()).toEqual(["The import was undone."]);
+  });
+
   it("says why an import cannot be undone", async () => {
     const w = await open({
       [STANDING]: standing({
