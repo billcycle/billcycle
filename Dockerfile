@@ -8,9 +8,13 @@
 # a tag alone makes builds unreproducible and leaves nothing to audit if an
 # upstream image is ever compromised. The tag is kept beside the digest so it is
 # readable, and .github/dependabot.yml raises PRs to refresh it.
+#
+# Each stage that builds runs on the processor of the machine it is built on,
+# also when the image is for another ($BUILDPLATFORM): Go compiles for all of
+# them, and to emulate one takes many times as long.
 
 # ---- build the SPA ---------------------------------------------------------
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS ui
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS ui
 
 WORKDIR /src/frontend
 
@@ -24,7 +28,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- build the Go binary ---------------------------------------------------
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS api
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS api
 
 WORKDIR /src
 
@@ -37,11 +41,12 @@ COPY . .
 COPY --from=ui /src/build/spa ./build/spa
 
 ARG VERSION=dev
+ARG TARGETOS TARGETARCH
 # CGO_ENABLED=0 produces a fully static binary, which is what makes the empty
 # runtime stage possible.
 #
 # main.Env makes production the one mode the image has: no variable changes it.
-RUN CGO_ENABLED=0 GOOS=linux go build \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
       -trimpath \
       -ldflags "-s -w -X main.Version=${VERSION} -X main.Env=production" \
       -o /out/billcycle .
@@ -50,7 +55,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 #
 # Everything the binary needs from a base image, and nothing else: CA
 # certificates, a passwd entry, a writable /tmp, and a data directory.
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS rootfs
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS rootfs
 
 RUN apk add --no-cache ca-certificates
 
