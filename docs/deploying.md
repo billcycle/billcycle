@@ -91,13 +91,13 @@ docker save "billcycle:$VERSION" | ssh billing.example.com docker load
 ```
 
 The image is built on `scratch`. Beside the binary it holds the
-certificate authorities' roots, the user it runs as and its licence, and
-nothing else to run, not even a shell. It runs as user and group 65532,
-keeps its data in the volume `/data`, which is also its working
-directory, listens on 8080, and checks itself every 30 seconds with
-`billcycle healthcheck`. It always runs
-[in production](#production-mode), and sets these, which `--env-file` or
-`-e` can change:
+certificate authorities' roots, the user it runs as, its licence and
+those of what it is made with, and nothing else to run, not even a
+shell. It runs as user and group 65532, keeps its data in the volume
+`/data`, which is also its working directory, listens on 8080, and
+checks itself every 30 seconds with `billcycle healthcheck`. It always
+runs [in production](#production-mode), and sets these, which
+`--env-file` or `-e` can change:
 
 | Variable | In the image |
 |---|---|
