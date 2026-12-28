@@ -35,10 +35,30 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Every line of the log is written by slog, which quotes what it is
+          # given, so nobody can make up a line of it with a name that has a
+          # line break in it. And an email's template is HTML that staff
+          # write, which is the point of it: that what is not is escaped
+          # first is asked by golangci-lint, which refuses each place where
+          # html/template is told to write something as it is, unless the
+          # reason stands beside it.
           - language: go
             build-mode: autobuild
+            config: |
+              query-filters:
+                - exclude:
+                    id: go/log-injection
+                - exclude:
+                    id: go/html-template-escaping-bypass-xss
+          # Without its tests, as CodeQL leaves Go's out by itself: nobody is
+          # sent them, and what would be a hole in a page is how a test looks
+          # at one.
           - language: javascript-typescript
             build-mode: none
+            config: |
+              paths-ignore:
+                - "**/__tests__/**"
+                - frontend/e2e
           - language: actions
             build-mode: none
     steps:
@@ -51,13 +71,7 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-and-quality
-          # Every line of the log is written by slog, which quotes what it is
-          # given, so nobody can make up a line of it with a name that has a
-          # line break in it.
-          config: |
-            query-filters:
-              - exclude:
-                  id: go/log-injection
+          config: ${{ matrix.config }}
 
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:

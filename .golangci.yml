@@ -17,6 +17,7 @@ linters:
     - misspell
     - nilerr         # returning nil after checking err != nil
     - noctx          # HTTP requests without a context cannot be cancelled or time out
+    - nolintlint     # a warning is silenced by name, with its reason
     - rowserrcheck
     - sqlclosecheck
     - unconvert
@@ -64,6 +65,12 @@ linters:
       check-blank: false
       exclude-functions:
         - (*github.com/gin-gonic/gin.Context).Error
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      # One release of a linter warns where the next does not.
+      allow-unused: true
 
     gosec:
       excludes:
