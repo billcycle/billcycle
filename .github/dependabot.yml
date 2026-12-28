@@ -29,8 +29,6 @@ updates:
     # compromised releases have time to surface. Security updates are exempt.
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: deps
 
   - package-ecosystem: github-actions
     directory: /
@@ -47,8 +45,6 @@ updates:
         update-types: [minor, patch]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: ci
 
   - package-ecosystem: npm
     directory: /frontend
@@ -73,8 +69,6 @@ updates:
       # below 6.1 only, so TypeScript 7 cannot be installed beside it.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
-    commit-message:
-      prefix: deps
 
   # Base images: no cooldown, on purpose. A re-pushed alpine or node tag is
   # usually a security rebuild, and a cooldown would delay exactly the updates
@@ -88,5 +82,3 @@ updates:
       time: "06:00"
       timezone: America/New_York
     open-pull-requests-limit: 10
-    commit-message:
-      prefix: build

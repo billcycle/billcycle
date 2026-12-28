@@ -31,13 +31,10 @@ That includes fixes and documentation.
 
 ## Commit messages
 
-[Conventional Commits](https://www.conventionalcommits.org/):
-`<type>(<optional scope>): <summary>`, where type is one of `feat`, `fix`,
-`perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore` or `deps`. A breaking
-change adds `!` after the type and a `BREAKING CHANGE:` footer.
-
-The pull request title follows the same rule, because it becomes the squash
-commit.
+One idea a commit, and every commit compiles on its own. The subject is a plain
+sentence in the imperative that says what the commit does ("Add the invoice
+editor"), and the body below it says why. Pull requests are merged as they are,
+so their commits are what the history keeps.
 
 ## Building
 
