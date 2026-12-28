@@ -109,7 +109,8 @@ runs [in production](#production-mode), and sets these, which
 ### Releases
 
 Once releases start, the release workflow
-(`.github/workflows/release.yml`) publishes each, from its `v` tag:
+(`.github/workflows/release.yml`) makes each, when `develop` is merged
+into `master` with a new version:
 
 - archives on the GitHub releases page of `github.com/billcycle/billcycle`
   for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD
@@ -117,7 +118,8 @@ Once releases start, the release workflow
   settings to start from (`.env.example`), the proxies' configurations
   (`examples/`), the guides (`docs/`) and, in `NOTICE`, whose work it is
   made with; those for Linux have the systemd unit too. `sha256sums.txt`
-  is there to check them against;
+  is there to check them against, and a signature of GitHub's, which
+  `gh attestation verify` checks: that it was built from this repository;
 - the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
   linux/arm64, tagged with its version (`1.2.3`, `1.2` and `1`) and, but
   for a pre-release, `latest`.

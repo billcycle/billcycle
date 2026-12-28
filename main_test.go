@@ -89,8 +89,8 @@ func TestPortsArePublishedToTheirOwnMachineAlone(t *testing.T) {
 }
 
 // Whatever builds a BillCycle for a server stamps it with production, the one
-// mode it then runs in: the release's workflows, the image, and make build as
-// the guide says to run it. The linker says nothing of a stamp it finds no
+// mode it then runs in: the script that packs a release, the image, and make
+// build as the guide says to run it. The linker says nothing of a stamp it finds no
 // variable for, or was never given, so a release without this one would run
 // as a development server, on the key published in BillCycle's own code, on
 // any machine where nobody set APP_ENV.
@@ -104,7 +104,6 @@ func TestWhatIsBuiltForAServerRunsInProduction(t *testing.T) {
 	}{
 		{"Dockerfile", stamped, ` -X main.Env=production"`},
 		{"scripts/dist.sh", stamped, ` -X main.Env=production"`},
-		{".github/workflows/release.yml", stamped, ` -X main.Env=production"`},
 		{".gitlab-ci.yml", stamped, ` -X main.Env=production"`},
 		{"Makefile", stamped, " -X main.Env=$(BUILD_ENV)"},
 		{"docs/deploying.md", regexp.MustCompile(`^(GOOS=.* )?make build\b`), "make build BUILD_ENV=production"},

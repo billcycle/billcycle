@@ -164,8 +164,10 @@ at the end of the struct.
    `## main / unreleased` in `CHANGELOG.md` to `## x.y.z / YYYY-MM-DD` (then add
    a fresh `## main / unreleased` above it). Merge to `develop`.
 2. Open a pull request from `develop` to `master` and merge it.
-3. CI tags `vx.y.z` on `master`, and the tag builds the binaries, the image and
-   the GitHub release. Nobody tags by hand.
+3. That builds the archives and the image, installs one of the archives as the
+   guide says to, and publishes the image and then the GitHub release, which
+   makes the tag `vx.y.z`. Nobody tags by hand, and a run that fails has used no
+   version up: mend what broke and merge again.
 
 To try a release before that, `make dist` builds the same archives into `dist/`.
 Everything a release passes on that others have made goes into its `NOTICE` with

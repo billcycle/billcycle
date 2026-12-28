@@ -1,19 +1,27 @@
 ---
-# Pushes the README to the Docker Hub repository page on every release, so the
-# image's description matches the released code rather than develop. It runs on
-# the tag because the Docker Hub credentials live in the `release` environment,
-# which only a v* tag can reach.
+# Pushes the README to the Docker Hub repository page, so the image's
+# description matches the released code rather than develop. release.yml has it
+# done with every release. By hand it is started on master, because the Docker
+# Hub credentials live in the `release` environment, which only master reaches.
 name: Container Description
 
 on:
-  push:
-    tags: ["v*"]
+  # An environment's secrets reach a workflow that another one calls only if
+  # the other one passes them, by name. When it does not, they are empty, and
+  # GitHub says nothing of it unless they are required here.
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
   workflow_dispatch:
 
 permissions: {}
 
+# Named here, because github.workflow is release.yml's name when that calls it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: container-description
   cancel-in-progress: true
 
 jobs:
@@ -29,6 +37,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # Docker Hub shows the README away from the files that it links to.
+      - name: Point its links at GitHub
+        run: sed -i -E 's#\]\(([A-Za-z.][^):]*)\)#](https://github.com/billcycle/billcycle/blob/master/\1)#g' README.md
+
       - uses: christian-korneck/update-container-description-action@d36005551adeaba9698d8d67a296bd16fa91f8e8 # v1
         env:
           DOCKER_USER: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -36,5 +48,5 @@ jobs:
         with:
           destination_container_repo: billcycle/billcycle
           provider: dockerhub
-          short_description: "billing from quote to paid: invoices, payments, subscriptions and a portal for your customers"
+          short_description: "Billing from quote to paid: invoices, payments, subscriptions and a portal for your customers"
           readme_file: README.md
