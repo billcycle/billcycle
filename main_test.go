@@ -104,7 +104,6 @@ func TestWhatIsBuiltForAServerRunsInProduction(t *testing.T) {
 	}{
 		{"Dockerfile", stamped, ` -X main.Env=production"`},
 		{"scripts/dist.sh", stamped, ` -X main.Env=production"`},
-		{".gitlab-ci.yml", stamped, ` -X main.Env=production"`},
 		{"Makefile", stamped, " -X main.Env=$(BUILD_ENV)"},
 		{"docs/deploying.md", regexp.MustCompile(`^(GOOS=.* )?make build\b`), "make build BUILD_ENV=production"},
 	} {

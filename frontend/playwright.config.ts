@@ -13,7 +13,6 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   // GitHub's reporter writes a failure as an annotation on the line that failed, which only GitHub Actions shows.
-  // GitLab sets CI as well, and gets the list a terminal does.
   reporter: process.env.GITHUB_ACTIONS ? "github" : "list",
   use: {
     baseURL: ADDRESS,
