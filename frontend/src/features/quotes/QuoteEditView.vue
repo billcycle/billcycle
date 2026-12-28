@@ -389,16 +389,19 @@ const depositAmount = computed(() => {
 });
 // The switch: on, the deposit is what approving invoices; off, all of it is, or nothing yet when that was chosen.
 let otherOnce: OneTimeAs = "invoice";
-function askDeposit(on: boolean): void {
-  if (on && form.oneTimeAs !== "deposit") {
+function askDeposit(): void {
+  if (form.oneTimeAs !== "deposit") {
     otherOnce = form.oneTimeAs;
   }
-  form.oneTimeAs = on ? "deposit" : otherOnce;
+  form.oneTimeAs = "deposit";
+}
+function askNoDeposit(): void {
+  form.oneTimeAs = otherOnce;
 }
 function typePercent(typed: string): void {
   form.depositPercent = typed;
   if (typed.trim() !== "") {
-    askDeposit(true);
+    askDeposit();
   }
 }
 // What the one-time part's radio for the deposit says under it: who approves it, as the contact is called, and what is
@@ -1326,7 +1329,7 @@ void start();
                     type="checkbox"
                     role="switch"
                     :checked="askingDeposit"
-                    @change="askDeposit(($event.target as HTMLInputElement).checked)"
+                    @change="($event.target as HTMLInputElement).checked ? askDeposit() : askNoDeposit()"
                   />
                   <label class="form-check-label" :for="ids.asking">{{ t("quotes.depositAsk") }}</label>
                 </div>

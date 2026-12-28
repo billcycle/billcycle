@@ -38,8 +38,12 @@ export function otherZones(include: string[] = []): string[] {
 // knowsZone is whether this browser can write a time in a zone. The server's copy of the zone database may be newer than
 // the browser's, and a browser asked for a zone it does not have throws, wherever a time was to be written.
 export function knowsZone(zone: string): boolean {
+  if (zone === "") {
+    return false;
+  }
   try {
-    return zone !== "" && clock(zone) !== null;
+    clock(zone);
+    return true;
   } catch {
     return false;
   }

@@ -52,17 +52,20 @@ func lines(size int, dark []bool) [][]bool {
 // runPenalty is rule 1 for one row or column: each run of five or more
 // modules of one colour scores N1, and one more for each module past five.
 func runPenalty(line []bool) int {
-	score, run := 0, 1
-	for i := 1; i <= len(line); i++ {
-		if i < len(line) && line[i] == line[i-1] {
-			run++
-			continue
-		}
+	score, run := 0, 0
+	end := func() {
 		if run >= 5 {
 			score += n1 + run - 5
 		}
-		run = 1
+		run = 0
 	}
+	for i, dark := range line {
+		if i > 0 && dark != line[i-1] {
+			end()
+		}
+		run++
+	}
+	end()
 	return score
 }
 
