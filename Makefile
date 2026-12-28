@@ -260,6 +260,10 @@ check-changelog: ## Fail if CHANGELOG.md has no release heading for VERSION
 .PHONY: check
 check: fmt vet tidy check-license lint cover-check typecheck ## Everything CI runs, locally (e2e aside: make e2e)
 
+.PHONY: dist
+dist: ui ## Build the files of a release into dist, as GitHub does
+	scripts/dist.sh
+
 .PHONY: docker-build
 docker-build: ## Build the container image
 	docker build --build-arg VERSION=$(VERSION) -t $(DOCKER_IMAGE):$(VERSION) .

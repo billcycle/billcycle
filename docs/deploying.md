@@ -114,9 +114,10 @@ Once releases start, the release workflow
 - archives on the GitHub releases page of `github.com/billcycle/billcycle`
   for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD
   (amd64) and Windows (amd64 and arm64), each holding the binary, the
-  settings to start from (`.env.example`), the systemd unit, the proxies'
-  configurations (`examples/`) and the guides (`docs/`), with
-  `sha256sums.txt` to check them against;
+  settings to start from (`.env.example`), the proxies' configurations
+  (`examples/`), the guides (`docs/`) and, in `NOTICE`, whose work it is
+  made with; those for Linux have the systemd unit too. `sha256sums.txt`
+  is there to check them against;
 - the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
   linux/arm64, tagged with its version (`1.2.3`, `1.2` and `1`) and, but
   for a pre-release, `latest`.
@@ -469,9 +470,9 @@ sudo systemctl daemon-reload
 ## Under systemd
 
 The unit file is `.deploy/billcycle.service` in the source, and
-`billcycle.service` in each release archive. It runs BillCycle as a user
-of its own, with no shell and no home, in `/var/lib/billcycle`, with its
-settings from `/etc/billcycle/billcycle.env`:
+`billcycle.service` in a release's archive for Linux. It runs BillCycle
+as a user of its own, with no shell and no home, in `/var/lib/billcycle`,
+with its settings from `/etc/billcycle/billcycle.env`:
 
 ```ini
 [Unit]

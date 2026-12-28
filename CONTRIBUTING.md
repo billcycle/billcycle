@@ -166,3 +166,7 @@ at the end of the struct.
 2. Open a pull request from `develop` to `master` and merge it.
 3. CI tags `vx.y.z` on `master`, and the tag builds the binaries, the image and
    the GitHub release. Nobody tags by hand.
+
+To try a release before that, `make dist` builds the same archives into `dist/`.
+Everything a release passes on that others have made goes into its `NOTICE` with
+its terms, and a dependency that has none stops the build.
