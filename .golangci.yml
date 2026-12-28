@@ -69,6 +69,9 @@ linters:
       excludes:
         # G104 duplicates errcheck.
         - G104
+        # G602 does not see a length that an earlier case of the same switch
+        # has checked, and Go checks every index itself.
+        - G602
 
     staticcheck:
       checks:

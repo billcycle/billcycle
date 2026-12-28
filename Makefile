@@ -130,9 +130,11 @@ up-galera: ## Start a MariaDB Galera node, whose IDs step by three
 down-galera: ## Stop and remove the MariaDB Galera node
 	docker compose --profile galera rm --stop --force --volumes dev-galera
 
-.PHONY: test
+.PHONY: test test-sqlite
 test: ## Run the suite (SQLite where a database is involved; needs nothing installed)
 	go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
+
+test-sqlite: test
 
 # The packages run side by side on every engine, each with databases that no
 # other has: see testsupport/databases.
