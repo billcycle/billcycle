@@ -10,6 +10,9 @@ export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
+  // The longest take 12 s on four fast cores, and GitHub's machines are slower; so is what is written to their disks.
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   // GitHub's reporter writes a failure as an annotation on the line that failed, which only GitHub Actions shows.
