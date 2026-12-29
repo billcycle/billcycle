@@ -9,7 +9,6 @@ build/bin
 build/spa
 build/openapi
 dist
-stage
 frontend/node_modules
 frontend/coverage
 frontend/test-results

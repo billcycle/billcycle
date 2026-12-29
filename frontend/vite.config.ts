@@ -42,6 +42,32 @@ function adminPage(): Plugin {
   };
 }
 
+const LICENSES = "licenses.txt";
+
+// What others have made is passed on with their terms, and a release has them all in its NOTICE (scripts/notice.sh).
+// Vite writes down those of the packages whose scripts it bundles, and does not see what the stylesheet alone takes, the
+// typefaces and the icons among it, so this adds every dependency that is missing. A package with no terms stops the
+// build: nobody has looked at what it may be passed on under.
+function licensesOfTheRest(outDir: string): Plugin {
+  const read = (...of: string[]) => fs.readFileSync(path.join(...of), "utf8");
+  const packages = path.join(import.meta.dirname, "node_modules");
+  return {
+    name: "licenses-of-the-rest",
+    apply: "build",
+    writeBundle() {
+      const listed = read(outDir, LICENSES);
+      const bare = /\n## (.+)\n+(?:## |$)/.exec(listed);
+      if (bare) throw new Error(`${bare[1]} has no licence with it`);
+      for (const name of Object.keys(JSON.parse(read(import.meta.dirname, "package.json")).dependencies)) {
+        if (listed.includes(`\n## ${name} - `)) continue;
+        const { version, license } = JSON.parse(read(packages, name, "package.json"));
+        const terms = read(packages, name, "LICENSE").trim();
+        fs.appendFileSync(path.join(outDir, LICENSES), `\n## ${name} - ${version} (${license})\n\n${terms}\n`);
+      }
+    },
+  };
+}
+
 // Straight into the Go tree. //go:embed cannot reach outside its own package directory, so the built files have to
 // land beside build/embed.go rather than in a dist/ here that something then copies: a copy step is a step that can be
 // skipped, and skipping it produces a binary that builds cleanly and serves a 404.
@@ -53,7 +79,7 @@ const SERVER = process.env.BILLCYCLE_DEV_API || "http://127.0.0.1:8080";
 
 export default defineConfig(({ mode }) => ({
   base: "/",
-  plugins: [vue(), keepEmbedDirectory(OUT_DIR), adminPage()],
+  plugins: [vue(), keepEmbedDirectory(OUT_DIR), licensesOfTheRest(OUT_DIR), adminPage()],
 
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
@@ -78,6 +104,7 @@ export default defineConfig(({ mode }) => ({
     // by its contents, so a browser keeps it for good and a change to the stylesheet does not fetch the fonts again.
     assetsInlineLimit: 0,
     sourcemap: mode !== "production",
+    license: { fileName: LICENSES },
 
     rolldownOptions: {
       // The two pages. What they share (Vue, the router, the stores, the stylesheet and its fonts) is built into files of

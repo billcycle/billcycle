@@ -17,6 +17,7 @@ linters:
     - misspell
     - nilerr         # returning nil after checking err != nil
     - noctx          # HTTP requests without a context cannot be cancelled or time out
+    - nolintlint     # a warning is silenced by name, with its reason
     - rowserrcheck
     - sqlclosecheck
     - unconvert
@@ -65,10 +66,19 @@ linters:
       exclude-functions:
         - (*github.com/gin-gonic/gin.Context).Error
 
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      # One release of a linter warns where the next does not.
+      allow-unused: true
+
     gosec:
       excludes:
         # G104 duplicates errcheck.
         - G104
+        # G602 does not see a length that an earlier case of the same switch
+        # has checked, and Go checks every index itself.
+        - G602
 
     staticcheck:
       checks:

@@ -8,9 +8,13 @@
 # a tag alone makes builds unreproducible and leaves nothing to audit if an
 # upstream image is ever compromised. The tag is kept beside the digest so it is
 # readable, and .github/dependabot.yml raises PRs to refresh it.
+#
+# Each stage that builds runs on the processor of the machine it is built on,
+# also when the image is for another ($BUILDPLATFORM): Go compiles for all of
+# them, and to emulate one takes many times as long.
 
 # ---- build the SPA ---------------------------------------------------------
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS ui
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS ui
 
 WORKDIR /src/frontend
 
@@ -24,7 +28,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- build the Go binary ---------------------------------------------------
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS api
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS api
 
 WORKDIR /src
 
@@ -37,20 +41,22 @@ COPY . .
 COPY --from=ui /src/build/spa ./build/spa
 
 ARG VERSION=dev
+ARG TARGETOS TARGETARCH
 # CGO_ENABLED=0 produces a fully static binary, which is what makes the empty
 # runtime stage possible.
 #
 # main.Env makes production the one mode the image has: no variable changes it.
-RUN CGO_ENABLED=0 GOOS=linux go build \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
       -trimpath \
       -ldflags "-s -w -X main.Version=${VERSION} -X main.Env=production" \
       -o /out/billcycle .
+RUN scripts/notice.sh "linux/${TARGETARCH}" > /out/NOTICE
 
 # ---- assemble the runtime filesystem --------------------------------------
 #
 # Everything the binary needs from a base image, and nothing else: CA
 # certificates, a passwd entry, a writable /tmp, and a data directory.
-FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS rootfs
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS rootfs
 
 RUN apk add --no-cache ca-certificates
 
@@ -80,10 +86,11 @@ LABEL org.opencontainers.image.title="BillCycle" \
 
 COPY --from=rootfs /rootfs/ /
 COPY --from=api /out/billcycle /billcycle
-# The binary has others' work built into it (the typefaces and the list of
-# common passwords), whose licences ask that their notices go with every
-# copy; NOTICE holds them.
-COPY LICENSE NOTICE /usr/share/doc/billcycle/
+# The binary has others' work built into it, whose licences ask that their
+# notices go with every copy. Nobody can look around in here, but docker cp
+# gets them out.
+COPY LICENSE /usr/share/doc/billcycle/
+COPY --from=api /out/NOTICE /usr/share/doc/billcycle/
 
 # Numeric rather than a name, so Kubernetes' runAsNonRoot admission check can
 # verify the image runs unprivileged without resolving /etc/passwd.

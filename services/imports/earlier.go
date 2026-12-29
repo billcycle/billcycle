@@ -146,13 +146,17 @@ func (w *work) writeEarlierLinks(ctx context.Context, tx *gorm.DB) error {
 	}
 	var rows []models.EarlierLink
 	for _, d := range docs {
-		kind, id, c := models.LinkQuote, uint64(0), (*customer)(nil)
+		var (
+			kind string
+			id   uint64
+			c    *customer
+		)
 		if d.kind == "invoices" {
 			inv := w.invoiceByID[d.id]
 			kind, id, c = models.LinkInvoice, inv.row.ID, inv.customer
 		} else {
 			q := w.quoteByID[d.id]
-			id, c = q.row.ID, q.customer
+			kind, id, c = models.LinkQuote, q.row.ID, q.customer
 		}
 		l, err := w.s.uses.Links.Make(ctx, tx, kind, id, c.row.Email, c.row.Contact)
 		if err != nil {

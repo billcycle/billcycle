@@ -19,7 +19,7 @@ Closes #
 
 ## Checklist
 
-- [ ] Title is a Conventional Commit (`feat(scope): ...`, `fix: ...`)
+- [ ] The title says what this does, as a plain sentence in the imperative
 - [ ] Every commit is signed off and GPG-signed (`git commit -s -S`)
 - [ ] `make check` passes (fmt, vet, tidy, licence headers, lint, coverage floor)
 - [ ] New behaviour has tests; `api/routes_test.go` updated if a route was added

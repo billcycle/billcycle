@@ -44,6 +44,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      # The action lists the pull requests among the issues, as GitHub does.
+      issues: read
       pull-requests: write
     steps:
       - name: Check stale Pull Request

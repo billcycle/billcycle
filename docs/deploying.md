@@ -91,13 +91,13 @@ docker save "billcycle:$VERSION" | ssh billing.example.com docker load
 ```
 
 The image is built on `scratch`. Beside the binary it holds the
-certificate authorities' roots, the user it runs as and its licence, and
-nothing else to run, not even a shell. It runs as user and group 65532,
-keeps its data in the volume `/data`, which is also its working
-directory, listens on 8080, and checks itself every 30 seconds with
-`billcycle healthcheck`. It always runs
-[in production](#production-mode), and sets these, which `--env-file` or
-`-e` can change:
+certificate authorities' roots, the user it runs as, its licence and
+those of what it is made with, and nothing else to run, not even a
+shell. It runs as user and group 65532, keeps its data in the volume
+`/data`, which is also its working directory, listens on 8080, and
+checks itself every 30 seconds with `billcycle healthcheck`. It always
+runs [in production](#production-mode), and sets these, which
+`--env-file` or `-e` can change:
 
 | Variable | In the image |
 |---|---|
@@ -109,14 +109,17 @@ directory, listens on 8080, and checks itself every 30 seconds with
 ### Releases
 
 Once releases start, the release workflow
-(`.github/workflows/release.yml`) publishes each, from its `v` tag:
+(`.github/workflows/release.yml`) makes each, when `develop` is merged
+into `master` with a new version:
 
 - archives on the GitHub releases page of `github.com/billcycle/billcycle`
   for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD
   (amd64) and Windows (amd64 and arm64), each holding the binary, the
-  settings to start from (`.env.example`), the systemd unit, the proxies'
-  configurations (`examples/`) and the guides (`docs/`), with
-  `sha256sums.txt` to check them against;
+  settings to start from (`.env.example`), the proxies' configurations
+  (`examples/`), the guides (`docs/`) and, in `NOTICE`, whose work it is
+  made with; those for Linux have the systemd unit too. `sha256sums.txt`
+  is there to check them against, and a signature of GitHub's, which
+  `gh attestation verify` checks: that it was built from this repository;
 - the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
   linux/arm64, tagged with its version (`1.2.3`, `1.2` and `1`) and, but
   for a pre-release, `latest`.
@@ -469,9 +472,9 @@ sudo systemctl daemon-reload
 ## Under systemd
 
 The unit file is `.deploy/billcycle.service` in the source, and
-`billcycle.service` in each release archive. It runs BillCycle as a user
-of its own, with no shell and no home, in `/var/lib/billcycle`, with its
-settings from `/etc/billcycle/billcycle.env`:
+`billcycle.service` in a release's archive for Linux. It runs BillCycle
+as a user of its own, with no shell and no home, in `/var/lib/billcycle`,
+with its settings from `/etc/billcycle/billcycle.env`:
 
 ```ini
 [Unit]

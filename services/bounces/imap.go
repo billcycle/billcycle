@@ -335,8 +335,9 @@ func found(re *regexp.Regexp, text string) uint64 {
 func (c *client) examine(name string) (folder, error) {
 	var f folder
 	err := c.do(func(a answer) {
-		if n := found(exists, a.text); n > 0 {
-			f.messages = int(min(n, 1<<31)) //nolint:gosec // held to what an int is
+		if m := exists.FindStringSubmatch(a.text); m != nil {
+			// Of a number too long for an int, Atoi gives the longest it has.
+			f.messages, _ = strconv.Atoi(m[1])
 		}
 		if n := found(validity, a.text); n > 0 {
 			f.validity = n

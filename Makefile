@@ -12,9 +12,9 @@
 # limitations under the License.
 
 # The version comes from the tag when there is one and from the checkout
-# otherwise, so a locally built binary is always identifiable. Released builds
-# take it from the tag in release.yml instead. The VERSION file is what the
-# next release will be called; tag.yml turns it into a tag on master.
+# otherwise, so a locally built binary is always identifiable. The VERSION file
+# is what the next release will be called: scripts/dist.sh builds its files by
+# that name, and release.yml makes the tag.
 VERSION       ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 # The mode to build in for good. `make build BUILD_ENV=production` makes a
@@ -130,9 +130,11 @@ up-galera: ## Start a MariaDB Galera node, whose IDs step by three
 down-galera: ## Stop and remove the MariaDB Galera node
 	docker compose --profile galera rm --stop --force --volumes dev-galera
 
-.PHONY: test
+.PHONY: test test-sqlite
 test: ## Run the suite (SQLite where a database is involved; needs nothing installed)
 	go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
+
+test-sqlite: test
 
 # The packages run side by side on every engine, each with databases that no
 # other has: see testsupport/databases.
@@ -248,7 +250,7 @@ govulncheck: ## Report known vulnerabilities in the dependency tree
 	govulncheck ./...
 
 # VERSION names the next release and CHANGELOG.md must describe it before
-# develop is merged to master; tag.yml refuses to tag otherwise. Checking it here
+# develop is merged to master; release.yml makes none otherwise. Checking it here
 # means the mismatch is found on the release pull request, not after the merge.
 .PHONY: check-changelog
 check-changelog: ## Fail if CHANGELOG.md has no release heading for VERSION
@@ -260,11 +262,15 @@ check-changelog: ## Fail if CHANGELOG.md has no release heading for VERSION
 .PHONY: check
 check: fmt vet tidy check-license lint cover-check typecheck ## Everything CI runs, locally (e2e aside: make e2e)
 
+.PHONY: dist
+dist: ui ## Build the files of a release into dist, as GitHub does
+	scripts/dist.sh
+
 .PHONY: docker-build
 docker-build: ## Build the container image
 	docker build --build-arg VERSION=$(VERSION) -t $(DOCKER_IMAGE):$(VERSION) .
 
 .PHONY: clean
 clean: ## Remove build artefacts
-	rm -rf build/bin dist stage coverage.out
+	rm -rf build/bin dist coverage.out
 	find build/spa -mindepth 1 ! -name .gitkeep -delete 2>/dev/null || true

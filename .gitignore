@@ -13,7 +13,6 @@
 /build/openapi/*
 !/build/openapi/.gitkeep
 /dist/
-/stage/
 /vendor/
 node_modules/
 # What the interface's tests reach, a page per file where one asked for it.
