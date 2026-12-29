@@ -89,7 +89,7 @@ updates:
   # usually a security rebuild, and a cooldown would delay exactly the updates
   # most worth having quickly.
   - package-ecosystem: docker
-    directory: /
+    directories: ["/", "/conformance/*"]
     target-branch: develop
     schedule:
       interval: weekly
@@ -97,3 +97,10 @@ updates:
       time: "06:00"
       timezone: America/New_York
     open-pull-requests-limit: 10
+    # The examples are written for nginx's stable versions and HAProxy's
+    # long-term ones. Both have even numbers, so the odd ones are passed over.
+    ignore:
+      - dependency-name: nginx
+        versions: ["~> 1.31.0", "~> 1.33.0", "~> 1.35.0", "~> 1.37.0"]
+      - dependency-name: haproxy
+        versions: ["~> 3.5.0", "~> 3.7.0", "~> 3.9.0"]

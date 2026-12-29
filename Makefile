@@ -171,11 +171,12 @@ test-on: ## Run the suite on another version of an engine: make test-on DATABASE
 		| docker compose --file docker-compose.yml --file - --profile dev up -d --wait dev-$(ENGINE)
 	@$(MAKE) --no-print-directory test-$(ENGINE) RACE=
 
-# What only the world outside can say, so it needs the internet.
-# RUN=TestDatabases runs one of them.
+# What only the world outside can say: it needs the internet, and most of it
+# Docker. RUN=TestProxies runs one of them, and RUN=TestProxies/nginx a part.
+SIDE_BY_SIDE ?= 4
 .PHONY: conformance
-conformance: ## Ask the world outside whether what BillCycle says of it still holds
-	go test -tags conformance -count=1 -v $(if $(RUN),-run '$(RUN)') ./conformance
+conformance: ## Try BillCycle with the proxies and the databases' versions of the world outside
+	go test -tags conformance -count=1 -v -timeout $(TEST_TIMEOUT) -parallel $(SIDE_BY_SIDE) $(if $(RUN),-run '$(RUN)') ./conformance
 
 # -coverpkg=./... so a package covered only by another package's tests is
 # counted. Without it the api tests appear to cover nothing but api. What only

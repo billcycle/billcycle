@@ -1,0 +1,53 @@
+---
+# Whether the examples of a release do what they say. Each proxy gets its file
+# as it is, in front of BillCycle. A proxy changes whatever happens here, and
+# nobody would hear of it before somebody's site does not start, so this is
+# asked every week too.
+name: Examples
+
+on:
+  pull_request:
+    branches: [develop, master]
+    paths:
+      - .deploy/**
+      - .github/workflows/examples.yml
+      - conformance/conformance_test.go
+      - conformance/proxies_test.go
+      - conformance/proxies/**
+  schedule:
+    - cron: "0 5 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proxies:
+    name: Proxies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: make ui
+
+      # Each of the five waits for a file that takes more than a minute to
+      # arrive, so they wait together.
+      - run: make conformance SIDE_BY_SIDE=10 RUN=TestProxies

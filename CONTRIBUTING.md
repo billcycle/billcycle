@@ -84,10 +84,13 @@ make test-galera    # run the suite against it
 ```
 
 What only the world outside can say is in `conformance/`, and no part of the
-suite. It needs the internet, and GitHub asks it once a week:
+suite. It needs the internet and Docker, and GitHub asks it once a week, and of
+a change to what it is about:
 
 ```bash
 make conformance RUN=TestDatabases        # is each database that is looked after tested?
+make conformance RUN=TestProxies          # the proxies of .deploy/examples, in front of BillCycle
+make conformance RUN=TestProxies/nginx    # one of them
 ```
 
 ## Languages
