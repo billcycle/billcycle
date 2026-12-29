@@ -334,6 +334,25 @@ jobs:
           docker exec app /billcycle healthcheck
           docker logs app
 
+  # Signing in with the directories that companies have, which are more
+  # particular than the one that the tests have of their own.
+  providers:
+    name: Real sign-in providers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: make conformance RUN=TestSignIn
+
   # A node of a cluster is not a MariaDB like any other: it steps the IDs it
   # gives, and refuses at its commit what a server alone refuses sooner.
   cluster:
@@ -376,7 +395,7 @@ jobs:
   passed:
     name: Test
     if: always()
-    needs: [lint, test, databases, coverage, interface, build, browsers, image, cluster, changelog]
+    needs: [lint, test, databases, coverage, interface, build, browsers, image, providers, cluster, changelog]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

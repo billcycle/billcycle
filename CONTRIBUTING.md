@@ -89,6 +89,7 @@ a change to what it is about:
 
 ```bash
 make conformance RUN=TestDatabases        # is each database that is looked after tested?
+make conformance RUN=TestSignIn           # staff in OpenLDAP and in Active Directory
 make conformance RUN=TestProxies          # the proxies of .deploy/examples, in front of BillCycle
 make conformance RUN=TestProxies/nginx    # one of them
 ```

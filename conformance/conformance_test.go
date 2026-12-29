@@ -19,6 +19,7 @@
 // particular as whoever wrote it.
 //
 //	databases_test.go  which versions of the databases are still looked after
+//	signin_test.go     staff whose password OpenLDAP or Active Directory has
 //	proxies_test.go    the proxies that .deploy/examples has a file for, in
 //	                   front of the server
 //

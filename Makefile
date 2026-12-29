@@ -175,7 +175,7 @@ test-on: ## Run the suite on another version of an engine: make test-on DATABASE
 # Docker. RUN=TestProxies runs one of them, and RUN=TestProxies/nginx a part.
 SIDE_BY_SIDE ?= 4
 .PHONY: conformance
-conformance: ## Try BillCycle with the proxies and the databases' versions of the world outside
+conformance: ## Try BillCycle with the proxies, directories and databases of the world outside
 	go test -tags conformance -count=1 -v -timeout $(TEST_TIMEOUT) -parallel $(SIDE_BY_SIDE) $(if $(RUN),-run '$(RUN)') ./conformance
 
 # -coverpkg=./... so a package covered only by another package's tests is
