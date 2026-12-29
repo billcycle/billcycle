@@ -321,18 +321,8 @@ jobs:
           build-args: |
             VERSION=ci
 
-      - name: Start it, and have it say how it is
-        run: |
-          # Production, which the image is, requires the https address the
-          # server is reached at and a key of its own to seal secrets with.
-          docker run --detach --name app --publish 127.0.0.1:8080:8080 \
-            --env PUBLIC_URL=https://billing.example.com --env SECRET_KEY="$(openssl rand -base64 32)" billcycle:ci
-          # Docker takes a connection before anybody listens in there, and then
-          # drops it.
-          curl --silent --show-error --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/health | tee health.json
-          grep -q '"ui":true' health.json || { echo "::error::the image has no interface in it"; exit 1; }
-          docker exec app /billcycle healthcheck
-          docker logs app
+      - name: Run it as the guide says to, alone and with PostgreSQL
+        run: scripts/try-docker.sh billcycle:ci
 
   # Signing in with the directories that companies have, which are more
   # particular than the one that the tests have of their own.
