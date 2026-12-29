@@ -32,7 +32,8 @@ import (
 // latin-ext, which holds what most names and two of the currencies (₪ and ₱)
 // need beyond it; and greek, greek-ext, cyrillic, cyrillic-ext and
 // vietnamese. Big Shoulders' latin-ext (5.3.0, as its latin) is for the words
-// of a stamp in Polish.
+// of a stamp in Polish. The pages are on a later version of both, which has
+// the same letters and comes as WOFF2 alone, which a PDF writer does not read.
 //
 // Inter has no Chinese characters, kana or Hangul, so Japanese, Chinese and
 // Korean are drawn in Noto Sans JP, SC and KR, at 400 and 700 (600 is drawn

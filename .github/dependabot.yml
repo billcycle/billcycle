@@ -69,6 +69,9 @@ updates:
       # below 6.1 only, so TypeScript 7 cannot be installed beside it.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # Held back (README, "Held back"): Vite 8 takes Sass 1 only.
+      - dependency-name: sass
+        update-types: ["version-update:semver-major"]
 
   # Base images: no cooldown, on purpose. A re-pushed alpine or node tag is
   # usually a security rebuild, and a cooldown would delay exactly the updates

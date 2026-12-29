@@ -41,16 +41,16 @@ Typefaces (frontend/src/styles/_fonts.scss, services/documents/fonts)
 ------------------------------------------------------------------------
 
 The interface is set in three typefaces, built into the program as WOFF2
-files from their @fontsource packages (version 5.3.0):
+files from their @fontsource packages (version 6.0.2):
 
   Inter: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
   Unbounded: Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
   Big Shoulders Display: Copyright Google Inc., as its package gives it
 
 Documents are drawn as PDFs in two of them, built into the program as the
-same packages' WOFF files: Inter at three weights, its latin, latin-ext,
-greek, greek-ext, cyrillic, cyrillic-ext and vietnamese files, and Big
-Shoulders Display Black, latin and latin-ext.
+WOFF files of the same packages' version 5.3.0: Inter at three weights, its
+latin, latin-ext, greek, greek-ext, cyrillic, cyrillic-ext and vietnamese
+files, and Big Shoulders Display Black, latin and latin-ext.
 
 Japanese, Chinese and Korean text in documents is drawn in three more, at
 two weights each, from their @fontsource packages (version 6.0.0):
