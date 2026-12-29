@@ -365,6 +365,7 @@ Every npm package is on its latest release except these.
 | Package | Held at | Why | Look again |
 |---|---|---|---|
 | `typescript` | `~6.0` | `typescript-eslint` 8 supports TypeScript `>=4.8.4 <6.1.0` ([supported versions](https://typescript-eslint.io/users/dependency-versions/)), so TypeScript 7 cannot be installed beside it | 2027-01-04, or when typescript-eslint supports 7 |
+| `sass` | `^1.109` | Vite 8 takes Sass `^1.70.0` ([its package.json](https://github.com/vitejs/vite/blob/main/packages/vite/package.json)), so Sass 2 cannot be installed beside it | 2027-01-04, or when Vite takes Sass 2 |
 
 ## License
 
