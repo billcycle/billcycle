@@ -73,10 +73,9 @@ updates:
       - dependency-name: sass
         update-types: ["version-update:semver-major"]
 
-  # Base images: no cooldown, on purpose. A re-pushed alpine or node tag is
-  # usually a security rebuild, and a cooldown would delay exactly the updates
-  # most worth having quickly.
-  - package-ecosystem: docker
+  # The newest of each database server that the tests run on. The older ones are
+  # in test.yml, and versions.yml says when that list has to change.
+  - package-ecosystem: docker-compose
     directory: /
     target-branch: develop
     schedule:
@@ -85,3 +84,23 @@ updates:
       time: "06:00"
       timezone: America/New_York
     open-pull-requests-limit: 10
+
+  # Base images: no cooldown, on purpose. A re-pushed alpine or node tag is
+  # usually a security rebuild, and a cooldown would delay exactly the updates
+  # most worth having quickly.
+  - package-ecosystem: docker
+    directories: ["/", "/conformance/*"]
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 10
+    # The examples are written for nginx's stable versions and HAProxy's
+    # long-term ones. Both have even numbers, so the odd ones are passed over.
+    ignore:
+      - dependency-name: nginx
+        versions: ["~> 1.31.0", "~> 1.33.0", "~> 1.35.0", "~> 1.37.0"]
+      - dependency-name: haproxy
+        versions: ["~> 3.5.0", "~> 3.7.0", "~> 3.9.0"]

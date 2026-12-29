@@ -85,6 +85,43 @@ jobs:
           ENGINE: ${{ matrix.engine }}
         run: make "test-${ENGINE}"
 
+  # Every other version that its makers still look after. The job above has the
+  # newest of each, which docker-compose.yml names. versions.yml says when one
+  # of them has come to its end, or is missing.
+  databases:
+    name: Test on ${{ matrix.database }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        database:
+          - postgres:18
+          - postgres:17
+          - postgres:16
+          - postgres:15
+          - mysql:9.7
+          - mysql:8.4
+          - mariadb:12.3
+          - mariadb:11.8
+          - mariadb:11.4
+          - mariadb:10.11
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        env:
+          DATABASE: ${{ matrix.database }}
+        run: make test-on DATABASE="$DATABASE"
+
   # The floor is checked once, on SQLite. The few branches only another engine
   # takes are counted by make cover-all, against its own floor, by hand.
   coverage:
@@ -284,18 +321,46 @@ jobs:
           build-args: |
             VERSION=ci
 
-      - name: Start it, and have it say how it is
-        run: |
-          # Production, which the image is, requires the https address the
-          # server is reached at and a key of its own to seal secrets with.
-          docker run --detach --name app --publish 127.0.0.1:8080:8080 \
-            --env PUBLIC_URL=https://billing.example.com --env SECRET_KEY="$(openssl rand -base64 32)" billcycle:ci
-          # Docker takes a connection before anybody listens in there, and then
-          # drops it.
-          curl --silent --show-error --fail --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/health | tee health.json
-          grep -q '"ui":true' health.json || { echo "::error::the image has no interface in it"; exit 1; }
-          docker exec app /billcycle healthcheck
-          docker logs app
+      - name: Run it as the guide says to, alone and with PostgreSQL
+        run: scripts/try-docker.sh billcycle:ci
+
+  # Signing in with the directories that companies have, which are more
+  # particular than the one that the tests have of their own.
+  providers:
+    name: Real sign-in providers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: make conformance RUN=TestSignIn
+
+  # A node of a cluster is not a MariaDB like any other: it steps the IDs it
+  # gives, and refuses at its commit what a server alone refuses sooner.
+  cluster:
+    name: Test on a Galera cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: make up-galera test-galera RACE=
 
   # A release pull request must carry its release notes. Checked here, on the
   # pull request, because after the merge the only one left to notice is
@@ -320,7 +385,7 @@ jobs:
   passed:
     name: Test
     if: always()
-    needs: [lint, test, coverage, interface, build, browsers, image, changelog]
+    needs: [lint, test, databases, coverage, interface, build, browsers, image, providers, cluster, changelog]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}

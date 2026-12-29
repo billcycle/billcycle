@@ -1,7 +1,9 @@
 # Three things live in this file, separated by profiles.
 #
 #   (no profile)       BillCycle, as you would actually run it.
-#   --profile dev      The three server engines the test suite runs against.
+#   --profile dev      The three server engines the test suite runs against,
+#                      each at its newest version. `make test-on` runs it on
+#                      another, as test.yml does on all that are supported.
 #   --profile galera   A MariaDB Galera node, for `make test-galera`.
 #
 # `docker compose up`, with SECRET_KEY set, gives you a working server.
@@ -55,25 +57,31 @@ services:
 
   dev-postgres:
     profiles: [dev]
-    image: postgres:17-alpine
+    # Alpine's image sorts text byte by byte. The other versions that CI tests
+    # are Debian's, which sort it as English does.
+    image: postgres:19-alpine
     command: ["-c", "max_connections=500", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
     environment:
       POSTGRES_DB: billcycle
       POSTGRES_USER: billcycle
       POSTGRES_PASSWORD: billcycle
+      # Where it keeps its data by itself is not the same in every version.
+      PGDATA: /data/db
     ports:
       - "127.0.0.1:57432:5432"
     tmpfs:
-      - /var/lib/postgresql/data
+      - /data
+    # Asked at an address: while its database is being made, it answers at its
+    # socket alone, and then starts again.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U billcycle -d billcycle"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "billcycle", "-d", "billcycle"]
       interval: 3s
       timeout: 3s
       retries: 20
 
   dev-mysql:
     profiles: [dev]
-    image: mysql:8.4
+    image: mysql:26.10
     # MySQL keeps a binary log by default, for replication and for recovery
     # to a point in time, which a database thrown away between runs never
     # needs. On the tmpfs it grew with every run of the suite until the
@@ -96,7 +104,7 @@ services:
 
   dev-mariadb:
     profiles: [dev]
-    image: mariadb:11.4
+    image: mariadb:13.1
     command: ["--max-connections=500", "--innodb-flush-log-at-trx-commit=0"]
     environment:
       MARIADB_DATABASE: billcycle
@@ -117,11 +125,13 @@ services:
   # the IDs it gives by the number of nodes, from its own place among them,
   # so that no two nodes give the same one; this one steps them by three
   # from 2, as the second node of three does, which no code or test may
-  # take for consecutive or for starting at 1. Its MariaDB is newer than
-  # dev-mariadb's, with InnoDB's snapshot isolation on by default.
+  # take for consecutive or for starting at 1. Its MariaDB is one that is
+  # looked after for years, as a cluster is given, and GALERA_VERSION=12.3
+  # starts another. Dependabot passes over a version that has a name, and it
+  # has to here: it fails on a file that has one image at two versions.
   dev-galera:
     profiles: [galera]
-    image: mariadb:11.8
+    image: mariadb:${GALERA_VERSION:-11.8}
     command:
       - --wsrep_on=ON
       - --wsrep_provider=/usr/lib/galera/libgalera_smm.so

@@ -251,6 +251,9 @@ DB_PASSWORD=<what openssl rand -hex 24 printed>
 `DB_DRIVER` is `postgres`, `mysql` or `mariadb`, and `DB_PORT` is the
 engine's own (5432, or 3306) unless set. MySQL must be 8.0 or later, and
 MariaDB 10.11 or later: the driver BillCycle uses supports none older.
+Every change to BillCycle is tested on each version that its makers still
+look after: PostgreSQL 15 to 19, MySQL 8.4, 9.7 and 26.10, and MariaDB
+10.11, 11.4, 11.8, 12.3 and 13.1.
 Write no comment after a value: systemd and Docker read it as part of
 the value. Nor quotes nor backslashes: systemd reads a backslash, and a
 quote at the start of a value, as a shell would, while Docker reads both
@@ -689,16 +692,16 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?set it in .env}
 
   db:
-    image: postgres:17
+    image: postgres:19
     restart: unless-stopped
     environment:
       POSTGRES_DB: billcycle
       POSTGRES_USER: billcycle
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set it in .env}
     volumes:
-      - db-data:/var/lib/postgresql/data
+      - db-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U billcycle -d billcycle"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "billcycle", "-d", "billcycle"]
       interval: 5s
       timeout: 3s
       retries: 20

@@ -130,9 +130,13 @@ up-galera: ## Start a MariaDB Galera node, whose IDs step by three
 down-galera: ## Stop and remove the MariaDB Galera node
 	docker compose --profile galera rm --stop --force --volumes dev-galera
 
+# Every one of these has Go's race detector watch, which takes its time, and
+# RACE= leaves it out.
+RACE ?= -race
+
 .PHONY: test test-sqlite
 test: ## Run the suite (SQLite where a database is involved; needs nothing installed)
-	go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
+	go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
 
 test-sqlite: test
 
@@ -143,19 +147,36 @@ test-all: test test-postgres test-mysql test-mariadb ## Run the suite against ev
 
 .PHONY: test-postgres
 test-postgres: ## Run the suite against PostgreSQL
-	TEST_DIALECT=postgres go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
+	TEST_DIALECT=postgres go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
 
 .PHONY: test-mysql
 test-mysql: ## Run the suite against MySQL
-	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
+	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
 
 .PHONY: test-mariadb
 test-mariadb: ## Run the suite against MariaDB
-	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
 
 .PHONY: test-galera
 test-galera: ## Run the suite against the MariaDB Galera node (needs make up-galera)
-	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_GALERA_DSN)" go test -timeout $(TEST_TIMEOUT) -race -shuffle=on ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_GALERA_DSN)" go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
+
+# Whatever races in this program does so on every version alike, so nobody
+# looks for that again here. The container it starts takes the place of the one
+# from make up, which make up brings back.
+.PHONY: test-on
+test-on: ENGINE = $(firstword $(subst :, ,$(DATABASE)))
+test-on: ## Run the suite on another version of an engine: make test-on DATABASE=mariadb:11.4
+	@echo '{"services": {"dev-$(ENGINE)": {"image": "$(DATABASE)"}}}' \
+		| docker compose --file docker-compose.yml --file - --profile dev up -d --wait dev-$(ENGINE)
+	@$(MAKE) --no-print-directory test-$(ENGINE) RACE=
+
+# What only the world outside can say: it needs the internet, and most of it
+# Docker. RUN=TestProxies runs one of them, and RUN=TestProxies/nginx a part.
+SIDE_BY_SIDE ?= 4
+.PHONY: conformance
+conformance: ## Try BillCycle with the proxies, directories and databases of the world outside
+	go test -tags conformance -count=1 -v -timeout $(TEST_TIMEOUT) -parallel $(SIDE_BY_SIDE) $(if $(RUN),-run '$(RUN)') ./conformance
 
 # -coverpkg=./... so a package covered only by another package's tests is
 # counted. Without it the api tests appear to cover nothing but api. What only
@@ -260,7 +281,7 @@ check-changelog: ## Fail if CHANGELOG.md has no release heading for VERSION
 	@echo ">> CHANGELOG.md describes $$(cat VERSION)"
 
 .PHONY: check
-check: fmt vet tidy check-license lint cover-check typecheck ## Everything CI runs, locally (e2e aside: make e2e)
+check: fmt vet tidy check-license lint cover-check typecheck ## What CI runs that needs no containers or browsers
 
 .PHONY: dist
 dist: ui ## Build the files of a release into dist, as GitHub does

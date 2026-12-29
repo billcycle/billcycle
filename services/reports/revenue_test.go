@@ -199,7 +199,7 @@ func TestPaidAheadTakesNoDays(t *testing.T) {
 func TestDaysThatCannotBeRead(t *testing.T) {
 	for _, tt := range []struct{ issued, paid, want string }{
 		{"soon", "2026-03-01", "read the day an invoice is dated"},
-		{"2026-03-01", "2026-1-9", "read the day an invoice was paid"},
+		{"2026-03-01", "2026-01-9", "read the day an invoice was paid"},
 	} {
 		t.Run(tt.want, func(t *testing.T) {
 			w := newWorld(t)
