@@ -235,7 +235,7 @@ engine's commands.
 make build      # build the binary
 make run        # run from source
 make test       # tests; need nothing installed
-make check      # everything CI runs
+make check      # what CI runs that needs no containers or browsers
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model, commit rules

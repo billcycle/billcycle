@@ -46,7 +46,7 @@ page. `make build` encodes the ordering; prefer it over `go build`.
 ```bash
 make build          # the binary (SPA first, when there is one)
 make run            # run from source
-make check          # everything CI runs: fmt, vet, tidy, licence headers, lint, coverage floor
+make check          # fmt, vet, tidy, licence headers, lint, coverage floor, the interface
 ```
 
 ## Testing
@@ -61,6 +61,15 @@ make up             # start PostgreSQL, MySQL and MariaDB in containers
 make test-all       # run the suite against all four engines
 ```
 
+Those are the newest version of each. A pull request is tested on every other
+that its makers still look after too, and when one of them fails, this runs the
+suite on it here:
+
+```bash
+make test-on DATABASE=mariadb:11.4
+make up                                # the newest again
+```
+
 A test takes its database from `testsupport.OpenDB`, which has every table and
 no rows, on whichever engine the suite is run on. No other test has it, so the
 packages run side by side on a server too.
@@ -72,6 +81,13 @@ nodes step the IDs they give by the number of nodes:
 ```bash
 make up-galera      # start a MariaDB Galera node in a container
 make test-galera    # run the suite against it
+```
+
+What only the world outside can say is in `conformance/`, and no part of the
+suite. It needs the internet, and GitHub asks it once a week:
+
+```bash
+make conformance RUN=TestDatabases        # is each database that is looked after tested?
 ```
 
 ## Languages

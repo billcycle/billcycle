@@ -327,7 +327,7 @@ func TestTaxByTheDayInvoicesAreIssued(t *testing.T) {
 	}
 
 	// A late fee whose day does not read as one is an error.
-	if err := w.db.Model(&models.LateFee{}).Where("invoice_id = ?", old.ID).Update("added_on", "2026-1-9").Error; err != nil {
+	if err := w.db.Model(&models.LateFee{}).Where("invoice_id = ?", old.ID).Update("added_on", "2026-01-9").Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.svc.Tax(t.Context(), "", ""); err == nil || !strings.Contains(err.Error(), "read the day an invoice counts") {
@@ -485,9 +485,9 @@ func TestTaxThatCannotBeRead(t *testing.T) {
 			w := newWorld(t)
 			c := w.customer(t, "Harbor & Pine Dental", "USD")
 			if tt.name == "an invoice paid" {
-				w.bill(t, c, "2026-01-05", 1000, paidOn("2026-1-9"))
+				w.bill(t, c, "2026-01-05", 1000, paidOn("2026-01-9"))
 			} else {
-				w.credit(t, c, "2026-1-9", models.CreditNoteOpen, 1000)
+				w.credit(t, c, "2026-01-9", models.CreditNoteOpen, 1000)
 			}
 			if _, err := w.svc.Tax(t.Context(), "", ""); err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)

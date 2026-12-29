@@ -73,6 +73,18 @@ updates:
       - dependency-name: sass
         update-types: ["version-update:semver-major"]
 
+  # The newest of each database server that the tests run on. The older ones are
+  # in test.yml, and versions.yml says when that list has to change.
+  - package-ecosystem: docker-compose
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: America/New_York
+    open-pull-requests-limit: 10
+
   # Base images: no cooldown, on purpose. A re-pushed alpine or node tag is
   # usually a security rebuild, and a cooldown would delay exactly the updates
   # most worth having quickly.
