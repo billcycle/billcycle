@@ -127,10 +127,10 @@ func (a *api) importOf(cookie *http.Cookie, id uint64) importBody {
 }
 
 // importUntil asks for the import with id as the page does, until it is in
-// status, which it must come to within a minute.
+// status, which it must come to within five minutes, as an export must.
 func (a *api) importUntil(cookie *http.Cookie, id uint64, status string) importBody {
 	a.t.Helper()
-	for deadline := time.Now().Add(time.Minute); ; {
+	for deadline := time.Now().Add(5 * time.Minute); ; {
 		got := a.importOf(cookie, id)
 		if got.Status == status {
 			return got

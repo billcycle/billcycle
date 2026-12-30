@@ -130,13 +130,25 @@ up-galera: ## Start a MariaDB Galera node, whose IDs step by three
 down-galera: ## Stop and remove the MariaDB Galera node
 	docker compose --profile galera rm --stop --force --volumes dev-galera
 
-# Every one of these has Go's race detector watch, which takes its time, and
-# RACE= leaves it out.
-RACE ?= -race
+# Go's race detector has the suite take about three times as long. It watches
+# on SQLite, and on PostgreSQL, where an export keeps a heartbeat beside its
+# work that SQLite has no need of. What races there does so on MySQL and
+# MariaDB alike. RACE= leaves it out altogether.
+#
+# It is kept out of two libraries that it slows down far more, and that have
+# nothing of this program's in them: SQLite's engine, which is C made into Go,
+# and the hashing of passwords. SQLite's driver is watched. Code that it is
+# kept out of would take its memory by a shorter way, which does not say that
+# the memory was somebody else's before, and two who never met would pass for
+# a race. GOEXPERIMENT has it take the usual way. A Go that no longer knows
+# that word says so, and UNWATCHED has to go with it.
+UNWATCHED = modernc.org/sqlite/lib modernc.org/libc/... golang.org/x/crypto/argon2
+RACE ?= -race $(patsubst %,'-gcflags=%=-race=false -d=checkptr=0',$(UNWATCHED))
+RACING = $(if $(strip $(RACE)),GOEXPERIMENT=nosizespecializedmalloc )go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on
 
 .PHONY: test test-sqlite
 test: ## Run the suite (SQLite where a database is involved; needs nothing installed)
-	go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
+	$(RACING) ./...
 
 test-sqlite: test
 
@@ -147,19 +159,19 @@ test-all: test test-postgres test-mysql test-mariadb ## Run the suite against ev
 
 .PHONY: test-postgres
 test-postgres: ## Run the suite against PostgreSQL
-	TEST_DIALECT=postgres go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
+	TEST_DIALECT=postgres $(RACING) ./...
 
 .PHONY: test-mysql
 test-mysql: ## Run the suite against MySQL
-	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
+	TEST_DIALECT=mysql go test -timeout $(TEST_TIMEOUT) -shuffle=on ./...
 
 .PHONY: test-mariadb
 test-mariadb: ## Run the suite against MariaDB
-	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -timeout $(TEST_TIMEOUT) -shuffle=on ./...
 
 .PHONY: test-galera
 test-galera: ## Run the suite against the MariaDB Galera node (needs make up-galera)
-	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_GALERA_DSN)" go test -timeout $(TEST_TIMEOUT) $(RACE) -shuffle=on ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_GALERA_DSN)" go test -timeout $(TEST_TIMEOUT) -shuffle=on ./...
 
 # Whatever races in this program does so on every version alike, so nobody
 # looks for that again here. The container it starts takes the place of the one

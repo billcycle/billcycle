@@ -360,7 +360,7 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - run: make up-galera test-galera RACE=
+      - run: make up-galera test-galera
 
   # A release pull request must carry its release notes. Checked here, on the
   # pull request, because after the merge the only one left to notice is
