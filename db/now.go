@@ -15,7 +15,8 @@ package db
 
 import "time"
 
-// Now is the clock for what is written to the database: the time now, in UTC.
+// Now is the clock for what is written to the database: the time now, in UTC
+// and in whole milliseconds.
 // GORM stamps rows with it (initializers.InitDatabase), and every service that
 // writes a time takes it as its clock unless a test gives another.
 //
@@ -27,4 +28,9 @@ import "time"
 // zones straight themselves; UTC on all four keeps one rule for all of them.
 // Taking the time in UTC also drops the monotonic reading time.Now carries,
 // which String would otherwise write into every row.
-func Now() time.Time { return time.Now().UTC() }
+//
+// MySQL keeps milliseconds, and rounds to the nearest where MariaDB cuts off
+// the rest. What was to be done now was so kept as up to half a millisecond
+// from now, and a worker that looked at once passed over it until its next
+// look. Whole milliseconds are kept as they are by all four engines.
+func Now() time.Time { return time.Now().UTC().Truncate(time.Millisecond) }
