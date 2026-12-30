@@ -130,8 +130,9 @@ func testCalt() []byte {
 		chain3(nil, [][]byte{cov1(60)}, nil, [2]int{0, 2}),
 		// A rule calling past its input changes nothing.
 		chain3(nil, [][]byte{cov1(70)}, nil, [2]int{4, 1}),
-		// A rule in another format is passed over.
+		// A rule in another format is passed over, and one with no input.
 		be{}.u16(1, 0, 0),
+		chain3([][]byte{cov1(10)}, nil, nil, [2]int{0, 1}),
 	}
 	return layoutTable("latn", -1, []testFeature{{"calt", []int{0, 1, 3}}}, []testLookup{
 		{6, rules},
@@ -148,8 +149,8 @@ func TestContextual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.lookups) != 2 || len(c.lookups[0]) != 6 {
-		t.Fatalf("read %d lookups, the first of %d rules", len(c.lookups), len(c.lookups[0]))
+	if len(c.lookups) != 2 || len(c.lookups[0].rules) != 6 {
+		t.Fatalf("read %d lookups, the first of %d rules", len(c.lookups), len(c.lookups[0].rules))
 	}
 	for _, tt := range []struct{ in, want []uint16 }{
 		{[]uint16{10, 20, 30}, []uint16{10, 20, 30}},

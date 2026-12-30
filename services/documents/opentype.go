@@ -126,6 +126,38 @@ func coverage(t *table, at int) []int {
 	return out
 }
 
+// glyphSet is a set of glyphs, with a bit for each.
+type glyphSet []uint64
+
+// setOf is the set of glyphs.
+func setOf(glyphs []int) glyphSet {
+	if len(glyphs) == 0 {
+		return nil
+	}
+	s := make(glyphSet, slices.Max(glyphs)/64+1)
+	for _, g := range glyphs {
+		s[g/64] |= 1 << (g % 64)
+	}
+	return s
+}
+
+// and is every glyph that is in s or in other.
+func (s glyphSet) and(other glyphSet) glyphSet {
+	if len(s) < len(other) {
+		s, other = other, s
+	}
+	both := slices.Clone(s)
+	for i, glyphs := range other {
+		both[i] |= glyphs
+	}
+	return both
+}
+
+// has reports whether g is in the set.
+func (s glyphSet) has(g uint16) bool {
+	return int(g/64) < len(s) && s[g/64]&(1<<(g%64)) != 0
+}
+
 // covered is the index glyph g has in the coverage table at at, or -1 when
 // the table does not cover it.
 func covered(t *table, at, g int) int {
@@ -225,19 +257,25 @@ func single(t *table, lookup int) map[uint16]uint16 {
 // or an extension of one), in the order they apply, each its rules in the
 // order they are tried.
 type contextual struct {
-	t       *table
-	lookups [][]chainRule
+	lookups []chainLookup
+}
+
+// chainLookup is one lookup: its rules, and every glyph that one of them
+// begins at. None begins at most letters, and a document has thousands.
+type chainLookup struct {
+	rules  []chainRule
+	begins glyphSet
 }
 
 // chainRule is one chaining context rule, written in its coverage-based
-// format (3), the one Inter's are written in: the coverage tables, as
-// offsets into the table, of the glyphs it looks back over (the nearest
-// first), of the glyphs it changes, and of those it looks ahead over; and
-// the single substitutions it then makes, by where in the input each falls.
-// A rule that matches and makes none still takes its place, which is how a
-// font says a later rule does not apply there.
+// format (3), the one Inter's are written in: which glyphs it takes in each
+// place that it looks back over (the nearest first), in each that it
+// changes, and in each that it looks ahead over; and the single
+// substitutions it then makes, by where in the input each falls. A rule that
+// matches and makes none still takes its place, which is how a font says a
+// later rule does not apply there.
 type chainRule struct {
-	back, input, ahead []int
+	back, input, ahead []glyphSet
 	calls              []chainCall
 }
 
@@ -252,34 +290,45 @@ type chainCall struct {
 
 // contextualOf reads the contextual alternates (calt) of the font's GSUB
 // table for Latin text: its chaining context rules. A rule written in
-// another format is passed over, as is any other kind of lookup the feature
-// holds; a font with no GSUB table, or no calt in it, has no rules.
+// another format is passed over, as is one with no input, and any other kind
+// of lookup the feature holds; a font with no GSUB table, or no calt in it,
+// has no rules. The glyphs of a rule are read here, once, as most rules look
+// for the same ones.
 func contextualOf(gsub []byte) (*contextual, error) {
-	c := &contextual{t: &table{b: gsub}}
+	c := &contextual{}
 	if len(gsub) == 0 {
 		return c, nil
 	}
-	t := c.t
+	t := &table{b: gsub}
 	singles := map[int]map[uint16]uint16{}
+	sets := map[int]glyphSet{}
 	for _, l := range featureLookups(t, latin, "calt") {
 		kind, subs := subtables(t, l, 7)
 		if kind != 6 {
 			continue
 		}
-		var rules []chainRule
+		var chain chainLookup
 		for _, s := range subs {
 			if t.u16(s) != 3 {
 				continue
 			}
 			var r chainRule
 			at := s + 2
-			for _, list := range []*[]int{&r.back, &r.input, &r.ahead} {
+			for _, list := range []*[]glyphSet{&r.back, &r.input, &r.ahead} {
 				n := t.u16(at)
 				for i := range n {
-					*list = append(*list, s+t.u16(at+2+2*i))
+					from := s + t.u16(at+2+2*i)
+					if _, done := sets[from]; !done {
+						sets[from] = setOf(coverage(t, from))
+					}
+					*list = append(*list, sets[from])
 				}
 				at += 2 + 2*n
 			}
+			if len(r.input) == 0 {
+				continue
+			}
+			chain.begins = chain.begins.and(r.input[0])
 			for i := range t.u16(at) {
 				lookup := t.u16(at + 4 + 4*i)
 				if _, done := singles[lookup]; !done {
@@ -287,9 +336,9 @@ func contextualOf(gsub []byte) (*contextual, error) {
 				}
 				r.calls = append(r.calls, chainCall{at: t.u16(at + 2 + 4*i), with: singles[lookup]})
 			}
-			rules = append(rules, r)
+			chain.rules = append(chain.rules, r)
 		}
-		c.lookups = append(c.lookups, rules)
+		c.lookups = append(c.lookups, chain)
 	}
 	if t.bad {
 		return nil, fmt.Errorf("%w: its GSUB table runs past its end", errFont)
@@ -303,44 +352,52 @@ func contextualOf(gsub []byte) (*contextual, error) {
 // substitutions there, and the next glyph tried is the first after its
 // input.
 func (c *contextual) apply(gs []uint16) {
-	for _, rules := range c.lookups {
+	for _, l := range c.lookups {
 		for i := 0; i < len(gs); {
-			step := 1
-			for _, r := range rules {
-				if c.matches(r, gs, i) {
-					for _, call := range r.calls {
-						if at := i + call.at; at < len(gs) {
-							if to, ok := call.with[gs[at]]; ok {
-								gs[at] = to
-							}
-						}
-					}
-					step = max(len(r.input), 1)
-					break
-				}
-			}
-			i += step
+			i += l.at(gs, i)
 		}
 	}
 }
 
-// matches reports whether rule r matches gs with its input starting at i.
-func (c *contextual) matches(r chainRule, gs []uint16, i int) bool {
+// at makes the substitutions of the first rule that matches gs at i, when
+// one does, and is how much further on the next glyph is tried.
+func (l *chainLookup) at(gs []uint16, i int) int {
+	if !l.begins.has(gs[i]) {
+		return 1
+	}
+	for _, r := range l.rules {
+		if !r.matches(gs, i) {
+			continue
+		}
+		for _, call := range r.calls {
+			if at := i + call.at; at < len(gs) {
+				if to, ok := call.with[gs[at]]; ok {
+					gs[at] = to
+				}
+			}
+		}
+		return len(r.input)
+	}
+	return 1
+}
+
+// matches reports whether the rule matches gs with its input starting at i.
+func (r *chainRule) matches(gs []uint16, i int) bool {
 	if i < len(r.back) || i+len(r.input)+len(r.ahead) > len(gs) {
 		return false
 	}
-	for k, at := range r.back {
-		if covered(c.t, at, int(gs[i-1-k])) < 0 {
+	for k, set := range r.back {
+		if !set.has(gs[i-1-k]) {
 			return false
 		}
 	}
-	for k, at := range r.input {
-		if covered(c.t, at, int(gs[i+k])) < 0 {
+	for k, set := range r.input {
+		if !set.has(gs[i+k]) {
 			return false
 		}
 	}
-	for k, at := range r.ahead {
-		if covered(c.t, at, int(gs[i+len(r.input)+k])) < 0 {
+	for k, set := range r.ahead {
+		if !set.has(gs[i+len(r.input)+k]) {
 			return false
 		}
 	}
@@ -351,8 +408,8 @@ func (c *contextual) matches(r chainRule, gs []uint16, i int) bool {
 // they replace: what a copy of the font draws its alternates with.
 func (c *contextual) forms() map[uint16]uint16 {
 	out := map[uint16]uint16{}
-	for _, rules := range c.lookups {
-		for _, r := range rules {
+	for _, l := range c.lookups {
+		for _, r := range l.rules {
 			for _, call := range r.calls {
 				for from, to := range call.with {
 					if _, done := out[from]; !done {
