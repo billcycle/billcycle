@@ -271,10 +271,11 @@ func (w *world) running(t *testing.T) {
 }
 
 // waitFor waits until the export with id is no longer being made, and is
-// it as it then stands.
+// it as it then stands. One of everything draws every PDF there is, which
+// takes a busy machine minutes with the race detector on.
 func (w *world) waitFor(t *testing.T, id uint64) *models.Export {
 	t.Helper()
-	deadline := time.Now().Add(time.Minute)
+	deadline := time.Now().Add(5 * time.Minute)
 	for {
 		e, err := w.svc.One(ctx, id)
 		if err != nil {
@@ -284,7 +285,7 @@ func (w *world) waitFor(t *testing.T, id uint64) *models.Export {
 			return e
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("export %d is still being made after a minute: %d of %d", id, e.Done, e.Total)
+			t.Fatalf("export %d is still being made after five minutes: %d of %d", id, e.Done, e.Total)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

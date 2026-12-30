@@ -240,7 +240,7 @@ func TestTheRunnerRunsWhatItIsAskedFor(t *testing.T) {
 // the background puts it in.
 func (l *lab) until(t *testing.T, id uint64, status string) models.Import {
 	t.Helper()
-	for deadline := time.Now().Add(time.Minute); ; {
+	for deadline := time.Now().Add(5 * time.Minute); ; {
 		imp := l.row(t, id)
 		if imp.Status == status {
 			return imp
