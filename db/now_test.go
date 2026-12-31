@@ -32,3 +32,15 @@ func TestNow(t *testing.T) {
 		t.Fatalf("Now writes as %q, with a monotonic reading", s)
 	}
 }
+
+// Every engine keeps the time as it is, so what is written as due now is due
+// at once. MySQL would round anything finer than a millisecond, up as well as
+// down.
+func TestNowIsWholeMilliseconds(t *testing.T) {
+	for range 20 {
+		if now := db.Now(); !now.Equal(now.Truncate(time.Millisecond)) {
+			t.Fatalf("Now is %v, finer than a millisecond", now)
+		}
+		time.Sleep(10 * time.Microsecond)
+	}
+}
