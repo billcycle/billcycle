@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Stripe } from "@/features/portal-pay/stripe";
+import type { Stripe, StripeOptions } from "@/features/portal-pay/stripe";
 
 // Each test has a loader of its own, with nothing loaded or made yet.
 let loader: typeof import("@/features/portal-pay/stripe");
@@ -23,7 +23,7 @@ const stripeOf = (key: string) => ({ key }) as unknown as Stripe;
 
 describe("loading Stripe.js", () => {
   it("loads Stripe's endive release from js.stripe.com once, and makes one Stripe for each key", async () => {
-    const make = vi.fn(stripeOf);
+    const make = vi.fn<(key: string, options: StripeOptions) => Stripe>(stripeOf);
     const first = loader.stripeFor("pk_test_1");
     const again = loader.stripeFor("pk_test_1");
     expect(tags().map((t) => [t.src, t.async])).toEqual([["https://js.stripe.com/endive/stripe.js", true]]);
@@ -33,7 +33,12 @@ describe("loading Stripe.js", () => {
     expect(await again).toBe(await first);
     // Another key, as the settings may change it while the page is open, makes another, from the script loaded.
     expect(await loader.stripeFor("pk_test_2")).toEqual({ key: "pk_test_2" });
-    expect(make.mock.calls).toEqual([["pk_test_1"], ["pk_test_2"]]);
+    // Neither lays Stripe's testing assistant over the page, which test keys would bring with them.
+    const plain = { developerTools: { assistant: { enabled: false } } };
+    expect(make.mock.calls).toEqual([
+      ["pk_test_1", plain],
+      ["pk_test_2", plain],
+    ]);
     expect(tags()).toHaveLength(1);
   });
 
