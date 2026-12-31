@@ -1,8 +1,8 @@
 ---
 # Pushes the README to the Docker Hub repository page, so the image's
-# description matches the released code rather than develop. release.yml has it
-# done with every release. By hand it is started on master, because the Docker
-# Hub credentials live in the `release` environment, which only master reaches.
+# description matches the released code rather than develop. Only release.yml
+# starts it, on the release's tag: the Docker Hub credentials live in the
+# `release` environment, which no branch reaches.
 name: Container Description
 
 on:
@@ -10,17 +10,11 @@ on:
   # the other one passes them, by name. When it does not, they are empty, and
   # GitHub says nothing of it unless they are required here.
   workflow_call:
-    inputs:
-      ref:
-        description: The tag whose README it is, as refs/tags/v1.2.3
-        type: string
-        required: true
     secrets:
       DOCKERHUB_USERNAME:
         required: true
       DOCKERHUB_TOKEN:
         required: true
-  workflow_dispatch:
 
 permissions: {}
 
@@ -40,7 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       # Docker Hub shows the README away from the files that it links to.

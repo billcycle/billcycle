@@ -108,9 +108,9 @@ runs [in production](#production-mode), and sets these, which
 
 ### Releases
 
-Once releases start, the release workflow
-(`.github/workflows/release.yml`) makes each, when `develop` is merged
-into `master` with a new version:
+Once releases start, merging `develop` into `master` with a new version
+makes its tag, and the release workflow (`.github/workflows/release.yml`)
+makes the release from that tag:
 
 - archives on the GitHub releases page of `github.com/billcycle/billcycle`
   for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD

@@ -1,27 +1,13 @@
 ---
-# Makes a release when develop is merged into master:
+# Releases the version whose tag it runs on: builds the archives and the image
+# from the tag, and publishes both. tag.yml makes the tag when develop is merged
+# into master, and starts this on it, so GitHub shows each release on its tag.
 #
-#   1. On a feature branch: bump VERSION, and turn `## main / unreleased` in
-#      CHANGELOG.md into `## <VERSION> / <date>`. Merge it to develop.
-#   2. Open a pull request develop -> master. test.yml checks the changelog.
-#   3. Merge it. When there is no tag v<VERSION> yet, this makes it, builds the
-#      archives and the image from that tag, and publishes both.
-#
-# Nobody types `git tag`, so the tag, VERSION and the changelog cannot disagree
-# about what a version has in it. A merge to master that leaves VERSION as it
-# was releases nothing, because its tag is there already.
-#
-# All of it is one run on master. GitHub starts none for a tag that a workflow
-# made, and a run on a tag would need the `release` environment to let tags
-# in, which anybody who may push can make.
-#
-# When something breaks once the tag is there, run the run again: it goes on
-# from the tag. What it takes a change to mend takes a new version.
+# When one breaks off, "Re-run failed jobs" goes on with it, and so does another
+# run on the same tag. What it takes a change to mend takes a new version.
 name: Release
 
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 
 permissions: {}
@@ -32,21 +18,22 @@ concurrency:
 
 env:
   IMAGE: billcycle/billcycle
+  TAG: ${{ github.ref_name }}
 
 jobs:
   # Publishing is hard to undo: an image on Docker Hub and a release on GitHub
-  # are seen the moment they exist. So what is easily forgotten is looked at
-  # before the tag is made, and every other job waits for the tag this names,
-  # and is left out when it names none.
+  # are seen the moment they exist. So this looks first whether it runs on the
+  # tag of a version that is not out yet, and every other job waits for it.
+  # Whoever starts a run by hand can choose a branch too, and no job runs on one.
   version:
     name: Look at the version
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
       tag: ${{ steps.look.outputs.tag }}
-      new: ${{ steps.look.outputs.new }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,36 +45,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if [ "$GITHUB_REF" != refs/heads/master ]; then
-            echo "::error::a release is made from master, and this is ${GITHUB_REF}."
+          tag="v$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_REF" != "refs/tags/$tag" ]; then
+            echo "::error::This is $tag, and it runs on $GITHUB_REF."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::$tag is not on master, where every version comes from."
             exit 1
           fi
           scripts/new-version.sh >> "$GITHUB_OUTPUT"
-
-  # What comes after this is made from the tag rather than from master, which
-  # may have moved on by then. So a version has in it what its tag says.
-  tag:
-    name: Tag
-    needs: version
-    if: needs.version.outputs.tag != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      # A run that goes on from one that broke off finds it there.
-      - name: Make the tag
-        if: needs.version.outputs.new == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
-        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
   # Nothing is published here. What people download goes out last, once the
   # image is there too, so that a release has both or there is none.
   binaries:
     name: Binaries
-    needs: [version, tag]
+    needs: version
+    if: needs.version.outputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -95,7 +69,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -117,8 +90,6 @@ jobs:
       # Before anybody downloads one: that the guide's commands make a service
       # of it, and that it has the interface in it.
       - name: Follow the guide with one
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
         run: |
           name="billcycle-${TAG}-linux-amd64"
           tar -xzf "dist/${name}.tar.gz"
@@ -128,8 +99,6 @@ jobs:
       # GitHub adds the list of merged pull requests below it, grouped as
       # .github/release.yml says.
       - name: Write the release notes
-        env:
-          TAG: ${{ needs.version.outputs.tag }}
         run: |
           VERSION="${TAG#v}"
           NOTES="$(awk -v ver="$VERSION" '
@@ -157,19 +126,18 @@ jobs:
 
   image:
     name: Container image
-    needs: [version, binaries]
+    needs: binaries
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # The Docker Hub credentials are kept in this environment rather than with
-    # the repository, and it hands them only to a run on master. Every workflow
-    # on every branch can read a repository's.
+    # the repository, and it hands them only to a run on a tag v*. Every
+    # workflow on every branch can read a repository's.
     environment: release
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -186,9 +154,9 @@ jobs:
           # `latest` comes with these by itself, but for a version with a
           # suffix, such as 1.1.0-rc.1.
           tags: |
-            type=semver,pattern={{version}},value=${{ needs.version.outputs.tag }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.version.outputs.tag }}
-            type=semver,pattern={{major}},value=${{ needs.version.outputs.tag }}
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=semver,pattern={{major}},value=${{ env.TAG }}
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -198,7 +166,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ needs.version.outputs.tag }}
+            VERSION=${{ env.TAG }}
           sbom: true
           provenance: mode=max
           cache-from: type=gha
@@ -207,12 +175,10 @@ jobs:
   # The image's page on Docker Hub says what the README of the release does.
   description:
     name: Container description
-    needs: [version, image]
+    needs: image
     permissions:
       contents: read
     uses: ./.github/workflows/container-description.yml
-    with:
-      ref: refs/tags/${{ needs.version.outputs.tag }}
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -220,7 +186,7 @@ jobs:
   # If only this fails, "Re-run failed jobs" is enough: it has the same files.
   release:
     name: GitHub release
-    needs: [version, image]
+    needs: image
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -244,7 +210,6 @@ jobs:
       - name: Attach the signature
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-          TAG: ${{ needs.version.outputs.tag }}
         run: cp "$BUNDLE" "dist/billcycle-$TAG.intoto.jsonl"
 
       # gh attaches the files before it puts the release out, since nothing can
@@ -252,7 +217,6 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.version.outputs.tag }}
         run: |
           options=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG")
           options+=(--notes-file release-notes.md --generate-notes)
