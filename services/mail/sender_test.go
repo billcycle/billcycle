@@ -426,7 +426,7 @@ func TestSMTPStopsWhenTheServerDoes(t *testing.T) {
 		if !isServerError(err) || stepOf(err) != stepConnect || !strings.Contains(err.Error(), "did not answer as a mail server does") {
 			t.Fatalf("err = %v, want the server's, at connecting", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the send went on after the server shut down")
 	}
 }

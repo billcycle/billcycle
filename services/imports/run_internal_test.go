@@ -541,7 +541,11 @@ func TestARunWaitsItsTurn(t *testing.T) {
 		defer close(done)
 		l.drain(context.Background())
 	}()
-	time.Sleep(50 * time.Millisecond)
+	for deadline := time.Now().Add(time.Minute); len(failed()) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the run never asked for its turn")
+		}
+	}
 	l.want(t, imp.ID, models.ImportWaiting)
 	l.set(t, other.ID, map[string]any{"status": models.ImportImported, "running_key": nil})
 	<-done

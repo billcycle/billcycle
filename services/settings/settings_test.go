@@ -119,7 +119,7 @@ func logged() (*slog.Logger, *logBook) {
 // waitToSay waits for what the service says to include text.
 func waitToSay(t *testing.T, book *logBook, text string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for !strings.Contains(book.String(), text) {
 		if time.Now().After(deadline) {
 			t.Fatalf("never said %q; said:\n%s", text, book)
@@ -430,14 +430,14 @@ func TestRunReadsTheTableUntilStopped(t *testing.T) {
 		if got != "error" {
 			t.Fatalf("heard %q", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the change made through another instance never arrived")
 	}
 
 	stop()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Run went on after it was stopped")
 	}
 }

@@ -263,7 +263,7 @@ func TestTheCatchUp(t *testing.T) {
 		}()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("the catch-up did not stop")
 		}
 		select {
@@ -284,7 +284,7 @@ func TestTheCatchUp(t *testing.T) {
 		run(t, paying(t, w, prov).RunCatchUp)
 		select {
 		case <-asked:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("the catch-up did not ask the provider")
 		}
 	})

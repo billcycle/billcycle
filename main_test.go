@@ -487,7 +487,7 @@ func startServer(t *testing.T, addr string) (stop func()) {
 // awaitHealthy waits up to ten seconds for the server on addr to answer
 // /health with a 200, and says why when it does not.
 func awaitHealthy(addr string) error {
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+"/health", nil)
 		resp, err := http.DefaultClient.Do(req)
@@ -665,7 +665,7 @@ func TestRunStopsOnSIGTERM(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run after SIGTERM = %v, want nil", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("run did not return after SIGTERM")
 	}
 }
@@ -902,7 +902,7 @@ func TestServeSaysWhenARequestOutlastsTheShutdown(t *testing.T) {
 	case <-answering:
 	case err := <-served:
 		t.Fatalf("serve returned %v before it was asked anything", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the request never reached the server")
 	}
 

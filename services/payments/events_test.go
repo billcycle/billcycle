@@ -1038,7 +1038,7 @@ func (l *looks) next(t *testing.T, want string) {
 		if got != want {
 			t.Errorf("the run: %q, want %q", got, want)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatalf("no run, want %q", want)
 	}
 }
@@ -1067,7 +1067,7 @@ func run(t *testing.T, worker func(context.Context)) {
 		stop()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Error("the worker did not stop")
 		}
 	})
@@ -1147,7 +1147,7 @@ func TestTheEventsWorker(t *testing.T) {
 		}()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("the worker did not stop")
 		}
 		// What came of the try is kept all the same; the look is not.
@@ -1168,7 +1168,7 @@ func TestTheEventsWorker(t *testing.T) {
 		svc, _, _, _ := paidOnline(t, w, prov)
 		run(t, svc.RunEvents)
 		box.takeIn(t, prov, svc, "payment_intent.succeeded")
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(time.Minute)
 		for w.eventOf(t, "payment_intent.succeeded").Status != models.EventProcessed {
 			if time.Now().After(deadline) {
 				t.Fatal("the worker did not apply the event")

@@ -358,7 +358,9 @@ func TestAMailboxThatCannotBeRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			box := startIMAP(t, tt.f).box(tt.security)
-			box.Timeout = 500 * time.Millisecond
+			if strings.HasSuffix(tt.want, "did not answer in time") {
+				box.Timeout = 2 * time.Second
+			}
 			if tt.trusted {
 				box.rootCAs = pool
 			}

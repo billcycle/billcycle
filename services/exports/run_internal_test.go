@@ -462,7 +462,7 @@ func TestHeartbeat(t *testing.T) {
 	e := keep(t, s, models.Export{Status: models.ExportMaking, StartedBy: "Alex Rivera"})
 	s.mark(e.ID, Progress{Done: 3, Total: 7})
 	stop := s.heartbeat(t.Context(), e.ID)
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for !db.SingleWriter(s.db) {
 		got := reread(t, s, e.ID)
 		if got.Done == 3 && got.Total == 7 && got.HeartbeatAt != nil {

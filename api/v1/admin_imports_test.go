@@ -486,8 +486,8 @@ func TestImportsFail(t *testing.T) {
 }
 
 // slowly sends a form holding data as its file, named name, with fields
-// beside it, to srv's path as cookie's: half of it at once, and the rest a
-// second later, as a large file on a slow line arrives. It answers the
+// beside it, to srv's path as cookie's: half of it at once, and the rest two
+// seconds later, as a large file on a slow line arrives. It answers the
 // status the server answered with, or the error that ended the request.
 func slowly(t *testing.T, srv *httptest.Server, path string, cookie *http.Cookie, name string, data []byte,
 	fields map[string]string) (int, error) {
@@ -517,7 +517,7 @@ func slowly(t *testing.T, srv *httptest.Server, path string, cookie *http.Cookie
 		if _, err := pw.Write(form[:len(form)/2]); err != nil {
 			return
 		}
-		<-time.After(time.Second)
+		<-time.After(2 * time.Second)
 		_, _ = pw.Write(form[len(form)/2:])
 		_ = pw.Close()
 	}()
@@ -544,8 +544,8 @@ func TestAnUploadHasTimeToArrive(t *testing.T) {
 	a.member("sam", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sam", samPassword, computerUA)
 	srv := httptest.NewUnstartedServer(a.r)
-	srv.Config.ReadTimeout = 300 * time.Millisecond
-	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Config.ReadTimeout = time.Second
+	srv.Config.WriteTimeout = time.Second
 	srv.Start()
 	t.Cleanup(srv.Close)
 

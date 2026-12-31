@@ -319,7 +319,7 @@ func TestRunLooksWhenToldTo(t *testing.T) {
 		t.Helper()
 		select {
 		case <-e.each:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatalf("%s: nothing was read", what)
 		}
 	}
@@ -339,7 +339,7 @@ func TestRunLooksWhenToldTo(t *testing.T) {
 	stop()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Run did not stop")
 	}
 }

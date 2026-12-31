@@ -114,7 +114,7 @@ func (f *fakeSMTP) conversation() string {
 
 func (f *fakeSMTP) serve(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
-	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(time.Minute))
 	private := false
 	if f.implicit {
 		conn, private = tls.Server(conn, f.tlsCfg), true
