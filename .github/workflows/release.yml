@@ -4,16 +4,19 @@
 #   1. On a feature branch: bump VERSION, and turn `## main / unreleased` in
 #      CHANGELOG.md into `## <VERSION> / <date>`. Merge it to develop.
 #   2. Open a pull request develop -> master. test.yml checks the changelog.
-#   3. Merge it. This builds the archives and the image, pushes the image, and
-#      publishes the GitHub release, which makes the tag v<VERSION>.
+#   3. Merge it. When there is no tag v<VERSION> yet, this makes it, builds the
+#      archives and the image from that tag, and publishes both.
 #
 # Nobody types `git tag`, so the tag, VERSION and the changelog cannot disagree
 # about what a version has in it. A merge to master that leaves VERSION as it
 # was releases nothing, because its tag is there already.
 #
-# The tag comes last, with the release, as neither can be changed once it is
-# there. So a run that fails has not used the version up: mend what broke, and
-# merge again.
+# All of it is one run on master. GitHub starts none for a tag that a workflow
+# made, and a run on a tag would need the `release` environment to let tags
+# in, which anybody who may push can make.
+#
+# When something breaks once the tag is there, run the run again: it goes on
+# from the tag. What it takes a change to mend takes a new version.
 name: Release
 
 on:
@@ -33,7 +36,7 @@ env:
 jobs:
   # Publishing is hard to undo: an image on Docker Hub and a release on GitHub
   # are seen the moment they exist. So what is easily forgotten is looked at
-  # before anything is built, and every other job waits for the tag this names,
+  # before the tag is made, and every other job waits for the tag this names,
   # and is left out when it names none.
   version:
     name: Look at the version
@@ -43,6 +46,7 @@ jobs:
       contents: read
     outputs:
       tag: ${{ steps.look.outputs.tag }}
+      new: ${{ steps.look.outputs.new }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,29 +54,40 @@ jobs:
           persist-credentials: false
 
       - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           if [ "$GITHUB_REF" != refs/heads/master ]; then
             echo "::error::a release is made from master, and this is ${GITHUB_REF}."
             exit 1
           fi
-          version="$(tr -d '[:space:]' < VERSION)"
-          if ! printf '%s' "$version" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "::error::VERSION '$version' is not semver (expected 1.2.3 or 1.2.3-rc.1)"
-            exit 1
-          fi
-          if git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
-            echo "::notice::v${version} is out already, so there is nothing to release. Bump VERSION for the next one."
-            exit 0
-          fi
-          make check-changelog
-          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
+          scripts/new-version.sh >> "$GITHUB_OUTPUT"
+
+  # What comes after this is made from the tag rather than from master, which
+  # may have moved on by then. So a version has in it what its tag says.
+  tag:
+    name: Tag
+    needs: version
+    if: needs.version.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # A run that goes on from one that broke off finds it there.
+      - name: Make the tag
+        if: needs.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" --silent -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
   # Nothing is published here. What people download goes out last, once the
   # image is there too, so that a release has both or there is none.
   binaries:
     name: Binaries
-    needs: version
-    if: needs.version.outputs.tag != ''
+    needs: [version, tag]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -80,6 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -153,6 +169,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: refs/tags/${{ needs.version.outputs.tag }}
           persist-credentials: false
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -190,10 +207,12 @@ jobs:
   # The image's page on Docker Hub says what the README of the release does.
   description:
     name: Container description
-    needs: image
+    needs: [version, image]
     permissions:
       contents: read
     uses: ./.github/workflows/container-description.yml
+    with:
+      ref: refs/tags/${{ needs.version.outputs.tag }}
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -235,7 +254,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          options=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG")
+          options=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG")
           options+=(--notes-file release-notes.md --generate-notes)
           # A version with a hyphen in it is a pre-release by semver convention.
           case "$TAG" in *-*) options+=(--prerelease) ;; esac
