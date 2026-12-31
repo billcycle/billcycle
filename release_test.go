@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -189,5 +190,20 @@ func TestAReleaseRunsOnItsTag(t *testing.T) {
 				t.Errorf("it answers %q and says %q (%v), want %q and %q", answer, said+says, err, tt.answer, tt.says)
 			}
 		})
+	}
+}
+
+// TestAnImageHasTwoTags holds the image to its version and latest, which
+// docker/metadata-action adds to a version by itself unless it is told not to.
+func TestAnImageHasTwoTags(t *testing.T) {
+	t.Parallel()
+	step := regexp.MustCompile(`(?m)^ +- id: meta\n((?: {8}.+\n)+)`).
+		FindStringSubmatch(document(t, ".github/workflows/release.yml"))
+	if step == nil {
+		t.Fatal("release.yml no longer says how the image is tagged")
+	}
+	tags := regexp.MustCompile(`type=.+`).FindAllString(step[1], -1)
+	if want := []string{"type=semver,pattern={{version}},value=${{ env.TAG }}"}; !slices.Equal(tags, want) || strings.Contains(step[1], "flavor:") {
+		t.Errorf("the image is tagged by %q, want %q and nothing else", tags, want)
 	}
 }

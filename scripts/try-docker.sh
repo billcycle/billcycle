@@ -17,7 +17,7 @@ address=http://127.0.0.1:8080
 # whichever name the guide has, so that none is fetched in its place.
 export VERSION=tried
 docker tag "$1" "billcycle:$VERSION"
-for name in $(grep -oE 'billcycle/billcycle:[0-9][0-9.]*' "$guide" | sort -u); do
+for name in $(grep -oE 'billcycle/billcycle:(latest|[0-9][0-9.]*)' "$guide" | sort -u); do
   docker tag "$1" "$name"
 done
 cd "$(mktemp -d)"

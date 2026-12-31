@@ -121,8 +121,8 @@ makes the release from that tag:
   is there to check them against, and a signature of GitHub's, which
   `gh attestation verify` checks: that it was built from this repository;
 - the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
-  linux/arm64, tagged with its version (`1.2.3`, `1.2` and `1`) and, but
-  for a pre-release, `latest`.
+  linux/arm64, tagged with its version, such as `1.2.3`, and, but for a
+  pre-release, `latest`.
 
 Until the first release, neither exists.
 
