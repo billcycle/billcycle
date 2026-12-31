@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -243,7 +244,18 @@ func (s *Service) TryNow(ctx context.Context, by audit.Actor, number string) (*O
 // words, beside whether a try was made.
 func (s *Service) chargeInvoice(ctx context.Context, id uint64, through string, staff *audit.Actor,
 ) (*Outcome, bool, error) {
-	ch, err := s.claimCharge(ctx, id, through, staff)
+	var ch *charge
+	err := s.onceClear(ctx, func() (left []onItsWay, err error) {
+		ch, left, err = s.claimCharge(ctx, id, through, staff)
+		return left, err
+	})
+	if _, refused := apierr.As(err); refused && staff == nil {
+		// What the customer left in its way can't be called off yet, as the
+		// provider can't be reached, or is still working on it.
+		if herr := s.holdCharge(ctx, id, s.now().Add(unreachableWait)); herr != nil {
+			return nil, false, herr
+		}
+	}
 	if err != nil || ch == nil {
 		return nil, false, err
 	}
@@ -278,7 +290,7 @@ func (s *Service) chargeInvoice(ctx context.Context, id uint64, through string, 
 		}
 		res = provider.Result{Status: provider.Failed, FailureCode: codeCardDetails, FailureMessage: string(unusable)}
 		if errors.Is(err, provider.ErrNotFound) {
-			res.FailureCode, res.FailureMessage = "not_found", string(gone)
+			res.FailureCode, res.FailureMessage = codeNotFound, string(gone)
 		}
 	case err != nil:
 		// The try stays held, to be sent again under its reference once the
@@ -316,14 +328,20 @@ type charge struct {
 // that stopped while asking leaves, is sent again under its reference, which
 // the provider takes as the same payment, while that can be; an older one is
 // given up, as no try, and a new one made in its place.
-func (s *Service) claimCharge(ctx context.Context, id uint64, through string, staff *audit.Actor) (*charge, error) {
-	var out *charge
+//
+// Another payment of the invoice that is on its way is waited for, as an
+// invoice has one at a time: the customer may be paying it themselves at this
+// very moment, and is left to for sweepAfter. One they left waiting longer
+// than that, and for staff any left waiting, is answered as left, to be
+// called off first (onceClear), and nothing is readied yet.
+func (s *Service) claimCharge(ctx context.Context, id uint64, through string, staff *audit.Actor,
+) (out *charge, left []onItsWay, err error) {
 	// refusal is what staff are told when no try is readied: kept apart from
 	// the transaction's errors, so that what it did, stopping or holding the
 	// invoice, is kept all the same.
 	var refusal error
-	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		out, refusal = nil, nil
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		out, left, refusal = nil, nil, nil
 		var inv models.Invoice
 		if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&inv, id).Error; err != nil {
 			return fmt.Errorf("lock invoice %d: %w", id, err)
@@ -392,6 +410,24 @@ func (s *Service) claimCharge(ctx context.Context, id uint64, through string, st
 			}
 			return refuse(apierr.Unavailable("Payments can't be taken online just now. Try again later."))
 		}
+		others, err := unsettled(ctx, tx, []uint64{inv.ID})
+		if err != nil {
+			return err
+		}
+		// Autopay's own tries are readyTry's to go on with.
+		others = slices.DeleteFunc(others, func(w onItsWay) bool { return w.Autopay })
+		patience := sweepAfter
+		if staff != nil {
+			patience = 0
+		}
+		busy, waiting := inTheWay(others, now, patience)
+		switch {
+		case busy != nil:
+			return refuse(beingPaid(number))
+		case len(waiting) > 0:
+			left = waiting
+			return nil
+		}
 		try, wait, err := s.readyTry(ctx, tx, inv, c, m, staff, now)
 		if err != nil {
 			return err
@@ -410,12 +446,12 @@ func (s *Service) claimCharge(ctx context.Context, id uint64, through string, st
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if staff != nil && refusal != nil {
-		return nil, refusal
+		return nil, nil, refusal
 	}
-	return out, nil
+	return out, left, nil
 }
 
 // readyTry is the try autopay makes at inv now, through tx: one the provider
@@ -437,6 +473,12 @@ func (s *Service) readyTry(ctx context.Context, tx *gorm.DB, inv models.Invoice,
 	case pending.ID != 0 && pending.Status == models.TryProcessing:
 		return try, true, nil
 	case pending.ID != 0 && pending.CreatedAt.After(now.Add(-resendFor)):
+		// Its provider is asked again from now on (inTheWay).
+		if err := tx.WithContext(ctx).Model(&models.PaymentTry{}).Where("id = ?", pending.ID).
+			UpdateColumn("updated_at", now).Error; err != nil {
+			return try, false, fmt.Errorf("send try %d again: %w", pending.ID, err)
+		}
+		pending.UpdatedAt = now
 		return pending, false, nil
 	case pending.ID != 0:
 		if err := tx.WithContext(ctx).Model(&models.PaymentTry{}).Where("id = ?", pending.ID).Updates(map[string]any{

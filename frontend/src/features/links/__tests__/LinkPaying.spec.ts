@@ -317,6 +317,18 @@ describe("paying an invoice from its link", () => {
     expect(w.emitted("changed")).toHaveLength(1);
   });
 
+  it("says another payment of the invoice is on its way, and has the page read it again", async () => {
+    const w = box(offer, {
+      [PAY]: refusal(409, "conflict", "INV-2026-0406 is being paid just now. Look again in a minute."),
+    });
+    await typeCard(w);
+    await payNow(w);
+    expect(said(w.get(".alert-danger"))).toBe("INV-2026-0406 is being paid just now. Look again in a minute.");
+    expect(w.get('input[autocomplete="cc-number"]').classes()).not.toContain("is-invalid");
+    expect(w.emitted("changed")).toHaveLength(1);
+    expect(w.emitted("paid")).toBeUndefined();
+  });
+
   it("says in the server's words a card refused after too many were declined, and reads nothing again", async () => {
     const w = box(offer, {
       [PAY]: refusal(

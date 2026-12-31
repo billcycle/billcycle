@@ -287,6 +287,11 @@ func TestPayPalPending(t *testing.T) {
 			if err != nil || out.Payment != nil || out.Try.Status != models.TryProcessing || p.receiptsQueued(t) != 0 {
 				t.Fatalf("pending, Returned = %+v, %v", out, err)
 			}
+			// Asked after again, it is pending still.
+			out, err = p.svc.Returned(t.Context(), audit.Contact(p.harbor), p.harbor, try.Reference)
+			if err != nil || out.Payment != nil || out.Try.Status != models.TryProcessing {
+				t.Errorf("pending, Returned again = %+v, %v", out, err)
+			}
 			if err := p.pal.Simulate(t.Context(), try.ProviderPayment, tt.kind); err != nil {
 				t.Fatal(err)
 			}
@@ -327,18 +332,32 @@ func TestSweepingApprovedPayPal(t *testing.T) {
 	}
 }
 
-// The sweep waits for PayPal when it cannot be asked, and has nothing to do
-// on a server without PayPal.
+// The sweep waits for PayPal when it cannot be reached, asking again once its
+// answer is not coming any more, and while it takes no payments here; and has
+// nothing to do on a server without PayPal.
 func TestSweepingWithoutPayPal(t *testing.T) {
 	p := withPayPal(t)
 	try, _ := p.pays(t, "INV-2026-0406")
 	p.clock = p.clock.Add(time.Hour)
 	gone := provider.NewSwitch(devpaypal.Name, nil)
 	if n, err := p.service(t, p.cards, gone, payPage).Sweep(t.Context()); n != 0 || err != nil {
-		t.Errorf("Sweep with PayPal out of reach = %d, %v", n, err)
+		t.Errorf("Sweep with PayPal taking nothing = %d, %v", n, err)
 	}
 	if got, _ := p.tryOf(t, try.Reference); got.Status != models.TryRequiresAction {
 		t.Errorf("the try is %+v", got)
+	}
+	if n, err := p.meanwhile(t, palMeanwhile{never: provider.ErrUnavailable}).Sweep(t.Context()); n != 0 || err != nil {
+		t.Errorf("Sweep with PayPal out of reach = %d, %v", n, err)
+	}
+	if got, _ := p.tryOf(t, try.Reference); got.Status != models.TryStarted {
+		t.Errorf("not answered for, the try is %+v", got)
+	}
+	p.clock = p.clock.Add(76 * time.Second)
+	if n, err := p.svc.Sweep(t.Context()); n != 0 || err != nil {
+		t.Errorf("Sweep once PayPal is back = %d, %v", n, err)
+	}
+	if got, _ := p.tryOf(t, try.Reference); got.Status != models.TryRequiresAction {
+		t.Errorf("answered for, the try is %+v", got)
 	}
 	if n, err := p.service(t, p.cards, nil, payPage).Sweep(t.Context()); n != 0 || err != nil {
 		t.Errorf("Sweep without PayPal = %d, %v", n, err)
@@ -420,13 +439,14 @@ func TestComingBackFromPayPal(t *testing.T) {
 	if err := p.db.Where("number = ?", "INV-2026-0406").Take(&sooner).Error; err != nil {
 		t.Fatal(err)
 	}
-	both, _ := p.pays(t, "INV-2026-0406", "INV-2026-0440")
-	if _, err := p.svc.ReturnedFor(t.Context(), audit.Contact(p.harbor), p.harbor, sooner.ID, both.Reference); !isNotFound(err) {
-		t.Errorf("a link's return of a try that paid another invoice too: %v", err)
-	}
 	out, err := p.svc.ReturnedFor(t.Context(), audit.Contact(p.harbor), p.harbor, sooner.ID, try.Reference)
 	if err != nil || out.Payment == nil {
 		t.Errorf("its own invoice's link: %+v, %v", out, err)
+	}
+	p.invoice(t, p.harbor, "INV-2026-0442", 9900, "2027-01-20")
+	both, _ := p.pays(t, "INV-2026-0440", "INV-2026-0442")
+	if _, err := p.svc.ReturnedFor(t.Context(), audit.Contact(p.harbor), p.harbor, later.ID, both.Reference); !isNotFound(err) {
+		t.Errorf("a link's return of a try that paid another invoice too: %v", err)
 	}
 
 	nowhere := p.service(t, p.cards, provider.NewSwitch(devpaypal.Name, p.pal), "")

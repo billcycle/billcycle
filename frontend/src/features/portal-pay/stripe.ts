@@ -6,7 +6,7 @@
 // (middlewares/security.go), and a page that takes no card loads nothing of Stripe's.
 //
 // The release loaded is endive, Stripe.js's on the same train as the API version the server's Stripe library pins
-// (2026-11-18.endive), as Stripe recommends: what the field makes is read by an API of the same release. A server moved
+// (2026-12-16.endive), as Stripe recommends: what the field makes is read by an API of the same release. A server moved
 // to a newer API moves this with it.
 //
 // Only the parts of Stripe.js that BillCycle uses are typed here, by hand, as the server's answers are beside their
@@ -91,7 +91,16 @@ export interface Stripe {
   handleNextAction(options: { clientSecret: string }): Promise<{ error?: StripeError }>;
 }
 
-type StripeConstructor = (publishableKey: string) => Stripe;
+// StripeOptions are how Stripe is made. With test keys, Stripe.js lays a testing assistant of its own over the corner of
+// the page, its made-up cards to fill in, where it can cover Pay and everything else drawn there. It is turned off: a
+// business trying its site sees the page its customers will, and the test cards are in Stripe's documentation.
+export interface StripeOptions {
+  developerTools: { assistant: { enabled: boolean } };
+}
+
+const OPTIONS: StripeOptions = { developerTools: { assistant: { enabled: false } } };
+
+type StripeConstructor = (publishableKey: string, options: StripeOptions) => Stripe;
 
 declare global {
   interface Window {
@@ -138,7 +147,7 @@ export function stripeFor(publishableKey: string): Promise<Stripe | null> {
   let stripe = made.get(publishableKey);
   if (!stripe) {
     stripe = loadScript()
-      .then((make) => make(publishableKey))
+      .then((make) => make(publishableKey, OPTIONS))
       .catch(() => null);
     made.set(publishableKey, stripe);
     void stripe.then((s) => {

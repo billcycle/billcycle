@@ -152,6 +152,11 @@ func TestStartingATry(t *testing.T) {
 			if !reflect.DeepEqual(shares, tt.shares) {
 				t.Errorf("shares %v, want %v", shares, tt.shares)
 			}
+			// It is over before the next begins, as an invoice has one
+			// payment on its way at a time.
+			if err := w.db.Model(&got).Update("status", models.TryFailed).Error; err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }

@@ -44,6 +44,23 @@ func from(number, address string) payments.OnlineChoice {
 	return in
 }
 
+// each is paying an invoice of its own of Harbor's by the card number, sent
+// from the address given: the i'th of those owesEach made.
+func each(i int, number, address string) payments.OnlineChoice {
+	in := from(number, address)
+	in.Invoices = []string{fmt.Sprintf("INV-2026-%04d", 2000+i)}
+	return in
+}
+
+// owesEach has Harbor owe n invoices more, for as many cards at once to pay,
+// as an invoice has one payment on its way at a time.
+func (w *world) owesEach(t *testing.T, harbor models.Customer, n int) {
+	t.Helper()
+	for i := range n {
+		w.invoice(t, harbor, each(i, "", "").Invoices[0], 5000, "2027-01-02")
+	}
+}
+
 // tries is how many tries at paying online have been written down.
 func (w *world) tries(t *testing.T) int64 {
 	t.Helper()
@@ -229,13 +246,13 @@ func TestCardsSentAtOnce(t *testing.T) {
 	const cards = 100
 	ways := []struct {
 		name string
-		send func(t *testing.T, svc *payments.Service, c models.Customer, number, address string) error
+		send func(t *testing.T, svc *payments.Service, c models.Customer, i int, number, address string) error
 	}{
-		{"paying", func(t *testing.T, svc *payments.Service, c models.Customer, number, address string) error {
-			_, err := svc.PayOnline(t.Context(), audit.Contact(c), c, from(number, address))
+		{"paying", func(t *testing.T, svc *payments.Service, c models.Customer, i int, number, address string) error {
+			_, err := svc.PayOnline(t.Context(), audit.Contact(c), c, each(i, number, address))
 			return err
 		}},
-		{"saving", func(t *testing.T, svc *payments.Service, c models.Customer, number, address string) error {
+		{"saving", func(t *testing.T, svc *payments.Service, c models.Customer, _ int, number, address string) error {
 			_, err := svc.SaveMethod(t.Context(), audit.Contact(c), c,
 				payments.MethodChoice{Method: models.MethodCard, Token: card(number), From: address})
 			return err
@@ -260,17 +277,18 @@ func TestCardsSentAtOnce(t *testing.T) {
 			t.Run(way.name+" "+source.name, func(t *testing.T) {
 				w := newWorld(t)
 				harbor, _, _ := harborOwes(t, w)
+				w.owesEach(t, harbor, cards+1)
 				prov := &slowly{online: stand(), over: func() { time.Sleep(20 * time.Millisecond) }}
 				svc := paying(t, w, prov)
 				answers := make([]error, cards)
 				var all sync.WaitGroup
 				for i := range cards {
-					all.Go(func() { answers[i] = way.send(t, svc, harbor, cardDeclined, source.address(i)) })
+					all.Go(func() { answers[i] = way.send(t, svc, harbor, i, cardDeclined, source.address(i)) })
 				}
 				all.Wait()
 
 				declined := 0
-				for _, err := range append(answers, way.send(t, svc, harbor, cardPays, source.address(0))) {
+				for _, err := range append(answers, way.send(t, svc, harbor, cards, cardPays, source.address(0))) {
 					if e, ok := apierr.As(err); ok && e.Code == apierr.CodePaymentFailed {
 						declined++
 						continue
@@ -331,6 +349,9 @@ func TestWhatCountsAsNoDecline(t *testing.T) {
 				if e, _ := apierr.As(err); (err != nil) != (tt.want != "") || err != nil && (e == nil || e.Code != tt.want) {
 					t.Fatalf("card %d = %v, want %q", i+1, err, tt.want)
 				}
+				// As long as a payment nobody answered for keeps the next
+				// waiting.
+				w.clock = w.clock.Add(75 * time.Second)
 			}
 			prov.payErr = nil
 			for range 5 {
@@ -359,27 +380,28 @@ func TestACardGivenUpWhileItWaits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			harbor, _, _ := harborOwes(t, w)
+			w.owesEach(t, harbor, tt.most+1)
 			with, let := make(chan struct{}), make(chan struct{})
 			prov := &slowly{online: stand(), over: func() {
 				with <- struct{}{}
 				<-let
 			}}
 			svc := paying(t, w, prov)
-			pay := func(ctx context.Context, number, address string) error {
-				_, err := svc.PayOnline(ctx, audit.Contact(harbor), harbor, from(number, address))
+			pay := func(ctx context.Context, i int, number, address string) error {
+				_, err := svc.PayOnline(ctx, audit.Contact(harbor), harbor, each(i, number, address))
 				return err
 			}
 			answers := make([]error, tt.most)
 			var all sync.WaitGroup
 			for i := range tt.most {
-				all.Go(func() { answers[i] = pay(t.Context(), cardDeclined, tt.ahead(i)) })
+				all.Go(func() { answers[i] = pay(t.Context(), i, cardDeclined, tt.ahead(i)) })
 			}
 			for range tt.most {
 				<-with
 			}
 			gone, leave := context.WithCancel(t.Context())
 			leave()
-			err := pay(gone, cardPays, tt.address)
+			err := pay(gone, tt.most, cardPays, tt.address)
 			if _, ok := apierr.As(err); ok || !errors.Is(err, context.Canceled) {
 				t.Errorf("got %v, want it given up", err)
 			}
@@ -393,7 +415,7 @@ func TestACardGivenUpWhileItWaits(t *testing.T) {
 			if asked := int(prov.cards.Load()); asked != tt.most {
 				t.Errorf("the provider was asked about %d cards, want %d", asked, tt.most)
 			}
-			refusedFor(t, pay(t.Context(), cardPays, tt.address))
+			refusedFor(t, pay(t.Context(), tt.most, cardPays, tt.address))
 		})
 	}
 }

@@ -198,6 +198,24 @@ describe("paying online", () => {
     expect([p.busy.value, p.declined.value]).toEqual([false, NOT_APPROVED]);
   });
 
+  it.each([
+    ["another payment of the invoice is on its way", 409, "conflict", "INV-0042 is being paid just now.", {}],
+    ["another was made in its place", 402, "payment_failed", "The payment was called off.", { code: "replaced" }],
+    ["it was left too long at PayPal", 402, "payment_failed", "The payment was called off.", { code: "left" }],
+  ])(
+    "says a payment refused as %s as the server does, and has the page read again",
+    async (_, at, code, says, details) => {
+      const { hooks, p } = paying(
+        () => Promise.reject(new ApiError(at, says, code, details)),
+        () => Promise.reject(new Error("not asked")),
+      );
+      await p.pay("card", () => Promise.resolve(choice));
+      expect([p.problem.value, p.declined.value, p.busy.value]).toEqual([says, "", false]);
+      expect(hooks.changed).toHaveBeenCalledOnce();
+      expect(hooks.paid).not.toHaveBeenCalled();
+    },
+  );
+
   it("leaves the bank's window to the page under the stand-in", async () => {
     const { calls, p } = paying(
       () => Promise.reject(asked),

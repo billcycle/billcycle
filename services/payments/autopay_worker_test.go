@@ -16,12 +16,14 @@ package payments_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -234,6 +236,23 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 			pass(t, w.through(prov), "2026-12-08", payments.AutopayPass{Tried: 1})
 			w.clock = now.Add(11 * time.Minute)
 		}, charge("2026-12-08", false)},
+		"again": {cardPays, func(w *world, _ *payments.Service) {
+			down := stand()
+			down.payErr = provider.ErrUnavailable
+			pass(t, w.through(down), "2026-12-08", payments.AutopayPass{})
+			w.clock = now.Add(11 * time.Minute)
+		}, charge("2026-12-08", false)},
+		"left": {cardPays, func(w *world, svc *payments.Service) {
+			c := w.named(t, "harbor-pine-dental")
+			_, err := svc.PayOnline(t.Context(), audit.Contact(c), c, one("INV-2026-0434", cardApproves))
+			w.declinedWith(t, err, http.StatusPaymentRequired, apierr.CodePaymentRequiresAction)
+			w.clock = now.Add(time.Hour)
+		}, func(w *world, _ *payments.Service) error {
+			down := stand()
+			down.cancelErr = provider.ErrUnavailable
+			_, err := w.through(down).ChargeAutopay(t.Context(), "2026-12-08", false)
+			return err
+		}},
 		"bank": {"", nil, charge("2026-12-08", false)},
 		"before": {cardPays, func(w *world, svc *payments.Service) {
 			c := w.named(t, "harbor-pine-dental")
@@ -258,7 +277,10 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 		{"its subscription", fault(testsupport.Query, "subscriptions", 0), "charge",
 			"find the subscription of INV-2026-0434"},
 		{"the method", fault(testsupport.Query, "payment_methods", 0), "charge", "find the method autopay charges"},
-		{"the tries made", fault(testsupport.Query, "payment_tries", 0), "charge", "find autopay's tries at invoice"},
+		{"others on their way", fault(testsupport.Query, "payment_tries", 0), "charge", "find the payments on their way"},
+		{"holding it while one can't be called off", fault(testsupport.Update, "invoices", 0), "left", "hold invoice"},
+		{"the tries made", fault(testsupport.Query, "payment_tries", 1), "charge", "find autopay's tries at invoice"},
+		{"sending one again", fault(testsupport.Update, "payment_tries", 0), "again", "send try"},
 		{"writing the try", fault(testsupport.Create, "payment_tries", 0), "charge", "write autopay's try down"},
 		{"what it is for", fault(testsupport.Create, "payment_try_invoices", 0), "charge",
 			"write down what autopay's try is for"},
@@ -281,7 +303,7 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 			"find the customer of invoice"},
 		{"the trail of one to approve", fault(testsupport.Create, "activity", 0), "approve",
 			"record payments.autopay_declined"},
-		{"the days tried", fault(testsupport.Query, "payment_tries", 2), "decline", "find autopay's tries at invoice"},
+		{"the days tried", fault(testsupport.Query, "payment_tries", 3), "decline", "find autopay's tries at invoice"},
 		{"its link", fault(testsupport.Create, "document_links", 0), "decline", "link"},
 		{"its email", fault(testsupport.Create, "emails", 0), "decline", "email"},
 		{"pausing autopay", fault(testsupport.Update, "customers", 0), "give up", "stop autopay for customer"},
@@ -294,7 +316,7 @@ func TestEveryAutopayChargeStatementThatFails(t *testing.T) {
 			"record payments.autopay_gave_up"},
 		{"the customer's email", fault(testsupport.Create, "emails", 0), "give up", "email"},
 		{"the staff", fault(testsupport.Query, "staff", 0), "give up", "find the staff to tell"},
-		{"the days tried for staff", fault(testsupport.Query, "payment_tries", 3), "give up",
+		{"the days tried for staff", fault(testsupport.Query, "payment_tries", 4), "give up",
 			"find autopay's tries at invoice"},
 		{"the staff's email", fault(testsupport.Create, "emails", 1), "give up", "email"},
 		{"the last try", fault(testsupport.Query, "payment_tries", 0), "cut", "find autopay's last try at invoice"},
