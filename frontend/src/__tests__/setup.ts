@@ -19,8 +19,8 @@ vi.setSystemTime(TODAY);
 
 // Every test has stores of its own, as every visit to the page does: a store is made when it is first used, in the
 // Pinia that is active, and a new Pinia has none of what an earlier test left in the old one. Nor has it been told the
-// business's time zone, or one that somebody chose for themselves: until a test says one, times are in the zone of
-// whoever runs the tests, so that a test that makes a time from their clock reads it as it made it.
+// business's time zone, or one that somebody chose for themselves: until a test says one, times are in the zone that
+// vitest.config.ts gives the tests, so that a test that makes a time from the clock reads it as it made it.
 beforeEach(() => {
   if (vi.getMockedSystemTime() === null) {
     vi.setSystemTime(TODAY);
