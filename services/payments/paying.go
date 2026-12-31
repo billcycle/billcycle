@@ -91,6 +91,9 @@ type Outcome struct {
 // card came from and the customer, and once one has had too many, another
 // card is refused before anything is tried (tryCard).
 //
+// Only one payment of an invoice is made at a time: while another is on its
+// way, this one is refused (Start), and nothing is asked of the provider.
+//
 // A saved PayPal account is paid from as it is asked, with the customer
 // never leaving the page, unless PayPal wants them on its page all the same,
 // when they are sent there as with an account given on PayPal's page.
@@ -243,6 +246,15 @@ func (s *Service) returned(ctx context.Context, by audit.Actor, c models.Custome
 	if from == nil {
 		return nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
 	}
+	if try.Method == models.MethodPayPal {
+		// PayPal takes the money only now, as it is asked to.
+		if try, err = s.capturing(ctx, try.ID); err != nil {
+			return nil, err
+		}
+		if try.Settled() {
+			return s.settled(ctx, s.db, try)
+		}
+	}
 	res, err := from.Complete(ctx, try.ProviderPayment)
 	if err != nil {
 		return nil, fromProvider(err)
@@ -257,29 +269,47 @@ func (s *Service) returned(ctx context.Context, by audit.Actor, c models.Custome
 	return out, err
 }
 
-// unanswered is what a customer is told when the provider did not answer the
-// try, which is kept as it says: one whose card the provider cannot use as
-// given failed, as nothing was charged; any other stays started, as whether
-// the provider took the money is not known, and its payment events will say.
+// unanswered is what a customer is told when the provider did not say what
+// became of the try, which is kept as it says. One the provider could not be
+// reached for stays started, as whether it took the money is not known, and
+// its payment events will say. One the provider refused failed, as nothing
+// was charged, and keeps no other payment of its invoices waiting: its card
+// can't be used as given, what was saved is no longer there, or what
+// BillCycle asked was wrong, which is no fault of the customer's.
 func (s *Service) unanswered(ctx context.Context, try models.PaymentTry, err error) error {
-	if !errors.Is(err, provider.ErrCardDetails) {
+	code, why := codeRefused, ""
+	switch {
+	case errors.Is(err, provider.ErrCardDetails):
+		code, why = codeCardDetails, apierr.English("The card details could not be used.")
+	case errors.Is(err, provider.ErrNotFound) && try.Method == models.MethodPayPal:
+		code, why = codeNotFound, string(paypalGone)
+	case errors.Is(err, provider.ErrNotFound):
+		code, why = codeNotFound, string(savedGone)
+	}
+	if code != codeCardDetails {
 		s.log.Warn("payment try unanswered", "try", try.ID, "error", err)
+	}
+	if errors.Is(err, provider.ErrUnavailable) {
 		return fromProvider(err)
 	}
 	now := s.now()
 	if uerr := s.db.WithContext(ctx).Model(&models.PaymentTry{}).Where("id = ? AND status = ?", try.ID, models.TryStarted).
 		Updates(map[string]any{
-			"status": models.TryFailed, "failure_code": codeCardDetails, "updated_at": now,
-			"failure_message": apierr.English("The card details could not be used."),
+			"status": models.TryFailed, "failure_code": code, "failure_message": why, "updated_at": now,
 		}).Error; uerr != nil {
 		return fmt.Errorf("keep why try %d failed: %w", try.ID, uerr)
 	}
 	return fromProvider(err)
 }
 
-// codeCardDetails is the failure code a try keeps when the provider could
-// not use the card as its field gave it.
-const codeCardDetails = "card_details"
+// The failure codes a try keeps when the provider did not get as far as
+// charging anything: it could not use the card as its field gave it, had no
+// such saved method any more, or refused the request itself.
+const (
+	codeCardDetails = "card_details"
+	codeNotFound    = "not_found"
+	codeRefused     = "refused"
+)
 
 // Why a saved method could not be charged when the provider did not get as
 // far as asking its bank, kept as what the try failed for.

@@ -68,6 +68,13 @@ func both(number string, amount int64) payments.OnlineChoice {
 	}
 }
 
+// one is paying all of the invoice numbered invoice by the card number.
+func one(invoice, number string) payments.OnlineChoice {
+	return payments.OnlineChoice{
+		Choice: payments.Choice{Invoices: []string{invoice}, Method: models.MethodCard}, Token: card(number),
+	}
+}
+
 // trailOf is the trail's entries of action, the first first.
 func (w *world) trailOf(t *testing.T, action string) []models.Activity {
 	t.Helper()
@@ -425,7 +432,7 @@ func TestWhatPayingOnlineRefuses(t *testing.T) {
 			payments.OnlineChoice{Choice: both(cardPays, 0).Choice, Token: "ctok_dev_1234"},
 			http.StatusUnprocessableEntity, apierr.CodeCardDetails, "", models.TryFailed},
 		{"the provider failing", online{name: devpay.Name, ready: true, payErr: errors.New("stripe said no")},
-			both(cardPays, 0), 0, "", "", models.TryStarted},
+			both(cardPays, 0), 0, "", "", models.TryFailed},
 		{"an answer that is no state", online{name: devpay.Name, ready: true,
 			answer: &provider.Result{ID: "pi_dev_odd", Status: "mislaid"}},
 			both(cardPays, 0), 0, "", "", models.TryStarted},
@@ -473,10 +480,10 @@ func TestWhatReturningRefuses(t *testing.T) {
 	other := w.customer(t, "Copperline Logistics", "USD")
 	by := audit.Contact(harbor)
 	svc := paying(t, w, stand())
-	_, err := svc.PayOnline(t.Context(), by, harbor, both(cardApproves, 0))
+	_, err := svc.PayOnline(t.Context(), by, harbor, one("INV-2026-0406", cardApproves))
 	_, waiting := w.declinedWith(t, err, http.StatusPaymentRequired, apierr.CodePaymentRequiresAction)
 	_, err = paying(t, w, online{name: devpay.Name, ready: true, payErr: provider.ErrUnavailable}).
-		PayOnline(t.Context(), by, harbor, both(cardPays, 0))
+		PayOnline(t.Context(), by, harbor, one("INV-2026-0435", cardPays))
 	if !errors.Is(err, provider.ErrUnavailable) {
 		t.Fatal(err)
 	}
@@ -534,12 +541,10 @@ func TestEveryStatementPayingOnlineSendsThatFails(t *testing.T) {
 	q := func(table string, after int) testsupport.Fault {
 		return testsupport.Fault{Op: testsupport.Query, Table: table, After: after}
 	}
-	choice := payments.OnlineChoice{
-		Choice: payments.Choice{Invoices: []string{"INV-2026-0358"}, Method: models.MethodCard}, Token: card(cardPays),
-	}
+	choice := one("INV-2026-0358", cardPays)
 	// pay pays the invoice each world starts with, by a card that goes
 	// through; returned asks again about the try waiting for its approval,
-	// which each world makes before the statement fails.
+	// at another invoice, which each world makes before the statement fails.
 	pay := func(w *world, _ string) error {
 		c := w.named(t, "copperline-logistics")
 		_, err := paying(t, w, stand()).PayOnline(t.Context(), audit.Contact(c), c, choice)
@@ -572,10 +577,13 @@ func TestEveryStatementPayingOnlineSendsThatFails(t *testing.T) {
 		do    func(*world, string) error
 		says  string
 	}{
-		{"the try", q("payment_tries", 0), pay, "find try"},
+		{"the invoice chosen", q("invoices", 0), pay, "find the invoices chosen"},
+		{"locking it", q("invoices", 1), pay, "lock the invoices chosen"},
+		{"others on their way", q("payment_tries", 0), pay, "find the payments on their way"},
+		{"the try", q("payment_tries", 1), pay, "find try"},
 		{"the customer", q("customers", 1), pay, "find the customer of try"},
 		{"what the try was for", q("payment_try_invoices", 0), pay, "read what try"},
-		{"the invoices", q("invoices", 1), pay, "find the invoices try"},
+		{"the invoices", q("invoices", 2), pay, "find the invoices try"},
 		{"the number", q("counters", 0), pay, "read the payment count"},
 		{"the payment", testsupport.Fault{Op: testsupport.Create, Table: "payments"}, pay, "record the payment"},
 		{"what it paid", testsupport.Fault{Op: testsupport.Create, Table: "payment_allocations"}, pay,
@@ -599,12 +607,11 @@ func TestEveryStatementPayingOnlineSendsThatFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			c := w.customer(t, "Copperline Logistics", "USD")
-			inv := w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
+			w.invoice(t, c, "INV-2026-0358", 146500, "2026-11-14")
+			inv := w.invoice(t, c, "INV-2026-0359", 147500, "2026-11-14")
 			w.record(t, emailed(check(c, inv, 1000)))
 			svc := paying(t, w, stand())
-			in := choice
-			in.Token = card(cardApproves)
-			_, err := svc.PayOnline(t.Context(), audit.Contact(c), c, in)
+			_, err := svc.PayOnline(t.Context(), audit.Contact(c), c, one("INV-2026-0359", cardApproves))
 			_, waiting := w.declinedWith(t, err, http.StatusPaymentRequired, apierr.CodePaymentRequiresAction)
 			before := w.snapshot(t)
 

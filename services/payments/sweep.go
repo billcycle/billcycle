@@ -18,9 +18,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
-	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
@@ -52,70 +50,61 @@ const codeLeft = "left"
 // receipt, whoever comes back for it later; and one they never approved is
 // called off (canceled, code "left") once PayPal would have let it lapse.
 // One still in time is looked at again sweepAfter later, as landing it again
-// dates it now. A try the provider cannot be asked about now waits for the
-// next sweep. The savings of PayPal accounts customers left on PayPal's page
-// are called off as well, once PayPal would have let them lapse
-// (lapseSavings). It answers how many tries it landed or called off, and
-// savings it called off.
+// dates it now. One whose money PayPal was asked for, and never answered, is
+// asked after sooner, once askedFor is over; and one whose invoices were paid
+// meanwhile is called off, and PayPal not asked (capturing). While PayPal
+// takes no payments here, the tries wait. The savings of PayPal accounts
+// customers left on PayPal's page are called off as well, once PayPal would
+// have let them lapse (lapseSavings). It answers how many tries it landed or
+// called off, and savings it called off.
 func (s *Service) Sweep(ctx context.Context) (int, error) {
 	if s.paypal == nil {
 		return 0, nil
 	}
 	now := s.now()
 	var tries []models.PaymentTry
-	if err := s.db.WithContext(ctx).
-		Where("provider = ? AND status = ? AND provider_payment <> ? AND updated_at < ?",
-			s.paypal.Name(), models.TryRequiresAction, "", now.Add(-sweepAfter)).
-		Order("id").Limit(sweepBatch).Find(&tries).Error; err != nil {
-		return 0, fmt.Errorf("find the payments left waiting at PayPal: %w", err)
+	if s.paypal.Ready() {
+		if err := s.db.WithContext(ctx).Where("provider = ? AND provider_payment <> ?", s.paypal.Name(), "").
+			Where("((status = ? AND updated_at < ?) OR (status = ? AND updated_at < ?))",
+				models.TryRequiresAction, now.Add(-sweepAfter), models.TryStarted, now.Add(-askedFor)).
+			Order("id").Limit(sweepBatch).Find(&tries).Error; err != nil {
+			return 0, fmt.Errorf("find the payments left waiting at PayPal: %w", err)
+		}
 	}
 	done := 0
-	for _, try := range tries {
+	for _, left := range tries {
+		try, err := s.capturing(ctx, left.ID)
+		if err != nil {
+			return done, err
+		}
+		if try.Settled() {
+			done++
+			continue
+		}
 		res, err := s.paypal.Complete(ctx, try.ProviderPayment)
 		if err != nil {
 			s.log.Warn("could not finish a payment left waiting", "try", try.ID, "error", err)
 			continue
 		}
-		if res.Status == provider.RequiresAction && now.Sub(try.CreatedAt) >= approvalLapses {
-			called, err := s.callOffLeft(ctx, try)
-			if err != nil {
-				return done, err
-			}
-			if called {
-				done++
-			}
-			continue
-		}
-		var c models.Customer
-		if err := s.db.WithContext(ctx).Take(&c, try.CustomerID).Error; err != nil {
-			return done, fmt.Errorf("find the customer of try %d: %w", try.ID, err)
-		}
-		// A refusal is the customer's to be told, should they come back; the
-		// try keeps what the provider said all the same.
-		if _, err := s.land(ctx, audit.Contact(c), try.ID, res); err != nil {
-			if _, ok := apierr.As(err); !ok {
-				return done, err
-			}
+		if err := s.landLeft(ctx, try, res); err != nil {
+			return done, err
 		}
 		if res.Status != provider.RequiresAction {
+			done++
+			continue
+		}
+		if now.Sub(try.CreatedAt) < approvalLapses {
+			continue
+		}
+		try.Status = models.TryRequiresAction
+		called, err := s.giveUp(ctx, try, codeLeft)
+		if err != nil {
+			return done, err
+		}
+		if called {
 			done++
 		}
 	}
 	lapsed, err := s.lapseSavings(ctx)
 	return done + lapsed, err
-}
-
-// callOffLeft calls off try, which its customer never approved, unless it
-// was landed meanwhile, and reports whether it did. Nothing was charged, and
-// a customer who comes back for it is told it was called off.
-func (s *Service) callOffLeft(ctx context.Context, try models.PaymentTry) (bool, error) {
-	res := s.db.WithContext(ctx).Model(&models.PaymentTry{}).
-		Where("id = ? AND status = ?", try.ID, models.TryRequiresAction).
-		Updates(map[string]any{
-			"status": models.TryCanceled, "failure_code": codeLeft, "failure_message": "", "updated_at": s.now(),
-		})
-	if res.Error != nil {
-		return false, fmt.Errorf("call off try %d: %w", try.ID, res.Error)
-	}
-	return res.RowsAffected == 1, nil
 }

@@ -138,6 +138,10 @@ type online struct {
 	// asked, when a test gives one, keeps what the provider was asked to
 	// pay.
 	asked *[]provider.Request
+	// cancelErr is what giving a payment up fails with, where a test says,
+	// and canceling is done as one is, before it is answered.
+	cancelErr error
+	canceling func()
 	// refundErr is what asking for a refund fails with, where a test says,
 	// and refund what it answers in place of the stand-in; backs, when a
 	// test gives one, keeps what the provider was asked to give back.
@@ -216,6 +220,16 @@ func (o online) Payment(ctx context.Context, id string) (provider.Result, error)
 // test says of reading one.
 func (o online) Complete(ctx context.Context, id string) (provider.Result, error) {
 	return o.Payment(ctx, id)
+}
+
+func (o online) CancelPayment(ctx context.Context, id string) error {
+	if o.canceling != nil {
+		o.canceling()
+	}
+	if o.cancelErr != nil {
+		return o.cancelErr
+	}
+	return o.Provider.CancelPayment(ctx, id)
 }
 
 func (o online) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {

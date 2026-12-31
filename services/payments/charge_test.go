@@ -528,7 +528,7 @@ func TestChargesTheBankDeclines(t *testing.T) {
 // A charge the provider did not answer stays started, as whether it took the
 // money is not known, and is refused as the provider being out of reach. A
 // card or bank account the provider no longer has is refused as no longer
-// saved.
+// saved, and the charge failed, as nothing was charged.
 func TestChargesTheProviderDoesNotAnswer(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -536,11 +536,13 @@ func TestChargesTheProviderDoesNotAnswer(t *testing.T) {
 		status int
 		code   apierr.Code
 		says   string
+		state  string
+		kept   string
 	}{
 		{"out of reach", provider.ErrUnavailable, http.StatusServiceUnavailable, apierr.CodeUnavailable,
-			"The payment provider can't be reached just now. Try again in a minute."},
+			"The payment provider can't be reached just now. Try again in a minute.", models.TryStarted, ""},
 		{"the card gone", provider.ErrNotFound, http.StatusConflict, apierr.CodeConflict,
-			"That card or bank account is no longer saved."},
+			"That card or bank account is no longer saved.", models.TryFailed, "not_found"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -556,7 +558,8 @@ func TestChargesTheProviderDoesNotAnswer(t *testing.T) {
 				t.Errorf("the refusal wraps %v", e.Unwrap())
 			}
 			var try models.PaymentTry
-			if err := w.db.Take(&try).Error; err != nil || try.Status != models.TryStarted || try.ChargedBy != "Sam Ortiz" {
+			if err := w.db.Take(&try).Error; err != nil || try.Status != tt.state || try.FailureCode != tt.kept ||
+				try.ChargedBy != "Sam Ortiz" {
 				t.Errorf("the try is %+v, %v", try, err)
 			}
 		})

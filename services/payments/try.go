@@ -59,6 +59,11 @@ type Choice struct {
 // each up to what can be paid of it, as the page's summary showed it. Nothing
 // is written when anything is refused, nor while the provider the way to pay
 // goes through takes no payments.
+//
+// An invoice has one payment on its way at a time, so that it is never paid
+// twice: the try is refused while another at any of the invoices is being
+// asked of its provider, and one left waiting for its customer's approval is
+// called off first (onceClear).
 func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
 	try, _, err := s.start(ctx, c, in, nil, "")
 	return try, err
@@ -88,12 +93,23 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 	if err != nil {
 		return try, nil, err
 	}
-	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+	var ids []uint64
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Where("customer_id = ? AND number IN ?", c.ID, asked).
+		Pluck("id", &ids).Error; err != nil {
+		return try, nil, fmt.Errorf("find the invoices chosen: %w", err)
+	}
+	var waiting []onItsWay
+	write := func(tx *gorm.DB) error {
+		waiting = nil
+		// The invoices are locked before anything else is read, as a try is
+		// (lockTry), so that of two payments at once the second sees the
+		// first; and by their IDs, as every payment locks them (lockedFor).
 		var open []models.Invoice
-		if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND number IN ?", c.ID, models.InvoiceDue, asked).
-			Order("due_on").Order("id").Find(&open).Error; err != nil {
-			return fmt.Errorf("find the invoices chosen: %w", err)
+		if err := db.LockForUpdate(tx.WithContext(ctx)).Where("id IN ? AND status = ?", ids, models.InvoiceDue).
+			Order("id").Find(&open).Error; err != nil {
+			return fmt.Errorf("lock the invoices chosen: %w", err)
 		}
+		slices.SortStableFunc(open, func(a, b models.Invoice) int { return strings.Compare(a.DueOn, b.DueOn) })
 		if err := allOpen(asked, open); err != nil {
 			return err
 		}
@@ -126,9 +142,21 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 		if err != nil {
 			return err
 		}
+		others, err := unsettled(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		busy, left := inTheWay(others, now, 0)
+		switch {
+		case busy != nil:
+			return beingPaid(busy.Invoice)
+		case len(left) > 0:
+			waiting = left
+			return nil
+		}
 		fee := FeeFor(pay, method, amount)
 		rate, fixed := FeeTermsFor(pay, method)
-		now := s.now()
 		try = models.PaymentTry{
 			Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: method,
 			Amount: amount, Fee: fee, FeeRate: rate, FeeFixed: fixed, Currency: open[0].Currency,
@@ -140,10 +168,10 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 		if err := tx.WithContext(ctx).Create(&try).Error; err != nil {
 			return fmt.Errorf("write the try down: %w", err)
 		}
-		left := amount
+		rest := amount
 		numbers = numbers[:0]
 		for i := range open {
-			share := min(left, open[i].Payable())
+			share := min(rest, open[i].Payable())
 			if share == 0 {
 				break
 			}
@@ -152,11 +180,14 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff
 				return fmt.Errorf("write down what the try is for: %w", err)
 			}
 			numbers = append(numbers, *open[i].Number)
-			left -= share
+			rest -= share
 		}
 		return nil
-	})
-	if err != nil {
+	}
+	if err := s.onceClear(ctx, func() ([]onItsWay, error) {
+		err := db.WithTx(ctx, s.db, db.DefaultRetries, write)
+		return waiting, err
+	}); err != nil {
 		return models.PaymentTry{}, nil, err
 	}
 	s.log.Info("payment try started", "try", try.ID, "customer", c.ID, "method", try.Method,
