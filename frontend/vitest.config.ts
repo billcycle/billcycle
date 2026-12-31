@@ -5,6 +5,11 @@ import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 
 import viteConfig from "./vite.config.ts";
 
+// The interface shows a moment as the computer's clock has it, and the tests name the day they see. So they run in one
+// time zone on every computer. It is behind UTC: a day that is taken for UTC's shows there as the day before, and is
+// found.
+process.env.TZ = "America/New_York";
+
 // The tests run on the build's own configuration, so the @ alias and the Vue plugin are the ones the interface is built
 // with.
 export default defineConfig((env) =>
