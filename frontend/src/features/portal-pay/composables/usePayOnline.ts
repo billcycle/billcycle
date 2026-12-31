@@ -16,7 +16,8 @@ export interface Waiting {
 }
 
 // What the page is told when a payment has been made, with what came of it, and when the server refused what was chosen
-// because what is owed has changed since the page read it, for the page to read it again.
+// because what is owed has changed since the page read it, or may have, as by another payment of the same invoice, for
+// the page to read it again.
 export interface PayOnlineHooks<T extends Tried> {
   paid: (tried: T) => void | Promise<void>;
   changed: () => void | Promise<void>;
@@ -40,6 +41,10 @@ export const NOT_APPROVED = "not_approved";
 // time for a step more. A payment still waiting after that is said not approved, rather than the window opening again
 // and again.
 export const MOST_APPROVALS = 3;
+
+// CALLED_OFF are the codes of a payment that was called off rather than declined, which the server's words say: another
+// payment of its invoice was made instead, or it was left too long on PayPal's page.
+const CALLED_OFF = ["replaced", "left"];
 
 // bankWindow opens the bank's window under Stripe (handleNextAction) for the payment, or the card being saved, that
 // waits with secret, over the page, and settles once it has been answered, approved or not: the server is asked after
@@ -67,7 +72,8 @@ export async function bankWindow(key: string, secret: string): Promise<boolean> 
 //	waiting     a payment the bank wants approved, for the page to open the stand-in's bank window over itself; null
 //	            otherwise, and always under Stripe, whose Stripe.js opens the bank's own window here
 //	processing  the provider is still working on the payment, which the page says, as nothing more is needed
-//	problem     anything else that went wrong, in the server's words, or that Stripe.js could not be loaded
+//	problem     anything else that went wrong, in the server's words, as that the payment was called off, or that
+//	            Stripe.js could not be loaded
 //	method      the way the last payment tried was made, a card, a bank account or PayPal, which what is said of it
 //	            follows
 //
@@ -108,13 +114,16 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
       return;
     }
     const message = whyNot(e);
-    if (isRefusal(e, "payment_failed")) {
-      declined.value = text(e.details.code) || "card_declined";
+    const code = isRefusal(e, "payment_failed") ? text(e.details.code) || "card_declined" : "";
+    const calledOff = CALLED_OFF.includes(code);
+    if (code && !calledOff) {
+      declined.value = code;
     } else if (isRefusal(e, "card_details")) {
       declined.value = "card_details";
     } else {
       problem.value = message;
-      if (isRefusal(e, "validation_failed")) {
+      // An invoice another payment is being made of says so (conflict), and is paid the next moment.
+      if (calledOff || isRefusal(e, "validation_failed") || isRefusal(e, "conflict")) {
         await hooks.changed();
       }
     }
