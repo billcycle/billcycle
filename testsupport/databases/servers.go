@@ -83,12 +83,15 @@ var dialects = map[string]dialect{
 		unlock: "SELECT RELEASE_LOCK('%s')",
 		all:    `SELECT schema_name FROM information_schema.schemata WHERE schema_name LIKE 'billcycle\_test\_%'`,
 		drop:   "DROP DATABASE IF EXISTS %s",
+		// Asked for by their own schema, triggers would have MariaDB open the
+		// tables of every database there is. A node of a cluster cuts that off
+		// as a deadlock when another test makes or drops one of them.
 		shape: `SELECT CONCAT_WS('/',
 			(SELECT SUM(CRC32(CONCAT_WS(' ', table_name, column_name, column_type, is_nullable)))
 				FROM information_schema.columns WHERE table_schema = DATABASE()),
 			(SELECT SUM(CRC32(CONCAT_WS(' ', table_name, index_name, column_name, seq_in_index)))
 				FROM information_schema.statistics WHERE table_schema = DATABASE()),
-			(SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()))`,
+			(SELECT COUNT(*) FROM information_schema.triggers WHERE event_object_schema = DATABASE()))`,
 		numbered: `SELECT table_name FROM information_schema.tables
 			WHERE table_schema = DATABASE() AND auto_increment > 1`,
 		// A table is emptied whatever its rows are needed for. MySQL would say
