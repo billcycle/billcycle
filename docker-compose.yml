@@ -138,6 +138,9 @@ services:
       - --wsrep_cluster_address=gcomm://
       - --wsrep_cluster_name=billcycle-test
       - --wsrep_node_address=127.0.0.1
+      # Refuses a table that the other nodes of a cluster would not get, or not
+      # get alike: one that is not InnoDB's, or has no primary key.
+      - --wsrep_mode=REQUIRED_PRIMARY_KEY,STRICT_REPLICATION
       - --binlog_format=ROW
       - --innodb_autoinc_lock_mode=2
       - --wsrep_auto_increment_control=OFF

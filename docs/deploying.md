@@ -303,7 +303,9 @@ the machine BillCycle runs on, at 10.0.0.5, listening for BillCycle on
   just written.
 - **The cluster needs** InnoDB, `binlog_format=ROW` and
   `innodb_autoinc_lock_mode=2`, as Galera itself does. Every BillCycle
-  table has a primary key, which Galera needs to copy a row.
+  table is InnoDB's and has a primary key, which Galera needs to copy a
+  row. So the cluster may refuse any other table, as
+  `wsrep_mode=REQUIRED_PRIMARY_KEY,STRICT_REPLICATION` has it do.
 - **IDs step by the cluster's size**, as Galera sets
   `auto_increment_increment` to the number of nodes: with three, a node's
   IDs go up in threes, such as 2, 5 and 8. BillCycle does not mind:
