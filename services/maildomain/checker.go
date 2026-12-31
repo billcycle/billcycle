@@ -157,19 +157,24 @@ func SubjectOf(v settings.Values) Subject {
 func (c *Checker) Answer(ctx context.Context) (Check, error) {
 	s := SubjectOf(c.settings.Current())
 	c.mu.Lock()
-	kept := c.kept
-	c.mu.Unlock()
-	if kept != nil && kept.Subject == s {
+	if kept := c.kept; kept != nil && kept.Subject == s {
+		c.mu.Unlock()
 		return *kept, nil
 	}
-	return c.start(s).wait(ctx)
+	f := c.start(s)
+	c.mu.Unlock()
+	return f.wait(ctx)
 }
 
 // Check checks again now, as Check again on Settings › Sending mail asks,
 // and answers what it found. A check of the same already under way is
 // waited for rather than made twice.
 func (c *Checker) Check(ctx context.Context) (Check, error) {
-	return c.start(SubjectOf(c.settings.Current())).wait(ctx)
+	s := SubjectOf(c.settings.Current())
+	c.mu.Lock()
+	f := c.start(s)
+	c.mu.Unlock()
+	return f.wait(ctx)
 }
 
 // Changed is told of each change to the settings that say what is checked:
@@ -222,14 +227,15 @@ func (c *Checker) lookForCheck(ctx context.Context) {
 	v := c.settings.Current()
 	s := SubjectOf(v)
 	now := c.opts.Now()
+	due := lastDue(now, v)
 	c.mu.Lock()
-	kept := c.kept
-	c.mu.Unlock()
-	if kept != nil && kept.Subject == s && !kept.At.Before(lastDue(now, v)) &&
+	if kept := c.kept; kept != nil && kept.Subject == s && !kept.At.Before(due) &&
 		(kept.failures == 0 || now.Add(CheckEvery/2).Before(kept.again)) {
+		c.mu.Unlock()
 		return
 	}
 	f := c.start(s)
+	c.mu.Unlock()
 	select {
 	case <-f.done:
 	case <-ctx.Done():
@@ -266,10 +272,10 @@ func retryAfter(failures int) time.Duration {
 	return wait
 }
 
-// start makes a check of s, or joins the one of s under way.
+// start makes a check of s, or joins the one of s under way. Whoever calls it
+// holds c.mu since it looked at the answer that is kept: a check that ended
+// between the two would be made again at once.
 func (c *Checker) start(s Subject) *flight {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	if f, ok := c.flights[s]; ok {
 		return f
 	}
