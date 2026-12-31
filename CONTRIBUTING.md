@@ -181,12 +181,13 @@ at the end of the struct.
    `## main / unreleased` in `CHANGELOG.md` to `## x.y.z / YYYY-MM-DD` (then add
    a fresh `## main / unreleased` above it). Merge to `develop`.
 2. Open a pull request from `develop` to `master` and merge it.
-3. When there is no tag `vx.y.z` yet, that makes it. From the tag it builds the
-   archives and the image, installs one of the archives as the guide says to,
-   and publishes the image and then the GitHub release. Nobody tags by hand.
+3. When there is no tag `vx.y.z` yet, that makes it and starts the release on
+   it, which builds the archives and the image, installs one of the archives as
+   the guide says to, and publishes the image and then the GitHub release.
+   Nobody tags by hand.
 
-When the run breaks off once the tag is there, run it again, and it goes on from
-the tag. What it takes a change to mend takes a new version.
+When a release breaks off, run its failed jobs again, or start Release once more
+on the same tag. What it takes a change to mend takes a new version.
 
 To try a release before that, `make dist` builds the same archives into `dist/`.
 Everything a release passes on that others have made goes into its `NOTICE` with

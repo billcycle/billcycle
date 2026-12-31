@@ -14,7 +14,7 @@
 # The version comes from the tag when there is one and from the checkout
 # otherwise, so a locally built binary is always identifiable. The VERSION file
 # is what the next release will be called: scripts/dist.sh builds its files by
-# that name, and release.yml makes the tag.
+# that name, and tag.yml makes the tag.
 VERSION       ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 # The mode to build in for good. `make build BUILD_ENV=production` makes a
@@ -283,7 +283,7 @@ govulncheck: ## Report known vulnerabilities in the dependency tree
 	govulncheck ./...
 
 # VERSION names the next release and CHANGELOG.md must describe it before
-# develop is merged to master; release.yml makes none otherwise. Checking it here
+# develop is merged to master; tag.yml makes no tag otherwise. Checking it here
 # means the mismatch is found on the release pull request, not after the merge.
 .PHONY: check-changelog
 check-changelog: ## Fail if CHANGELOG.md has no release heading for VERSION

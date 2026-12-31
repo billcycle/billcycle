@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Says whether the version in VERSION is to be released, before its tag is
-# made and anything is built. release.yml has its answer as its output:
+# Says whether the version in VERSION is to be released. tag.yml asks it on
+# master, before it makes the tag, and release.yml asks it on the tag, before
+# it builds anything. Both have its answer as their output:
 #
-#   tag=v1.2.3, new=true   it is new, and its tag is to be made
-#   tag=v1.2.3             its tag is on this commit and it has no release: a
-#                          run broke off, and this one goes on from the tag
-#   (nothing)              its tag is there, so there is nothing to release
+#   tag=v1.2.3   it is: its tag is not there yet, or it is on this commit and
+#                has no release
+#   (nothing)    there is nothing to release
 #
 # Neither a tag nor a release can be changed once it is out. So a version that
 # is not higher than the last one, or that the changelog does not describe, is
@@ -43,10 +43,9 @@ if at="$(git rev-parse -q --verify "refs/tags/$tag^{commit}")"; then
   if released; then
     say notice "$tag is out already, so there is nothing to release. Bump VERSION for the next one."
   elif [ "$at" = "$(git rev-parse HEAD)" ]; then
-    say notice "$tag has no release yet, so this goes on from the tag."
     echo "tag=$tag"
   else
-    say warning "$tag has no release: run the run that made the tag again, or bump VERSION."
+    say warning "$tag has no release. If none is under way, start Release on that tag, or bump VERSION."
   fi
   exit 0
 fi
@@ -60,4 +59,3 @@ fi
 make --no-print-directory check-changelog >&2
 
 echo "tag=$tag"
-echo "new=true"
