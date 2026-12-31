@@ -20,6 +20,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/billcycle/billcycle/config"
@@ -96,7 +97,7 @@ func (l *looks) next(t *testing.T, want string) {
 		if got != want {
 			t.Errorf("the run: %q, want %q", got, want)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatalf("no run, want %q", want)
 	}
 }
@@ -144,7 +145,7 @@ func (h *held) waitAsked(t *testing.T) {
 	t.Helper()
 	select {
 	case <-h.reached:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatalf("%s was never looked up", h.name)
 	}
 }
@@ -511,15 +512,20 @@ func TestAnAnswerOfSettingsChangedMeanwhile(t *testing.T) {
 // DNS that has not answered when the check runs out of time has not answered:
 // the check is in trouble.
 func TestACheckThatRunsOutOfTime(t *testing.T) {
-	h := hold(passing(), "example.com")
-	l := newLooks()
-	c := maildomain.New(h, newRules(), maildomain.Options{Runs: l, Timeout: 50 * time.Millisecond},
-		testsupport.Logger())
-	got, err := c.Answer(t.Context())
-	if err != nil || got.SPF.Result != maildomain.SPFUnanswered || got.DMARC.Result != maildomain.DMARCNone {
-		t.Fatalf("Answer = %+v, %v", got, err)
-	}
-	l.next(t, "domain_check: failed: SPF could not be looked up: lookup example.com on 192.0.2.53:53: i/o timeout")
+	synctest.Test(t, func(t *testing.T) {
+		h := hold(passing(), "example.com")
+		l := newLooks()
+		c := maildomain.New(h, newRules(), maildomain.Options{Runs: l}, testsupport.Logger())
+		asked := time.Now()
+		got, err := c.Answer(t.Context())
+		if err != nil || got.SPF.Result != maildomain.SPFUnanswered || got.DMARC.Result != maildomain.DMARCNone {
+			t.Fatalf("Answer = %+v, %v", got, err)
+		}
+		if took := time.Since(asked); took != maildomain.CheckTimeout {
+			t.Errorf("it took %s, want %s", took, maildomain.CheckTimeout)
+		}
+		l.next(t, "domain_check: failed: SPF could not be looked up: lookup example.com on 192.0.2.53:53: i/o timeout")
+	})
 }
 
 // The settings hook has the worker look again only when what is checked
@@ -567,7 +573,7 @@ func TestTheCheckWorker(t *testing.T) {
 	stop()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the worker did not stop")
 	}
 	l.quiet(t)

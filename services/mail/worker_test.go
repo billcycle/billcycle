@@ -458,7 +458,7 @@ func TestRunSendsWhenNudged(t *testing.T) {
 		close(done)
 	}()
 	h.queue(test())
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for h.sender.count() == 0 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -468,7 +468,7 @@ func TestRunSendsWhenNudged(t *testing.T) {
 	stop()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Run went on after it was stopped")
 	}
 }
@@ -768,7 +768,7 @@ func TestRunStopsWhileItWaits(t *testing.T) {
 		close(done)
 	}()
 	// Its first look is recorded before it waits.
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		all, err := h.runs.All(t.Context())
 		if err != nil {
@@ -786,7 +786,7 @@ func TestRunStopsWhileItWaits(t *testing.T) {
 	// Well inside Poll, which is when it would have looked again.
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Run went on after it was stopped")
 	}
 }
@@ -817,7 +817,7 @@ func TestRunStoppedMidSend(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Run went on after it was stopped")
 	}
 

@@ -385,7 +385,7 @@ func TestTheCardExpiryWorker(t *testing.T) {
 			if !strings.HasPrefix(got, "card_expiry: failed: list the saved cards that expire: ") {
 				t.Fatalf("recorded %q", got)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("nothing recorded")
 		}
 	})

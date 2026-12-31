@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"strconv"
 	"strings"
 	"testing"
@@ -74,13 +73,6 @@ func (h *harness) tested() []map[string]any {
 }
 
 func TestTheTestSend(t *testing.T) {
-	closed, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nobody := closed.Addr().(*net.TCPAddr).Port
-	_ = closed.Close()
-
 	signIn := func() *fakeSMTP { return &fakeSMTP{user: "billing@fjord.example", pass: "correct horse"} }
 	tests := []struct {
 		name   string
@@ -215,13 +207,6 @@ func TestTheTestSendIsChecked(t *testing.T) {
 // Admin's home says mail was tested while the last test went through, and
 // only then.
 func TestTheLastTestCounts(t *testing.T) {
-	closed, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nobody := closed.Addr().(*net.TCPAddr).Port
-	_ = closed.Close()
-
 	tests := []struct {
 		name string
 		// tries are the tests in turn: true goes through (to the log), false

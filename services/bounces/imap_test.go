@@ -358,7 +358,9 @@ func TestAMailboxThatCannotBeRead(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			box := startIMAP(t, tt.f).box(tt.security)
-			box.Timeout = 500 * time.Millisecond
+			if strings.HasSuffix(tt.want, "did not answer in time") {
+				box.Timeout = 2 * time.Second
+			}
 			if tt.trusted {
 				box.rootCAs = pool
 			}
@@ -370,16 +372,10 @@ func TestAMailboxThatCannotBeRead(t *testing.T) {
 		})
 	}
 	t.Run("nobody there", func(t *testing.T) {
-		ln, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := ln.Addr().(*net.TCPAddr).Port
-		_ = ln.Close()
-		_, err = Try(t.Context(), Mailbox{Host: "127.0.0.1", Port: port, Security: "none", Timeout: time.Second})
+		_, err := Try(t.Context(), Mailbox{Host: "127.0.0.1", Port: 1, Security: "none", Timeout: time.Second})
 		var r Refusal
 		if !errors.As(err, &r) || r.Setting != "imap_host" || r.Unwrap() == nil ||
-			err.Error() != fmt.Sprintf("could not reach 127.0.0.1:%d: the connection was refused", port) {
+			err.Error() != "could not reach 127.0.0.1:1: the connection was refused" {
 			t.Errorf("%q: %v", r.Setting, err)
 		}
 	})

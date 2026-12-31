@@ -63,8 +63,6 @@ type Options struct {
 	// StandIn is whether the resolver is the development stand-in rather
 	// than DNS, which each answer says.
 	StandIn bool
-	// Timeout is the longest a check takes; zero means CheckTimeout.
-	Timeout time.Duration
 	// Now is the clock; nil means db.Now.
 	Now func() time.Time
 }
@@ -126,9 +124,6 @@ type flight struct {
 
 // New returns a checker that asks r.
 func New(r Resolver, s Settings, opts Options, log *slog.Logger) *Checker {
-	if opts.Timeout <= 0 {
-		opts.Timeout = CheckTimeout
-	}
 	if opts.Now == nil {
 		opts.Now = db.Now
 	}
@@ -292,7 +287,7 @@ func (c *Checker) start(s Subject) *flight {
 // Settings › Server says what Sending mail does.
 func (c *Checker) make(base context.Context, s Subject, f *flight) {
 	began := c.opts.Now()
-	ctx, cancel := context.WithTimeout(base, c.opts.Timeout)
+	ctx, cancel := context.WithTimeout(base, CheckTimeout)
 	a := Look(ctx, c.r, s)
 	cancel()
 	f.check = Check{Answer: a, Subject: s, At: c.opts.Now(), StandIn: c.opts.StandIn}

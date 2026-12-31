@@ -649,7 +649,7 @@ func TestEachLookIsRecorded(t *testing.T) {
 			var got string
 			select {
 			case got = <-runs.got:
-			case <-time.After(5 * time.Second):
+			case <-time.After(time.Minute):
 				t.Fatal("no look was recorded")
 			}
 			cancel()

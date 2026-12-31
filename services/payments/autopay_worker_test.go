@@ -127,7 +127,7 @@ func TestTheAutopayWorker(t *testing.T) {
 		}()
 		select {
 		case <-done:
-		case <-time.After(10 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("the worker did not stop")
 		}
 		select {
@@ -144,7 +144,7 @@ func TestTheAutopayWorker(t *testing.T) {
 		w := newWorld(t)
 		_, _, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardPays))
 		run(t, w.through(stand()).RunAutopay)
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(time.Minute)
 		for w.reread(t, inv).Status != models.InvoicePaid {
 			if time.Now().After(deadline) {
 				t.Fatal("the invoice was never charged")

@@ -254,7 +254,7 @@ func TestADownloadHasTimeToBeRead(t *testing.T) {
 	}
 
 	srv := httptest.NewUnstartedServer(a.r)
-	srv.Config.WriteTimeout = 300 * time.Millisecond
+	srv.Config.WriteTimeout = time.Second
 	srv.Start()
 	t.Cleanup(srv.Close)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,

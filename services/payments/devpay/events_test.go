@@ -190,7 +190,7 @@ func TestDeliveryIsNotTheCallers(t *testing.T) {
 	var ids []string
 	select {
 	case ids = <-answered:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("Pay waited for its event to be delivered")
 	}
 

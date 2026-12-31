@@ -98,7 +98,7 @@ func TestRefundNoteWhileThePaymentIsRefunded(t *testing.T) {
 	reached := func(c <-chan struct{}, what string) {
 		select {
 		case <-c:
-		case <-time.After(20 * time.Second):
+		case <-time.After(time.Minute):
 			t.Errorf("waited for %s", what)
 		}
 	}

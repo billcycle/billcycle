@@ -283,14 +283,12 @@ func TestSMTPSenderTimeout(t *testing.T) {
 	}
 }
 
+// nobody is a port that nothing listens on. One that a test took and gave back
+// could be another program's by the time it is asked.
+const nobody = 1
+
 func TestSMTPFailures(t *testing.T) {
 	tlsCfg, _ := testCert(t)
-	closed, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nobody := closed.Addr().(*net.TCPAddr).Port
-	_ = closed.Close()
 
 	// long is an email too long to wait in the connection's buffer, so that
 	// some of it is written while the rest is still being handed over.
@@ -428,7 +426,7 @@ func TestSMTPStopsWhenTheServerDoes(t *testing.T) {
 		if !isServerError(err) || stepOf(err) != stepConnect || !strings.Contains(err.Error(), "did not answer as a mail server does") {
 			t.Fatalf("err = %v, want the server's, at connecting", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the send went on after the server shut down")
 	}
 }

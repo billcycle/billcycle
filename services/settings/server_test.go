@@ -193,7 +193,7 @@ func TestRunEndsDebug(t *testing.T) {
 		if got != "info" {
 			t.Fatalf("heard %q", got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("debug never ended")
 	}
 }

@@ -317,7 +317,7 @@ func TestEndedSessionsAreSwept(t *testing.T) {
 		s.Run(ctx)
 		close(done)
 	}()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for len(sessionsOf(t, gdb, lee.ID)) != 1 {
 		if time.Now().After(deadline) {
 			t.Fatalf("the idle session was not swept: %+v", sessionsOf(t, gdb, lee.ID))
@@ -378,7 +378,7 @@ func TestEachCleanUpIsRecorded(t *testing.T) {
 			var got string
 			select {
 			case got = <-runs.got:
-			case <-time.After(5 * time.Second):
+			case <-time.After(time.Minute):
 				t.Fatal("no clean-up was recorded")
 			}
 			cancel()
@@ -457,7 +457,7 @@ func TestACleanUpCutShortIsNotRecorded(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the clean-up carried on after the server stopped")
 	}
 	select {

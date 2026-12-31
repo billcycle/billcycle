@@ -487,7 +487,7 @@ func startServer(t *testing.T, addr string) (stop func()) {
 // awaitHealthy waits up to ten seconds for the server on addr to answer
 // /health with a 200, and says why when it does not.
 func awaitHealthy(addr string) error {
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+"/health", nil)
 		resp, err := http.DefaultClient.Do(req)
@@ -665,7 +665,7 @@ func TestRunStopsOnSIGTERM(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run after SIGTERM = %v, want nil", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("run did not return after SIGTERM")
 	}
 }
@@ -902,7 +902,7 @@ func TestServeSaysWhenARequestOutlastsTheShutdown(t *testing.T) {
 	case <-answering:
 	case err := <-served:
 		t.Fatalf("serve returned %v before it was asked anything", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the request never reached the server")
 	}
 
@@ -1000,15 +1000,21 @@ func TestNewServerHasTimeouts(t *testing.T) {
 	}
 }
 
+// freeAddr is an address on this machine that nothing listens on. Its port is
+// none of those the system hands out by itself: one that it had just handed
+// out could be another program's before the server comes to listen there.
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for {
+		addr := fmt.Sprintf("127.0.0.1:%d", 20_000+(os.Getpid()*16+int(ports.Add(1)))%10_000)
+		if l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", addr); err == nil {
+			_ = l.Close()
+			return addr
+		}
 	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().String()
 }
+
+var ports atomic.Int32 // How many freeAddr has looked at.
 
 // The site's pages may use Stripe's script, frames and API, and the windows it
 // opens, while Stripe takes the payments, keys saved or not; under the

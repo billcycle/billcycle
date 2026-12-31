@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -404,12 +403,7 @@ func TestTryingAMailServer(t *testing.T) {
 	sam := a.signIn("sortiz", samPassword, computerUA)
 	path := "/api/v1/admin/settings/mail/tests"
 
-	closed, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nobody := closed.Addr().(*net.TCPAddr).Port
-	_ = closed.Close()
+	const nobody = 1 // Nothing listens on this port.
 
 	rec := a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
 		"to": "sam@fjord.example",
