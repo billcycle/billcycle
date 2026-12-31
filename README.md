@@ -20,9 +20,6 @@ Billing from quote to paid: invoices, payments, subscriptions and a portal for y
 
 ---
 
-> [!WARNING]
-> Early development. Nothing is released yet.
-
 One static binary with the web interface compiled in. It keeps everything in one
 SQLite file, or in PostgreSQL, MySQL or MariaDB.
 
@@ -36,10 +33,9 @@ one, and how to add another.
 ## Install
 
 [docs/deploying.md](docs/deploying.md) is the guide to running BillCycle
-in production: building it, running it under systemd or in Docker, the
+in production: getting it, running it under systemd or in Docker, the
 database, a proxy in front, the first start, moving in from another
-system, backups, upgrades and monitoring. Until the first release it is
-built from its source, as the guide says; from then on, as below.
+system, backups, upgrades and monitoring. In short:
 
 ### Docker
 

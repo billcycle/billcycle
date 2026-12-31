@@ -46,9 +46,67 @@ running: the proxy in front, backups, upgrades and monitoring.
 
 ## Getting BillCycle
 
-No release has been published yet, so BillCycle is built from its source.
+Each release is on the
+[releases page](https://github.com/billcycle/billcycle/releases), as an
+archive for each system and processor, and on Docker Hub as an image.
 
-### The binary
+### The archives
+
+This fetches the one for Linux on an Intel or AMD processor, checks that
+it arrived whole, and unpacks it:
+
+```bash
+VERSION=1.0.0
+NAME="billcycle-v$VERSION-linux-amd64"     # or linux-arm64, or linux-arm
+URL="https://github.com/billcycle/billcycle/releases/download/v$VERSION"
+curl -fL -O "$URL/$NAME.tar.gz" -O "$URL/sha256sums.txt"
+sha256sum --check --ignore-missing sha256sums.txt
+tar -xzf "$NAME.tar.gz" && cd "$NAME"
+```
+
+GitHub signs each one as it is built. Its command-line tool checks the
+signature, which says that the archive was built from this repository:
+
+```bash
+gh attestation verify "../$NAME.tar.gz" --repo billcycle/billcycle
+```
+
+There are archives for Linux (amd64, arm64 and arm), macOS (amd64 and
+arm64), FreeBSD (amd64) and Windows (amd64 and arm64). Each holds the
+binary, the settings to start from (`.env.example`), the proxies'
+configurations (`examples/`), the guides (`docs/`) and, in `NOTICE`,
+whose work it is made with; those for Linux have the systemd unit too.
+
+The binary is one static file, with nothing to install beside it.
+[Under systemd](#under-systemd) says where each of the files goes.
+
+### The image
+
+`billcycle/billcycle` on Docker Hub is for linux/amd64 and linux/arm64. It
+is tagged with its version, such as `1.2.3`, and, but for a pre-release,
+`latest`:
+
+```bash
+docker pull billcycle/billcycle:latest
+```
+
+The image is built on `scratch`. Beside the binary it holds the
+certificate authorities' roots, the user it runs as, its licence and
+those of what it is made with, and nothing else to run, not even a
+shell. It runs as user and group 65532, keeps its data in the volume
+`/data`, which is also its working directory, listens on 8080, and
+checks itself every 30 seconds with `billcycle healthcheck`. It always
+runs [in production](#production-mode), and sets these, which
+`--env-file` or `-e` can change:
+
+| Variable | In the image |
+|---|---|
+| `ADDR` | `0.0.0.0:8080` |
+| `LOG_FORMAT` | `json` |
+| `DB_DRIVER` | `sqlite` |
+| `DB_NAME` | `/data/billcycle.db` |
+
+### From its source
 
 Building needs Go 1.27.5, Node 26 with npm, make and git. In a checkout of
 the source:
@@ -70,61 +128,21 @@ another kind, name its system and processor:
 GOOS=linux GOARCH=amd64 make build BUILD_ENV=production     # or GOARCH=arm64
 ```
 
-It is one static file, with nothing to install beside it: copy it to the
-server.
-
-### The image
+The image needs nothing installed but Docker, as it builds the interface
+and the binary in stages of its own:
 
 ```bash
 VERSION=$(git describe --tags --always --dirty)
 docker build --build-arg VERSION="$VERSION" -t "billcycle:$VERSION" .
 ```
 
-The build makes the interface and the binary in stages of its own, so it
-needs nothing installed but Docker. `--platform linux/amd64` (or
-`linux/arm64`) builds for a server whose processor differs from the
-machine building it, and with no registry between them the image goes
-across as a file:
+`--platform linux/amd64` (or `linux/arm64`) builds for a server whose
+processor differs from the machine building it, and with no registry
+between them the image goes across as a file:
 
 ```bash
 docker save "billcycle:$VERSION" | ssh billing.example.com docker load
 ```
-
-The image is built on `scratch`. Beside the binary it holds the
-certificate authorities' roots, the user it runs as, its licence and
-those of what it is made with, and nothing else to run, not even a
-shell. It runs as user and group 65532, keeps its data in the volume
-`/data`, which is also its working directory, listens on 8080, and
-checks itself every 30 seconds with `billcycle healthcheck`. It always
-runs [in production](#production-mode), and sets these, which
-`--env-file` or `-e` can change:
-
-| Variable | In the image |
-|---|---|
-| `ADDR` | `0.0.0.0:8080` |
-| `LOG_FORMAT` | `json` |
-| `DB_DRIVER` | `sqlite` |
-| `DB_NAME` | `/data/billcycle.db` |
-
-### Releases
-
-Once releases start, merging `develop` into `master` with a new version
-makes its tag, and the release workflow (`.github/workflows/release.yml`)
-makes the release from that tag:
-
-- archives on the GitHub releases page of `github.com/billcycle/billcycle`
-  for Linux (amd64, arm64 and arm), macOS (amd64 and arm64), FreeBSD
-  (amd64) and Windows (amd64 and arm64), each holding the binary, the
-  settings to start from (`.env.example`), the proxies' configurations
-  (`examples/`), the guides (`docs/`) and, in `NOTICE`, whose work it is
-  made with; those for Linux have the systemd unit too. `sha256sums.txt`
-  is there to check them against, and a signature of GitHub's, which
-  `gh attestation verify` checks: that it was built from this repository;
-- the image `billcycle/billcycle` on Docker Hub, for linux/amd64 and
-  linux/arm64, tagged with its version, such as `1.2.3`, and, but for a
-  pre-release, `latest`.
-
-Until the first release, neither exists.
 
 ## Production mode
 
@@ -629,7 +647,7 @@ TRUSTED_PROXIES=172.16.0.0/12
 docker run -d --name billcycle --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:8080:8080 -v /srv/billcycle:/data \
   --env-file /etc/billcycle/billcycle.env \
-  "billcycle:$VERSION"
+  billcycle/billcycle:latest
 ```
 
 - **`-p 127.0.0.1:8080:8080`** gives the port to a proxy on the same
@@ -656,12 +674,13 @@ container, with its settings:
 docker exec -it billcycle /billcycle admins
 ```
 
-To upgrade, build or load the new image, back up the database, then
-replace the container with one from the new image:
+To upgrade, fetch the new image, back up the database, then replace the
+container with one from the new image:
 
 ```bash
+docker pull billcycle/billcycle:latest
 docker stop billcycle && docker rm billcycle
-docker run -d --name billcycle ...         # as above, with the new version's tag
+docker run -d --name billcycle ...         # as above
 ```
 
 ### Compose, with PostgreSQL
@@ -674,7 +693,7 @@ name: billcycle
 
 services:
   app:
-    image: billcycle:<version>
+    image: billcycle/billcycle:latest
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:
@@ -1576,7 +1595,7 @@ under Settings › Import & export.
    # on SQLite
    docker stop billcycle
    docker run --rm -it -v /srv/billcycle:/data --env-file /etc/billcycle/billcycle.env \
-     "billcycle:$VERSION" import --as alex /data/billcycle-import.zip
+     billcycle/billcycle:latest import --as alex /data/billcycle-import.zip
    docker start billcycle
    ```
 
