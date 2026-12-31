@@ -1000,15 +1000,21 @@ func TestNewServerHasTimeouts(t *testing.T) {
 	}
 }
 
+// freeAddr is an address on this machine that nothing listens on. Its port is
+// none of those the system hands out by itself: one that it had just handed
+// out could be another program's before the server comes to listen there.
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for {
+		addr := fmt.Sprintf("127.0.0.1:%d", 20_000+(os.Getpid()*16+int(ports.Add(1)))%10_000)
+		if l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", addr); err == nil {
+			_ = l.Close()
+			return addr
+		}
 	}
-	defer func() { _ = l.Close() }()
-	return l.Addr().String()
 }
+
+var ports atomic.Int32 // How many freeAddr has looked at.
 
 // The site's pages may use Stripe's script, frames and API, and the windows it
 // opens, while Stripe takes the payments, keys saved or not; under the
