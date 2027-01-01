@@ -1,0 +1,28 @@
+Subject: Autopay failed: please pay invoice INV-2026-0434
+
+Fjord Works
+
+Your autopay payment did not go through
+
+Hi Dana,
+
+We tried to charge PayPal (declined@harborpine.example) for invoice INV-2026-0434 on December 8, 2026, and PayPal declined it.
+
+$1,293.75
+
+$1,250.00, plus the 3.5% PayPal fee of $43.75.
+
+Invoice: INV-2026-0434
+Tried: Dec 8 and Dec 8 and Dec 8 and Dec 8
+Due: Jan 7, 2027
+
+That was the last try, so autopay is paused until you choose another card or bank account for it. Please pay the invoice now.
+
+Pay now: https://billing.fjordworks.example/i/4-fb6WhjjYgvr2_OV4sPT8dA
+
+Or have autopay charge a card or bank account: https://billing.example/payment-methods instead.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices. Email settings: https://billing.fjord.example/emails

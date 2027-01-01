@@ -1,0 +1,19 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$2,274.12",
+  "approving": "invoice",
+  "customer": "Kestrel Law",
+  "deposit": "",
+  "first": "Maya",
+  "link": "http://localhost:8080/q/5-s0-2xVzBf2OCjE27pOzsZA",
+  "message": "Hi.",
+  "monthly": "$150.00",
+  "number": "QUO-2026-0001",
+  "subject": "Q",
+  "title": "Second office",
+  "valid": "Jan 17, 2027",
+  "valid_long": "January 17, 2027",
+  "valid_short": "Jan 17"
+ }
+}

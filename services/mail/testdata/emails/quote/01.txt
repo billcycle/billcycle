@@ -1,0 +1,26 @@
+Subject: Q
+
+Fjord Works
+
+A quote from Fjord Works
+
+Hi.
+
+$2,274.12
+
+one-time, then $150.00 a month
+
+Review quote: http://localhost:8080/q/5-s0-2xVzBf2OCjE27pOzsZA
+
+Quote: QUO-2026-0001
+One-time: $2,274.12
+Then monthly: $150.00
+Valid until: Jan 17, 2027
+
+You can approve or decline it from the link, with no account needed. Approving sends the invoice. Questions? Reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Fjord Works sent Kestrel Law a quote. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

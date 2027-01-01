@@ -1,0 +1,15 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,250.00",
+  "bank": true,
+  "by": "Sam Ortiz",
+  "customer": "Harbor \u0026 Pine Dental",
+  "first": "Dana",
+  "method": "Visa ••4242",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "next": "",
+  "number": "INV-2026-0434",
+  "reason": ""
+ }
+}

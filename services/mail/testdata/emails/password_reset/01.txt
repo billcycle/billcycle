@@ -1,0 +1,18 @@
+Subject: Choose a new password for BillCycle
+
+Fjord Works
+
+Choose a new password
+
+Hello Lee Chen,
+
+Somebody asked on the sign-in page for this link to choose a new password for Fjord Works billing. You sign in as lchen.
+
+Choose a new password: https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4
+
+The link works once, within 15 minutes. Choosing a password with it signs you out everywhere you are signed in.
+
+Did not ask for it? Nothing needs doing: your password stays as it is.
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because a new password was asked for at billing.fjord.example.
+Powered by BillCycle: https://github.com/billcycle/billcycle

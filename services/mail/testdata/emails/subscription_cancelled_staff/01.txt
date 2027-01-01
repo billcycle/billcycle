@@ -1,0 +1,20 @@
+Subject: Wildflower Florist cancelled their subscription
+
+Fjord Works
+
+Wildflower Florist cancelled their subscription
+
+Ivy Carter cancelled Online store hosting in the portal on Friday, December 4 at 7:12 PM. It runs to December 31, 2026, then ends: no January invoice is made.
+
+Customer: Wildflower Florist
+Subscription: Online store hosting, $125.00 a month
+Their reason: “Closing the online shop after the holidays”
+Ends: Dec 31, 2026
+Still open: INV-2026-0421, $125.00, due Dec 16
+
+Open the subscription: https://billing.fjord.example/admin/subscriptions/28
+
+Nothing needs doing. Until Dec 31 the customer can keep it from the portal, or, if they ask you, Keep it going on the subscription’s page puts it back.
+
+BillCycle for Fjord Works · Sent to billing@fjord.example, the address Settings › Customer portal names for cancellations.
+Powered by BillCycle: https://github.com/billcycle/billcycle

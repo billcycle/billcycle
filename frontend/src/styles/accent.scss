@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: Apache-2.0
+// The business's accent, on the site's pages alone: the portal, the pages a document's link opens and the bare pages.
+// main.ts imports it after the shared stylesheet; admin's page never does, and keeps BillCycle's colours.
+//
+// The colour comes from three custom properties for each scheme, --bc-brand, its red, green and blue, and the colour
+// of text on it, which the server writes into the page after this stylesheet (api/ui, services/brand/style.go), and the
+// page writes again once the business's facts come (utils/brand.ts). Until either has, they are BillCycle's.
+//
+// Bootstrap writes its primary colour into each component as it is compiled, so each that the site's pages use is
+// pointed at the properties here: buttons, links, focus rings, checks and switches, progress, pills, pages of a list,
+// a list's chosen item and a menu's. The interface's own accent (--bc-accent and its tints) follows too. A selector
+// starts with :root where it must stand over the dark scheme's own (styles/_brand.scss), whose theme selector makes it
+// stronger than Bootstrap's; a shade for hovering and pressing is mixed toward black on light pages, where white is
+// written on the accent, and toward white on dark ones, where ink is, as Bootstrap's own shades are.
+@use "sass:color";
+@import "variables";
+
+@function channels($c) {
+  @return color.channel($c, "red", $space: rgb), color.channel($c, "green", $space: rgb),
+    color.channel($c, "blue", $space: rgb);
+}
+
+:root,
+[data-bs-theme="light"] {
+  --bc-brand: #{palette(light, accent)};
+  --bc-brand-rgb: #{channels(palette(light, accent))};
+  --bc-brand-on: #{palette(light, on-accent)};
+}
+[data-bs-theme="dark"] {
+  --bc-brand: #{palette(dark, accent)};
+  --bc-brand-rgb: #{channels(palette(dark, accent))};
+  --bc-brand-on: #{palette(dark, on-accent)};
+}
+
+// ---- the colours that follow the accent, as _variables.scss and _brand.scss derive BillCycle's
+:root,
+[data-bs-theme] {
+  --bs-primary: var(--bc-brand);
+  --bs-primary-rgb: var(--bc-brand-rgb);
+  --bs-primary-text-emphasis: var(--bc-brand);
+  --bs-link-color: var(--bc-brand);
+  --bs-link-color-rgb: var(--bc-brand-rgb);
+  --bc-accent: var(--bc-brand);
+  --bc-on-accent: var(--bc-brand-on);
+  --bc-accent-wash: color-mix(in srgb, var(--bc-brand) 10%, var(--bc-surface));
+}
+:root,
+[data-bs-theme="light"] {
+  --bs-focus-ring-color: rgba(var(--bc-brand-rgb), #{$focus-ring-opacity});
+  --bs-primary-bg-subtle: color-mix(in srgb, var(--bc-brand) 8%, var(--bc-surface));
+  --bs-primary-border-subtle: color-mix(in srgb, var(--bc-brand) 35%, var(--bc-surface));
+  --bc-accent-bg: color-mix(in srgb, var(--bc-brand) 8%, var(--bc-surface));
+  --bc-accent-track: color-mix(in srgb, var(--bc-brand) 22%, var(--bc-surface));
+  --bc-brand-toward: #000000;
+}
+[data-bs-theme="dark"] {
+  --bs-focus-ring-color: rgba(var(--bc-brand-rgb), 0.45);
+  --bs-primary-bg-subtle: color-mix(in srgb, var(--bc-brand) 15%, var(--bc-surface));
+  --bs-primary-border-subtle: color-mix(in srgb, var(--bc-brand) 40%, var(--bc-surface));
+  --bc-accent-bg: color-mix(in srgb, var(--bc-brand) 15%, var(--bc-surface));
+  --bc-accent-track: color-mix(in srgb, var(--bc-brand) 34%, var(--bc-surface));
+  --bc-brand-toward: #ffffff;
+}
+
+// ---- buttons
+:root .btn-primary {
+  --bs-btn-color: var(--bc-brand-on);
+  --bs-btn-bg: var(--bc-brand);
+  --bs-btn-border-color: var(--bc-brand);
+  --bs-btn-hover-color: var(--bc-brand-on);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--bc-brand) 85%, var(--bc-brand-toward));
+  --bs-btn-hover-border-color: color-mix(in srgb, var(--bc-brand) 80%, var(--bc-brand-toward));
+  --bs-btn-focus-shadow-rgb: var(--bc-brand-rgb);
+  --bs-btn-active-color: var(--bc-brand-on);
+  --bs-btn-active-bg: color-mix(in srgb, var(--bc-brand) 80%, var(--bc-brand-toward));
+  --bs-btn-active-border-color: color-mix(in srgb, var(--bc-brand) 75%, var(--bc-brand-toward));
+  --bs-btn-disabled-color: var(--bc-brand-on);
+  --bs-btn-disabled-bg: var(--bc-brand);
+  --bs-btn-disabled-border-color: var(--bc-brand);
+}
+:root .btn-outline-primary {
+  --bs-btn-color: var(--bc-brand);
+  --bs-btn-border-color: var(--bc-brand);
+  --bs-btn-hover-color: var(--bc-brand-on);
+  --bs-btn-hover-bg: var(--bc-brand);
+  --bs-btn-hover-border-color: var(--bc-brand);
+  --bs-btn-focus-shadow-rgb: var(--bc-brand-rgb);
+  --bs-btn-active-color: var(--bc-brand-on);
+  --bs-btn-active-bg: var(--bc-brand);
+  --bs-btn-active-border-color: var(--bc-brand);
+  --bs-btn-disabled-color: var(--bc-brand);
+  --bs-btn-disabled-border-color: var(--bc-brand);
+}
+:root .btn-link {
+  --bs-btn-focus-shadow-rgb: var(--bc-brand-rgb);
+}
+
+// ---- fields: the ring round the one being typed in, and a box or switch that is on. A field refused keeps its own.
+:root .form-control:not(.is-invalid):focus,
+:root .form-select:not(.is-invalid):focus,
+:root .form-check-input:not(.is-invalid):focus {
+  border-color: var(--bc-brand);
+  box-shadow: 0 0 0 $focus-ring-width rgba(var(--bc-brand-rgb), $focus-ring-opacity);
+}
+:root .form-check-input:not(.is-invalid):checked,
+:root .form-check-input[type="checkbox"]:not(.is-invalid):indeterminate {
+  background-color: var(--bc-brand);
+  border-color: var(--bc-brand);
+}
+
+// ---- the components that mark what is chosen in the accent
+:root .progress,
+:root .progress-stacked {
+  --bs-progress-bar-bg: var(--bc-brand);
+}
+:root .nav-pills {
+  --bs-nav-pills-link-active-color: var(--bc-brand-on);
+  --bs-nav-pills-link-active-bg: var(--bc-brand);
+}
+:root .pagination {
+  --bs-pagination-active-color: var(--bc-brand-on);
+  --bs-pagination-active-bg: var(--bc-brand);
+  --bs-pagination-active-border-color: var(--bc-brand);
+  --bs-pagination-focus-box-shadow: 0 0 0 #{$focus-ring-width} rgba(var(--bc-brand-rgb), #{$focus-ring-opacity});
+}
+:root .list-group {
+  --bs-list-group-active-color: var(--bc-brand-on);
+  --bs-list-group-active-bg: var(--bc-brand);
+  --bs-list-group-active-border-color: var(--bc-brand);
+}
+:root .dropdown-menu {
+  --bs-dropdown-link-active-color: var(--bc-brand-on);
+  --bs-dropdown-link-active-bg: var(--bc-brand);
+}

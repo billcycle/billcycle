@@ -1,0 +1,223 @@
+---
+# Releases the version whose tag it runs on: builds the archives and the image
+# from the tag, and publishes both. tag.yml makes the tag when develop is merged
+# into master, and starts this on it, so GitHub shows each release on its tag.
+#
+# When one breaks off, "Re-run failed jobs" goes on with it, and so does another
+# run on the same tag. What it takes a change to mend takes a new version.
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: billcycle/billcycle
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  # Publishing is hard to undo: an image on Docker Hub and a release on GitHub
+  # are seen the moment they exist. So this looks first whether it runs on the
+  # tag of a version that is not out yet, and every other job waits for it.
+  # Whoever starts a run by hand can choose a branch too, and no job runs on one.
+  version:
+    name: Look at the version
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.look.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="v$(tr -d '[:space:]' < VERSION)"
+          if [ "$GITHUB_REF" != "refs/tags/$tag" ]; then
+            echo "::error::This is $tag, and it runs on $GITHUB_REF."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::$tag is not on master, where every version comes from."
+            exit 1
+          fi
+          scripts/new-version.sh >> "$GITHUB_OUTPUT"
+
+  # Nothing is published here. What people download goes out last, once the
+  # image is there too, so that a release has both or there is none.
+  binaries:
+    name: Binaries
+    needs: version
+    if: needs.version.outputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # The Node line comes from frontend/.nvmrc, which package.json's engines
+      # and the Dockerfile's base image follow too.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # As anybody builds them who wants to try a release beforehand.
+      - name: Build the archives
+        run: make dist
+
+      # Before anybody downloads one: that the guide's commands make a service
+      # of it, and that it has the interface in it.
+      - name: Follow the guide with one
+        run: |
+          name="billcycle-${TAG}-linux-amd64"
+          tar -xzf "dist/${name}.tar.gz"
+          scripts/try-guide.sh "${name}"
+
+      # The part of the notes that is written by hand comes from CHANGELOG.md.
+      # GitHub adds the list of merged pull requests below it, grouped as
+      # .github/release.yml says.
+      - name: Write the release notes
+        run: |
+          VERSION="${TAG#v}"
+          NOTES="$(awk -v ver="$VERSION" '
+            /^## /{ current = ($2 == ver) ? 1 : 0; next }
+            current { print }
+          ' CHANGELOG.md | awk 'NF{p=1} p')"
+          if [ -z "$NOTES" ]; then
+            echo "::error::CHANGELOG.md has no entry under '## ${VERSION} / <date>'"
+            exit 1
+          fi
+          {
+            printf "## What's New\n\n%s\n\n" "$NOTES"
+            printf "## Install\n\n"
+            printf "Docker: \`docker pull %s:%s\`\n\n" "$IMAGE" "$VERSION"
+            printf "Binaries for Linux, macOS, FreeBSD and Windows are attached below; verify them with \`sha256sum -c sha256sums.txt --ignore-missing\`. \`gh attestation verify <file> --repo %s\` shows that one was built from this repository.\n" "$GITHUB_REPOSITORY"
+          } > release-notes.md
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist
+            release-notes.md
+          if-no-files-found: error
+
+  image:
+    name: Container image
+    needs: binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The Docker Hub credentials are kept in this environment rather than with
+    # the repository, and it hands them only to a run on a tag v*. Every
+    # workflow on every branch can read a repository's.
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          # The version and `latest`, and no 1.1 or 1 between them. `latest`
+          # comes by itself, but for a version with a suffix, such as
+          # 1.1.0-rc.1.
+          tags: type=semver,pattern={{version}},value=${{ env.TAG }}
+
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ env.TAG }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The image's page on Docker Hub says what the README of the release does.
+  description:
+    name: Container description
+    needs: image
+    permissions:
+      contents: read
+    uses: ./.github/workflows/container-description.yml
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  # If only this fails, "Re-run failed jobs" is enough: it has the same files.
+  release:
+    name: GitHub release
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # Both are for signing the archives.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      # GitHub signs which commit and which workflow the archives were made
+      # from, and the signature is attached beside them for
+      # `gh attestation verify` to look at.
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Attach the signature
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" "dist/billcycle-$TAG.intoto.jsonl"
+
+      # gh attaches the files before it puts the release out, since nothing can
+      # be added to one afterwards.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG")
+          options+=(--notes-file release-notes.md --generate-notes)
+          # A version with a hyphen in it is a pre-release by semver convention.
+          case "$TAG" in *-*) options+=(--prerelease) ;; esac
+          gh release create "$TAG" dist/* "${options[@]}"

@@ -1,0 +1,3 @@
+{"id": "tax-vt", "name": "Vermont sales tax", "rate": "6"}
+{"id": "tax-me", "name": "Maine sales tax", "rate": "5.5"}
+{"id": "tax-vt-local", "name": "Local option tax", "rate": "1"}

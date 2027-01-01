@@ -1,0 +1,16 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$2,274.12",
+  "bank": false,
+  "by": "Sam Ortiz",
+  "customer": "Kestrel Law",
+  "first": "Maya",
+  "method": "Visa ••9995",
+  "methods": "http://localhost:8080/payment-methods",
+  "next": "Friday, December 25",
+  "number": "INV-2026-0001",
+  "paypal": false,
+  "reason": "Your card has insufficient funds."
+ }
+}

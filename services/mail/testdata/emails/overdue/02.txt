@@ -1,0 +1,24 @@
+Subject: Overdue: invoice was due Nov 24
+
+Fjord Works
+
+Your invoice is overdue
+
+Hi Dana,
+
+Invoice INV-2026-0042 was due yesterday, November 24, 2026.
+
+$1,038.69
+
+View invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g
+
+Invoice: INV-2026-0042
+Was due: Nov 24, 2026
+Balance: $1,038.69
+
+If something on the invoice is wrong, reply to this email and we will put it right.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental. Email settings: https://billing.fjord.example/emails

@@ -1,0 +1,23 @@
+Subject: Website care changes to $85.00 a month
+
+Fjord Works
+
+Your subscription is changing.
+
+Hi Dana,
+
+From its invoice on Jan 1, 2027, Website care is $85.00 a month, where it was $79.00 a month. Invoices already sent stay as they are.
+
+$85.00 a month
+
+Subscription: Website care
+From: Jan 1, 2027
+Until now: $79.00 a month
+
+Each amount is before any tax. If you have a question for us, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental, which has a subscription with Fjord Works, at billing.fjord.example. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: Apache-2.0
+// Bootstrap's Sass variables, set before Bootstrap is imported: the colour, shape and type of the whole interface, as the
+// mockup drew them (it was written to become this file). The palette is the BillCycle brand kit's
+// (palettes/palettes.css), written here once by role, and Bootstrap's variables are set from it, so every part of
+// Bootstrap that is drawn follows the brand. _brand.scss publishes the same palette to the page as --bc-<role> custom
+// properties, the names the kit's themed logos and badges.css read.
+//
+// This file and _brand.scss are the only two that write a colour.
+//
+// The kit's rules, which these styles keep: the pulse is always signal blue; signal is the accent on light grounds and
+// beam on dark ones, where signal is too dark to read; what is written on an accent fill is onAccent; and colour never
+// says anything alone (a status is always a word as well).
+
+$enable-dark-mode: true;
+$color-mode-type: data;
+$enable-shadows: false;
+$enable-negative-margins: true;
+// Type is fixed in size, as the pages were drawn: Bootstrap's responsive type would make the headings of the same page a
+// different size on every window, and the phone and desktop drawings already say what each one is.
+$enable-rfs: false;
+
+// ---- the palette
+// Every colour of the brand, in the light scheme and in the dark one, by the role it has. bg is the page and surface what
+// is raised on it; border is a hairline; fg the text and muted the secondary text; accent a link, a button and a
+// highlight, with on-accent written on it; ok, warn and danger the statuses; tile, wave and pulse the mark's.
+$palettes: (
+  light: (
+    bg: #f3f4f7,
+    surface: #ffffff,
+    border: #e0e2e9,
+    fg: #0e1017,
+    muted: #596074,
+    accent: #2f5bff,
+    on-accent: #ffffff,
+    ok: #18794e,
+    warn: #8f5a00,
+    danger: #c4262e,
+    tile: #0e1017,
+    wave: #ffffff,
+    pulse: #2f5bff,
+  ),
+  dark: (
+    bg: #0e1017,
+    surface: #161924,
+    border: #272c3b,
+    fg: #ffffff,
+    muted: #a1a7b8,
+    accent: #6e8bff,
+    on-accent: #0e1017,
+    ok: #4cc38a,
+    warn: #f0b44c,
+    danger: #ff6b6b,
+    tile: #1d2130,
+    wave: #ffffff,
+    pulse: #2f5bff,
+  ),
+);
+
+@function palette($scheme, $role) {
+  @return map-get(map-get($palettes, $scheme), $role);
+}
+
+// A colour of a scheme laid over that scheme's surface: the quiet ground of a pill, a note or a chosen row.
+@function over-surface($scheme, $role, $amount) {
+  @return mix(palette($scheme, $role), palette($scheme, surface), $amount);
+}
+
+// ---- the quiet grounds
+// Not the kit's. subtle is the ground of what is chosen or set apart (the place one is on, a hovered row); the -bg tints
+// are the pale ground of a status in that tone, with the tone's own colour as its words. In the dark scheme subtle is the
+// kit's carbon, the colour the tile takes on an ink page.
+$tints: (
+  light: (
+    subtle: #eceef3,
+    hover: #f6f7f9,
+    ok-bg: over-surface(light, ok, 9%),
+    warn-bg: over-surface(light, warn, 10%),
+    danger-bg: over-surface(light, danger, 8%),
+    accent-bg: over-surface(light, accent, 8%),
+  ),
+  dark: (
+    subtle: #1d2130,
+    hover: #1a1d29,
+    ok-bg: over-surface(dark, ok, 14%),
+    warn-bg: over-surface(dark, warn, 14%),
+    danger-bg: over-surface(dark, danger, 14%),
+    accent-bg: over-surface(dark, accent, 15%),
+  ),
+);
+
+// ---- colour, in the light scheme
+$primary: palette(light, accent);
+$secondary: palette(light, muted);
+$success: palette(light, ok);
+$warning: palette(light, warn);
+$danger: palette(light, danger);
+$info: palette(light, accent);
+$light: palette(light, bg);
+$dark: palette(light, fg);
+
+$color-contrast-light: palette(light, on-accent);
+$color-contrast-dark: palette(light, fg);
+$min-contrast-ratio: 4.5;
+$component-active-color: palette(light, on-accent);
+$component-active-bg: palette(light, accent);
+
+$body-bg: palette(light, bg);
+$body-color: palette(light, fg);
+$body-emphasis-color: palette(light, fg);
+$body-secondary-color: palette(light, muted);
+$body-secondary-bg: palette(light, border);
+$body-tertiary-color: palette(light, muted);
+$body-tertiary-bg: palette(light, bg);
+$border-color: palette(light, border);
+$link-color: palette(light, accent);
+$link-hover-color: palette(light, fg);
+$link-decoration: none;
+$link-hover-decoration: underline;
+$link-underline-offset: 0.2em;
+$headings-color: inherit;
+$code-color: palette(light, fg);
+$form-select-indicator-color: palette(light, fg);
+
+// What is raised on the page is the palette's surface in either mode (_brand.scss gives the property its value).
+$card-bg: var(--bc-surface);
+$card-border-color: var(--bs-border-color);
+$card-cap-bg: transparent;
+$card-border-radius: 0.875rem;
+$card-inner-border-radius: calc(0.875rem - 1px);
+$card-spacer-y: 1.125rem;
+$card-spacer-x: 1.25rem;
+$card-cap-padding-y: 0.875rem;
+$card-cap-padding-x: 1.25rem;
+$modal-content-bg: var(--bc-surface);
+$modal-content-border-color: var(--bs-border-color);
+$modal-backdrop-bg: palette(light, fg);
+$modal-backdrop-opacity: 0.5;
+$modal-header-border-width: 0;
+$modal-footer-border-width: 0;
+$modal-inner-padding: 1.25rem;
+$modal-header-padding: 1.25rem 1.25rem 0.25rem;
+$modal-content-border-radius: 1rem;
+$toast-background-color: var(--bc-surface);
+$toast-header-background-color: var(--bc-surface);
+$toast-border-color: var(--bs-border-color);
+$toast-max-width: 380px;
+$dropdown-bg: var(--bc-surface);
+$dropdown-border-color: var(--bs-border-color);
+$dropdown-border-radius: 0.75rem;
+$dropdown-link-hover-bg: var(--bc-subtle);
+$dropdown-link-active-bg: var(--bc-subtle);
+$dropdown-link-active-color: var(--bc-fg);
+$dropdown-padding-y: 0.375rem;
+$dropdown-item-padding-y: 0.45rem;
+$dropdown-font-size: 0.875rem;
+$input-bg: var(--bc-surface);
+$input-disabled-bg: var(--bc-subtle);
+$form-select-bg: var(--bc-surface);
+$list-group-bg: var(--bc-surface);
+$pagination-bg: var(--bc-surface);
+$pagination-disabled-bg: var(--bc-surface);
+$progress-bg: var(--bc-subtle);
+$progress-height: 0.5rem;
+
+// A table has no ground of its own, so that the card it is on shows.
+$table-bg: transparent;
+$table-th-font-weight: 600;
+$table-cell-padding-y: 0.7rem;
+$table-cell-padding-x: 0.75rem;
+$table-cell-padding-y-sm: 0.45rem;
+$table-cell-padding-x-sm: 0.5rem;
+$table-hover-bg-factor: 0.035;
+$table-striped-bg-factor: 0.025;
+
+// The ring round what has the keyboard is the accent, so it is the brand's and is seen on either ground.
+$focus-ring-width: 0.2rem;
+$focus-ring-opacity: 0.35;
+$focus-ring-color: rgba(palette(light, accent), 0.35);
+$input-btn-focus-color-opacity: 0.35;
+$input-focus-border-color: palette(light, accent);
+
+// ---- colour, in the dark scheme
+$body-bg-dark: palette(dark, bg);
+$body-color-dark: palette(dark, fg);
+$body-emphasis-color-dark: palette(dark, fg);
+$body-secondary-color-dark: palette(dark, muted);
+$body-secondary-bg-dark: palette(dark, border);
+$body-tertiary-color-dark: palette(dark, muted);
+$body-tertiary-bg-dark: palette(dark, bg);
+$border-color-dark: palette(dark, border);
+$link-color-dark: palette(dark, accent);
+$link-hover-color-dark: palette(dark, fg);
+$code-color-dark: palette(dark, fg);
+$form-select-indicator-color-dark: palette(dark, fg);
+
+$primary-text-emphasis: palette(light, accent);
+$secondary-text-emphasis: palette(light, muted);
+$success-text-emphasis: palette(light, ok);
+$info-text-emphasis: palette(light, accent);
+$warning-text-emphasis: palette(light, warn);
+$danger-text-emphasis: palette(light, danger);
+$primary-bg-subtle: over-surface(light, accent, 8%);
+$secondary-bg-subtle: over-surface(light, muted, 8%);
+$success-bg-subtle: over-surface(light, ok, 9%);
+$info-bg-subtle: over-surface(light, accent, 8%);
+$warning-bg-subtle: over-surface(light, warn, 10%);
+$danger-bg-subtle: over-surface(light, danger, 8%);
+$primary-border-subtle: over-surface(light, accent, 35%);
+$secondary-border-subtle: over-surface(light, muted, 30%);
+$success-border-subtle: over-surface(light, ok, 35%);
+$info-border-subtle: over-surface(light, accent, 35%);
+$warning-border-subtle: over-surface(light, warn, 35%);
+$danger-border-subtle: over-surface(light, danger, 35%);
+
+$primary-text-emphasis-dark: palette(dark, accent);
+$secondary-text-emphasis-dark: palette(dark, muted);
+$success-text-emphasis-dark: palette(dark, ok);
+$info-text-emphasis-dark: palette(dark, accent);
+$warning-text-emphasis-dark: palette(dark, warn);
+$danger-text-emphasis-dark: palette(dark, danger);
+$primary-bg-subtle-dark: over-surface(dark, accent, 15%);
+$secondary-bg-subtle-dark: over-surface(dark, muted, 14%);
+$success-bg-subtle-dark: over-surface(dark, ok, 14%);
+$info-bg-subtle-dark: over-surface(dark, accent, 15%);
+$warning-bg-subtle-dark: over-surface(dark, warn, 14%);
+$danger-bg-subtle-dark: over-surface(dark, danger, 14%);
+$primary-border-subtle-dark: over-surface(dark, accent, 40%);
+$secondary-border-subtle-dark: over-surface(dark, muted, 35%);
+$success-border-subtle-dark: over-surface(dark, ok, 40%);
+$info-border-subtle-dark: over-surface(dark, accent, 40%);
+$warning-border-subtle-dark: over-surface(dark, warn, 40%);
+$danger-border-subtle-dark: over-surface(dark, danger, 40%);
+$form-valid-color-dark: palette(dark, ok);
+$form-valid-border-color-dark: palette(dark, ok);
+$form-invalid-color-dark: palette(dark, danger);
+$form-invalid-border-color-dark: palette(dark, danger);
+
+// ---- type
+// Inter for the interface, as the kit says. Unbounded is the wordmark's, and the interface uses it for at most one
+// large figure on a page (.bc-figure); Big Shoulders Display is the stamps' and badges', and nothing else's.
+$font-family-sans-serif:
+  "Inter",
+  system-ui,
+  -apple-system,
+  "Segoe UI",
+  Roboto,
+  "Helvetica Neue",
+  Arial,
+  sans-serif;
+$font-size-base: 0.9375rem;
+$font-size-sm: 0.8125rem;
+$font-size-lg: 1.0625rem;
+$small-font-size: 0.8125rem;
+$headings-font-weight: 700;
+$headings-margin-bottom: 0.5rem;
+$h1-font-size: 1.75rem;
+$h2-font-size: 1.25rem;
+$h3-font-size: 1.0625rem;
+$h4-font-size: 0.9375rem;
+$h5-font-size: 0.875rem;
+$h6-font-size: 0.8125rem;
+$lead-font-size: 1.0625rem;
+$btn-font-weight: 600;
+$nav-link-font-weight: 600;
+$badge-font-weight: 600;
+$badge-border-radius: 999px;
+$form-label-font-weight: 600;
+$form-label-font-size: 0.875rem;
+$form-text-font-size: 0.8125rem;
+
+// ---- shape
+// Rounded as the icon's tile is (14 of 64), and no rounder: cards at 14px, controls at 8px.
+$border-radius: 0.5rem;
+$border-radius-sm: 0.375rem;
+$border-radius-lg: 0.75rem;
+$border-radius-xl: 1rem;
+$btn-padding-y: 0.5rem;
+$btn-padding-x: 0.95rem;
+$btn-padding-y-sm: 0.3rem;
+$btn-padding-x-sm: 0.65rem;
+$btn-font-size-sm: 0.8125rem;
+$input-padding-y: 0.5rem;
+$input-padding-x: 0.75rem;
+$nav-link-padding-y: 0.5rem;
+$nav-link-padding-x: 0.85rem;
+$nav-tabs-link-active-bg: transparent;
+$nav-tabs-link-active-border-color: transparent transparent palette(light, accent);

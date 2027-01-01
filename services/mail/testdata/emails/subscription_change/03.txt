@@ -1,0 +1,19 @@
+Subject: Harbor & Pine Dental asked for a change to Managed IT & website care
+
+Fjord Works
+
+Harbor & Pine Dental asked for a change to Managed IT & website care
+
+Dana Whitlock asked for a change in the portal. Nothing changes until you agree it with them and change the subscription; reply to them at harbor-and-pine-dental@example.com.
+
+Customer: Harbor & Pine Dental
+Subscription: Managed IT & website care, $950.00 a month
+They would like: Remove seats or services
+
+In their words
+
+One seat fewer.
+
+Open the subscription: https://billing.fjordworks.example/admin/subscriptions/1
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are an Admin or Billing member of Fjord Works, at billing.fjord.example, and staff are told when a customer asks for a change to a subscription.

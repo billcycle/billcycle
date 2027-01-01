@@ -1,0 +1,167 @@
+# Three things live in this file, separated by profiles.
+#
+#   (no profile)       BillCycle, as you would actually run it.
+#   --profile dev      The three server engines the test suite runs against,
+#                      each at its newest version. `make test-on` runs it on
+#                      another, as test.yml does on all that are supported.
+#   --profile galera   A MariaDB Galera node, for `make test-galera`.
+#
+# `docker compose up`, with SECRET_KEY set, gives you a working server.
+# `make up` starts only the development databases, by name, because a profile
+# adds its services to the ones with none rather than replacing them. They are
+# what `make test-all` needs and are not something a deployment should ever be
+# running. `make up-galera` starts the Galera node the same way.
+
+name: billcycle
+
+services:
+  app:
+    image: billcycle/billcycle:latest
+    build:
+      context: .
+      args:
+        VERSION: dev
+    restart: unless-stopped
+    ports:
+      # For the proxy on this machine alone, which is what the outside
+      # reaches: the address it passes on for each visitor is believed
+      # (TRUSTED_PROXIES, below).
+      - "127.0.0.1:8080:8080"
+    environment:
+      ADDR: 0.0.0.0:8080
+      # The https address people reach BillCycle at, which production requires.
+      PUBLIC_URL: https://billing.example.com
+      # Seals the secrets saved in the database, which production also
+      # requires. Set it in the shell, or in a .env beside this file, to what
+      # `openssl rand -base64 32` printed once, and back it up with app-data.
+      # It is not written here, where anyone with the repository could read it.
+      SECRET_KEY: ${SECRET_KEY:-}
+      LOG_FORMAT: json
+      DB_DRIVER: sqlite
+      DB_NAME: /data/billcycle.db
+      # Behind Docker's userland proxy every client IP is the gateway without this.
+      TRUSTED_PROXIES: 172.16.0.0/12
+    volumes:
+      - app-data:/data
+
+  # ---- development databases -----------------------------------------------
+  #
+  # Ports are offset from the defaults into a range of this project's own
+  # (57xxx), so they cannot collide with an engine already running on the
+  # machine or with another project's test databases. They are bound to
+  # loopback, because the passwords are in this file. The data directories are
+  # tmpfs: these exist to be thrown away between runs, so none of them waits
+  # for what it writes to be safe from a power cut either. They allow more
+  # connections than they do by default, because the packages of the suite are
+  # run side by side, each test with a pool as large as the server's.
+
+  dev-postgres:
+    profiles: [dev]
+    # Alpine's image sorts text byte by byte. The other versions that CI tests
+    # are Debian's, which sort it as English does.
+    image: postgres:19-alpine
+    command: ["-c", "max_connections=500", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]
+    environment:
+      POSTGRES_DB: billcycle
+      POSTGRES_USER: billcycle
+      POSTGRES_PASSWORD: billcycle
+      # Where it keeps its data by itself is not the same in every version.
+      PGDATA: /data/db
+    ports:
+      - "127.0.0.1:57432:5432"
+    tmpfs:
+      - /data
+    # Asked at an address: while its database is being made, it answers at its
+    # socket alone, and then starts again.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "billcycle", "-d", "billcycle"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  dev-mysql:
+    profiles: [dev]
+    image: mysql:26.10
+    # MySQL keeps a binary log by default, for replication and for recovery
+    # to a point in time, which a database thrown away between runs never
+    # needs. On the tmpfs it grew with every run of the suite until the
+    # disk was full and the tests failed.
+    command: ["--disable-log-bin", "--max-connections=500", "--innodb-flush-log-at-trx-commit=0"]
+    environment:
+      MYSQL_DATABASE: billcycle
+      MYSQL_USER: billcycle
+      MYSQL_PASSWORD: billcycle
+      MYSQL_ROOT_PASSWORD: billcycle
+    ports:
+      - "127.0.0.1:57306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ubillcycle", "-pbillcycle"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  dev-mariadb:
+    profiles: [dev]
+    image: mariadb:13.1
+    command: ["--max-connections=500", "--innodb-flush-log-at-trx-commit=0"]
+    environment:
+      MARIADB_DATABASE: billcycle
+      MARIADB_USER: billcycle
+      MARIADB_PASSWORD: billcycle
+      MARIADB_ROOT_PASSWORD: billcycle
+    ports:
+      - "127.0.0.1:57307:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # A node of a MariaDB Galera cluster, alone. A node of a cluster steps
+  # the IDs it gives by the number of nodes, from its own place among them,
+  # so that no two nodes give the same one; this one steps them by three
+  # from 2, as the second node of three does, which no code or test may
+  # take for consecutive or for starting at 1. Its MariaDB is one that is
+  # looked after for years, as a cluster is given, and GALERA_VERSION=12.3
+  # starts another. Dependabot passes over a version that has a name, and it
+  # has to here: it fails on a file that has one image at two versions.
+  dev-galera:
+    profiles: [galera]
+    image: mariadb:${GALERA_VERSION:-11.8}
+    command:
+      - --wsrep_on=ON
+      - --wsrep_provider=/usr/lib/galera/libgalera_smm.so
+      - --wsrep_cluster_address=gcomm://
+      - --wsrep_cluster_name=billcycle-test
+      - --wsrep_node_address=127.0.0.1
+      # Refuses a table that the other nodes of a cluster would not get, or not
+      # get alike: one that is not InnoDB's, or has no primary key.
+      - --wsrep_mode=REQUIRED_PRIMARY_KEY,STRICT_REPLICATION
+      - --binlog_format=ROW
+      - --innodb_autoinc_lock_mode=2
+      - --wsrep_auto_increment_control=OFF
+      - --auto_increment_increment=3
+      - --auto_increment_offset=2
+      - --max-connections=500
+      - --innodb-flush-log-at-trx-commit=0
+    environment:
+      MARIADB_DATABASE: billcycle
+      MARIADB_USER: billcycle
+      MARIADB_PASSWORD: billcycle
+      MARIADB_ROOT_PASSWORD: billcycle
+    ports:
+      - "127.0.0.1:57308:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--galera_online"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  app-data:

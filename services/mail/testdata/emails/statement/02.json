@@ -1,0 +1,17 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$75.00",
+  "credit": true,
+  "customer": "Willow Creek Vineyard",
+  "first": "Gerald",
+  "from": "Oct 1, 2026",
+  "link": "",
+  "message": "Hi Gerald,\n\nHere is your statement of account.",
+  "open": 0,
+  "overdue": "",
+  "subject": "Your statement, December 8, 2026",
+  "until": "Dec 8, 2026",
+  "until_long": "December 8, 2026"
+ }
+}

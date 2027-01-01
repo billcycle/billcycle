@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+// The brand's three typefaces as woff2 (every browser that can run the interface reads it), from the @fontsource
+// packages under the SIL Open Font License. Each face is its own file under assets/fonts, so a browser keeps it for
+// good once it has it.
+//
+// Inter is the interface's. Unbounded is the wordmark's, used for at most one large figure on a page (.bc-figure). Big
+// Shoulders Display is the stamps' and badges', and nothing else's: its makers go on with a typeface of another name
+// that draws small letters differently, so it gets no more releases, and needs none. Only the weights the pages use
+// are here.
+//
+// A face comes in a file for each set of letters, as its package cuts it, and the package's own rules say which
+// characters the file has (unicode-range), so that a browser fetches one only once a page has a letter of it. English,
+// and German, Spanish, French, Italian, Dutch and Portuguese, need the latin one alone; Polish needs latin-ext too.
+// Inter's other letters are for names, which are written in whatever letters their owners have. Japanese, Chinese and
+// Korean are in the reader's own fonts (_languages.scss), and so are the arrows and the keys' signs, which Inter has in
+// a set of their own (extra).
+//
+// Every set has the space, and a browser takes a character that several have from the last of them: latin comes last,
+// so that a page in English fetches no other for its spaces.
+//
+// The packages' rules say font-display: swap, which draws the words at once in the system face and swaps the brand's
+// in when it arrives, rather than showing a page with no words for as long as a font takes.
+@use "sass:meta";
+
+@mixin face($file, $weight, $sets) {
+  @each $set in $sets {
+    @include meta.load-css("@fontsource/#{$file}/#{$set}-#{$weight}.css");
+  }
+}
+
+@each $weight in (400, 500, 600, 700) {
+  @include face("inter", $weight, ("cyrillic", "greek", "vietnamese", "latin-ext", "latin"));
+}
+@include face("unbounded", 600, ("latin-ext", "latin"));
+@include face("big-shoulders-display", 900, ("latin-ext", "latin"));

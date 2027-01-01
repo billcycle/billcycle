@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{email.subject}}</title>
+<style>
+@media (max-width:767.98px){.bc-mail-body{padding:16px 8px 20px 8px!important}.bc-mail-card{padding:22px 18px!important}}
+</style>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f7;color:#0e1017;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f7;">
+<tr><td class="bc-mail-body" align="center" style="padding:32px 16px 36px 16px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+<tr><td class="bc-mail-card" style="background:#ffffff;border:1px solid #e0e2e9;border-radius:12px;padding:32px 36px;">
+<img src="{{business.logo_url}}" width="{{business.logo_width}}" height="{{business.logo_height}}" alt="{{business.name}}" style="display:block;width:{{business.logo_width}}px;max-width:100%;height:auto;border:0;color:#0e1017;font-size:17px;font-weight:700;letter-spacing:-0.01em;">
+
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">카드가 곧 만료됩니다</h1>
+<p style="margin:0 0 16px 0;">{{#contact.first_name}}{{contact.first_name}}님, 안녕하세요.{{/contact.first_name}}{{^contact.first_name}}안녕하세요.{{/contact.first_name}}</p>
+<p style="margin:0 0 16px 0;">{{business.name}} 청구 계정에 저장된 {{card.method}} 카드는 {{card.ends}} 말에 만료됩니다. {{#card.autopay}}{{#card.pays}}{{card.pays}} 요금이 {{/card.pays}}이 카드로 자동 결제되고 있으니 그 전에 새 카드로 교체해 주세요. 교체하면 새 카드로 자동 결제됩니다.{{/card.autopay}}{{^card.autopay}}새 카드가 있으면 청구 계정에서 교체해 두세요. 다음에 결제할 때 바로 사용할 수 있습니다.{{/card.autopay}}</p>
+{{#customer.methods_url}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 8px 0;"><tr><td style="background:{{brand.accent}};border-radius:8px;"><a href="{{customer.methods_url}}" style="display:inline-block;padding:12px 22px;color:{{brand.on_accent}};font-weight:600;text-decoration:none;">카드 교체</a></td></tr></table>{{/customer.methods_url}}
+<p style="margin:16px 0 16px 0;">카드 정보는 결제 대행사로 바로 전송되며, {{business.name}}에서는 전체 카드 번호를 절대 볼 수 없습니다. 더 이상 사용하지 않는 카드는 같은 페이지에서 삭제할 수 있습니다.</p>
+<p style="margin:0;">감사합니다.<br>{{business.name}} 드림</p>
+
+</td></tr>
+<tr><td align="center" style="padding:18px 8px 0 8px;color:#596074;font-size:12px;line-height:1.5;">
+{{business.name}} · {{#business.address}}{{business.address}} · {{/business.address}}{{email.why}} <a href="{{email.settings_url}}" style="color:#596074;text-decoration:underline;">이메일 설정</a>
+</td></tr>
+{{#brand.powered_by}}<tr><td align="center" style="padding:14px 8px 0 8px;">{{brand.powered_by}}</td></tr>
+{{/brand.powered_by}}</table>
+</td></tr>
+</table>
+</body>
+</html>

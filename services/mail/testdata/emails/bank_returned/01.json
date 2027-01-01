@@ -1,0 +1,19 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$1,250.00",
+  "customer": "Bluebird Bakery",
+  "first": "Rosa",
+  "invoice": "INV-2026-0441 · Bread and pastry, December",
+  "link": "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+  "method": "Ledyard Bank ••3307",
+  "numbers": [
+   "INV-2026-0441"
+  ],
+  "paying": true,
+  "payment": "PAY-2026-0416",
+  "reason": "The account had too little money in it to cover the payment.",
+  "several": false,
+  "started": "Dec 4, 2026"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$2,196.00 a month",
+  "by": "Maya Brooks",
+  "cancelled": "Dec 18, 2026",
+  "customer": "Kestrel Law",
+  "ends": "Dec 31, 2026",
+  "ends_full": "December 31, 2026",
+  "ends_long": "Thursday, December 31",
+  "ends_short": "Dec 31",
+  "first": "Maya",
+  "last_month": "December",
+  "link": "/subscriptions/1",
+  "name": "Managed IT",
+  "next_month": "January",
+  "owed": true,
+  "owed_amount": "$2,274.12",
+  "owed_due": "Jan 2",
+  "owed_due_long": "Saturday, January 2",
+  "owed_number": "INV-2026-0001",
+  "reason": ""
+ }
+}

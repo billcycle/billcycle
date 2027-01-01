@@ -1,0 +1,18 @@
+Subject: Your Visa ••4242 expires soon
+
+Fjord Works
+
+Your card expires soon
+
+Hello,
+
+The Visa ••4242 saved in your Fjord Works billing account expires at the end of December 2026. Autopay charges it for Website care, Hosting and Backups, so replace it with your new card before then, and autopay charges the new one instead.
+
+Replace card: https://billing.example/payment-methods
+
+Card details go straight to the payment provider: Fjord Works never sees a full card number. A card you no longer use can be removed on the same page.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor Pine Dental with Fjord Works, at billing.fjord.example, and the card is saved in your billing account. Email settings: https://billing.fjord.example/emails

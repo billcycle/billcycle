@@ -1,0 +1,18 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,250.00",
+  "approve": true,
+  "bank": false,
+  "by": "Sam Ortiz",
+  "customer": "Harbor \u0026 Pine Dental",
+  "first": "Dana",
+  "link": "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+  "method": "Visa ••3184",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "next": "",
+  "number": "INV-2026-0434",
+  "paypal": false,
+  "reason": "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment."
+ }
+}

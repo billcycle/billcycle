@@ -1,0 +1,29 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$2,274.12",
+  "bank": false,
+  "customer": "Kestrel Law",
+  "due": "Jan 2, 2027",
+  "fee": "",
+  "fee_terms": "",
+  "first": "Maya",
+  "invoice_amount": "$2,274.12",
+  "last": false,
+  "last_of": false,
+  "last_on": "Friday, January 1",
+  "link": "http://localhost:8080/i/3-OxH6f5L-kR6O86nu2Ejrww",
+  "method": "Visa ••9995",
+  "methods": "http://localhost:8080/payment-methods",
+  "next": "Monday, December 21",
+  "next_short": "Dec 21",
+  "number": "INV-2026-0001",
+  "of": 4,
+  "paypal": false,
+  "reason": "Your card has insufficient funds.",
+  "tried": [
+   "Dec 18"
+  ],
+  "tried_on": "December 18, 2026"
+ }
+}

@@ -1,0 +1,61 @@
+dn: dc=example,dc=net
+objectClass: dcObject
+objectClass: organization
+o: Example
+dc: example
+
+dn: ou=service,dc=example,dc=net
+objectClass: organizationalUnit
+
+dn: cn=billcycle,ou=service,dc=example,dc=net
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+userPassword: PASSWORD
+
+dn: ou=people,dc=example,dc=net
+objectClass: organizationalUnit
+
+dn: uid=farah,ou=people,dc=example,dc=net
+objectClass: inetOrgPerson
+cn: Farah Nasser
+sn: Nasser
+mail: farah@example.net
+userPassword: PASSWORD
+
+dn: uid=kwame,ou=people,dc=example,dc=net
+objectClass: inetOrgPerson
+cn: Kwame Mensah
+sn: Mensah
+mail: kwame@example.net
+userPassword: PASSWORD
+
+dn: uid=lena,ou=people,dc=example,dc=net
+objectClass: inetOrgPerson
+cn: Lena Brandt
+sn: Brandt
+userPassword: PASSWORD
+
+dn: uid=gustav,ou=people,dc=example,dc=net
+objectClass: inetOrgPerson
+cn: Gustav Lind
+sn: Lind
+userPassword: PASSWORD
+
+dn: ou=groups,dc=example,dc=net
+objectClass: organizationalUnit
+
+# A group of each of the three kinds that there are: with the DN of whoever is in
+# it, with the same under another name, and with no more than their uid.
+dn: cn=billcycle-admins,ou=groups,dc=example,dc=net
+objectClass: groupOfNames
+member: uid=farah,ou=people,dc=example,dc=net
+
+dn: cn=billcycle-viewers,ou=groups,dc=example,dc=net
+objectClass: groupOfUniqueNames
+uniqueMember: uid=lena,ou=people,dc=example,dc=net
+uniqueMember: uid=farah,ou=people,dc=example,dc=net
+
+dn: cn=billcycle-billing,ou=groups,dc=example,dc=net
+objectClass: posixGroup
+gidNumber: 5000
+memberUid: kwame

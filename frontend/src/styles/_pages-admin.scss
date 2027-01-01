@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+// Styles for admin's billing pages (customers and invoices): only what Bootstrap and the shared parts (_parts.scss)
+// have no class for.
+
+// ---- the search box's list (features/search): it scrolls inside the box, so a long answer never pushes the box past
+// the frame, nor past the bottom of a short window. A result that opens something is shaded under the pointer, and the
+// one chosen keeps its wash.
+.bc-admin-cmdk-list {
+  max-height: min(640px, calc(100dvh - 200px));
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+.bc-admin-cmdk a.item:hover,
+.bc-admin-cmdk .item.bc-acts:hover {
+  background: var(--bs-tertiary-bg);
+  cursor: pointer;
+}
+.bc-admin-cmdk a.item.on:hover,
+.bc-admin-cmdk .item.bc-acts.on:hover {
+  background: var(--bc-accent-wash);
+}
+.bc-admin-cmdk .item .bc-org {
+  flex: none;
+}
+
+// ---- a table's total row
+// The foot of a list (the total owed) is set off by a rule above it, not below.
+.bc-admin-foot > tr > td {
+  border-top: 1px solid var(--bs-border-color);
+  border-bottom: 0;
+}
+
+// ---- a list that keeps three columns on a phone
+// The quotes list's number, one-time total and status only just fit a phone: there its inner cells give up a little
+// of their padding (the outer ones keep the card's), as the drawing's do.
+@media (max-width: 575.98px) {
+  .bc-admin-tight > :not(caption) > * > * {
+    padding-right: 0.5rem;
+    padding-left: 0.5rem;
+  }
+}
+
+// ---- who a customer's invoices go to
+// A field that holds each address as a chip, with room after them to type another. It grows a row at a time as the
+// chips wrap, and a long address is cut short inside its chip rather than widening the field.
+.bc-admin-to {
+  min-height: calc(1.5em + 0.75rem + 2px);
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+  cursor: text;
+}
+.bc-admin-to .badge {
+  font-size: 0.8125rem;
+  padding: 0.3em 0.45em 0.3em 0.65em;
+}
+.bc-admin-to .btn-close {
+  flex: none;
+  width: 0.6em;
+  height: 0.6em;
+  padding: 0.2em;
+  background-size: 0.6em;
+}
+.bc-admin-to-add {
+  flex: 1 1 8rem;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0.1rem 0.25rem;
+  background: transparent;
+  color: var(--bs-body-color);
+}
+.bc-admin-to-add::placeholder {
+  color: var(--bs-secondary-color);
+}
+// The field is drawn focused while its input has the focus, as an input of its own would be.
+.bc-admin-to:focus-within {
+  border-color: $input-focus-border-color;
+  box-shadow: $input-focus-box-shadow;
+}
+
+// ---- who signs in to the portal, on a customer's form
+// The contact's name and the line under it take what the row leaves, down to 200px, below which the button wraps under
+// them rather than squeezing the line, as drawn.
+.bc-portal-who {
+  flex-basis: 200px;
+}
+
+// ---- a refund, on its payment's page
+// How much went back and the line under it take what the row leaves, down to 200px, below which the badge wraps under
+// them rather than squeezing the line, as drawn.
+.bc-refund-line {
+  flex-basis: 200px;
+}
+
+// ---- a card or bank account a customer saved, on their page's Payment methods tab
+// Its name and the line under it take what the row leaves, down to 200px, below which Remove wraps under them rather
+// than squeezing the line, as drawn.
+.bc-saved-line {
+  flex-basis: 200px;
+}
+
+// ---- a note staff keep about a customer
+// Written in a box of several lines, it keeps its lines as typed, and a long address in it wraps rather than widening
+// the card.
+.bc-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+// ---- an email as an invoice's preview shows it: each paragraph keeps its lines as written, as the email will
+.bc-mail-para {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+// ---- under the lines of an editor (an invoice now; a quote and a subscription to come)
+// The strip that holds "Add a line" and the totals, inside a flush card.
+.bc-admin-strip {
+  padding: 0.875rem 1.25rem;
+}
+.bc-admin-totals {
+  min-width: 260px;
+}
+
+// ---- a subscription's schedule
+// "Every [1] [months]" and "after [12] invoices": the number takes only the room a number needs.
+.bc-admin-every .form-control {
+  max-width: 76px;
+}
+
+// The "Add a line" menu. Its second lines wrap rather than widen it past a phone's screen, and a long price list
+// scrolls inside it rather than running off the page.
+.bc-admin-addmenu {
+  width: 340px;
+  max-width: calc(100vw - 64px);
+}
+.bc-admin-addmenu .dropdown-item {
+  white-space: normal;
+}
+.bc-admin-addmenu-list {
+  max-height: 18rem;
+  overflow-y: auto;
+}
+
+// ---- the line editor's table
+// The shared .bc-lines-edit makes its fields smaller. Here the sign in front of a rate is made as small, so the rate is
+// as tall as the fields beside it, and a select keeps room for its arrow.
+.bc-admin-lines .input-group-text {
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+}
+.bc-admin-lines .form-select {
+  padding-right: 1.75rem;
+  background-position: right 0.5rem center;
+}
+// A line being dragged is drawn faint where it was, and the place it would go is ruled above or below the line under
+// the pointer.
+.bc-admin-lines tr.bc-dragging {
+  opacity: 0.4;
+}
+.bc-admin-lines tr.bc-drop-above > td {
+  box-shadow: inset 0 2px 0 var(--bs-primary);
+}
+.bc-admin-lines tr.bc-drop-below > td {
+  box-shadow: inset 0 -2px 0 var(--bs-primary);
+}
+
+// ---- the support code
+// Six digits, read back over the phone: set wide apart, in figures that line up, and no wider than they need.
+.bc-admin-code {
+  max-width: 14rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+  text-align: center;
+}

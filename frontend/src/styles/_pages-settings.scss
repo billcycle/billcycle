@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the settings pages draw that no other page does, as the mockup drew it (its _pages-settings.scss). Each part
+// comes with the first page that uses it.
+
+// What sits in a section beside its rows (a notice, a test): the rows' own 20px sides.
+.bc-set-pad {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+// Import a CSV file: where each column goes, a steady width, so the column names keep the room that is left.
+.bc-set-csv-to {
+  width: 15rem;
+  max-width: 100%;
+}
+.bc-set-csv-first {
+  max-width: 22rem;
+}
+@include media-breakpoint-down(md) {
+  .bc-set-csv-to {
+    width: 9.5rem;
+  }
+  .bc-set-csv-first {
+    max-width: 8rem;
+  }
+}
+
+// Custom fields: one table for every record, so the columns line up from one record to the next.
+.bc-set-fields td:nth-child(2) {
+  width: 9rem;
+}
+.bc-set-fields td:nth-child(3) {
+  width: 1%;
+  white-space: nowrap;
+}
+.bc-set-fields td:last-child {
+  width: 1%;
+}
+
+// Team: a row that folds on a phone. Who takes the room; the username, role and two-step keep a steady width beside it,
+// and drop under it when the room runs out.
+.bc-set-who {
+  flex-basis: 15rem;
+}
+.bc-set-user {
+  width: 6.5rem;
+}
+.bc-set-role {
+  width: 9.5rem;
+}
+.bc-set-two {
+  width: 6.5rem;
+}
+@include media-breakpoint-down(md) {
+  // On a phone the username and two-step sit side by side under the name, each as wide as its words.
+  .bc-set-user,
+  .bc-set-two {
+    width: auto;
+  }
+}
+
+// What each role can do (Roles): a steady width for each role, and on a phone closer cells, so the words of each row
+// keep some room.
+.bc-set-matrix thead th:not(:first-child) {
+  width: 6.5rem;
+}
+@include media-breakpoint-down(md) {
+  .bc-set-matrix {
+    font-size: 0.875rem;
+  }
+  .bc-set-matrix > :not(caption) > * > * {
+    padding: 0.5rem 0.25rem;
+  }
+  .bc-set-matrix > :not(caption) > * > :first-child {
+    padding-left: 0.75rem;
+  }
+  .bc-set-matrix thead th:not(:first-child) {
+    width: 3.75rem;
+  }
+}
+
+// General: the currency's and the language's selects, as wide as the longest name in them needs.
+.bc-currency-one {
+  max-width: 21.5rem;
+}
+.bc-currency-start,
+.bc-currency-add,
+.bc-language {
+  max-width: 20rem;
+}
+
+// Short numbers, each with its words beside it, two to a line: half the line each, as drawn, while there is room for the
+// number, and a line of its own where a language's words, or a phone, leave too little.
+.bc-set-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  > .input-group {
+    flex: 0 1 calc(50% - 0.25rem);
+    flex-wrap: nowrap;
+    width: auto;
+  }
+  .form-control {
+    min-width: 2.75rem;
+  }
+  .form-control.bc-set-amount {
+    min-width: 4.75rem;
+  }
+}
+
+// Sending mail: the security and keep-trying selects, as wide as their longest choice; the seconds to wait; the
+// address a test goes to, which takes the room beside its button; the DKIM selector, room for a long one beside
+// Check again; and Your domain's lines, each dot level with the first line of its words, which a long one wraps past.
+.bc-mail-choice {
+  max-width: 14rem;
+}
+.bc-mail-seconds {
+  max-width: 10rem;
+}
+.bc-mail-to {
+  min-width: 15rem;
+  max-width: 20rem;
+}
+.bc-mail-selector {
+  width: 14rem;
+  max-width: 100%;
+}
+.bc-mail-line .bc-dot {
+  margin-top: calc(0.75em - 4px);
+}
+
+// Server: the log level's selects, as wide as their longest choice.
+.bc-level {
+  max-width: 14rem;
+}
+
+// Server: a part's or a worker's words beside its dot, their first line level with it; and a worker's last run, which
+// keeps a steady width beside what the worker does, and on a phone goes under it, lined up with its name rather than its
+// dot.
+.bc-dotted {
+  margin-top: -5px;
+}
+.bc-set-job {
+  flex-basis: 18rem;
+}
+.bc-set-run {
+  flex: 0 1 15rem;
+  min-width: 0;
+}
+@include media-breakpoint-down(md) {
+  .bc-set-run {
+    flex-basis: 100%;
+    padding-left: 16px;
+  }
+}
+
+// Late fees: how long before the due date a reminder goes, as wide as its longest choice; and each box of the days after
+// it, with its unit, a steady width in a row that folds on a phone.
+.bc-remind-before {
+  max-width: 14rem;
+}
+.bc-remind-day {
+  width: 7.5rem;
+}
+
+// Autopay & retries: how long before a charge its email goes, and when a card's customer is reminded, as wide as the
+// longest choice; and each box of the days to try again, with its unit, as the reminders' are.
+.bc-autopay-select {
+  max-width: 14rem;
+}
+.bc-retry-day {
+  width: 7.5rem;
+}
+
+// Payments: the card fee's percent and fixed part side by side, and the least part payment, each as wide as the drawing
+// has it.
+.bc-fee {
+  max-width: 22rem;
+}
+.bc-part-least {
+  max-width: 14rem;
+}
+
+// Branding: a logo uploaded, as tall as the drawing's, and an icon, as large as its tile; the accent's swatch, smaller
+// beside its field and in the line that offers a shade that passes.
+.bc-brand-logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 30px;
+  object-fit: contain;
+  object-position: left center;
+}
+.bc-brand-icon {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+.bc-swatch.sm {
+  width: 20px;
+  height: 20px;
+}
+.bc-swatch.xs {
+  width: 16px;
+  height: 16px;
+}
+
+// Staff sign-in: the role a directory group gives keeps room for its name beside the group's long DN.
+.bc-set-grole {
+  width: 7.5rem;
+}

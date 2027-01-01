@@ -1,0 +1,22 @@
+Subject: Your subscription is ending
+
+Fjord Works
+
+Your subscription is ending.
+
+Hi Dana,
+
+Managed IT & website care ends with its invoice on Jan 1, 2027, the last we make for it.
+
+Last invoice Jan 1, 2027
+
+Subscription: Managed IT & website care
+Last invoice: Jan 1, 2027
+
+Invoices already sent stay as they are, and any still open is due as it says. If you have a question for us, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental, which has a subscription with Fjord Works, at billing.fjord.example. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

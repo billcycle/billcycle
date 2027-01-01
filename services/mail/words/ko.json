@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first} 또는 {last}",
+    "and": " 및 ",
+    "comma": ", "
+  },
+  "greeting": {
+    "named": "{first}님, 안녕하세요.",
+    "unnamed": "안녕하세요."
+  },
+  "attached": {
+    "page": "PDF, 1쪽",
+    "pages": "PDF, {n}쪽"
+  },
+  "length": {
+    "minute": "1분",
+    "minutes": "{n}분",
+    "hour": "1시간",
+    "hours": "{n}시간"
+  },
+  "fields": {
+    "yes": "예",
+    "no": "아니요"
+  },
+  "ways": {
+    "pay": "{ways}로 결제하실 수 있습니다.",
+    "card": "카드",
+    "card_fee": "카드(수수료 {fee} 추가)",
+    "paypal": "PayPal",
+    "paypal_fee": "PayPal(수수료 {fee} 추가)",
+    "bank": "은행 계좌",
+    "bank_no_fee": "은행 계좌(수수료 없음)",
+    "autopay": "구독 요금은 {method}에서 자동 결제됩니다. 이 청구서는 자동 결제 대상이 아니므로 {ways}로 직접 결제해 주세요.",
+    "here": {
+      "card": "카드",
+      "card_fee": "카드(수수료 {fee} 추가)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal(수수료 {fee} 추가)",
+      "bank": "은행 계좌",
+      "bank_no_fee": "은행 계좌(수수료 없음)"
+    }
+  },
+  "methods": {
+    "a": "{methods}",
+    "a_card": "카드",
+    "a_bank": "은행 계좌",
+    "a_paypal": "PayPal 계정",
+    "card": "카드",
+    "bank": "은행 계좌",
+    "paypal": "PayPal 계정"
+  },
+  "invoice": {
+    "message": "{greeting}\n\n{number} 청구서를 보내 드립니다.",
+    "message_titled": "{greeting}\n\n{title} 건의 {number} 청구서를 보내 드립니다.",
+    "run_subject": "{month} 청구서"
+  },
+  "reminder": {
+    "today": "오늘 결제 기한",
+    "tomorrow": "내일 결제 기한",
+    "in_days": "{days}일 후 결제 기한",
+    "due_today": "오늘({due})입니다",
+    "due_on": "{due}입니다",
+    "next_fee": "{on}에도 미결제 상태이면 {fee}의 연체료가 추가됩니다."
+  },
+  "overdue": {
+    "since_yesterday": "어제({due})였습니다",
+    "since": "{due}까지였으며, {days}일이 지났습니다",
+    "fees": "여기에는 연체료 {n}건(총 {total})이 포함되어 있으며, 마지막 추가일은 {on}입니다.",
+    "fee": "여기에는 {on}에 추가된 {total}의 연체료가 포함되어 있습니다.",
+    "fees_added": "{total}, 마지막 추가 {on}",
+    "fee_added": "{total}, {on} 추가",
+    "next_fee": "{on}에도 미결제 상태이면 {fee}의 연체료가 추가됩니다.",
+    "another_fee": "{on}에도 미결제 상태이면 {fee}의 연체료가 한 번 더 추가됩니다."
+  },
+  "late_fee": {
+    "next_fee": "{on}에도 미결제 상태이면 {fee}의 연체료가 한 번 더 추가됩니다."
+  },
+  "statement": {
+    "message": "{greeting}\n\n거래 내역서를 보내 드립니다."
+  },
+  "credit_note": {
+    "to": "(환불 수단: {to})",
+    "on": "(다음 청구서 발행일: {on})",
+    "refunded_all": "환불 처리되었습니다{to}.",
+    "refunded_part": "그중 {refunded}의 금액이",
+    "applied_and": "일부는 {applied} 청구서에 사용되었고, {refunded}의 금액이",
+    "kept_after": ". 남은 {kept}의 크레딧은 계정에 남아 다음 청구서에서 자동으로 차감됩니다",
+    "refunded": "{what} 환불 처리되었습니다{to}{kept}.",
+    "applied_kept": "일부는 {applied} 청구서에 사용되었으며, 남은 {kept}의 크레딧은 계정에 남아 다음 청구서에서 자동으로 차감됩니다{next}.",
+    "paid": "(현재 전액 결제 완료)",
+    "owes": "(현재 미결제 잔액 {owes})",
+    "applied": "{applied} 청구서에 사용되었습니다{after}.",
+    "kept": "크레딧은 계정에 남아 있다가 다음 청구서에서 자동으로 차감됩니다{next}."
+  },
+  "autopay": {
+    "approve": "은행에서 이 결제를 직접 승인해 달라고 요청합니다.",
+    "approve_paypal": "PayPal에서 이 결제를 직접 승인해 달라고 요청합니다."
+  },
+  "autopay_paused": {
+    "bank_account": "{business}에서는 더 이상 은행 계좌로 자동 결제를 하지 않으므로, {method}에서는 결제되지 않습니다.",
+    "paypal": "{business}에서는 더 이상 PayPal 계정으로 자동 결제를 하지 않으므로, {method}에서는 결제되지 않습니다.",
+    "currency": "현재 {business}에서 청구하는 통화({currency})의 청구서는 {method}에서 결제할 수 없으므로 자동 결제가 진행되지 않습니다."
+  },
+  "left_to_pay": {
+    "one": "그때까지 이 청구서는 직접 결제해 주셔야 합니다:",
+    "several": "그때까지 다음 청구서는 직접 결제해 주셔야 합니다:"
+  },
+  "quote": {
+    "message": "{greeting}\n\n{number} 견적서를 보내 드립니다.",
+    "message_titled": "{greeting}\n\n{title} 건의 {number} 견적서를 보내 드립니다."
+  },
+  "why": {
+    "invoice": "{business}에서 {customer} 앞으로 청구서를 보내어 발송된 이메일입니다.",
+    "billing_contact": "{customer}의 청구 담당자이시기 때문에 보내 드립니다.",
+    "credit_note": "{customer}의 청구 담당자이시며, {business}에서 {customer} 앞으로 크레딧을 발행하여 보내 드립니다({host}).",
+    "statement": "{business}에서 {customer} 앞으로 거래 내역서를 보내어 발송된 이메일입니다.",
+    "bank": "{customer}의 청구 담당자이시며, {host}에서 이 고객의 은행 결제가 시작되어 보내 드립니다.",
+    "autopay_code": "{business}({host})에서 {customer}의 계정 소유자이시며, 자동 결제를 켜려고 {staff}님에게 지원 코드를 알려 주셨기 때문에 보내 드립니다.",
+    "autopay_portal": "{business}({host})에서 {customer}의 계정 소유자이시며, 포털에서 자동 결제가 변경되어 보내 드립니다.",
+    "support_code": "{business} 직원이 이 계정의 지원 코드를 요청하여 발송된 이메일입니다({host}).",
+    "autopay_link": "{business}의 {by}님이 자동 결제를 켜는 링크를 보내어 발송된 이메일입니다.",
+    "card_expiring": "{business}({host})에서 {customer}의 계정 소유자이시며, 청구 계정에 이 카드가 저장되어 있어 보내 드립니다.",
+    "autopay": "{business}({host})에서 {customer}의 계정 소유자이시며, 자동 결제가 구독 청구서를 결제하고 있어 보내 드립니다.",
+    "account_owner": "{business}({host})에서 {customer}의 계정 소유자이시기 때문에 보내 드립니다.",
+    "autopay_removed": "{business}({host})에서 {customer}의 계정 소유자이시며, 자동 결제가 그 PayPal 계정으로 구독 청구서를 결제해 왔기 때문에 보내 드립니다.",
+    "autopay_paused": "{business}({host})에서 {customer}의 계정 소유자이시며, 자동 결제가 구독 청구서를 결제해 왔기 때문에 보내 드립니다.",
+    "subscription": "{customer}의 청구 담당자이시며, 이 고객이 {business}({host})의 구독을 이용 중이어서 보내 드립니다.",
+    "subscription_ended": "{customer}의 청구 담당자이시며, 이 고객이 {business}({host})의 구독을 이용한 적이 있어 보내 드립니다.",
+    "subscription_cancelled": "{customer}의 청구 담당자이시며, 이 고객의 {business}({host}) 구독이 취소되어 보내 드립니다.",
+    "quote": "{business}에서 {customer} 앞으로 견적서를 보내어 발송된 이메일입니다.",
+    "quote_approved": "{customer} 고객이 {business}의 견적서를 승인하여 발송된 이메일입니다({host}).",
+    "signin_sent": "{business}의 {by}님이 로그인 링크를 보내어 발송된 이메일입니다.",
+    "signin_asked": "{host}에서 로그인 링크를 요청하여 발송된 이메일입니다.",
+    "invite_added": "{customer}의 {by}님이 {business}({host})의 청구 계정에 고객님을 추가하여 발송된 이메일입니다.",
+    "invite_by": "{business}의 {by}님이 청구 포털({host})에 초대하여 발송된 이메일입니다.",
+    "invite": "{business}에서 청구 포털({host})에 초대하여 발송된 이메일입니다.",
+    "password_reset": "{host}에서 새 비밀번호를 요청하여 발송된 이메일입니다.",
+    "subscription_cancelled_staff": "{business}({host})에서는 고객이 구독을 취소하면 직원에게 알리도록 되어 있어 보내 드립니다. 받는 곳은 설정 › 고객 포털에서 정합니다.",
+    "subscription_cancelled_at": "설정 › 고객 포털에서 취소 알림용으로 지정한 주소({address})로 보냈습니다.",
+    "subscription_change": "{business}({host})의 관리자 또는 청구 역할이시며, 고객이 구독 변경을 요청하면 직원에게 알리기 때문에 보내 드립니다.",
+    "autopay_stopped": "{business}({host})의 관리자 또는 청구 역할이시며, 설정 › 자동 결제 및 재시도에서 자동 결제가 중단되면 직원에게 이메일을 보내도록 되어 있어 보내 드립니다. BillCycle의 내 프로필에 있는 “받는 이메일”에서 끌 수 있습니다.",
+    "quote_decided": "{business}({host})의 관리자 또는 청구 역할이시며, 고객이 견적서를 승인하거나 거절하면 직원에게 알리기 때문에 보내 드립니다. BillCycle의 내 프로필에 있는 “받는 이메일”에서 끌 수 있습니다.",
+    "project_budget": "{business}({host})의 {project} 프로젝트 책임자이시며, 작업 시간이 예산의 80%를 넘으면 책임자에게 알리기 때문에 보내 드립니다.",
+    "test": "{host}에서 테스트를 요청하여 발송된 이메일입니다."
+  },
+  "per": {
+    "amount": "{per} {amount}",
+    "days": "/ {n}일 | / 일 | / {n}일",
+    "weeks": "/ {n}주 | / 주 | / {n}주",
+    "months": "/ {n}개월 | / 월 | / {n}개월",
+    "years": "/ {n}년 | / 년 | / {n}년"
+  },
+  "change": {
+    "add": "라이선스나 서비스 추가",
+    "remove": "라이선스나 서비스 줄이기",
+    "pause": "당분간 일시 중지",
+    "other": "기타"
+  }
+}

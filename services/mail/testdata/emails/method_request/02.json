@@ -1,0 +1,12 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "bank": false,
+  "by": "Sam Ortiz",
+  "card": false,
+  "customer": "Harbor Pine Dental",
+  "first": "",
+  "methods": "https://billing.example/payment-methods",
+  "paypal": true
+ }
+}

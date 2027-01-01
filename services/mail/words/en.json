@@ -1,0 +1,159 @@
+{
+  "list": {
+    "comma": ", ",
+    "or": "{first} or {last}",
+    "and": " and "
+  },
+  "greeting": {
+    "named": "Hi {first},",
+    "unnamed": "Hello,"
+  },
+  "attached": {
+    "page": "PDF, 1 page",
+    "pages": "PDF, {n} pages"
+  },
+  "length": {
+    "minute": "1 minute",
+    "minutes": "{n} minutes",
+    "hour": "an hour",
+    "hours": "{n} hours"
+  },
+  "per": {
+    "amount": "{amount} {per}",
+    "days": "every {n} days | a day | every {n} days",
+    "weeks": "every {n} weeks | a week | every {n} weeks",
+    "months": "every {n} months | a month | every {n} months",
+    "years": "every {n} years | a year | every {n} years"
+  },
+  "change": {
+    "add": "Add seats or services",
+    "remove": "Remove seats or services",
+    "pause": "Pause it for a while",
+    "other": "Something else"
+  },
+  "fields": {
+    "yes": "Yes",
+    "no": "No"
+  },
+  "ways": {
+    "pay": "Pay {ways}.",
+    "card": "by card",
+    "card_fee": "by card (a {fee} fee is added)",
+    "paypal": "with PayPal",
+    "paypal_fee": "with PayPal (a {fee} fee)",
+    "bank": "from a bank account",
+    "bank_no_fee": "from a bank account (no fee)",
+    "autopay": "Your subscription is paid by autopay with {method}. This invoice is not, so it is paid here: by {ways}.",
+    "here": {
+      "card": "card",
+      "card_fee": "card (a {fee} fee is added)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal (a {fee} fee)",
+      "bank": "bank account",
+      "bank_no_fee": "bank account (no fee)"
+    }
+  },
+  "methods": {
+    "a": "a {methods}",
+    "a_card": "card",
+    "a_bank": "bank account",
+    "a_paypal": "PayPal account",
+    "card": "card",
+    "bank": "bank account",
+    "paypal": "PayPal account"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nHere is invoice {number}.",
+    "message_titled": "{greeting}\n\nHere is invoice {number}, for {title}.",
+    "run_subject": "Your {month} invoice"
+  },
+  "reminder": {
+    "today": "due today",
+    "tomorrow": "due tomorrow",
+    "in_days": "due in {days} days",
+    "due_today": "is due today, {due}",
+    "due_on": "is due on {due}",
+    "next_fee": "If it is still unpaid on {on}, a late fee of {fee} is added."
+  },
+  "overdue": {
+    "since_yesterday": "was due yesterday, {due}",
+    "since": "was due on {due}, {days} days ago",
+    "fees": "This includes {n} late fees, {total} in all, the last added on {on}.",
+    "fee": "This includes a late fee of {total}, added on {on}.",
+    "fees_added": "{total}, the last added {on}",
+    "fee_added": "{total}, added {on}",
+    "next_fee": "A late fee of {fee} is added on {on} if it is still unpaid.",
+    "another_fee": "Another late fee of {fee} is added on {on} if it is still unpaid."
+  },
+  "late_fee": {
+    "next_fee": "If it is still unpaid on {on}, another late fee of {fee} is added."
+  },
+  "statement": {
+    "message": "{greeting}\n\nHere is your statement of account."
+  },
+  "credit_note": {
+    "to": " to {to}",
+    "on": ", on {on}",
+    "refunded_all": "It has been refunded{to}.",
+    "refunded_part": "{refunded} of it",
+    "applied_and": "Some of it has been applied to {applied}, and {refunded}",
+    "kept_after": "; the {kept} left stays on your account and comes off your next invoice on its own",
+    "refunded": "{what} has been refunded{to}{kept}.",
+    "applied_kept": "Some of it has been applied to {applied}, and the {kept} left stays on your account and comes off your next invoice on its own{next}.",
+    "paid": ", which is now paid in full",
+    "owes": ", which now owes {owes}",
+    "applied": "It has been applied to {applied}{after}.",
+    "kept": "It stays on your account and comes off your next invoice on its own{next}."
+  },
+  "autopay": {
+    "approve": "Your bank wants you to approve this payment yourself.",
+    "approve_paypal": "PayPal wants you to approve this payment yourself."
+  },
+  "autopay_paused": {
+    "bank_account": "{business} no longer charges bank accounts by autopay, so it won't charge {method}.",
+    "paypal": "{business} no longer charges PayPal accounts by autopay, so it won't charge {method}.",
+    "currency": "{method} can't pay invoices in {currency}, which {business} bills you in now, so autopay won't charge it."
+  },
+  "left_to_pay": {
+    "one": "Until then, this invoice waits for you to pay it:",
+    "several": "Until then, these invoices wait for you to pay them:"
+  },
+  "quote": {
+    "message": "{greeting}\n\nHere is our quote {number}.",
+    "message_titled": "{greeting}\n\nHere is our quote {number}, for {title}."
+  },
+  "why": {
+    "invoice": "Sent because {business} sent {customer} an invoice.",
+    "billing_contact": "You get this because you are a billing contact for {customer}.",
+    "credit_note": "You get this because you are a billing contact for {customer}, which {business} credited, at {host}.",
+    "statement": "Sent because {business} sent {customer} a statement of account.",
+    "bank": "You get this because you are a billing contact for {customer}, and a bank payment for it was started at {host}.",
+    "autopay_code": "You get this because you are the account owner for {customer} with {business}, at {host}, and you read a support code to {staff} to turn autopay on.",
+    "autopay_portal": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay was changed in the portal.",
+    "support_code": "Sent because {business} staff asked for a support code for this account, at {host}.",
+    "autopay_link": "Sent because {by} at {business} sent you a link to turn on autopay.",
+    "card_expiring": "You get this because you are the account owner for {customer} with {business}, at {host}, and the card is saved in your billing account.",
+    "autopay": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay pays its subscription invoices.",
+    "account_owner": "You get this because you are the account owner for {customer} with {business}, at {host}.",
+    "autopay_removed": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay paid its subscription invoices with that PayPal account.",
+    "autopay_paused": "You get this because you are the account owner for {customer} with {business}, at {host}, and autopay paid its subscription invoices.",
+    "subscription": "You get this because you are a billing contact for {customer}, which has a subscription with {business}, at {host}.",
+    "subscription_ended": "You get this because you are a billing contact for {customer}, which had a subscription with {business}, at {host}.",
+    "subscription_cancelled": "You get this because you are a billing contact for {customer}, whose subscription with {business}, at {host}, was cancelled.",
+    "quote": "Sent because {business} sent {customer} a quote.",
+    "quote_approved": "Sent because {customer} approved a quote from {business}, at {host}.",
+    "signin_sent": "Sent because {by} at {business} sent you a sign-in link.",
+    "signin_asked": "Sent because a sign-in link was asked for at {host}.",
+    "invite_added": "Sent because {by} at {customer} added you to its billing account with {business}, at {host}.",
+    "invite_by": "Sent because {by} at {business} invited you to its billing portal, at {host}.",
+    "invite": "Sent because {business} invited you to its billing portal, at {host}.",
+    "password_reset": "Sent because a new password was asked for at {host}.",
+    "subscription_cancelled_staff": "Sent because {business}, at {host}, tells staff when a customer cancels a subscription; Settings › Customer portal says where.",
+    "subscription_cancelled_at": "Sent to {address}, the address Settings › Customer portal names for cancellations.",
+    "subscription_change": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer asks for a change to a subscription.",
+    "autopay_stopped": "You get this because you are an Admin or Billing member of {business}, at {host}, and Settings › Autopay & retries emails staff when autopay stops. Your profile in BillCycle turns it off for you, under Emails to you.",
+    "quote_decided": "You get this because you are an Admin or Billing member of {business}, at {host}, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.",
+    "project_budget": "You get this because you lead {project} at {business}, at {host}, and a project's lead is told when its hours pass 80% of its budget.",
+    "test": "Sent because a test was asked for at {host}."
+  }
+}

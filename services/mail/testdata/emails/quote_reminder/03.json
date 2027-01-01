@@ -1,0 +1,17 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$3,640.00",
+  "approving": "deposit",
+  "customer": "Cedar \u0026 Stone Architects",
+  "deposit": "",
+  "first": "",
+  "link": "https://billing.fjord.example/q/2j-Lk4d",
+  "monthly": "",
+  "number": "QUO-2026-0089",
+  "title": "",
+  "valid": "Dec 24, 2026",
+  "valid_long": "December 24, 2026",
+  "valid_short": "Dec 24"
+ }
+}

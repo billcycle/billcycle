@@ -1,0 +1,30 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,287.80",
+  "approve": true,
+  "bank": false,
+  "customer": "Harbor \u0026 Pine Dental",
+  "due": "Jan 7, 2027",
+  "fee": "$37.80",
+  "fee_terms": "3% + $0.30",
+  "first": "Dana",
+  "invoice_amount": "$1,250.00",
+  "last": false,
+  "last_of": false,
+  "last_on": "",
+  "link": "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+  "method": "Visa ••3184",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "next": "",
+  "next_short": "",
+  "number": "INV-2026-0434",
+  "of": 4,
+  "paypal": false,
+  "reason": "This payment requires authentication. If the customer is off session, ask them to return to your application and complete the payment.",
+  "tried": [
+   "Dec 8"
+  ],
+  "tried_on": "December 8, 2026"
+ }
+}

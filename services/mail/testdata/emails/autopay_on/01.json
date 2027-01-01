@@ -1,0 +1,16 @@
+{
+ "brand": "own",
+ "params": {
+  "change": "on",
+  "customer": "Kestrel Law",
+  "first": "Maya",
+  "how": "portal",
+  "method": "Visa ••4242",
+  "staff": "",
+  "when": "issued",
+  "words": [
+   "You let  charge this card, bank account or PayPal account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.",
+   "A 3% card fee is added to each card payment. A bank account has none."
+  ]
+ }
+}

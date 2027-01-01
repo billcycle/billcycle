@@ -1,0 +1,20 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$1,293.75",
+  "customer": "Harbor \u0026 Pine Dental",
+  "fee": "$43.75",
+  "fee_terms": "3.5%",
+  "first": "Dana",
+  "invoice_amount": "$1,250.00",
+  "link": "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+  "method": "PayPal (stay@blueheroninn.example)",
+  "methods": "https://billing.fjord.example/payment-methods",
+  "month": "",
+  "number": "INV-2026-0434",
+  "on": "Friday, December 11",
+  "on_short": "Dec 11",
+  "paypal": true,
+  "title": ""
+ }
+}

@@ -1,0 +1,26 @@
+Subject: Your bank payment was returned
+
+Fjord Works
+
+Payment returned.
+
+Hello,
+
+Your bank returned your payment for invoice INV-2026-0406, so the invoice has not been paid and is due again.
+
+$2,337.30
+
+View invoice: https://billing.fjordworks.example/i/1-8M4RAtJYFrf0T3L4jTQC2w
+
+Payment: PAY-2026-0001
+Started: Dec 8, 2026
+From: TEST BANK ••6789
+Invoice: INV-2026-0406 · Work for INV-2026-0406
+Reason: The bank account has insufficient funds to cover this payment.
+
+If you think your bank should not have returned it, ask your bank first. If you have a question for us, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor Pine Dental, and a bank payment for it was started at billing.fjord.example. Email settings: https://billing.fjord.example/emails

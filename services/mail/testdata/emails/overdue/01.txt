@@ -1,0 +1,28 @@
+Subject: Overdue: invoice was due Dec 4
+
+Fjord Works
+
+Your invoice is overdue
+
+Hi Maya,
+
+Invoice INV-2026-0001, for Website redesign, was due on December 4, 2026, 14 days ago.
+
+$2,308.23
+
+This includes a late fee of $34.11, added on December 18, 2026.
+
+View and pay invoice: http://localhost:8080/i/4-Ps5bX7ERYxInyZheMa_HHA
+
+Invoice: INV-2026-0001
+Was due: Dec 4, 2026
+Late fee: $34.11, added Dec 18
+Balance: $2,308.23
+
+Another late fee of $34.11 is added on January 17, 2027 if it is still unpaid. If something on the invoice is wrong, reply to this email and we will put it right.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Kestrel Law. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

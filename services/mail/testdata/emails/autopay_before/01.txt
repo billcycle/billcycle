@@ -1,0 +1,27 @@
+Subject: Autopay charges $1,293.75 on Dec 11
+
+Fjord Works
+
+Autopay charges you on Friday, December 11.
+
+Hi Dana,
+
+On Friday, December 11, autopay charges PayPal (stay@blueheroninn.example) for invoice INV-2026-0434. There is nothing to do: this is to let you know before it happens.
+
+$1,293.75
+
+$1,250.00, plus the 3.5% PayPal fee of $43.75.
+
+View invoice: https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g
+
+Invoice: INV-2026-0434
+Charged: Dec 11
+To: PayPal (stay@blueheroninn.example)
+
+To charge another card or bank account, or to turn autopay off, open your payment methods: https://billing.fjord.example/payment-methods before then.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

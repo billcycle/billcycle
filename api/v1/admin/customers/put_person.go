@@ -1,0 +1,40 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/middlewares/response"
+)
+
+// putPerson saves Edit over one of a customer's people: what they are
+// there, and their name and firm. It answers with them as the People tab
+// lists them.
+func (h *Handler) putPerson(c *gin.Context) {
+	id, ok := response.PathID(c, "id")
+	if !ok {
+		return
+	}
+	var req personRequest
+	if !response.Bind(c, &req) {
+		return
+	}
+	changed, err := h.customers.ChangePerson(c.Request.Context(), who(c), c.Param("slug"), id, req.input())
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, newPersonResponse(*changed))
+}

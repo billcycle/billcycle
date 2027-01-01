@@ -1,0 +1,22 @@
+Subject: Autopay charges $950.00 on Dec 11
+
+Fjord Works
+
+Autopay charges you on Friday, December 11.
+
+Hi Dana,
+
+On Friday, December 11, autopay charges Ledyard Bank ••3307 for your Managed IT & website care invoice for January. There is nothing to do: this is to let you know before it happens.
+
+$950.00
+
+For: Managed IT & website care
+Charged: Dec 11
+To: Ledyard Bank ••3307
+
+To charge another card or bank account, or to turn autopay off, open your payment methods: https://billing.fjord.example/payment-methods before then.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay pays its subscription invoices. Email settings: https://billing.fjord.example/emails

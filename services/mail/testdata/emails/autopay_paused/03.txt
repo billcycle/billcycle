@@ -1,0 +1,16 @@
+Subject: Autopay is paused: please choose another method
+
+Fjord Works
+
+Autopay is paused.
+
+Hi Dana,
+
+Chase ••6789 can't pay invoices in CAD, which Fjord Works bills you in now, so autopay won't charge it. Autopay is paused until you choose another method for it.
+
+Choose another for autopay: https://billing.fjord.example/payment-methods
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Harbor & Pine Dental with Fjord Works, at billing.fjord.example, and autopay paid its subscription invoices. Email settings: https://billing.fjord.example/emails

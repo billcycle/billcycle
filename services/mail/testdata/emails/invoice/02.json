@@ -1,0 +1,23 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$2,274.12",
+  "customer": "Kestrel Law",
+  "due": "Jan 5, 2027",
+  "due_long": "Tuesday, January 5",
+  "first": "Maya",
+  "issued": "Dec 21, 2026",
+  "link": "#",
+  "message": "Hi Maya,\n\nHere is invoice INV-2026-0001, for Managed IT.",
+  "number": "INV-2026-0001",
+  "paying": {
+   "bank": true,
+   "card": true,
+   "fee": "",
+   "paypal": true,
+   "paypal_fee": ""
+  },
+  "subject": "Your December invoice",
+  "title": "Managed IT"
+ }
+}

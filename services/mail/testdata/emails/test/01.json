@@ -1,0 +1,9 @@
+{
+ "brand": "own",
+ "params": {
+  "by": "Sam Ortiz",
+  "from": "Fjord Works \u003cbilling@fjord.example\u003e",
+  "log": false,
+  "server": "mail.fjord.example:587"
+ }
+}

@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// Bootstrap Icons, as a font: <i class="bi bi-gear" aria-hidden="true"></i>. Only woff2: the other formats cover
+// browsers that cannot run the interface anyway, and shipping them roughly triples what is compiled into the binary.
+$bootstrap-icons-font-src: url("bootstrap-icons/font/fonts/bootstrap-icons.woff2") format("woff2");
+@import "bootstrap-icons/font/bootstrap-icons";
+
+// An icon is a box 1em square, as the drawing's are. As a font, its <i> would stand as tall as a line of text, half as
+// tall again as the icon, wherever it is a box of its own: beside words, as in an alert, where the drawing's mt-1 lines
+// it up with their first line, it would sit about 3px too low and make a row of one line 4px taller than drawn; the
+// rail's links, whose icons are bigger than their words, would stand 3px taller, the pay tabs 8px, and a button that is
+// only an icon, such as Copy, taller than the drawing's. Within a line of words, whose height the words set, it changes
+// nothing.
+.bi {
+  line-height: 1;
+}

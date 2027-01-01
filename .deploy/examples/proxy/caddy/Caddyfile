@@ -1,0 +1,67 @@
+# BillCycle behind Caddy.
+#
+# Goes in /etc/caddy/Caddyfile. Caddy gets the certificate, renews it and sends
+# http on to https by itself. Change these:
+#
+#   billing.example.com    your address, as in PUBLIC_URL
+#   10.0.0.0/24            the network staff sign in to admin from; or take out
+#                          @outsiders and the line after it, to let staff in
+#                          from anywhere
+#
+# and give BillCycle TRUSTED_PROXIES=127.0.0.1, so that it believes the address
+# Caddy passes on for each visitor. `caddy validate --config
+# /etc/caddy/Caddyfile` checks this file, and `systemctl reload caddy` loads it.
+#
+# Written for Caddy 2.11. docs/deploying.md says what each part is for, under
+# "Behind a proxy".
+
+billing.example.com {
+	# BillCycle sends its scripts and styles as they are. Compressed, a first
+	# visit fetches a quarter as much.
+	encode {
+		match {
+			header Content-Type text/css*
+			header Content-Type text/html*
+			header Content-Type text/javascript*
+		}
+	}
+
+	# For your own monitoring, which reads it from BillCycle directly.
+	respond /metrics 403
+
+	# Admin, from your own network alone.
+	@outsiders {
+		path /admin /admin/* /api/v1/admin /api/v1/admin/*
+		not remote_ip 10.0.0.0/24
+	}
+	respond @outsiders 403
+
+	reverse_proxy 127.0.0.1:8080 {
+		# Keeps a visitor waiting for the moment BillCycle is away, as it is
+		# in an upgrade, where it would answer 502.
+		lb_try_duration 5s
+	}
+}
+
+# Admin at an address of its own, once BillCycle has ADMIN_ADDR=127.0.0.1:8081
+# and ADMIN_PUBLIC_URL=https://admin.example.com: take the # off these lines,
+# and @outsiders and the line after it out of the site above. Caddy asks for the
+# certificate over the internet: for a name that is not reached from there, use
+# a DNS challenge, or name a certificate of your own with `tls`.
+#
+#admin.example.com {
+#	encode {
+#		match {
+#			header Content-Type text/css*
+#			header Content-Type text/html*
+#			header Content-Type text/javascript*
+#		}
+#	}
+#
+#	@outsiders not remote_ip 10.0.0.0/24
+#	respond @outsiders 403
+#
+#	reverse_proxy 127.0.0.1:8081 {
+#		lb_try_duration 5s
+#	}
+#}

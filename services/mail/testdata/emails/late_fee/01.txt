@@ -1,0 +1,27 @@
+Subject: Late fee added to your invoice
+
+Fjord Works
+
+A late fee was added to your invoice
+
+Hi Maya,
+
+Invoice INV-2026-0001, for Website redesign, was due on December 4, 2026 and is still unpaid, so a late fee of $34.11 was added to it, as its terms say.
+
+$2,308.23
+
+View and pay invoice: http://localhost:8080/i/3-OxH6f5L-kR6O86nu2Ejrww
+
+Invoice: INV-2026-0001
+Late fee: $34.11
+Balance: $2,308.23
+
+If it is still unpaid on January 17, 2027, another late fee of $34.11 is added.
+
+If something on the invoice is wrong, reply to this email and we will put it right.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Kestrel Law. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

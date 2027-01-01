@@ -1,0 +1,81 @@
+# systemd unit for BillCycle.
+#
+#   install:  install -m 0755 billcycle /usr/local/bin/billcycle
+#             install -m 0644 billcycle.service /etc/systemd/system/
+#             useradd --system --no-create-home --shell /usr/sbin/nologin billcycle
+#             install -d -m 0700 /etc/billcycle
+#             install -m 0600 .env.example /etc/billcycle/billcycle.env
+#             # set PUBLIC_URL and SECRET_KEY in it (docs/deploying.md)
+#             systemctl daemon-reload && systemctl enable --now billcycle
+#
+# /etc/billcycle is root's alone: systemd reads the settings as root and
+# hands them to BillCycle, and SECRET_KEY and the database's password are
+# among them.
+#
+# The hardening below is the baseline every service ships with: a data
+# directory, a network socket, and nothing else. Loosen a line only with a
+# comment saying why.
+
+[Unit]
+Description=BillCycle
+Documentation=https://github.com/billcycle/billcycle
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=billcycle
+Group=billcycle
+
+ExecStart=/usr/local/bin/billcycle
+EnvironmentFile=/etc/billcycle/billcycle.env
+WorkingDirectory=/var/lib/billcycle
+
+Restart=on-failure
+RestartSec=5s
+
+# Type=exec counts the start done once the binary has been executed, so this
+# bounds only that, and never the migrations BillCycle runs as it starts: those
+# take as long as they need, and the log shows them.
+TimeoutStartSec=120
+
+# Matches SERVER_SHUTDOWN_TIMEOUT with room to spare, so systemd does not kill
+# the process part-way through draining in-flight requests.
+TimeoutStopSec=30
+
+# ---- hardening -------------------------------------------------------------
+
+# StateDirectory creates and chowns /var/lib/billcycle, which is what makes it
+# writable under ProtectSystem=strict.
+StateDirectory=billcycle
+StateDirectoryMode=0750
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RemoveIPC=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @obsolete
+
+# No capabilities. The server binds an unprivileged port.
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: Apache-2.0
+// The brand's palette in the page, and what Bootstrap leaves as it is from one colour mode to the other.
+
+// ---- the palette, as custom properties
+// Each colour of _variables.scss under the kit's own name, --bc-<role>, for the light scheme and for the dark one. The
+// kit's themed logos (svg/themed) and its badges.css read exactly these names, so they are right in both modes without
+// a file for each. They are set where Bootstrap sets its own: on the page, and on any part of it given a colour mode of
+// its own (a printed document is always light).
+@mixin palette-properties($scheme) {
+  @each $role, $colour in map-get($palettes, $scheme) {
+    --bc-#{$role}: #{$colour};
+  }
+  @each $role, $colour in map-get($tints, $scheme) {
+    --bc-#{$role}: #{$colour};
+  }
+  // The icon on its own keeps its ink tile in both schemes, as the kit says.
+  --bc-icon-tile: #0e1017;
+  --bc-icon-wave: #ffffff;
+  --bc-icon-pulse: #2f5bff;
+  // The accent's quiet tints: the ground of a chosen row, and the track of a meter (and a chart's second series). The
+  // track is stronger in dark, where a weak mix of the accent all but disappears into the surface.
+  // A shadow is used once, under what floats over the page (a menu, a window). Flat everywhere else.
+  $track: 22%;
+  $float-alpha: 0.14;
+  @if $scheme == dark {
+    $track: 34%;
+    $float-alpha: 0.5;
+  }
+  --bc-accent-wash: #{mix(palette($scheme, accent), palette($scheme, surface), 10%)};
+  --bc-accent-track: #{mix(palette($scheme, accent), palette($scheme, surface), $track)};
+  --bc-float: 0 12px 32px #{rgba(palette(light, fg), $float-alpha)};
+}
+
+:root,
+[data-bs-theme="light"] {
+  @include palette-properties(light);
+  // The admin rail is ink in the light scheme, the colour of the tile, so the mark sits on its own ground.
+  --bc-rail-bg: #0e1017;
+  --bc-rail-edge: #0e1017;
+}
+
+[data-bs-theme="dark"] {
+  @include palette-properties(dark);
+  // On an ink page the rail is the raised surface, so it still stands off the page.
+  --bc-rail-bg: #161924;
+  --bc-rail-edge: #272c3b;
+}
+
+// The rail and the statement bar are dark grounds in either mode, so they carry the dark scheme's text colours and the
+// logo's dark-ground colours (the tile is carbon there, so it never sinks into ink).
+:root {
+  --bc-rail-fg: #a1a7b8;
+  --bc-rail-strong: #ffffff;
+  --bc-rail-hover: rgba(255, 255, 255, 0.06);
+  --bc-rail-active: rgba(255, 255, 255, 0.1);
+}
+
+// ---- the colours that Bootstrap keeps from one mode to the other
+// A button, a status colour used as text, the focus ring: Bootstrap draws them in the light scheme's colour in the dark
+// mode too, which on an ink page is too dark to read. The brand has a colour of each for the dark scheme (beam for the
+// accent, with ink written on it), so in the dark mode they are those. Setting the theme colour sets every utility that
+// reads it (text-danger, bg-primary); a button keeps its colours in properties of its own, so it is given them.
+[data-bs-theme="dark"] {
+  $on-colour: palette(dark, on-accent);
+
+  --#{$prefix}focus-ring-color: #{rgba(palette(dark, accent), 0.45)};
+
+  @each $name, $role in (primary: accent, success: ok, warning: warn, danger: danger, info: accent) {
+    $colour: palette(dark, $role);
+
+    --#{$prefix}#{$name}: #{$colour};
+    --#{$prefix}#{$name}-rgb: #{to-rgb($colour)};
+
+    .btn-#{$name} {
+      @include button-variant($colour, $colour, $color: $on-colour);
+    }
+    .btn-outline-#{$name} {
+      @include button-outline-variant($colour, $color-hover: $on-colour);
+    }
+    .text-bg-#{$name} {
+      color: $on-colour !important;
+    }
+  }
+
+  .btn-outline-secondary {
+    @include button-outline-variant(palette(dark, muted), $color-hover: $on-colour);
+  }
+  // A quiet link, such as the way back over a page, is Bootstrap's own grey, marked important.
+  .link-secondary {
+    color: palette(dark, muted) !important;
+
+    &:hover,
+    &:focus {
+      color: palette(dark, fg) !important;
+    }
+  }
+
+  .form-control:focus,
+  .form-select:focus,
+  .form-check-input:focus {
+    border-color: palette(dark, accent);
+    box-shadow: 0 0 0 $focus-ring-width rgba(palette(dark, accent), 0.35);
+  }
+
+  // An empty box or an off switch needs a stronger edge than the dark scheme's hairline to be seen at all.
+  .form-check-input {
+    border-color: rgba(palette(dark, muted), 0.55);
+  }
+  .form-check-input:checked {
+    background-color: palette(dark, accent);
+    border-color: palette(dark, accent);
+  }
+  .form-check-input:checked[type="checkbox"] {
+    --#{$prefix}form-check-bg-image: #{escape-svg(
+        url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'><path fill='none' stroke='#{$on-colour}' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/></svg>")
+      )};
+  }
+  .form-check-input:checked[type="radio"] {
+    --#{$prefix}form-check-bg-image: #{escape-svg(
+        url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'><circle r='2' fill='#{$on-colour}'/></svg>")
+      )};
+  }
+  .form-switch .form-check-input:checked {
+    --#{$prefix}form-switch-bg: #{escape-svg(
+        url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'><circle r='3' fill='#{$on-colour}'/></svg>")
+      )};
+  }
+}
+
+// ---- a light part inside a dark page
+// A light preview drawn in the dark mode (Branding's "Light pages", the light half of "The parts every page shares"), or a
+// document, which is always light. Bootstrap sets the theme colours again on any [data-bs-theme="light"], so those come
+// back by themselves; but the rules above, and Bootstrap's own dark ones for a select's arrow and a switch's knob, reach
+// every button and box anywhere under the dark page. Here they are given their light colours back.
+[data-bs-theme="dark"] [data-bs-theme="light"] {
+  @each $name in (primary, success, warning, danger, info) {
+    $colour: map-get($theme-colors, $name);
+
+    .btn-#{$name} {
+      @include button-variant($colour, $colour);
+    }
+    .btn-outline-#{$name} {
+      @include button-outline-variant($colour);
+    }
+    .text-bg-#{$name} {
+      color: color-contrast($colour) !important;
+    }
+  }
+
+  .btn-outline-secondary {
+    @include button-outline-variant($secondary);
+  }
+  .link-secondary {
+    color: $secondary !important;
+
+    &:hover,
+    &:focus {
+      color: shade-color($secondary, $link-shade-percentage) !important;
+    }
+  }
+
+  .form-control:focus {
+    border-color: $input-focus-border-color;
+    box-shadow: $input-focus-box-shadow;
+  }
+  .form-select {
+    --#{$prefix}form-select-bg-img: #{escape-svg($form-select-indicator)};
+  }
+  .form-select:focus {
+    border-color: $form-select-focus-border-color;
+    box-shadow: $form-select-focus-box-shadow;
+  }
+  .form-check-input {
+    border: $form-check-input-border;
+  }
+  .form-check-input:focus {
+    border-color: $form-check-input-focus-border;
+    box-shadow: $form-check-input-focus-box-shadow;
+  }
+  .form-check-input:checked {
+    background-color: $form-check-input-checked-bg-color;
+    border-color: $form-check-input-checked-border-color;
+  }
+  .form-check-input:checked[type="checkbox"] {
+    --#{$prefix}form-check-bg-image: #{escape-svg($form-check-input-checked-bg-image)};
+  }
+  .form-check-input:checked[type="radio"] {
+    --#{$prefix}form-check-bg-image: #{escape-svg($form-check-radio-checked-bg-image)};
+  }
+  .form-switch .form-check-input:not(:checked):not(:focus) {
+    --#{$prefix}form-switch-bg: #{escape-svg($form-switch-bg-image)};
+  }
+  .form-switch .form-check-input:checked {
+    --#{$prefix}form-switch-bg: #{escape-svg($form-switch-checked-bg-image)};
+  }
+}

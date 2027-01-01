@@ -1,0 +1,59 @@
+{
+  "format": "billcycle-import",
+  "version": 1,
+  "written_by": "BillCycle's sample",
+  "written_at": "2026-12-04T10:15:00-05:00",
+  "counts": {
+    "customers": 8,
+    "products": 6,
+    "tax_rates": 3,
+    "custom_fields": 8,
+    "quotes": 5,
+    "subscriptions": 9,
+    "projects": 5,
+    "time_entries": 35,
+    "invoices": 20,
+    "payments": 13,
+    "credit_notes": 3,
+    "refunds": 2
+  },
+  "totals": {
+    "invoices": {
+      "USD": {
+        "total": "21601.65",
+        "outstanding": "9236.65",
+        "open": 6
+      }
+    },
+    "payments": {
+      "USD": {
+        "amount": "13065.00",
+        "unapplied": "150.00"
+      }
+    },
+    "credit_notes": {
+      "USD": {
+        "total": "325.50",
+        "unused": "105.50"
+      }
+    },
+    "refunds": {
+      "USD": {
+        "amount": "770.00"
+      }
+    },
+    "quotes": {
+      "USD": {
+        "total": "4313.20"
+      }
+    },
+    "subscriptions": {
+      "USD": {
+        "amount": "7075.00"
+      }
+    },
+    "time_entries": {
+      "minutes": 6405
+    }
+  }
+}

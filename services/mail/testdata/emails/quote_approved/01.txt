@@ -1,0 +1,26 @@
+Subject: Quote approved: Online store
+
+Fjord Works
+
+Quote approved. Thank you.
+
+Hi Gerald,
+
+Quote QUO-2026-0002, for Online store, was approved from the emailed link. The signed copy is attached: the quote as approved, with what approving it started and the terms agreed to.
+
+$3,900.15
+
+one-time, then $150.00 a month
+
+Quote: QUO-2026-0002
+Approved by: owner@northwind-cycles.example
+Signed as: “Gerald Park”
+When: December 8, 2026 at 3:00 PM
+
+The invoice comes in an email of its own. Questions? Reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · Sent because Northwind Cycles approved a quote from Fjord Works, at billing.fjord.example. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

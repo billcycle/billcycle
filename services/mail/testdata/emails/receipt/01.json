@@ -1,0 +1,20 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$1,038.69",
+  "cleared": "Dec 14",
+  "customer": "Harbor \u0026 Pine Dental",
+  "fees_off": true,
+  "first": "Dana",
+  "invoice": "INV-2026-0042 · Front desk refresh",
+  "left": "$0.00",
+  "link": "https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g",
+  "method": "Ledyard Bank ••3307",
+  "numbers": [
+   "INV-2026-0042"
+  ],
+  "paid": "Dec 8, 2026",
+  "receipt": "RCT-2026-0415",
+  "several": false
+ }
+}

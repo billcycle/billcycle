@@ -1,0 +1,21 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$107.00",
+  "applied": [
+   "INV-2026-0001"
+  ],
+  "customer": "Kestrel Law",
+  "first": "Maya",
+  "issued": "Dec 18, 2026",
+  "kept": "",
+  "next": "",
+  "number": "CN-2026-0001",
+  "owes": "$2,167.12",
+  "paid": false,
+  "reason": "Two seats removed",
+  "refunded": "",
+  "refunded_all": false,
+  "refunded_to": ""
+ }
+}

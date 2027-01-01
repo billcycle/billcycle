@@ -1,0 +1,688 @@
+// SPDX-License-Identifier: Apache-2.0
+// The shells a page is drawn in, as the mockup drew them (its _shell.scss). Each comes here with the first page drawn in
+// it:
+//   admin  .bc-admin  an ink rail down the left, a surface bar over the page (the drawings' layout A)
+//   bare   .bc-bare   signing in, setup, a document opened from an email, the system's own pages
+// The ink chrome carries data-bs-theme="dark" on its inner part, so what is drawn on it takes the dark scheme's colours
+// in either mode. A menu opened from it is drawn in the page's own mode.
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+// The router moves the focus here after each change of page, for a screen reader to start reading from; it is not a
+// place anyone tabs to, so it draws no ring.
+main:focus {
+  outline: none;
+}
+
+// ---- the logo, inlined from the kit's themed SVGs so that it draws in the page's --bc-* colours
+.bc-logo {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  line-height: 0;
+}
+.bc-logo svg {
+  display: block;
+  width: auto;
+  height: 26px;
+}
+.bc-logo.lg svg {
+  height: 40px;
+}
+.bc-logo.icon svg {
+  height: 30px;
+}
+
+// ---- the business's own logo, at the top of the site's pages (BrandLogo): 28px tall, as wide as it is. On a dark page
+// its light version stands in for it, or without one the logo sits on a rounded white tile, as a logo for light grounds
+// needs to.
+.bc-own-logo {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  line-height: 0;
+}
+.bc-own-logo img {
+  display: block;
+  width: auto;
+  max-width: 200px;
+  height: 28px;
+  object-fit: contain;
+  object-position: left center;
+}
+.bc-own-logo .for-dark {
+  display: none;
+}
+[data-bs-theme="dark"] {
+  .bc-own-logo:not(.tiled) .for-light {
+    display: none;
+  }
+  .bc-own-logo .for-dark {
+    display: block;
+  }
+  .bc-own-logo.tiled {
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: #ffffff;
+  }
+}
+
+// ---- the account pill: who is signed in, at the right of a bar
+.bc-acct {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px 3px 3px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.bc-acct .bi {
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+.bc-acct-menu {
+  min-width: 250px;
+  box-shadow: var(--bc-float);
+}
+// The New menu, under the bar's New button: what can be made, each with the key that makes it while the menu is open.
+.bc-new-menu {
+  min-width: 240px;
+  box-shadow: var(--bc-float);
+}
+.bc-search kbd,
+.bc-kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 5px;
+  background: var(--bc-surface);
+  color: var(--bs-secondary-color);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+// ---- a person, as their initials in a circle
+.bc-av {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bc-subtle);
+  color: var(--bs-body-color);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.bc-av.accent {
+  background: var(--bc-accent);
+  color: var(--bc-on-accent);
+}
+// Larger, as a timer running shows whose it is.
+.bc-av.lg {
+  width: 44px;
+  height: 44px;
+  font-size: 0.9375rem;
+}
+
+// ---- admin: the ink rail, and the bar over the page
+.bc-admin {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.bc-rail {
+  background: var(--bc-rail-bg);
+  border-right: 1px solid var(--bc-rail-edge);
+}
+// The rail stays in view while the page scrolls: it is as tall as the window, and scrolls on its own when its places
+// are more than the window holds.
+.bc-admin-rail {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+}
+.bc-rail-in {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 100%;
+  padding: 18px 12px 16px;
+  background: transparent;
+  color: var(--bc-rail-fg);
+}
+// The places stand 2px apart, as the drawing's do. Its rail lays them out itself; here they sit in a nav of their own,
+// which screen readers are told the name of, and which lays them out as the rail would.
+.bc-rail-in > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bc-rail-logo {
+  display: inline-flex;
+  align-self: flex-start;
+  margin: 2px 10px 16px;
+}
+// The heading of a group of places (Records).
+.bc-rail-group {
+  margin: 14px 10px 4px;
+  color: #7d8496;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-rail-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  color: var(--bc-rail-fg);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.bc-rail-link:hover {
+  background: var(--bc-rail-hover);
+  color: var(--bc-rail-strong);
+  text-decoration: none;
+}
+.bc-rail-link[aria-current="page"] {
+  background: var(--bc-rail-active);
+  color: var(--bc-rail-strong);
+  font-weight: 600;
+}
+// The place one is on is marked with the pulse of the mark: signal blue, in either mode.
+.bc-rail-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: -12px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--bc-icon-pulse);
+}
+.bc-rail-link .bi {
+  font-size: 1rem;
+}
+.bc-rail-foot {
+  margin-top: auto;
+  padding: 14px 10px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  color: #7d8496;
+  font-size: 0.75rem;
+}
+// The links in the foot line up with the text beside them, as the rail's own places do with the rail.
+.bc-rail-foot .bc-rail-link {
+  margin: 0 -10px;
+}
+// How many of a place's things want a look, at the right of its link: white on the rail, or in a tone that says why
+// (danger for what is overdue). The tones are the rail's own, since the rail is ink in either mode.
+.bc-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.bc-count.danger {
+  background: #ff6b6b;
+  color: #0e1017;
+}
+.bc-count.warn {
+  background: #f0b44c;
+  color: #0e1017;
+}
+
+.bc-main {
+  min-width: 0;
+}
+.bc-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--bs-border-color);
+  background: var(--bc-surface);
+}
+// The breadcrumb is as long as it is, until the search field beside it has given what it can: then the name of the page
+// is cut short, rather than the account pill pushed out of a window that is narrow for a rail and a bar.
+.bc-top > nav {
+  min-width: 0;
+}
+.bc-top .breadcrumb {
+  min-width: 0;
+  margin: 0;
+  font-size: 0.875rem;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bc-top .breadcrumb-item.active {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bc-top .bc-menu-btn,
+.bc-top .bc-top-logo {
+  display: none;
+}
+// The search field in the bar. It is a button, since the box it opens has the field that is typed in, set as the
+// drawing's field: as wide as its words where the breadcrumb leaves that much room and no narrower than 120px, with New
+// and the account pill at the right. Below 768px the icon button takes its place.
+.bc-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 120px;
+  min-width: 120px;
+  max-width: max-content;
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius;
+  background: var(--bs-body-bg);
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+  text-align: start;
+  white-space: nowrap;
+}
+.bc-search span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bc-search-ic {
+  display: none;
+}
+.bc-content {
+  padding: 24px 28px 56px;
+}
+
+// The rail as a panel, on a phone, where the menu button opens it.
+.offcanvas.bc-rail-panel {
+  width: 280px;
+  border-right: 0;
+  background: var(--bc-rail-bg);
+}
+
+@include media-breakpoint-down(lg) {
+  .bc-admin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bc-admin > .bc-rail {
+    display: none;
+  }
+  .bc-top .bc-menu-btn,
+  .bc-top .bc-top-logo {
+    display: inline-flex;
+  }
+  .bc-top .breadcrumb {
+    display: none;
+  }
+}
+@include media-breakpoint-down(md) {
+  .bc-top {
+    padding: 8px 14px;
+    gap: 8px;
+  }
+  .bc-search {
+    display: none;
+  }
+  .bc-search-ic {
+    display: inline-flex;
+    margin-left: auto;
+  }
+  // The name leaves the pill but not the page: it is what a screen reader calls the button, whose initials it skips.
+  .bc-acct b {
+    @include visually-hidden;
+  }
+  .bc-top .bc-new-label {
+    display: none;
+  }
+  .bc-content {
+    padding: 16px 14px 40px;
+  }
+}
+
+// ---- the head of a page: its title, what it is, and what can be done from it
+.bc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 20px;
+}
+.bc-head h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+.bc-head .bc-sub {
+  margin: 4px 0 0;
+  color: var(--bs-secondary-color);
+}
+.bc-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+// A page's tabs, under its head: each with its count, in a row that scrolls rather than wraps on a phone.
+.nav-underline .nav-link {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.nav-underline .nav-link .badge {
+  margin-left: 4px;
+}
+.bc-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+// ---- bare: a page about getting in, or a document opened from an email
+// It is at least as tall as the window, so that its foot is at the bottom of a short page rather than under the card.
+.bc-bare {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 56px 16px 28px;
+}
+// The page's main region holds its card, and is laid out as the shell is, so that the card sits where it would without it.
+.bc-bare-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+.bc-bare-card {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 28px;
+}
+.bc-bare-card.wide {
+  max-width: 640px;
+}
+.bc-bare-card > .card-body {
+  padding: 28px;
+}
+// A document opened from an email, in the bare shell under its bar: the document and what can be done with it, side by
+// side, wider than a card.
+.bc-bare-doc {
+  width: 100%;
+  max-width: 1100px;
+  margin-top: 24px;
+}
+// The bar over a document opened from an email: the logo, and what the page is, across the window. Under it the bare
+// shell is as tall as what is left of the window, so that its foot is still at the bottom of a short page.
+.bc-wrap {
+  max-width: 1168px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.bc-ptop {
+  border-bottom: 1px solid var(--bs-border-color);
+  background: var(--bc-surface);
+}
+.bc-ptop .bc-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+}
+.bc-ptop .bc-logo {
+  margin-right: 18px;
+}
+.bc-bare.under-bar {
+  min-height: calc(100vh - 65px);
+  min-height: calc(100dvh - 65px);
+}
+.bc-bare-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin-top: auto;
+  padding-top: 40px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+// The colour mode's one button at the end of a foot (ThemeMenu): the foot's own grey, darker when pointed at, with the
+// padding a small button has so that it is a target a finger can find.
+.bc-theme-btn {
+  --bs-btn-color: var(--bs-secondary-color);
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-active-color: var(--bs-body-color);
+  --bs-btn-active-border-color: transparent;
+}
+@include media-breakpoint-down(md) {
+  .bc-bare {
+    padding: 28px 12px 20px;
+  }
+  .bc-bare-card > .card-body {
+    padding: 20px;
+  }
+  .bc-wrap {
+    padding: 0 14px;
+  }
+}
+
+// ---- portal, layout B: a bar across the top, the account card and the places down the left, the page beside them,
+// and a foot. Below 992px it is one column, and the places are a row that scrolls under the card.
+//
+// Over the bar while staff view the portal as the customer sees it: an amber strip, the same in either mode, so that
+// nobody looking takes it for the customer's own page.
+.bc-imp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 24px;
+  background: #f0b44c;
+  color: #0e1017;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.bc-imp .btn {
+  margin-left: auto;
+  --bs-btn-color: #0e1017;
+  --bs-btn-border-color: rgba(14, 16, 23, 0.4);
+  --bs-btn-hover-bg: rgba(14, 16, 23, 0.08);
+  --bs-btn-hover-color: #0e1017;
+  --bs-btn-hover-border-color: #0e1017;
+  --bs-btn-disabled-color: #0e1017;
+  --bs-btn-disabled-border-color: rgba(14, 16, 23, 0.4);
+}
+// The eye is a box exactly 1em square, as the drawing's is: on a phone it has a row of its own above the words, and the
+// strip stands as tall as it. With line-height 1 alone its line would still reach a quarter pixel below the glyph, as
+// the words' own line does; as a flex box its glyph becomes a block exactly one line of the icon font tall.
+.bc-imp > .bi {
+  display: flex;
+}
+.bc-pbar {
+  border-bottom: 1px solid var(--bs-border-color);
+  background: var(--bc-surface);
+}
+// Under the bar of every page a customer sees while Settings › Customer portal has a notice in force: a band in the
+// accent's tint, the megaphone in the accent itself (components/NoticeBand.vue).
+.bc-notice {
+  border-bottom: 1px solid var(--bs-primary-border-subtle);
+  background: var(--bc-accent-bg);
+  color: var(--bs-body-color);
+  font-size: 0.875rem;
+}
+.bc-notice .bc-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.bc-notice .bi {
+  color: var(--bc-accent);
+}
+.bc-pbar .bc-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 1240px;
+  min-height: 56px;
+}
+.bc-pgrid {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+}
+.bc-pside {
+  display: grid;
+  gap: 14px;
+}
+.bc-acard .card-body {
+  padding: 20px;
+}
+.bc-acard .bc-figure {
+  font-size: 2.125rem;
+}
+.bc-acard-wave {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin: 14px 0 4px;
+}
+.bc-snav {
+  display: grid;
+  gap: 2px;
+}
+// Each place holds what its badge counts, for a screen reader, which the row would otherwise let out past its end on a
+// phone, making the whole page as wide as the row.
+.bc-snav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: $border-radius;
+  color: var(--bs-body-color);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.bc-snav a:hover {
+  background: var(--bc-hover);
+}
+.bc-snav a[aria-current="page"] {
+  background: var(--bc-accent-wash);
+  color: var(--bc-accent);
+  font-weight: 600;
+}
+.bc-snav a .bi {
+  color: var(--bs-secondary-color);
+}
+.bc-snav a[aria-current="page"] .bi {
+  color: var(--bc-accent);
+}
+.bc-snav a .badge {
+  margin-left: auto;
+}
+.bc-snav hr {
+  margin: 6px 12px;
+}
+.bc-pfoot {
+  border-top: 1px solid var(--bs-border-color);
+  padding: 22px 0 28px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.bc-pfoot .bc-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  max-width: 1240px;
+}
+.bc-pfoot .bc-logo svg,
+.bc-bare-foot .bc-logo svg {
+  height: 22px;
+}
+@include media-breakpoint-down(lg) {
+  .bc-pgrid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 14px 40px;
+    gap: 16px;
+  }
+  .bc-snav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bc-snav hr {
+    display: none;
+  }
+  .bc-snav a {
+    border: 1px solid var(--bs-border-color);
+    background: var(--bc-surface);
+    font-size: 0.875rem;
+  }
+  .bc-snav a .badge {
+    margin-left: 4px;
+  }
+}
+
+// ---- the page's notices: at its top right, under the bar
+.bc-toasts {
+  position: fixed;
+  top: 72px;
+  right: 20px;
+  z-index: 1090;
+  display: grid;
+  gap: 10px;
+}
+.bc-toasts .toast {
+  box-shadow: var(--bc-float);
+}
+.bc-toast-close {
+  font-size: 0.7rem;
+}
+// A toast is 380px wide, wider than what a phone has to spare beside it: there it keeps 12px clear on both sides.
+@include media-breakpoint-down(sm) {
+  .bc-toasts {
+    left: 12px;
+    right: 12px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

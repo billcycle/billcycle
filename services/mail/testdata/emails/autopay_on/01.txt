@@ -1,0 +1,26 @@
+Subject: Autopay is on for your subscription
+
+Fjord Works
+
+Autopay is on.
+
+Hi Maya,
+
+Visa ••4242 now pays each of your subscription invoices by itself, on the day it is issued. Nothing was charged when you turned it on.
+
+Charges: Visa ••4242
+When: The day each invoice is issued
+
+What you agreed to
+
+You let charge this card, bank account or PayPal account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.
+
+A 3% card fee is added to each card payment. A bank account has none.
+
+Turn autopay off at any time in the portal, and each invoice then waits for you to pay it. If you did not do this, reply to this email.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are the account owner for Kestrel Law with Fjord Works, at billing.fjord.example, and autopay was changed in the portal. Email settings: https://billing.fjord.example/emails
+Powered by BillCycle: https://github.com/billcycle/billcycle

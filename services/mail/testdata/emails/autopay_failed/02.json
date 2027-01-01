@@ -1,0 +1,32 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,293.75",
+  "bank": false,
+  "customer": "Harbor Pine Dental",
+  "due": "Jan 7, 2027",
+  "fee": "$43.75",
+  "fee_terms": "3.5%",
+  "first": "Dana",
+  "invoice_amount": "$1,250.00",
+  "last": true,
+  "last_of": false,
+  "last_on": "",
+  "link": "https://billing.fjordworks.example/i/4-fb6WhjjYgvr2_OV4sPT8dA",
+  "method": "PayPal (declined@harborpine.example)",
+  "methods": "https://billing.example/payment-methods",
+  "next": "",
+  "next_short": "",
+  "number": "INV-2026-0434",
+  "of": 4,
+  "paypal": true,
+  "reason": "",
+  "tried": [
+   "Dec 8",
+   "Dec 8",
+   "Dec 8",
+   "Dec 8"
+  ],
+  "tried_on": "December 8, 2026"
+ }
+}

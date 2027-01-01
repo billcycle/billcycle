@@ -1,0 +1,17 @@
+{
+ "brand": "own",
+ "params": {
+  "amount": "$1,388.69",
+  "credit": false,
+  "customer": "Harbor \u0026 Pine Dental",
+  "first": "Dana",
+  "from": "Nov 1, 2026",
+  "link": "https://billing.fjord.example/invoices",
+  "message": "Hi Dana,\n\nHere is your statement of account.\nThe November invoice is still open.",
+  "open": 2,
+  "overdue": "$350.00",
+  "subject": "Your statement, December 8, 2026",
+  "until": "Dec 8, 2026",
+  "until_long": "December 8, 2026"
+ }
+}

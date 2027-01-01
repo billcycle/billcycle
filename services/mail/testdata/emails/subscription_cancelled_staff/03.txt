@@ -1,0 +1,18 @@
+Subject: Kestrel Law cancelled their subscription
+
+Fjord Works
+
+Kestrel Law cancelled their subscription
+
+Maya Brooks cancelled Managed IT in the portal on Friday, December 18 at 11:43 PM. It runs to December 31, 2026, then ends: no January invoice is made.
+
+Customer: Kestrel Law
+Subscription: Managed IT, $2,196.00 a month
+Ends: Dec 31, 2026
+Still open: INV-2026-0001, $2,274.12, due Jan 2
+
+Open the subscription: /subscriptions/1
+
+Nothing needs doing. Until Dec 31 the customer can keep it from the portal, or, if they ask you, Keep it going on the subscription’s page puts it back.
+
+BillCycle for Fjord Works · Sent because Fjord Works, at billing.fjord.example, tells staff when a customer cancels a subscription; Settings › Customer portal says where.

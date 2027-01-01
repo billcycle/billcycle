@@ -1,0 +1,9 @@
+Invoice number,Client email,Status,Invoice date,Due date,Item,Item description,Quantity,Unit price,Amount,Taxable,Tax rate,Tax,Total
+INV-2026-0018,accounts@atlasfab.example,Paid,2026-11-02,2026-11-17,"Managed IT, per seat","November, 19 seats",19,65.00,"1,235.00",No,,0.00,"1,235.00"
+INV-2026-0019,theo@oldmillbrewing.example,Due,2026-11-16,2026-12-01,Website care,November,1,79.00,79.00,No,,0.00,443.50
+INV-2026-0019,theo@oldmillbrewing.example,Due,2026-11-16,2026-12-01,Web development,Seasonal menu pages,3,135.00,405.00,No,,0.00,443.50
+INV-2026-0019,theo@oldmillbrewing.example,Due,2026-11-16,2026-12-01,Returning customer discount,,1,-40.50,-40.50,No,,0.00,443.50
+INV-2026-0020,sofia@ironbridge.example,Partly paid,2026-11-20,2026-12-05,Business workstation,"Small-form-factor desktop, set up and delivered",1,620.00,620.00,Yes,Vermont sales tax 6%,37.20,907.20
+INV-2026-0020,sofia@ironbridge.example,Partly paid,2026-11-20,2026-12-05,IT support,"Setup, 2 hours",2,125.00,250.00,No,Vermont sales tax 6%,37.20,907.20
+INV-2026-0021,studio@cedarstone.example,Due,2026-12-01,2026-12-31,Managed IT,December,1,975.00,975.00,No,,0.00,975.00
+INV-2026-0022,ben@foxhollowfarm.example,Void,2026-11-10,2026-11-25,Website setup,,1,600.00,600.00,No,,0.00,600.00

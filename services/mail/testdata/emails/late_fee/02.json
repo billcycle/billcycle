@@ -1,0 +1,19 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$1,475.00",
+  "customer": "Copperline Logistics",
+  "due": "Nov 14, 2026",
+  "due_full": "November 14, 2026",
+  "due_long": "Saturday, November 14",
+  "fee": "$25.00",
+  "first": "",
+  "issued": "Oct 15, 2026",
+  "link": "https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+  "number": "INV-2026-0358",
+  "paying": {
+   "ways": "card"
+  },
+  "title": ""
+ }
+}

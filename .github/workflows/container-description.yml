@@ -1,0 +1,51 @@
+---
+# Pushes the README to the Docker Hub repository page, so the image's
+# description matches the released code rather than develop. Only release.yml
+# starts it, on the release's tag: the Docker Hub credentials live in the
+# `release` environment, which no branch reaches.
+name: Container Description
+
+on:
+  # An environment's secrets reach a workflow that another one calls only if
+  # the other one passes them, by name. When it does not, they are empty, and
+  # GitHub says nothing of it unless they are required here.
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
+
+permissions: {}
+
+# Named here, because github.workflow is release.yml's name when that calls it.
+concurrency:
+  group: container-description
+  cancel-in-progress: true
+
+jobs:
+  push:
+    name: Push README to Docker Hub
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Docker Hub shows the README away from the files that it links to.
+      - name: Point its links at GitHub
+        run: sed -i -E 's#\]\(([A-Za-z.][^):]*)\)#](https://github.com/billcycle/billcycle/blob/master/\1)#g' README.md
+
+      - uses: christian-korneck/update-container-description-action@d36005551adeaba9698d8d67a296bd16fa91f8e8 # v1
+        env:
+          DOCKER_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKER_PASS: ${{ secrets.DOCKERHUB_TOKEN }}
+        with:
+          destination_container_repo: billcycle/billcycle
+          provider: dockerhub
+          short_description: "Billing from quote to paid: invoices, payments, subscriptions and a portal for your customers"
+          readme_file: README.md

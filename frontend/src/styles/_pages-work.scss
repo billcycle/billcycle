@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the pages of the person signed in draw that no other page does, as the mockup drew it (its _pages-work.scss).
+// Each part comes with the first page that uses it.
+
+// Time: the week, wider than a phone, so that it scrolls sideways inside its card, its first column the widest; the bars
+// by project, whose names are longer than the shared bars' column, and on a phone above their bar; and a person's name
+// across the whole week, above their rows.
+.bc-work-week {
+  min-width: 760px;
+  grid-template-columns: minmax(200px, 2.6fr) repeat(7, minmax(52px, 1fr)) minmax(60px, 0.8fr);
+}
+.bc-work-bars .bc-bar-row {
+  grid-template-columns: minmax(120px, 240px) minmax(0, 1fr) max-content;
+}
+@media (max-width: 575.98px) {
+  .bc-work-bars .bc-bar-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 4px;
+  }
+  .bc-work-bars .bc-bar-row > span:first-child {
+    grid-column: 1 / -1;
+  }
+}
+.bc-week .bc-work-span {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--bs-tertiary-bg);
+}
+// Projects: the hours used of a budget, over its bar, never narrower than the figure.
+.bc-work-meter {
+  min-width: 96px;
+}
+
+// Your profile: you, larger.
+.bc-av.bc-work-avxl {
+  width: 72px;
+  height: 72px;
+  font-size: 1.5rem;
+}
+// Setting two-step sign-in up, on the profile and at sign-in: numbered steps, the QR code (black on white in either
+// scheme), the code typed back, and the backup codes in two columns.
+.bc-work-step {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid var(--bc-accent);
+  border-radius: 50%;
+  color: var(--bc-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.bc-work-qr {
+  flex: none;
+  padding: 4px;
+  line-height: 0;
+}
+.bc-work-qr img {
+  display: block;
+  width: 140px;
+  height: 140px;
+}
+.bc-work-qrside {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+.bc-work-code {
+  max-width: 11rem;
+  letter-spacing: 0.15em;
+}
+.bc-work-codes {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 4px 32px;
+}
+// Backup codes printed: their own page alone (BackupCodes.vue puts it on the page and marks the document while it
+// prints), everything else left out, the window they are shown in and the page under it.
+.bc-work-print {
+  display: none;
+}
+@media print {
+  .bc-printing-codes body > :not(.bc-work-print) {
+    display: none !important;
+  }
+  .bc-printing-codes .bc-work-print {
+    display: block;
+    padding: 1rem;
+    color: #000;
+  }
+}
+
+// Activity: the time beside each entry, in a column of its own; BillCycle itself, where it is the one who acted, by its
+// icon; and a customer who acted by their tile, as small as a person's initials.
+.bc-work-time {
+  flex: none;
+  width: 4.25rem;
+}
+.bc-work-sys {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  line-height: 0;
+}
+.bc-work-sys .bc-logo.icon svg {
+  width: 28px;
+  height: 28px;
+}
+.bc-org.bc-work-org {
+  width: 28px;
+  height: 28px;
+  font-size: 0.625rem;
+}
+
+// Projects and a project: their figures four to a row on a wide screen, as drawn, however few of them there are, so
+// that the three a project by the hour has without a due day are tiles the size of the drawing's rather than bands
+// across the page. An internal project's are drawn three to a row.
+@media (min-width: 1200px) {
+  .bc-kpis.bc-work-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .bc-kpis.bc-work-kpis.bc-work-kpis-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

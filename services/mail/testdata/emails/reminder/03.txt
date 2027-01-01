@@ -1,0 +1,24 @@
+Subject: Payment reminder: due today
+
+Fjord Works
+
+A reminder: due today
+
+Hi Dana,
+
+Invoice INV-2026-0042, for Front desk refresh, is due today, Wednesday, December 23.
+
+$1,038.69
+
+View invoice: https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g
+
+Invoice: INV-2026-0042
+Due: Dec 23, 2026
+Balance: $1,038.69
+
+Paid already? Thank you; it can take a moment to show.
+
+Thank you,
+Fjord Works
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are a billing contact for Harbor & Pine Dental. Email settings: https://billing.fjord.example/emails

@@ -1,0 +1,17 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "amount": "$3,900.15",
+  "approving": "invoice",
+  "customer": "Northwind Cycles",
+  "deposit": "",
+  "first": "Gerald",
+  "link": "https://billing.fjordworks.example/q/3-2lGLUT0yWAFvlBUrFHxA_Q",
+  "monthly": "$150.00",
+  "number": "QUO-2026-0002",
+  "title": "Online store",
+  "valid": "Jan 7, 2027",
+  "valid_long": "January 7, 2027",
+  "valid_short": "Jan 7"
+ }
+}

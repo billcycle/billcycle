@@ -1,0 +1,12 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "autopay": true,
+  "customer": "Harbor Pine Dental",
+  "ends": "December 2026",
+  "first": "",
+  "link": "https://billing.example/payment-methods",
+  "method": "Visa ••4242",
+  "pays": "Website care, Hosting and Backups"
+ }
+}

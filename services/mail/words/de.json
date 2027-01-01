@@ -1,0 +1,159 @@
+{
+  "list": {
+    "or": "{first} oder {last}",
+    "and": " und",
+    "comma": ", "
+  },
+  "greeting": {
+    "named": "Hallo {first},",
+    "unnamed": "Guten Tag,"
+  },
+  "attached": {
+    "page": "PDF, 1 Seite",
+    "pages": "PDF, {n} Seiten"
+  },
+  "length": {
+    "minute": "1 Minute",
+    "minutes": "{n} Minuten",
+    "hour": "einer Stunde",
+    "hours": "{n} Stunden"
+  },
+  "fields": {
+    "yes": "Ja",
+    "no": "Nein"
+  },
+  "ways": {
+    "pay": "Bezahlen Sie {ways}.",
+    "card": "mit Karte",
+    "card_fee": "mit Karte (zzgl. {fee} Gebühr)",
+    "paypal": "mit PayPal",
+    "paypal_fee": "mit PayPal ({fee} Gebühr)",
+    "bank": "vom Bankkonto",
+    "bank_no_fee": "vom Bankkonto (ohne Gebühr)",
+    "autopay": "Ihr Abonnement wird automatisch mit {method} bezahlt. Diese Rechnung jedoch nicht; bezahlen Sie sie hier: per {ways}.",
+    "here": {
+      "card": "Karte",
+      "card_fee": "Karte (zzgl. {fee} Gebühr)",
+      "paypal": "PayPal",
+      "paypal_fee": "PayPal ({fee} Gebühr)",
+      "bank": "Bankkonto",
+      "bank_no_fee": "Bankkonto (ohne Gebühr)"
+    }
+  },
+  "methods": {
+    "a": "{methods}",
+    "a_card": "eine Karte",
+    "a_bank": "ein Bankkonto",
+    "a_paypal": "ein PayPal-Konto",
+    "card": "Karte",
+    "bank": "Bankkonto",
+    "paypal": "PayPal-Konto"
+  },
+  "invoice": {
+    "message": "{greeting}\n\nanbei erhalten Sie Rechnung {number}.",
+    "message_titled": "{greeting}\n\nanbei erhalten Sie Rechnung {number} für {title}.",
+    "run_subject": "Ihre Rechnung für {month}"
+  },
+  "reminder": {
+    "today": "heute fällig",
+    "tomorrow": "morgen fällig",
+    "in_days": "in {days} Tagen fällig",
+    "due_today": "ist heute fällig, am {due}",
+    "due_on": "ist am {due} fällig",
+    "next_fee": "Falls die Rechnung am {on} noch unbezahlt ist, wird eine Verzugsgebühr von {fee} hinzugefügt."
+  },
+  "overdue": {
+    "since_yesterday": "war gestern fällig, am {due}",
+    "since": "war am {due} fällig, vor {days} Tagen",
+    "fees": "Darin sind {n} Verzugsgebühren enthalten, insgesamt {total}, die letzte hinzugefügt am {on}.",
+    "fee": "Darin ist eine Verzugsgebühr von {total} enthalten, hinzugefügt am {on}.",
+    "fees_added": "{total}, die letzte am {on}",
+    "fee_added": "{total}, hinzugefügt am {on}",
+    "next_fee": "Am {on} wird eine Verzugsgebühr von {fee} hinzugefügt, falls die Rechnung dann noch unbezahlt ist.",
+    "another_fee": "Am {on} wird eine weitere Verzugsgebühr von {fee} hinzugefügt, falls die Rechnung dann noch unbezahlt ist."
+  },
+  "late_fee": {
+    "next_fee": "Falls die Rechnung am {on} noch unbezahlt ist, wird eine weitere Verzugsgebühr von {fee} hinzugefügt."
+  },
+  "statement": {
+    "message": "{greeting}\n\nanbei erhalten Sie Ihren Kontoauszug."
+  },
+  "credit_note": {
+    "to": " auf {to}",
+    "on": ", am {on}",
+    "refunded_all": "Der Betrag wurde{to} erstattet.",
+    "refunded_part": "Davon wurden {refunded}",
+    "applied_and": "Ein Teil davon wurde auf {applied} angerechnet, und {refunded} wurden",
+    "kept_after": "; die restlichen {kept} bleiben auf Ihrem Konto und werden automatisch von Ihrer nächsten Rechnung abgezogen",
+    "refunded": "{what}{to} erstattet{kept}.",
+    "applied_kept": "Ein Teil davon wurde auf {applied} angerechnet; die restlichen {kept} bleiben auf Ihrem Konto und werden automatisch von Ihrer nächsten Rechnung abgezogen{next}.",
+    "paid": ", womit diese Rechnung nun vollständig bezahlt ist",
+    "owes": ", worauf nun noch {owes} offen sind",
+    "applied": "Der Betrag wurde auf {applied} angerechnet{after}.",
+    "kept": "Der Betrag bleibt auf Ihrem Konto und wird automatisch von Ihrer nächsten Rechnung abgezogen{next}."
+  },
+  "autopay": {
+    "approve": "Ihre Bank verlangt, dass Sie diese Zahlung selbst freigeben.",
+    "approve_paypal": "PayPal verlangt, dass Sie diese Zahlung selbst freigeben."
+  },
+  "autopay_paused": {
+    "bank_account": "{business} belastet Bankkonten nicht mehr per automatischer Zahlung und wird daher {method} nicht belasten.",
+    "paypal": "{business} belastet PayPal-Konten nicht mehr per automatischer Zahlung und wird daher {method} nicht belasten.",
+    "currency": "{method} kann keine Rechnungen in {currency} bezahlen, der Währung, in der {business} jetzt mit Ihnen abrechnet. Die automatische Zahlung belastet diese Zahlungsmethode daher nicht."
+  },
+  "left_to_pay": {
+    "one": "Bis dahin wartet diese Rechnung darauf, dass Sie sie bezahlen:",
+    "several": "Bis dahin warten diese Rechnungen darauf, dass Sie sie bezahlen:"
+  },
+  "quote": {
+    "message": "{greeting}\n\nanbei erhalten Sie unser Angebot {number}.",
+    "message_titled": "{greeting}\n\nanbei erhalten Sie unser Angebot {number} für {title}."
+  },
+  "why": {
+    "invoice": "Gesendet, weil {business} eine Rechnung an {customer} geschickt hat.",
+    "billing_contact": "Sie erhalten diese E-Mail, weil Sie Rechnungskontakt von {customer} sind.",
+    "credit_note": "Sie erhalten diese E-Mail, weil Sie Rechnungskontakt von {customer} sind und {business} eine Gutschrift für {customer} ausgestellt hat ({host}).",
+    "statement": "Gesendet, weil {business} einen Kontoauszug an {customer} geschickt hat.",
+    "bank": "Sie erhalten diese E-Mail, weil Sie Rechnungskontakt von {customer} sind und für {customer} eine Bankzahlung veranlasst wurde ({host}).",
+    "autopay_code": "Sie erhalten diese E-Mail, weil Sie Kontoinhaber für {customer} bei {business} ({host}) sind und Sie {staff} einen Support-Code durchgegeben haben, um die automatische Zahlung einzuschalten.",
+    "autopay_portal": "Sie erhalten diese E-Mail, weil Sie Kontoinhaber für {customer} bei {business} ({host}) sind und die automatische Zahlung im Portal geändert wurde.",
+    "support_code": "Gesendet, weil Mitarbeiter von {business} einen Support-Code für dieses Konto angefordert haben ({host}).",
+    "autopay_link": "Gesendet, weil {by} von {business} Ihnen einen Link zum Einschalten der automatischen Zahlung geschickt hat.",
+    "card_expiring": "Sie erhalten diese E-Mail, weil Sie Kontoinhaber für {customer} bei {business} ({host}) sind und die Karte in Ihrem Abrechnungskonto gespeichert ist.",
+    "autopay": "Sie erhalten diese E-Mail, weil Sie Kontoinhaber für {customer} bei {business} ({host}) sind und die automatische Zahlung die Abonnementrechnungen von {customer} bezahlt.",
+    "account_owner": "Sie erhalten diese E-Mail, weil Sie Kontoinhaber für {customer} bei {business} ({host}) sind.",
+    "autopay_removed": "Sie erhalten diese E-Mail, weil Sie Kontoinhaber für {customer} bei {business} ({host}) sind und die automatische Zahlung die Abonnementrechnungen mit diesem PayPal-Konto bezahlt hat.",
+    "autopay_paused": "Sie erhalten diese E-Mail, weil Sie Kontoinhaber für {customer} bei {business} ({host}) sind und die automatische Zahlung die Abonnementrechnungen bezahlt hat.",
+    "subscription": "Sie erhalten diese E-Mail, weil Sie Rechnungskontakt von {customer} sind und {customer} ein Abonnement bei {business} hat ({host}).",
+    "subscription_ended": "Sie erhalten diese E-Mail, weil Sie Rechnungskontakt von {customer} sind und {customer} ein Abonnement bei {business} hatte ({host}).",
+    "subscription_cancelled": "Sie erhalten diese E-Mail, weil Sie Rechnungskontakt von {customer} sind und das Abonnement von {customer} bei {business} ({host}) gekündigt wurde.",
+    "quote": "Gesendet, weil {business} ein Angebot an {customer} geschickt hat.",
+    "quote_approved": "Gesendet, weil {customer} ein Angebot von {business} angenommen hat ({host}).",
+    "signin_sent": "Gesendet, weil {by} von {business} Ihnen einen Anmeldelink geschickt hat.",
+    "signin_asked": "Gesendet, weil unter {host} ein Anmeldelink angefordert wurde.",
+    "invite_added": "Gesendet, weil {by} von {customer} Sie zum Abrechnungskonto bei {business} hinzugefügt hat ({host}).",
+    "invite_by": "Gesendet, weil {by} von {business} Sie zum Abrechnungsportal eingeladen hat ({host}).",
+    "invite": "Gesendet, weil {business} Sie zum Abrechnungsportal eingeladen hat ({host}).",
+    "password_reset": "Gesendet, weil unter {host} ein neues Passwort angefordert wurde.",
+    "subscription_cancelled_staff": "Gesendet, weil {business} ({host}) die Mitarbeiter informiert, wenn ein Kunde ein Abonnement kündigt; die Adresse dafür steht unter Einstellungen › Kundenportal.",
+    "subscription_cancelled_at": "Gesendet an {address}, die unter Einstellungen › Kundenportal für Kündigungen angegebene Adresse.",
+    "subscription_change": "Sie erhalten diese E-Mail, weil Sie bei {business} ({host}) die Rolle „Administrator“ oder „Abrechnung“ haben und Mitarbeiter informiert werden, wenn ein Kunde um eine Änderung an einem Abonnement bittet.",
+    "autopay_stopped": "Sie erhalten diese E-Mail, weil Sie bei {business} ({host}) die Rolle „Administrator“ oder „Abrechnung“ haben und laut Einstellungen › Automatische Zahlung & Wiederholungen die Mitarbeiter eine E-Mail erhalten, wenn die automatische Zahlung angehalten wird. In Ihrem Profil in BillCycle schalten Sie das für sich unter „E-Mails an Sie“ ab.",
+    "quote_decided": "Sie erhalten diese E-Mail, weil Sie bei {business} ({host}) die Rolle „Administrator“ oder „Abrechnung“ haben und Mitarbeiter informiert werden, wenn ein Kunde ein Angebot annimmt oder ablehnt. In Ihrem Profil in BillCycle schalten Sie das unter „E-Mails an Sie“ ab.",
+    "project_budget": "Sie erhalten diese E-Mail, weil Sie {project} bei {business} ({host}) leiten und die Projektleitung informiert wird, wenn die Stunden 80 % des Budgets überschreiten.",
+    "test": "Gesendet, weil unter {host} ein Test angefordert wurde."
+  },
+  "per": {
+    "amount": "{amount} {per}",
+    "days": "alle {n} Tage | pro Tag | alle {n} Tage",
+    "weeks": "alle {n} Wochen | pro Woche | alle {n} Wochen",
+    "months": "alle {n} Monate | pro Monat | alle {n} Monate",
+    "years": "alle {n} Jahre | pro Jahr | alle {n} Jahre"
+  },
+  "change": {
+    "add": "Plätze oder Leistungen hinzufügen",
+    "remove": "Plätze oder Leistungen entfernen",
+    "pause": "Eine Zeit lang pausieren",
+    "other": "Etwas anderes"
+  }
+}

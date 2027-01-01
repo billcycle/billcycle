@@ -1,0 +1,13 @@
+{
+ "brand": "billcycle",
+ "params": {
+  "budget": "40 hours",
+  "customer": "",
+  "left": "",
+  "link": "https://billing.fjord.example/admin/projects/5",
+  "logged": "41.25 hours",
+  "name": "Moving billing to BillCycle",
+  "over": "1.25 hours",
+  "percent": "103%"
+ }
+}

@@ -1,0 +1,186 @@
+---
+# Whether a release does what it says, on the systems that it is for and with
+# the proxies that it has an example for. Those change whatever happens here,
+# and nobody would hear of it before somebody's BillCycle does not start, so
+# this is asked every week too.
+name: Examples
+
+on:
+  pull_request:
+    branches: [develop, master]
+    paths:
+      - VERSION
+      - .deploy/**
+      - docs/deploying.md
+      - scripts/**
+      - .github/workflows/examples.yml
+      - conformance/conformance_test.go
+      - conformance/proxies_test.go
+      - conformance/proxies/**
+  schedule:
+    - cron: "0 5 * * 0"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  archives:
+    name: Archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: make ui && scripts/dist.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archives
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each of them, on a computer of the kind that it is for. Where that has
+  # systemd, the guide is followed word for word.
+  systems:
+    name: ${{ matrix.archive }}
+    needs: archives
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { archive: linux-amd64, on: ubuntu-latest }
+          - { archive: linux-arm64, on: ubuntu-24.04-arm }
+          - { archive: linux-arm, on: ubuntu-latest }
+          - { archive: darwin-arm64, on: macos-latest }
+          - { archive: darwin-amd64, on: macos-15-intel }
+          - { archive: freebsd-amd64, on: ubuntu-latest }
+          - { archive: windows-amd64, on: windows-latest }
+          - { archive: windows-arm64, on: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    env:
+      ARCHIVE: ${{ matrix.archive }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archives
+
+      - name: Unpack it
+        run: |
+          case $ARCHIVE in
+            windows-*) powershell -NoProfile -Command "Expand-Archive *-$ARCHIVE.zip ." ;;
+            *) tar -xzf ./*-"$ARCHIVE".tar.gz ;;
+          esac
+          mkdir release && mv ./billcycle-*-"$ARCHIVE" release/
+
+      - name: Follow the guide
+        if: matrix.archive == 'linux-amd64' || matrix.archive == 'linux-arm64'
+        run: scripts/try-guide.sh release/*
+
+      - name: Start it
+        if: startsWith(matrix.archive, 'darwin-') || startsWith(matrix.archive, 'windows-')
+        run: scripts/try-release.sh release/*
+
+      # GitHub has no computer with a processor of 32 bits.
+      - name: Start it in an emulator
+        if: matrix.archive == 'linux-arm'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-user
+          EMULATOR=qemu-arm scripts/try-release.sh release/*
+
+      # Nor one with FreeBSD, so this is the newest in a virtual machine. It runs
+      # a script that it finds on a disc of the name cidata, once, as root.
+      - name: Start it in FreeBSD
+        if: matrix.archive == 'freebsd-amd64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+
+          images=https://download.freebsd.org/releases/VM-IMAGES
+          newest=$(curl -fsSL "$images/" | grep -oE '[0-9]+\.[0-9]+-RELEASE' | sort -V | tail -1)
+          image=FreeBSD-$newest-amd64-BASIC-CLOUDINIT-ufs.qcow2
+          curl -fsSLO "$images/$newest/amd64/Latest/$image.xz"
+          curl -fsSL "$images/$newest/amd64/Latest/CHECKSUM.SHA512" | sed -n "s/^SHA512 (\($image.xz\)) = \(.*\)/\2  \1/p" | sha512sum --check
+          unxz "$image.xz"
+
+          ssh-keygen -q -t ed25519 -N '' -f key
+          cat > user-data <<END
+          #!/bin/sh
+          install -d -m 0700 /root/.ssh
+          echo '$(cat key.pub)' > /root/.ssh/authorized_keys
+          echo 'PermitRootLogin prohibit-password' >> /etc/ssh/sshd_config
+          service sshd enable
+          service sshd restart
+          END
+          echo 'instance-id: billcycle' > meta-data
+          cloud-localds seed.img user-data meta-data
+          qemu-system-x86_64 -enable-kvm -cpu host -m 2048 -smp 2 -display none -serial file:freebsd.txt -daemonize \
+            -drive "file=$image,if=virtio" -drive file=seed.img,if=virtio,format=raw \
+            -nic user,model=virtio,hostfwd=tcp:127.0.0.1:2222-:22
+
+          there() {
+            ssh -i key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 root@127.0.0.1 "$@"
+          }
+          for _ in $(seq 60); do there true 2> /dev/null && break; sleep 5; done
+          tar -cf - release scripts | there 'tar -xf - && uname -a' || { tail -60 freebsd.txt; exit 1; }
+          there 'env ASSUME_ALWAYS_YES=yes pkg install -y bash curl' > pkg.txt 2>&1 || { tail -20 pkg.txt; exit 1; }
+          there 'bash scripts/try-release.sh release/*'
+
+  proxies:
+    name: Proxies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: make ui
+
+      # Each of the five waits for a file that takes more than a minute to
+      # arrive, so they wait together.
+      - run: make conformance SIDE_BY_SIDE=10 RUN=TestProxies

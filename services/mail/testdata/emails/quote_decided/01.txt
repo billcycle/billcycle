@@ -1,0 +1,21 @@
+Subject: Maple Street Yoga approved QUO-2026-0091
+
+Fjord Works
+
+Maple Street Yoga approved QUO-2026-0091
+
+Hannah Lee approved it from the emailed link on Thursday, December 3 at 10:04 AM, signing it as “Hannah Lee”.
+
+Customer: Maple Street Yoga
+Quote: QUO-2026-0091, Website care and setup
+One-time: $1,850.00
+Then monthly: $120.00
+Deposit invoice: $925.00, on its way to them
+Subscription: Website care, made for it
+
+Open the quote: https://billing.fjord.example/admin/quotes/QUO-2026-0091
+
+Nothing needs doing: the quote’s page shows what approving it started.
+
+Fjord Works · 200 Main Street, Suite 4, Springfield, VT 05156 · You get this because you are an Admin or Billing member of Fjord Works, at billing.fjord.example, and staff are told when a customer approves or declines a quote. Your profile in BillCycle turns it off, under Emails to you.
+Powered by BillCycle: https://github.com/billcycle/billcycle

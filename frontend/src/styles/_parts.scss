@@ -1,0 +1,1054 @@
+// SPDX-License-Identifier: Apache-2.0
+// The parts the pages share that Bootstrap has no class for, as the mockup drew them (its _parts.scss). Each comes here
+// with the first page that uses it.
+
+// ---- nothing here yet: the mark's wave, drawn flat, with what to do first
+.bc-empty {
+  padding: 40px 20px;
+  text-align: center;
+}
+.bc-empty .bc-wave-tile {
+  margin: 0 auto 16px;
+}
+// The drawings set it as an h3. Here it is whichever level the page's outline needs (EmptyState's level), drawn the same.
+.bc-empty-title {
+  margin: 0 0 6px;
+  font-size: 1.0625rem;
+}
+.bc-empty p {
+  max-width: 46ch;
+  margin: 0 auto 16px;
+  color: var(--bs-secondary-color);
+  font-size: 0.9375rem;
+}
+.bc-wave-tile {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--bc-subtle);
+}
+.bc-wave-tile svg {
+  width: 64px;
+  height: 64px;
+}
+// The mark's wave in the page's secondary colour, half there, and its pulse in the brand's own blue, which the icon keeps
+// in both schemes.
+.bc-wave-tile .wave {
+  fill: var(--bs-secondary-color);
+  opacity: 0.5;
+}
+.bc-wave-tile .pulse {
+  fill: var(--bc-icon-pulse);
+}
+
+// ---- the page's one large figure, such as what an invoice leaves to pay: in Unbounded, the wordmark's face, and never
+// wider than its box (components/BaseFigure.vue, which gives its width in ems)
+.bc-figure-box {
+  container-type: inline-size;
+}
+.bc-figure {
+  font-family: "Unbounded", $font-family-sans-serif;
+  font-size: min(2.5rem, calc(100cqi / var(--bc-ems, 1)));
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+// The same figure where the page already has its one, the portal's account card beside it: in Inter, which is narrower,
+// and smaller.
+.bc-figure-plain {
+  font-size: min(2rem, calc(120cqi / var(--bc-ems, 1)));
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// A field with its button that adds one more to a list above it, as Company details adds an address: as wide as an
+// address needs, not the card's whole width.
+.bc-add {
+  max-width: 30rem;
+}
+
+// A short form set in a row of a card, as Signing in adds a password beside its key: as wide as a password needs.
+.bc-short-form {
+  width: 28rem;
+  max-width: 100%;
+}
+
+// ---- tiles of figures, on the home page and reports (KpiTile), side by side as many as fit, at least 180px each
+.bc-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+.bc-kpi {
+  padding: 16px 18px;
+}
+.bc-kpi .lbl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.bc-kpi .val {
+  margin-top: 6px;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bc-kpi .sub {
+  margin-top: 4px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.bc-kpi.danger .val {
+  color: var(--bc-danger);
+}
+// A figure that wants doing something about, as a project's time not invoiced yet.
+.bc-kpi.warn .val {
+  color: var(--bc-warn);
+}
+// A tile that opens the list it counts shades as a row that opens something does.
+.card.bc-kpi-link:hover {
+  --bs-card-bg: var(--bs-tertiary-bg);
+}
+
+// ---- small things
+// Two helpers Bootstrap leaves out: a flex child that may shrink below its content, and one that keeps its size.
+.min-w-0 {
+  min-width: 0;
+}
+.flex-none {
+  flex: none;
+}
+.bc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bc-mono {
+  font-family: $font-family-monospace;
+  font-size: 0.8125rem;
+}
+// Something to copy, such as a temporary password: in a box of its own, with its copy button beside it.
+.bc-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius;
+  background: var(--bc-subtle);
+  font-family: $font-family-monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.bc-code span {
+  flex: 1;
+  min-width: 0;
+}
+// A button that reads as a link in a line of small text ("Not you? Sign out").
+.bc-small-link {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+// A notice with buttons: on a phone the buttons go under the text, lined up with it. The text keeps its line beside the
+// icon (a basis of nothing, so it never wraps onto a line of its own).
+@include media-breakpoint-down(sm) {
+  .alert.bc-alert-acts {
+    flex-wrap: wrap;
+  }
+  .alert.bc-alert-acts > .flex-grow-1 {
+    flex-basis: 0;
+  }
+  .alert.bc-alert-acts > .bc-alert-act {
+    flex-basis: 100%;
+    padding-left: calc(1em + 0.5rem);
+  }
+}
+
+// ---- the statuses: the kit's badges (_badges.scss), with a tone for the states that have no colour of their own
+.bc-badge[data-tone="ok"] {
+  --bc-status: var(--bc-ok);
+}
+.bc-badge[data-tone="warn"] {
+  --bc-status: var(--bc-warn);
+}
+.bc-badge[data-tone="danger"] {
+  --bc-status: var(--bc-danger);
+}
+.bc-badge[data-tone="accent"] {
+  --bc-status: var(--bc-accent);
+}
+.table .bc-badge {
+  font-size: 0.8125rem;
+}
+
+// ---- figures: a time or count that lines up with the ones above and below it, and an amount or rate, which a table
+// also sets against the right of its column so that its digits line up by place
+.bc-num,
+.bc-money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table td.bc-money,
+.table th.bc-money {
+  text-align: right;
+}
+// The name of a group of facts in a card, such as "Invoices go to", over the facts.
+.bc-label {
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+// ---- cards: a title row, and rows of facts
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.card-header > .min-w-0 {
+  flex: 1 1 8rem;
+}
+.card-header > .bc-acts {
+  flex: none;
+}
+.card-header h2,
+.card-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.card-header .bc-sub {
+  margin: 2px 0 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+// A table too wide for a phone scrolls in its card. What it has for screen readers alone is placed out of sight, and
+// would widen the page itself if the table's own box were not what it is placed in.
+.table-responsive {
+  position: relative;
+}
+.card > .table-responsive > .table,
+.card > .table {
+  margin-bottom: 0;
+}
+.card > .table-responsive > .table > :not(caption) > * > *:first-child,
+.card > .table > :not(caption) > * > *:first-child {
+  padding-left: 1.25rem;
+}
+.card > .table-responsive > .table > :not(caption) > * > *:last-child,
+.card > .table > :not(caption) > * > *:last-child {
+  padding-right: 1.25rem;
+}
+.card > .table-responsive > .table > tbody > tr:last-child > *,
+.card > .table > tbody > tr:last-child > * {
+  border-bottom: 0;
+}
+.table > thead th {
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+// The line under a cell's main text, in a table or a list alike.
+.bc-cell-sub {
+  display: block;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+// The row of the thing open in a window over its list.
+.table tr.bc-picked > * {
+  background: var(--bc-accent-wash);
+}
+// A table or a list whose rows each open something: the row is the target, as the link in it is for the keyboard. In a
+// table where only some rows open something, each of those is marked on its own.
+.bc-rows-open > tbody > tr,
+.bc-rows-open > .list-group-item-action,
+.table tr.bc-row-open {
+  cursor: pointer;
+}
+// Facts as a list of names and values, two columns wide.
+.bc-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.bc-dl dt {
+  color: var(--bs-secondary-color);
+  font-weight: 500;
+}
+.bc-dl dd {
+  margin: 0;
+  min-width: 0;
+}
+// Facts as lines of a name and its value, the value to the right, each line ruled off from the one above.
+.bc-row-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--bs-border-color);
+}
+.bc-row-line:first-child {
+  border-top: 0;
+}
+// The mark of a way a payment came, in a small frame beside its name: a card's brand, or the way's icon.
+.bc-brand {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 26px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 5px;
+  background: var(--bc-surface);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--bs-body-color);
+}
+
+// A way to pay, or a card or bank account saved, as a row: its mark, its name with a line under it, and what can be done
+// with it. One chosen among others (on) is drawn in the accent.
+.bc-method {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius;
+  background: var(--bc-surface);
+}
+.bc-method.on {
+  border-color: var(--bc-accent);
+  box-shadow: 0 0 0 1px var(--bc-accent);
+}
+.bc-method .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+// The tile of a customer or a business: the mark's tile, with initials in it.
+.bc-org {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 22%;
+  background: var(--bc-subtle);
+  color: var(--bs-body-color);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.bc-org.lg {
+  width: 52px;
+  height: 52px;
+  font-size: 1rem;
+}
+// A colour, in a small rounded square: the accent beside its field, and the shade the contrast check offers.
+.bc-swatch {
+  display: inline-block;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--bs-border-color);
+  background: var(--c);
+  vertical-align: middle;
+}
+// Where a file is dropped, or chosen (components/FileDrop.vue): a dashed box, which takes the accent while a file is
+// held over it. A button in it may stretch over all of it (.stretched-link), as the proof's does.
+.bc-upload {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 18px;
+  border: 1.5px dashed var(--bs-border-color);
+  border-radius: $border-radius-lg;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+// Its "choose a file" is a button that reads as a link in the sentence, and sits in it as a link would: without the 1px
+// border a button keeps, which would push the full stop after it a pixel away.
+.bc-upload .btn-link {
+  font-size: inherit;
+  border: 0;
+}
+.bc-upload.over {
+  border-color: var(--bc-accent);
+  background: var(--bc-accent-wash);
+}
+.bc-upload.disabled {
+  opacity: 0.65;
+}
+// A table of what can and cannot be done: its marks are centred under their heads.
+.bc-matrix td,
+.bc-matrix th {
+  text-align: center;
+}
+.bc-matrix td:first-child,
+.bc-matrix th:first-child {
+  text-align: left;
+}
+
+// ---- a record opened beside its list (BasePanel), in a panel from the right
+.bc-panel {
+  --bs-offcanvas-width: 480px;
+}
+
+// ---- what happened, newest first
+.bc-tl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bc-tl > li {
+  position: relative;
+  padding: 0 0 16px 24px;
+  font-size: 0.875rem;
+}
+.bc-tl > li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bc-tone, var(--bc-muted));
+  box-shadow: 0 0 0 3px var(--bc-surface);
+}
+.bc-tl > li::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 2px;
+  left: 8px;
+  width: 1px;
+  background: var(--bs-border-color);
+}
+.bc-tl > li:last-child {
+  padding-bottom: 0;
+}
+.bc-tl > li:last-child::after {
+  display: none;
+}
+.bc-tl > li.ok {
+  --bc-tone: var(--bc-ok);
+}
+.bc-tl > li.warn {
+  --bc-tone: var(--bc-warn);
+}
+.bc-tl > li.danger {
+  --bc-tone: var(--bc-danger);
+}
+.bc-tl > li.accent {
+  --bc-tone: var(--bc-accent);
+}
+.bc-tl .when {
+  display: block;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+
+// ---- above a list: what to find it by
+.bc-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bc-filters .form-control,
+.bc-filters .form-select {
+  width: auto;
+}
+// The search box's input keeps Bootstrap's input-group width, or on a phone it drops below its icon.
+.bc-filters .input-group > .form-control {
+  width: 1%;
+}
+.bc-filters .bc-find {
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+// A search field keeps room for its clear button even while it is empty, and that room cuts short a placeholder the
+// drawing shows whole. An empty field has nothing to clear, so the button gives the room back until something is typed.
+.bc-find input[type="search"]:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
+
+// ---- a page in sections: the sections down the side (settings), the section beside them
+.bc-side {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+// The section itself is no wider than its options read well at: on a wide screen a control stays near the words that say
+// what it does, rather than at the far side of the window. A section that is an editor takes all the room there is.
+.bc-side-main {
+  min-width: 0;
+  max-width: 62rem;
+}
+.bc-side-main.wide {
+  max-width: none;
+}
+.bc-sidenav {
+  display: grid;
+  gap: 1px;
+}
+.bc-sidenav .h6 {
+  margin: 14px 12px 6px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-sidenav .h6:first-child {
+  margin-top: 0;
+}
+// Each link holds what it says for those who cannot see its dot, which a narrow screen's strip of links would
+// otherwise let out past its end, making the whole page as wide as the strip.
+.bc-sidenav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: $border-radius;
+  color: var(--bs-body-color);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.bc-sidenav a:hover {
+  background: var(--bc-hover);
+}
+.bc-sidenav a[aria-current="page"] {
+  background: var(--bc-subtle);
+  font-weight: 600;
+}
+.bc-sidenav a .bi {
+  color: var(--bs-secondary-color);
+}
+// How a section that connects to something stands, at the end of its line in the side nav.
+.bc-sidenav a .bc-dot {
+  margin-left: auto;
+}
+.bc-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bc-tone, var(--bc-muted));
+}
+.bc-dot.ok {
+  --bc-tone: var(--bc-ok);
+}
+.bc-dot.warn {
+  --bc-tone: var(--bc-warn);
+}
+.bc-dot.danger {
+  --bc-tone: var(--bc-danger);
+}
+// Below 1200px the sections go across the top: beside the rail there is no room for them and for a setting's two columns.
+@include media-breakpoint-down(xl) {
+  .bc-side {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .bc-sidenav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bc-sidenav .h6 {
+    display: none;
+  }
+  .bc-sidenav a {
+    flex: none;
+    border: 1px solid var(--bs-border-color);
+    background: var(--bc-surface);
+  }
+}
+// The head of a section of a settings page.
+.bc-sec-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+.bc-sec-head h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+.bc-sec-head p {
+  margin: 4px 0 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+
+// ---- a setting: what it is beside its control, and under the control where its value came from
+.bc-set {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 10px 32px;
+  padding: 18px 20px;
+  border-top: 1px solid var(--bs-border-color);
+}
+.bc-set:first-child {
+  border-top: 0;
+}
+.bc-set h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 4px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.bc-set p {
+  margin: 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+.bc-set .src {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+// Reset, which puts a setting's default back: a button, drawn as the link the drawing has, in the line's size.
+.bc-set .src .btn-link {
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  vertical-align: baseline;
+}
+// A setting changed and not saved yet is marked in the accent, down its side, until it is saved or put back.
+.bc-set.dirty {
+  background: var(--bc-accent-wash);
+  box-shadow: inset 3px 0 0 var(--bc-accent);
+}
+.bc-set.pinned .form-control,
+.bc-set.pinned .form-select {
+  background-color: var(--bc-subtle);
+}
+.bc-set.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+// The variable that decides a setting, in the server's environment.
+.bc-envtag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bs-warning-bg-subtle);
+  color: var(--bs-warning-text-emphasis);
+  font-family: $font-family-monospace;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+// A setting that asks for the password again before it is saved.
+.bc-recent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+@include media-breakpoint-down(md) {
+  .bc-set {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+}
+
+// The bar that holds a form's unsaved changes, at the foot of the section.
+.bc-savebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--bs-border-color);
+  background: var(--bc-surface);
+  border-radius: 0 0 $card-border-radius $card-border-radius;
+}
+.bc-savebar .grow {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+.bc-savebar.dirty {
+  background: var(--bc-accent-wash);
+}
+// On a phone: the words on a line of their own, then the buttons sharing the line under them, so Save never drops on its
+// own under Discard.
+@include media-breakpoint-down(sm) {
+  .bc-savebar .grow {
+    flex-basis: 100%;
+  }
+  .bc-savebar > .btn {
+    flex: 1 1 0;
+  }
+}
+
+// ---- getting in: the mark at the head of a card that says what happened, and a new password's meter
+.bc-entry-icon {
+  width: 56px;
+  height: 56px;
+}
+.bc-meter {
+  height: 6px;
+}
+// Whose billing staff are signing in to, under the heading: a line tall even while it waits for its words, so that the
+// form below it stays where it is when they come (StaffSignInHead).
+.bc-whose {
+  min-height: calc(1em * var(--bs-body-line-height));
+}
+
+// ---- steps through a task, such as setup: each done, the one now, and those to come (BaseSteps)
+.bc-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+}
+.bc-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.bc-steps .n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bs-border-color);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+.bc-steps .done .n {
+  border-color: var(--bc-ok);
+  background: var(--bc-ok);
+  color: var(--bc-surface);
+}
+.bc-steps .now {
+  color: var(--bs-body-color);
+}
+.bc-steps .now .n {
+  border-color: var(--bc-accent);
+  color: var(--bc-accent);
+}
+
+// ---- Paying: the way to pay, as a choice, and the card field, which BillCycle themes and Stripe fills
+.bc-payel {
+  padding: 14px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius-lg;
+  background: var(--bc-surface);
+}
+.bc-paytabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+.bc-paytab {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius;
+  background: var(--bc-surface);
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+}
+.bc-paytab .bi {
+  font-size: 1.125rem;
+}
+.bc-paytab:has(:focus-visible) {
+  outline: 2px solid var(--bc-accent);
+  outline-offset: 2px;
+}
+.bc-paytab.on {
+  background: var(--bc-accent-wash);
+  border-color: var(--bc-accent);
+  box-shadow: 0 0 0 1px var(--bc-accent);
+  color: var(--bc-accent);
+}
+.bc-cardno .form-label {
+  display: block;
+}
+.bc-cardno .bc-brand {
+  width: 34px;
+  height: 22px;
+}
+.bc-secure {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+
+// ---- the lines of a document being written (an invoice now; a quote and a subscription to come)
+// Their fields are a size smaller than a form's, so that a line's six fit across a card; the handle a line is dragged
+// by is grey until it is held. The preview of a document sits in a dashed frame, so it reads as a picture of the page
+// and not the page itself.
+.bc-lines-edit td {
+  vertical-align: top;
+}
+.bc-lines-edit .form-control,
+.bc-lines-edit .form-select {
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+}
+.bc-handle {
+  color: var(--bs-secondary-color);
+  cursor: grab;
+}
+.bc-handle .btn {
+  color: inherit;
+  cursor: grab;
+}
+.bc-preview-pane {
+  border: 1px dashed var(--bs-border-color);
+  border-radius: $card-border-radius;
+}
+
+// ---- charts (StepsChart): drawn at their real size in an SVG over the box, in the palette's colours, so that a chart
+// follows the colour mode without being drawn again.
+.bc-chart {
+  position: relative;
+  width: 100%;
+  height: 220px;
+}
+.bc-chart > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.bc-chart .grid {
+  stroke: var(--bs-border-color);
+  stroke-width: 1;
+}
+.bc-chart .tick {
+  fill: var(--bs-secondary-color);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.bc-chart .l1 {
+  fill: none;
+  stroke: var(--bc-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.bc-chart .area {
+  fill: var(--bc-accent-wash);
+}
+.bc-chart .pulse {
+  stroke: var(--bc-icon-pulse);
+}
+// A line's last point (LineChart), ringed in the accent on the card's ground, and its amount beside it.
+.bc-chart .dot {
+  fill: var(--bc-surface);
+  stroke: var(--bc-accent);
+  stroke-width: 2;
+}
+.bc-chart .lbl {
+  fill: var(--bs-body-color);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+// Bars (BarsChart): what was collected in the accent, and what was billed in its track, as the drawing colours them.
+.bc-chart .s1 {
+  fill: var(--bc-accent);
+}
+.bc-chart .s2 {
+  fill: var(--bc-accent-track);
+}
+// What a chart's colours stand for, over it.
+.bc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.bc-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bc-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--c);
+}
+// Parts of a whole side by side in one bar, each as wide as its share, as the home page shows what is owed by age.
+.bc-stackbar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bc-subtle);
+}
+.bc-stackbar > span {
+  background: var(--c);
+}
+// Bars across, a row each, with a width in % (HBars): the row's name, its bar on the subtle track, in the accent or the
+// colour given, and its figure.
+.bc-bars {
+  display: grid;
+  gap: 10px;
+}
+.bc-bar-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 140px) minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+.bc-bar-track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--bc-subtle);
+  overflow: hidden;
+}
+.bc-bar-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--c, var(--bc-accent));
+}
+// A timer's clock, as it runs: large, its figures as wide as each other so that it does not shift as it ticks.
+.bc-timer {
+  font-size: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+// A week as a grid: a column for what a row is, one for each day, today's in the accent's wash, and one for the total.
+// Each cell is a div in the grid, the head's in the quiet small type of a table's head.
+.bc-week {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.6fr) repeat(7, minmax(56px, 1fr)) minmax(64px, 0.8fr);
+  font-size: 0.875rem;
+}
+.bc-week > div {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--bs-border-color);
+  font-variant-numeric: tabular-nums;
+}
+.bc-week .h {
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-week .today {
+  background: var(--bc-accent-wash);
+}
+
+// ---- the search box: the drawing's box over the page, in Bootstrap's modal, 640px wide at most and 72px from the top,
+// with its field across the top, what was found under it, and the keys at its foot
+.bc-cmdk-modal .modal-dialog {
+  max-width: min(640px, calc(100% - 28px));
+  margin: 72px auto 14px;
+}
+.bc-cmdk {
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius-xl;
+  background: var(--bc-surface);
+  box-shadow: var(--bc-float);
+}
+.bc-cmdk-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--bs-border-color);
+  font-size: 1.0625rem;
+}
+.bc-cmdk-in .bi {
+  color: var(--bs-secondary-color);
+}
+// The field is in the box's size, which the drawing writes on the field itself.
+.bc-cmdk-in .form-control {
+  font-size: inherit;
+}
+.bc-cmdk h6 {
+  margin: 12px 16px 4px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-cmdk .item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: 0.875rem;
+}
+.bc-cmdk .item.on {
+  background: var(--bc-accent-wash);
+}
+.bc-cmdk .item .grow {
+  flex: 1;
+  min-width: 0;
+}
+.bc-cmdk .item mark {
+  padding: 0;
+  background: none;
+  color: var(--bc-accent);
+  font-weight: 700;
+}
+.bc-cmdk-foot {
+  display: flex;
+  gap: 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
